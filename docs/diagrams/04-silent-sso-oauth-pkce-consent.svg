@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 632" role="img" aria-labelledby="d04-title d04-desc" style="min-width:920px;width:100%;height:auto;display:block">
+  <title id="d04-title">Silent SSO、OAuth 2.1 PKCE 與 5 分鐘 Consent Ticket</title>
+  <desc id="d04-desc">展示瀏覽器 302 重定向隔離、Consent 範圍縮減與 PKCE S256 換票</desc>
+  <defs>
+    <marker id="d04-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="var(--svg-stroke)"/>
+    </marker>
+    <marker id="d04-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="var(--svg-accent)"/>
+    </marker>
+    <marker id="d04-arrow-open" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polyline points="0 0, 8 3, 0 6" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="920" height="632" rx="8" fill="var(--svg-paper)"/>
+  <rect x="64" y="180" width="796" height="232" rx="6" fill="var(--raised)" fill-opacity="0.32" stroke="var(--rule-strong)" stroke-width="1"/>
+  <line x1="112" y1="72" x2="112" y2="612" stroke="var(--rule-strong)" stroke-width="1" stroke-dasharray="4,3"/>
+  <line x1="344" y1="72" x2="344" y2="612" stroke="var(--rule-strong)" stroke-width="1" stroke-dasharray="4,3"/>
+  <line x1="576" y1="72" x2="576" y2="612" stroke="var(--rule-strong)" stroke-width="1" stroke-dasharray="4,3"/>
+  <line x1="812" y1="72" x2="812" y2="612" stroke="var(--rule-strong)" stroke-width="1" stroke-dasharray="4,3"/>
+  <rect x="108" y="84" width="8" height="516" rx="2" fill="var(--raised)" stroke="var(--rule-strong)" stroke-width="0.8"/>
+  <rect x="340" y="84" width="8" height="516" rx="2" fill="var(--raised)" stroke="var(--rule-strong)" stroke-width="0.8"/>
+  <rect x="572" y="84" width="8" height="516" rx="2" fill="var(--raised)" stroke="var(--rule-strong)" stroke-width="0.8"/>
+  <rect x="808" y="84" width="8" height="516" rx="2" fill="var(--raised)" stroke="var(--rule-strong)" stroke-width="0.8"/>
+  <line x1="116" y1="100" x2="572" y2="100" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d04-arrow)"/>
+  <path d="M 576,144 H 604 Q 612,144 612,152 V 160 Q 612,168 604,168 H 580" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d04-arrow)"/>
+  <line x1="572" y1="240" x2="116" y2="240" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#d04-arrow)"/>
+  <line x1="116" y1="284" x2="808" y2="284" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d04-arrow)"/>
+  <line x1="116" y1="328" x2="572" y2="328" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d04-arrow)"/>
+  <line x1="572" y1="372" x2="116" y2="372" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#d04-arrow)"/>
+  <line x1="572" y1="432" x2="348" y2="432" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#d04-arrow)"/>
+  <line x1="348" y1="476" x2="572" y2="476" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d04-arrow)"/>
+  <line x1="572" y1="520" x2="348" y2="520" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#d04-arrow-accent)"/>
+  <line x1="348" y1="564" x2="572" y2="564" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d04-arrow)"/>
+  <rect x="246" y="80" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="344" y="92" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">GET /connect/authorize (PKCE S256)</text>
+  <rect x="598" y="148" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="696" y="160" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">dp-keys 解密 SSO Cookie + 比對 Stamp</text>
+  <rect x="76" y="196" width="184" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="80" y="208" fill="var(--muted)" font-size="11" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">[第三方 Explicit 且尚未授權]</text>
+  <rect x="246" y="220" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="344" y="232" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">302 導向 /oauth/consent?consent_id (5m)</text>
+  <rect x="366" y="264" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="464" y="276" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">GET /api/v1/oauth/consent/{id} 顯示範圍</text>
+  <rect x="246" y="308" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="344" y="320" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">原生表單 POST 決策 (只許縮減 Scope)</text>
+  <rect x="246" y="352" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="344" y="364" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">302 回 /connect/authorize</text>
+  <rect x="64" y="180" width="52" height="18" rx="2" fill="var(--svg-paper)" stroke="var(--rule-strong)" stroke-width="1"/>
+  <text x="90" y="193" fill="var(--muted)" font-size="10" font-weight="600" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">OPT</text>
+  <rect x="362" y="412" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="460" y="424" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">302 redirect_uri?code=AUTH_CODE (1m)</text>
+  <rect x="362" y="456" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="460" y="468" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">POST /connect/token (code + code_verifier)</text>
+  <rect x="362" y="500" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="460" y="512" fill="var(--svg-accent)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">200 OK (AT 15m RS256 + ID + RT 30d)</text>
+  <rect x="362" y="544" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="460" y="556" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">GET /connect/userinfo (Bearer AT)</text>
+  <rect x="38" y="24" width="148" height="48" rx="6" fill="var(--svg-paper)"/>
+  <rect x="38" y="24" width="148" height="48" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="112" y="45" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">會員瀏覽器</text>
+  <text x="112" y="60" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">User Agent</text>
+  <rect x="270" y="24" width="148" height="48" rx="6" fill="var(--svg-paper)"/>
+  <rect x="270" y="24" width="148" height="48" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="344" y="45" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">第三方 / 第一方 App</text>
+  <text x="344" y="60" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">OAuth Client</text>
+  <rect x="502" y="24" width="148" height="48" rx="6" fill="var(--svg-paper)"/>
+  <rect x="502" y="24" width="148" height="48" rx="6" fill="var(--svg-accent-fill)" stroke="var(--svg-accent)" stroke-width="1.6"/>
+  <text x="576" y="45" fill="var(--svg-accent)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">auth-server</text>
+  <text x="576" y="60" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">:8091 OpenIddict</text>
+  <rect x="738" y="24" width="148" height="48" rx="6" fill="var(--svg-paper)"/>
+  <rect x="738" y="24" width="148" height="48" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="812" y="45" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">member-web</text>
+  <text x="812" y="60" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">:8080 Consent UI</text>
+</svg>

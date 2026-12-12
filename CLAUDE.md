@@ -35,6 +35,18 @@
   - 狀態與副作用統一抽離至 Composables（如 `useAuth`, `usePasswordReset`, `useVerification`）。
   - 明確 Props/Emits 型別契約，保持最小原始狀態。
 
+### 5. 文件與整合 HTML 維護規範
+- **禁止手動編輯產出檔**：`docs/auth-platform-spec-guide.html` 與 `docs/specs/auth-platform-all-v1.yaml` 為腳本自動產出物，嚴禁直接修改。
+- **維護來源檔**：
+  - 平台導讀與使用場景：`docs/auth-platform-guide.md`（沿用 `/to-html` 規範，首行 `# Title` 與 `> **一句話定位**：` 會自動抽離為頁頂 Masthead）。
+  - 無陰影正交圖表：`docs/diagrams/*.svg`（於 MD 中以 `<!-- diagram: <id> | <說明> -->` 對應；若新增或調整 `.svg`，須依 `diagram-design` 規範使用 CSS 變數並通過 `verify_geometry.py` 確認 `0 finding(s)`；未對應 `.svg` 的 Mermaid 區塊會自動改由 Mermaid CDN 渲染）。
+  - 各服務 OpenAPI 3.0 規格：`docs/specs/member-api-v1.yaml`、`docs/specs/auth-server-v1.yaml`、`docs/specs/developer-api-v1.yaml`、`docs/specs/admin-api-v1.yaml`。
+  - 亮／暗雙主題配色庫：`scripts/docs-themes.mjs`（收錄 30 組 `/to-html` 雙主題配色）。
+- **重新建置指令**（整合 5 套 OpenAPI UI：Scalar 預設、Redoc、Stoplight Elements、RapiDoc、Swagger UI）：
+  - `npm run docs:build`（依預設 `#1 通用平衡` 主題產出合併 YAML 與整合 HTML）
+  - `node scripts/build-docs.mjs --list-themes`（列出全部 30 組配色編號與名稱）
+  - `node scripts/build-docs.mjs --theme <id|slug|名稱> [--out <路徑>]`（指定預設主題或輸出位置）
+
 ---
 
 ## 核心互動原則

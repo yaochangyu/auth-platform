@@ -111,6 +111,7 @@
   3. `member-web` 特別針對 `/api/v1/oauth/consent/` 代理至 `auth-server:8091`，讓會員在熟悉的 `member.1111.com.tw` 網域呈現同意畫面，同時仍由 `auth-server` 掌控票證核驗與 302 導回。
   4. `member-api`、`auth-server`、`developer-api` 掛載同一個 `dp-keys` 目錄與 `SetApplicationName("auth-platform")`，確保主網域 Cookie 與加密金鑰跨服務互通。
 
+<!-- diagram: 01-system-topology | 系統全景與 10 容器服務拓撲 -->
 ```mermaid
 flowchart TB
   Browser["使用者瀏覽器 / 原生 App"]
@@ -178,6 +179,7 @@ flowchart TB
   - `POST /api/v1/auth/register`、`POST /api/v1/auth/verify-email`
   - `POST /api/v1/auth/send-sms-otp`、`POST /api/v1/auth/verify-phone`
 
+<!-- diagram: 02-member-registration-otp | 會員雙軌註冊與啟用（Email Outbox ＋ SMS OTP） -->
 ```mermaid
 sequenceDiagram
   autonumber
@@ -234,6 +236,7 @@ sequenceDiagram
   - `POST /api/v1/auth/login`、`POST /api/v1/auth/logout`
   - `POST /api/v1/auth/forgot-password`、`POST /api/v1/auth/reset-password`、`PUT /api/v1/member/password`
 
+<!-- diagram: 03-login-lockout-security-stamp | 雙軌登入、暴力破解鎖定與 Security Stamp 秒級註銷 -->
 ```mermaid
 sequenceDiagram
   autonumber
@@ -288,6 +291,7 @@ sequenceDiagram
   - `GET /connect/authorize`、`GET /api/v1/oauth/consent/{consentId}`、`POST /api/v1/oauth/consent/{consentId}`
   - `POST /connect/token`、`GET|POST /connect/userinfo`、`GET /.well-known/jwks.json`
 
+<!-- diagram: 04-silent-sso-oauth-pkce-consent | Silent SSO、OAuth 2.1 PKCE 與 5 分鐘 Consent Ticket -->
 ```mermaid
 sequenceDiagram
   autonumber
@@ -339,6 +343,7 @@ sequenceDiagram
   - `POST /connect/revocation`
   - `GET /api/v1/member/connected-apps`、`DELETE /api/v1/member/connected-apps/{appId}`
 
+<!-- diagram: 05-rtr-family-revocation | Refresh Token 輪替 (RTR)、重放偵測與主動撤銷 -->
 ```mermaid
 sequenceDiagram
   autonumber
@@ -386,6 +391,7 @@ sequenceDiagram
   - `GET /api/v1/member/profile`、`PATCH /api/v1/member/profile`
   - `PUT /api/v1/member/password`、`GET /api/v1/member/connected-apps`、`DELETE /api/v1/member/connected-apps/{appId}`
 
+<!-- diagram: 06-native-app-dual-scheme | Native App 雙軌鑑權與 Write-Once 屬性補填 -->
 ```mermaid
 sequenceDiagram
   autonumber
@@ -434,6 +440,7 @@ sequenceDiagram
   - `GET|PUT /api/v1/applications/{applicationId}/oauth-client`、`POST .../secrets`、`DELETE .../secrets/{secretId}`
   - `GET|POST /api/v1/applications/{applicationId}/api-keys`、`DELETE .../api-keys/{keyId}`
 
+<!-- diagram: 07-developer-portal-dual-secret | 開發者後台 Dogfooding、雙 Secret 輪替與 API Key 發行 -->
 ```mermaid
 sequenceDiagram
   autonumber
@@ -487,6 +494,7 @@ sequenceDiagram
   - `POST /connect/token`（`grant_type=client_credentials`）
   - `POST /api/v1/m2m/echo`
 
+<!-- diagram: 08-s2s-m2m-hmac | 無固定 IP S2S / M2M 雙模式驗證 -->
 ```mermaid
 sequenceDiagram
   autonumber
@@ -537,6 +545,7 @@ sequenceDiagram
   - `PUT /api/v1/admin/applications/{applicationId}/status`
   - `GET /api/v1/admin/audit-logs`
 
+<!-- diagram: 09-admin-status-state-machine | 管理員應用審核與緊急斷路狀態機 -->
 ```mermaid
 stateDiagram-v2
   [*] --> PendingReview: 開發者建立應用專案
@@ -546,6 +555,7 @@ stateDiagram-v2
   Suspended --> Active: 管理員解除停用 (僅恢復 Client，舊憑證不復原)
 ```
 
+<!-- diagram: 10-admin-circuit-breaker-audit | 一鍵緊急斷路器與不可篡改 Audit Log -->
 ```mermaid
 sequenceDiagram
   autonumber

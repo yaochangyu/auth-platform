@@ -12,6 +12,7 @@ const DOCS_DIR = path.join(ROOT_DIR, 'docs');
 const SPECS_DIR = path.join(DOCS_DIR, 'specs');
 
 const GUIDE_MD_PATH = path.join(DOCS_DIR, 'auth-platform-guide.md');
+const DIAGRAMS_DIR = path.join(DOCS_DIR, 'diagrams');
 const OUTPUT_HTML_PATH = path.join(DOCS_DIR, 'auth-platform-spec-guide.html');
 const OUTPUT_MERGED_YAML_PATH = path.join(SPECS_DIR, 'auth-platform-all-v1.yaml');
 
@@ -281,10 +282,43 @@ function mergeOpenApiSpecs(loadedServices) {
   return merged;
 }
 
+function extractLeadBlock(mdSource) {
+  let remaining = mdSource;
+  let docTitle = 'Auth Platform 統一身分與授權平台指南';
+  let docSummaryMd = '';
+
+  const h1Match = remaining.match(/^\s*#\s+([^\n]+)\n+/);
+  if (h1Match) {
+    docTitle = h1Match[1].trim();
+    remaining = remaining.slice(h1Match[0].length);
+  }
+
+  const quoteMatch = remaining.match(/^\s*>\s*\*\*一句話定位\*\*[：:]\s*([^\n]+)\n+(?:---\n+)?/);
+  if (quoteMatch) {
+    docSummaryMd = quoteMatch[1].trim();
+    remaining = remaining.slice(quoteMatch[0].length);
+  } else {
+    remaining = remaining.replace(/^\s*---\n+/, '');
+  }
+
+  return { docTitle, docSummaryMd, remainingMd: remaining };
+}
+
 function renderGuideMarkdown(mdSource) {
   const toc = [];
   const usedSlugs = new Map();
   let diagramCount = 0;
+  let embeddedDiagramCount = 0;
+  let hasDynamicMermaid = false;
+
+  const { docTitle, docSummaryMd, remainingMd } = extractLeadBlock(mdSource);
+
+  // 抽出 <!-- diagram: id | caption --> 標記以配對接下來出現的 ```mermaid 區塊
+  const diagramHints = [];
+  const cleanedMd = remainingMd.replace(/<!--\s*diagram:\s*([a-zA-Z0-9_-]+)(?:\s*\|\s*([^>]+?))?\s*-->\s*\n(?=```mermaid)/g, (_, id, caption) => {
+    diagramHints.push({ id: id.trim(), caption: (caption || '').trim() });
+    return '';
+  });
 
   function makeSlug(rawText) {
     const plain = rawText
@@ -319,10 +353,33 @@ function renderGuideMarkdown(mdSource) {
     const normalizedLang = (lang || '').trim().toLowerCase();
     if (normalizedLang === 'mermaid') {
       const idx = ++diagramCount;
+      const hint = diagramHints[idx - 1];
+      const svgFile = hint ? path.join(DIAGRAMS_DIR, `${hint.id}.svg`) : null;
+      const labelText = hint && hint.caption ? `圖 ${idx} · ${hint.caption}` : `流程圖 #${idx}`;
+
+      if (svgFile && fs.existsSync(svgFile)) {
+        embeddedDiagramCount += 1;
+        const svgContent = fs.readFileSync(svgFile, 'utf8').trim();
+        return [
+          `<figure class="diagram-figure" data-diagram-id="${idx}" data-diagram-mode="inline-svg">`,
+          `  <div class="diagram-toolbar">`,
+          `    <span class="diagram-label">${escapeHtml(labelText)}</span>`,
+          `    <div class="diagram-actions">`,
+          `      <button type="button" class="btn-subtle" data-diagram-zoom="${idx}">放大檢視</button>`,
+          `      <button type="button" class="btn-subtle" data-diagram-source="${idx}">檢視 Mermaid</button>`,
+          `    </div>`,
+          `  </div>`,
+          `  <div class="diagram-svg-host" id="diagram-svg-${idx}">${svgContent}</div>`,
+          `  <pre class="mermaid-src" id="mermaid-src-${idx}" hidden>${escapeHtml(text)}</pre>`,
+          `</figure>\n`,
+        ].join('\n');
+      }
+
+      hasDynamicMermaid = true;
       return [
-        `<figure class="diagram-figure" data-diagram-id="${idx}">`,
+        `<figure class="diagram-figure" data-diagram-id="${idx}" data-diagram-mode="mermaid-cdn">`,
         `  <div class="diagram-toolbar">`,
-        `    <span class="diagram-label">流程圖 #${idx}</span>`,
+        `    <span class="diagram-label">${escapeHtml(labelText)}</span>`,
         `    <div class="diagram-actions">`,
         `      <button type="button" class="btn-subtle" data-diagram-zoom="${idx}">放大檢視</button>`,
         `      <button type="button" class="btn-subtle" data-diagram-source="${idx}">檢視原始碼</button>`,
@@ -357,8 +414,9 @@ function renderGuideMarkdown(mdSource) {
     renderer,
   });
 
-  const bodyHtml = markedInstance.parse(mdSource);
-  return { bodyHtml, toc, diagramCount };
+  const bodyHtml = markedInstance.parse(cleanedMd);
+  const docSummaryHtml = docSummaryMd ? markedInstance.parseInline(docSummaryMd) : '';
+  return { bodyHtml, toc, diagramCount, embeddedDiagramCount, hasDynamicMermaid, docTitle, docSummaryHtml };
 }
 
 function buildTocHtml(toc) {
@@ -402,18 +460,21 @@ function buildPaletteSelectHtml(defaultThemeId) {
   return `<select id="palette-select" class="palette-select" aria-label="亮暗配色風格">${groups}</select>`;
 }
 
-function buildTldrHeroHtml({ diagramCount, totalPaths, totalOps }) {
+function buildTldrHeroHtml({ docTitle, docSummaryHtml, diagramCount, embeddedDiagramCount, totalPaths, totalOps }) {
+  const diagramNote =
+    embeddedDiagramCount === diagramCount
+      ? '使用場景／離線正交 SVG'
+      : '核心使用場景／互動流程圖';
   return `
-    <section class="tldr-hero" aria-label="核心摘要與關鍵指標">
-      <div class="tldr-lead-row">
-        <div>
-          <div class="tldr-kicker">核心結論 / TL;DR</div>
-          <p class="tldr-summary">
-            <strong>auth-platform</strong> 將自然人身分識別（<code>.1111.com.tw</code> Session Cookie ＋ Security Stamp 秒級註銷）與跨應用授權（<strong>OAuth 2.1 PKCE S256</strong> ＋ 5 分鐘加密 Consent Ticket ＋ RTR 家族撤銷）集中管控，並針對無人介入場景提供 Client Credentials 與無固定 IP HMAC-SHA256 雙軌 S2S 驗證，搭配管理員一鍵緊急斷路與不可篡改稽核日誌。
-          </p>
+    <header class="masthead" aria-label="文件主標題與關鍵摘要">
+      <div class="masthead-top">
+        <div class="masthead-copy">
+          <div class="masthead-kicker">技術規格與架構導讀</div>
+          <h1 class="masthead-title">${escapeHtml(docTitle)}</h1>
+          <p class="masthead-summary">${docSummaryHtml}</p>
         </div>
-        <div class="tldr-actions">
-          <button type="button" class="btn-accent" id="tldr-go-api">切換至 API 規格 (OpenAPI)</button>
+        <div class="masthead-actions">
+          <button type="button" class="btn-accent" id="tldr-go-api">瀏覽 API 規格</button>
         </div>
       </div>
       <div class="tldr-metrics">
@@ -423,7 +484,7 @@ function buildTldrHeroHtml({ diagramCount, totalPaths, totalOps }) {
         </div>
         <div class="metric-cell">
           <div class="metric-val">9 / ${diagramCount}</div>
-          <div class="metric-label">核心使用場景 / 互動流程圖</div>
+          <div class="metric-label">${diagramNote}</div>
         </div>
         <div class="metric-cell">
           <div class="metric-val">${totalPaths} / ${totalOps}</div>
@@ -434,7 +495,7 @@ function buildTldrHeroHtml({ diagramCount, totalPaths, totalOps }) {
           <div class="metric-label">OpenAPI UI 引擎 × 亮暗雙主題</div>
         </div>
       </div>
-    </section>
+    </header>
   `;
 }
 
@@ -1195,7 +1256,7 @@ function clientRuntime() {
     var zoomBtn = ev.target.closest('[data-diagram-zoom]');
     if (zoomBtn) {
       var fig = zoomBtn.closest('.diagram-figure');
-      var svg = fig ? fig.querySelector('.mermaid-host svg') : null;
+      var svg = fig ? fig.querySelector('.diagram-svg-host svg, .mermaid-host svg') : null;
       if (svg) {
         modalTitle.textContent = fig.querySelector('.diagram-label').textContent + ' — 放大檢視';
         modalBody.innerHTML = '';
@@ -1211,7 +1272,8 @@ function clientRuntime() {
       var pre = fig2 ? fig2.querySelector('.mermaid-src') : null;
       if (pre) {
         pre.hidden = !pre.hidden;
-        srcBtn.textContent = pre.hidden ? '檢視原始碼' : '隱藏原始碼';
+        var mode = fig2.getAttribute('data-diagram-mode');
+        srcBtn.textContent = pre.hidden ? (mode === 'inline-svg' ? '檢視 Mermaid' : '檢視原始碼') : '隱藏原始碼';
       }
       return;
     }
@@ -1248,7 +1310,7 @@ function clientRuntime() {
   setTab(state.tab);
 }
 
-function buildHtmlDocument({ guideHtml, toc, diagramCount, specsMap, totalPaths, totalOps, defaultTheme }) {
+function buildHtmlDocument({ guideHtml, toc, diagramCount, embeddedDiagramCount, docTitle, docSummaryHtml, specsMap, totalPaths, totalOps, defaultTheme }) {
   const tocHtml = buildTocHtml(toc);
   const bundleJson = safeJsonForHtmlScript(specsMap);
   const themeCatalogJson = safeJsonForHtmlScript({
@@ -1256,16 +1318,19 @@ function buildHtmlDocument({ guideHtml, toc, diagramCount, specsMap, totalPaths,
     themes: THEMES,
   });
   const paletteSelectHtml = buildPaletteSelectHtml(defaultTheme.id);
-  const tldrHeroHtml = buildTldrHeroHtml({ diagramCount, totalPaths, totalOps });
+  const tldrHeroHtml = buildTldrHeroHtml({ docTitle, docSummaryHtml, diagramCount, embeddedDiagramCount, totalPaths, totalOps });
   const dl = defaultTheme.light;
   const dd = defaultTheme.dark;
 
   return `<!doctype html>
-<html lang="zh-TW" data-theme="light">
+<html lang="zh-Hant" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Auth Platform 統一身分與授權平台 — 導讀指南與 OpenAPI 規格中心</title>
+  <title>${escapeHtml(docTitle)} — 導讀指南與 OpenAPI 規格中心</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600&family=Geist:wght@400;500;600&family=Noto+Sans+TC:wght@400;500;600;700&family=Noto+Serif+TC:wght@600;700&display=swap" rel="stylesheet" />
   <script>
     (function () {
       try {
@@ -1331,9 +1396,11 @@ function buildHtmlDocument({ guideHtml, toc, diagramCount, specsMap, totalPaths,
       padding: 0;
       background: var(--bg);
       color: var(--ink);
-      font-family: 'Geist', 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-family: 'Geist', 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', -apple-system, BlinkMacSystemFont, sans-serif;
       font-size: 16px;
-      line-height: 1.7;
+      line-height: 1.74;
+      letter-spacing: 0;
+      line-break: strict;
       -webkit-font-smoothing: antialiased;
       transition: background-color 160ms cubic-bezier(0.22, 1, 0.36, 1), color 160ms cubic-bezier(0.22, 1, 0.36, 1);
     }
@@ -1343,25 +1410,25 @@ function buildHtmlDocument({ guideHtml, toc, diagramCount, specsMap, totalPaths,
 
     button, input, select { font-family: inherit; }
 
-    /* 頂部固定導覽列 */
+    /* Quiet Chrome：頂部 56px 單細線導覽列，嚴格遵守 4px 網格 */
     .topbar {
       position: sticky;
       top: 0;
       z-index: 40;
-      height: 58px;
+      height: 56px;
       background: var(--surface);
       border-bottom: 1px solid var(--rule);
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 16px;
-      padding: 0 20px;
+      padding: 0 24px;
     }
 
     .brand {
       display: flex;
       align-items: baseline;
-      gap: 10px;
+      gap: 12px;
       min-width: 0;
     }
     .brand-title {
@@ -1371,62 +1438,80 @@ function buildHtmlDocument({ guideHtml, toc, diagramCount, specsMap, totalPaths,
       white-space: nowrap;
       letter-spacing: -0.01em;
     }
+    .brand-sub {
+      font-size: 12px;
+      color: var(--muted);
+      white-space: nowrap;
+      padding-left: 12px;
+      border-left: 1px solid var(--rule);
+    }
     .palette-select {
+      height: 32px;
       border: 1px solid var(--rule);
-      background: var(--raised);
-      color: var(--ink);
-      font-size: 12.5px;
-      padding: 5px 8px;
-      border-radius: 6px;
-      max-width: 240px;
+      background: var(--bg);
+      color: var(--ink2);
+      font-size: 12px;
+      padding: 0 8px;
+      border-radius: 4px;
+      max-width: 236px;
       cursor: pointer;
     }
     .palette-select:focus { outline: 1px solid var(--accent); border-color: var(--accent); }
 
-    /* TL;DR 頂部結論與不對稱關鍵指標列（to-html unslop 規範） */
-    .tldr-hero {
-      background: var(--surface);
-      border: 1px solid var(--rule);
-      border-top: 3px solid var(--accent);
-      border-radius: 8px;
-      padding: 20px 24px;
-      margin: 0 0 28px;
+    /* 專刊 Masthead ＋ 不對稱 TL;DR 關鍵指標列（unslop + cjk.md） */
+    .masthead {
+      padding: 0 0 28px;
+      margin: 0 0 36px;
+      border-bottom: 1px solid var(--rule-strong);
     }
-    .tldr-lead-row {
+    .masthead-top {
       display: flex;
       align-items: flex-start;
       justify-content: space-between;
-      gap: 20px;
+      gap: 24px;
       flex-wrap: wrap;
-      padding-bottom: 16px;
-      border-bottom: 1px solid var(--rule);
+      margin-bottom: 24px;
     }
-    .tldr-kicker {
+    .masthead-copy { flex: 1 1 520px; min-width: 0; }
+    .masthead-kicker {
       font-size: 12px;
       font-weight: 600;
       color: var(--accent);
-      margin-bottom: 6px;
+      margin-bottom: 8px;
     }
-    .tldr-summary {
-      margin: 0 !important;
+    .masthead-title {
+      font-family: 'Noto Serif TC', 'Noto Sans TC', Georgia, serif;
+      font-size: clamp(26px, 3vw, 34px);
+      font-weight: 700;
+      line-height: 1.28;
+      letter-spacing: -0.015em;
+      text-wrap: balance;
+      margin: 0 0 12px;
+      color: var(--ink);
+    }
+    .masthead-summary {
+      margin: 0;
       max-width: 68ch;
-      font-size: 15px;
+      font-size: 15.5px;
+      line-height: 1.7;
       color: var(--ink2);
     }
-    .tldr-actions {
+    .masthead-actions {
       display: flex;
       align-items: center;
+      padding-top: 24px;
       flex-shrink: 0;
     }
     .btn-accent {
       appearance: none;
+      height: 36px;
       border: 1px solid var(--accent);
       background: var(--accent);
       color: var(--accent-ink);
       font-size: 13px;
       font-weight: 600;
-      padding: 8px 14px;
-      border-radius: 6px;
+      padding: 0 16px;
+      border-radius: 4px;
       cursor: pointer;
       white-space: nowrap;
       transition: opacity 160ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -1434,15 +1519,14 @@ function buildHtmlDocument({ guideHtml, toc, diagramCount, specsMap, totalPaths,
     .btn-accent:hover { opacity: 0.9; }
     .tldr-metrics {
       display: grid;
-      grid-template-columns: 1.2fr 1fr 0.95fr 0.95fr;
+      grid-template-columns: 1.25fr 1fr 0.9fr 0.95fr;
       gap: 12px;
-      padding-top: 16px;
     }
     .metric-cell {
-      background: var(--raised);
+      background: var(--surface);
       border: 1px solid var(--rule);
       border-radius: 6px;
-      padding: 12px 14px;
+      padding: 12px 16px;
     }
     .metric-cell.metric-primary {
       background: var(--accent-soft);
@@ -1458,14 +1542,9 @@ function buildHtmlDocument({ guideHtml, toc, diagramCount, specsMap, totalPaths,
     }
     .metric-primary .metric-val { color: var(--accent); }
     .metric-label {
-      font-size: 12.5px;
+      font-size: 12px;
       line-height: 1.45;
       color: var(--muted);
-    }
-    .brand-sub {
-      font-size: 12px;
-      color: var(--muted);
-      white-space: nowrap;
     }
 
     .tab-group, .segmented {
@@ -1601,8 +1680,9 @@ function buildHtmlDocument({ guideHtml, toc, diagramCount, specsMap, totalPaths,
       font-size: 22px;
       font-weight: 600;
       line-height: 1.35;
-      margin: 44px 0 16px;
-      padding-bottom: 10px;
+      text-wrap: balance;
+      margin: 48px 0 16px;
+      padding-bottom: 8px;
       border-bottom: 1px solid var(--rule-strong);
       scroll-margin-top: 76px;
     }
@@ -1610,14 +1690,16 @@ function buildHtmlDocument({ guideHtml, toc, diagramCount, specsMap, totalPaths,
       font-size: 18px;
       font-weight: 600;
       line-height: 1.4;
-      margin: 30px 0 12px;
+      text-wrap: balance;
+      margin: 32px 0 12px;
       color: var(--ink);
       scroll-margin-top: 76px;
     }
-    .guide-content p { margin: 0 0 14px; color: var(--ink2); }
-    .guide-content li { margin: 5px 0; color: var(--ink2); }
-    .guide-content strong { color: var(--ink); }
-    .guide-content hr { border: 0; border-top: 1px solid var(--rule); margin: 28px 0; }
+    .guide-content em { font-style: normal; font-weight: 500; color: var(--ink); }
+    .guide-content p { margin: 0 0 16px; color: var(--ink2); }
+    .guide-content li { margin: 4px 0; color: var(--ink2); }
+    .guide-content strong { color: var(--ink); font-weight: 600; }
+    .guide-content hr { border: 0; border-top: 1px solid var(--rule); margin: 32px 0; }
     .guide-content blockquote {
       margin: 16px 0;
       padding: 12px 16px;
@@ -1629,11 +1711,11 @@ function buildHtmlDocument({ guideHtml, toc, diagramCount, specsMap, totalPaths,
     }
     .guide-content blockquote p { margin: 0; }
     .guide-content code {
-      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      font-family: 'Geist Mono', ui-monospace, "SF Mono", Menlo, Consolas, monospace;
       font-size: 0.87em;
       background: var(--code-bg);
       color: var(--code-ink);
-      padding: 2px 5px;
+      padding: 2px 6px;
       border-radius: 4px;
       border: 1px solid var(--rule);
     }
@@ -1672,10 +1754,11 @@ function buildHtmlDocument({ guideHtml, toc, diagramCount, specsMap, totalPaths,
       white-space: nowrap;
     }
     .table-wrap td {
-      padding: 9px 12px;
+      padding: 8px 12px;
       border-bottom: 1px solid var(--rule);
       color: var(--ink2);
       vertical-align: top;
+      font-variant-numeric: tabular-nums;
     }
     .table-wrap tr:last-child td { border-bottom: 0; }
 
@@ -1732,14 +1815,16 @@ function buildHtmlDocument({ guideHtml, toc, diagramCount, specsMap, totalPaths,
       cursor: pointer;
     }
     .btn-subtle:hover { color: var(--ink); border-color: var(--accent); }
+    .diagram-svg-host,
     .mermaid-host {
-      padding: 18px 14px;
+      padding: 20px 16px;
       overflow-x: auto;
       background: var(--svg-paper);
       display: flex;
-      justify-content: center;
+      justify-content: flex-start;
       min-height: 80px;
     }
+    .diagram-svg-host svg,
     .mermaid-host svg {
       max-width: 100%;
       height: auto;
@@ -1999,7 +2084,7 @@ function main() {
   fs.writeFileSync(OUTPUT_MERGED_YAML_PATH, mergedYamlContent, 'utf8');
 
   const mdSource = fs.readFileSync(GUIDE_MD_PATH, 'utf8');
-  const { bodyHtml, toc, diagramCount } = renderGuideMarkdown(mdSource);
+  const { bodyHtml, toc, diagramCount, embeddedDiagramCount, docTitle, docSummaryHtml } = renderGuideMarkdown(mdSource);
   const { totalPaths, totalOps } = countSpecStats(mergedSpec);
 
   const specsMap = { all: mergedSpec };
@@ -2011,6 +2096,9 @@ function main() {
     guideHtml: bodyHtml,
     toc,
     diagramCount,
+    embeddedDiagramCount,
+    docTitle,
+    docSummaryHtml,
     specsMap,
     totalPaths,
     totalOps,
@@ -2030,7 +2118,7 @@ function main() {
   fs.writeFileSync(cli.outPath, finalHtml, 'utf8');
 
   console.log(`已產出合併規格: ${path.relative(ROOT_DIR, OUTPUT_MERGED_YAML_PATH)} (paths: ${totalPaths}, ops: ${totalOps})`);
-  console.log(`已產出整合網頁: ${cli.outPath} (${(Buffer.byteLength(finalHtml, 'utf8') / 1024).toFixed(1)} KB, theme: #${defaultTheme.id} ${defaultTheme.name}, diagrams: ${diagramCount}, toc: ${toc.length})`);
+  console.log(`已產出整合網頁: ${cli.outPath} (${(Buffer.byteLength(finalHtml, 'utf8') / 1024).toFixed(1)} KB, theme: #${defaultTheme.id} ${defaultTheme.name}, diagrams: ${embeddedDiagramCount}/${diagramCount} inline SVG, toc: ${toc.length})`);
 }
 
 main();

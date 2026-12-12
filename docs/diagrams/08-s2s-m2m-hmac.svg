@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 524" role="img" aria-labelledby="d08-title d08-desc" style="min-width:920px;width:100%;height:auto;display:block">
+  <title id="d08-title">無固定 IP 伺服器對伺服器 (S2S / M2M) 雙模式驗證</title>
+  <desc id="d08-desc">對比 OAuth 2.1 Client Credentials 換票與 API Key + HMAC-SHA256 防重放請求簽章</desc>
+  <defs>
+    <marker id="d08-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="var(--svg-stroke)"/>
+    </marker>
+    <marker id="d08-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="var(--svg-accent)"/>
+    </marker>
+    <marker id="d08-arrow-open" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polyline points="0 0, 8 3, 0 6" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="920" height="524" rx="8" fill="var(--svg-paper)"/>
+  <rect x="64" y="240" width="796" height="240" rx="6" fill="var(--raised)" fill-opacity="0.32" stroke="var(--rule-strong)" stroke-width="1"/>
+  <rect x="64" y="88" width="444" height="144" rx="6" fill="var(--raised)" fill-opacity="0.32" stroke="var(--rule-strong)" stroke-width="1"/>
+  <line x1="112" y1="72" x2="112" y2="504" stroke="var(--rule-strong)" stroke-width="1" stroke-dasharray="4,3"/>
+  <line x1="460" y1="72" x2="460" y2="504" stroke="var(--rule-strong)" stroke-width="1" stroke-dasharray="4,3"/>
+  <line x1="812" y1="72" x2="812" y2="504" stroke="var(--rule-strong)" stroke-width="1" stroke-dasharray="4,3"/>
+  <rect x="108" y="84" width="8" height="408" rx="2" fill="var(--raised)" stroke="var(--rule-strong)" stroke-width="0.8"/>
+  <rect x="456" y="84" width="8" height="408" rx="2" fill="var(--raised)" stroke="var(--rule-strong)" stroke-width="0.8"/>
+  <rect x="808" y="84" width="8" height="408" rx="2" fill="var(--raised)" stroke="var(--rule-strong)" stroke-width="0.8"/>
+  <line x1="116" y1="148" x2="456" y2="148" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d08-arrow)"/>
+  <line x1="456" y1="192" x2="116" y2="192" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#d08-arrow)"/>
+  <path d="M 112,300 H 140 Q 148,300 148,308 V 316 Q 148,324 140,324 H 116" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d08-arrow)"/>
+  <line x1="116" y1="348" x2="808" y2="348" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d08-arrow)"/>
+  <path d="M 812,392 H 840 Q 848,392 848,400 V 408 Q 848,416 840,416 H 816" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d08-arrow)"/>
+  <line x1="808" y1="440" x2="116" y2="440" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#d08-arrow-accent)"/>
+  <rect x="76" y="104" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="80" y="116" fill="var(--muted)" font-size="11" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">[模式 A：OAuth 2.1 Client Credentials Grant]</text>
+  <rect x="190" y="128" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="288" y="140" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">POST /connect/token (client_id + client_secret)</text>
+  <rect x="190" y="172" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="288" y="184" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">200 OK (15m AT, sub=client_id, 禁 openid)</text>
+  <rect x="64" y="88" width="52" height="18" rx="2" fill="var(--svg-paper)" stroke="var(--rule-strong)" stroke-width="1"/>
+  <text x="90" y="101" fill="var(--muted)" font-size="10" font-weight="600" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">OPT</text>
+  <rect x="76" y="256" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="80" y="268" fill="var(--muted)" font-size="11" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">[模式 B：無固定 IP API Key + HMAC-SHA256 請求簽章]</text>
+  <rect x="134" y="304" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="232" y="316" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">HMAC_SHA256(as_, METHOD\nPATH\nTS\nSHA256(BODY))</text>
+  <rect x="366" y="328" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="464" y="340" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">POST /api/v1/m2m/echo (X-Api-Key, X-Timestamp, X-Signature)</text>
+  <rect x="834" y="396" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="932" y="408" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">時差 ±5m + FixedTimeEquals 防時序比對</text>
+  <rect x="366" y="420" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="464" y="432" fill="var(--svg-accent)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">200 OK { clientId, apiKeyId, scopes } / 401</text>
+  <rect x="64" y="240" width="52" height="18" rx="2" fill="var(--svg-paper)" stroke="var(--rule-strong)" stroke-width="1"/>
+  <text x="90" y="253" fill="var(--muted)" font-size="10" font-weight="600" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">OPT</text>
+  <rect x="38" y="24" width="148" height="48" rx="6" fill="var(--svg-paper)"/>
+  <rect x="38" y="24" width="148" height="48" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="112" y="45" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">夥伴後端服務</text>
+  <text x="112" y="60" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">M2M / Serverless</text>
+  <rect x="386" y="24" width="148" height="48" rx="6" fill="var(--svg-paper)"/>
+  <rect x="386" y="24" width="148" height="48" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="460" y="45" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">auth-server</text>
+  <text x="460" y="60" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Client Credentials</text>
+  <rect x="738" y="24" width="148" height="48" rx="6" fill="var(--svg-paper)"/>
+  <rect x="738" y="24" width="148" height="48" rx="6" fill="var(--svg-accent-fill)" stroke="var(--svg-accent)" stroke-width="1.6"/>
+  <text x="812" y="45" fill="var(--svg-accent)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">developer-api</text>
+  <text x="812" y="60" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">HMAC Middleware</text>
+</svg>

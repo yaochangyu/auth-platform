@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 612" role="img" aria-labelledby="d03-title d03-desc" style="min-width:920px;width:100%;height:auto;display:block">
+  <title id="d03-title">雙軌登入、暴力破解鎖定與 Security Stamp 秒級註銷</title>
+  <desc id="d03-desc">展示連續失敗 5 次鎖定 15 分鐘與密碼變更後跨裝置即刻踢出</desc>
+  <defs>
+    <marker id="d03-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="var(--svg-stroke)"/>
+    </marker>
+    <marker id="d03-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="var(--svg-accent)"/>
+    </marker>
+    <marker id="d03-arrow-open" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polyline points="0 0, 8 3, 0 6" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="920" height="612" rx="8" fill="var(--svg-paper)"/>
+  <rect x="64" y="132" width="560" height="172" rx="6" fill="var(--raised)" fill-opacity="0.32" stroke="var(--rule-strong)" stroke-width="1"/>
+  <line x1="72" y1="224" x2="616" y2="224" stroke="var(--rule-strong)" stroke-width="1" stroke-dasharray="4,3"/>
+  <line x1="112" y1="72" x2="112" y2="592" stroke="var(--rule-strong)" stroke-width="1" stroke-dasharray="4,3"/>
+  <line x1="344" y1="72" x2="344" y2="592" stroke="var(--rule-strong)" stroke-width="1" stroke-dasharray="4,3"/>
+  <line x1="576" y1="72" x2="576" y2="592" stroke="var(--rule-strong)" stroke-width="1" stroke-dasharray="4,3"/>
+  <line x1="812" y1="72" x2="812" y2="592" stroke="var(--rule-strong)" stroke-width="1" stroke-dasharray="4,3"/>
+  <rect x="108" y="84" width="8" height="496" rx="2" fill="var(--raised)" stroke="var(--rule-strong)" stroke-width="0.8"/>
+  <rect x="340" y="84" width="8" height="496" rx="2" fill="var(--raised)" stroke="var(--rule-strong)" stroke-width="0.8"/>
+  <rect x="572" y="84" width="8" height="496" rx="2" fill="var(--raised)" stroke="var(--rule-strong)" stroke-width="0.8"/>
+  <rect x="808" y="84" width="8" height="496" rx="2" fill="var(--raised)" stroke="var(--rule-strong)" stroke-width="0.8"/>
+  <line x1="116" y1="100" x2="572" y2="100" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d03-arrow)"/>
+  <line x1="572" y1="192" x2="116" y2="192" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#d03-arrow)"/>
+  <line x1="572" y1="264" x2="116" y2="264" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#d03-arrow-accent)"/>
+  <line x1="348" y1="324" x2="572" y2="324" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d03-arrow)"/>
+  <line x1="116" y1="368" x2="572" y2="368" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d03-arrow)"/>
+  <line x1="580" y1="412" x2="808" y2="412" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d03-arrow)"/>
+  <line x1="348" y1="456" x2="572" y2="456" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d03-arrow)"/>
+  <line x1="580" y1="500" x2="808" y2="500" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d03-arrow)"/>
+  <line x1="572" y1="544" x2="348" y2="544" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#d03-arrow)"/>
+  <rect x="246" y="80" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="344" y="92" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">POST /api/v1/auth/login (Email 或手機)</text>
+  <rect x="76" y="148" width="148" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="80" y="160" fill="var(--muted)" font-size="11" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">[密碼連續失敗 &gt;= 5 次]</text>
+  <rect x="250" y="172" width="188" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="344" y="184" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">423 Locked (鎖定 15 分鐘)</text>
+  <rect x="76" y="232" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="80" y="244" fill="var(--muted)" font-size="11" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">[密碼驗證通過 (Status = Active)]</text>
+  <rect x="246" y="244" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="344" y="256" fill="var(--svg-accent)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">200 OK + Set-Cookie (Stamp v1)</text>
+  <rect x="64" y="132" width="52" height="18" rx="2" fill="var(--svg-paper)" stroke="var(--rule-strong)" stroke-width="1"/>
+  <text x="90" y="145" fill="var(--muted)" font-size="10" font-weight="600" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">ALT</text>
+  <rect x="362" y="304" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="460" y="316" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">裝置 B 登入並持有舊 Stamp v1 Cookie</text>
+  <rect x="246" y="348" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="344" y="360" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">PUT /api/v1/member/password (變更密碼)</text>
+  <rect x="598" y="392" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="696" y="404" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">刷新 SecurityStamp = v2 (裝置 A 重簽)</text>
+  <rect x="362" y="436" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="460" y="448" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">裝置 B 帶 Stamp v1 Cookie 請求資源</text>
+  <rect x="598" y="480" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="696" y="492" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">直查 DB 比對 Stamp (v1 != v2)</text>
+  <rect x="362" y="524" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="460" y="536" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">401 Unauthorized + 立即註銷會話</text>
+  <rect x="38" y="24" width="148" height="48" rx="6" fill="var(--svg-paper)"/>
+  <rect x="38" y="24" width="148" height="48" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="112" y="45" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">會員裝置 A</text>
+  <text x="112" y="60" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Primary Browser</text>
+  <rect x="270" y="24" width="148" height="48" rx="6" fill="var(--svg-paper)"/>
+  <rect x="270" y="24" width="148" height="48" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="344" y="45" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">會員裝置 B</text>
+  <text x="344" y="60" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Old Session</text>
+  <rect x="502" y="24" width="148" height="48" rx="6" fill="var(--svg-paper)"/>
+  <rect x="502" y="24" width="148" height="48" rx="6" fill="var(--svg-accent-fill)" stroke="var(--svg-accent)" stroke-width="1.6"/>
+  <text x="576" y="45" fill="var(--svg-accent)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">member-api / auth</text>
+  <text x="576" y="60" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">OnValidatePrincipal</text>
+  <rect x="738" y="24" width="148" height="48" rx="6" fill="var(--svg-paper)"/>
+  <rect x="738" y="24" width="148" height="48" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="812" y="45" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">PostgreSQL</text>
+  <text x="812" y="60" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">members 表</text>
+</svg>

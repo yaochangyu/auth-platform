@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 476" role="img" aria-labelledby="d05-title d05-desc" style="min-width:920px;width:100%;height:auto;display:block">
+  <title id="d05-title">Refresh Token 輪替 (RTR)、重放家族撤銷與 RFC 7009</title>
+  <desc id="d05-desc">展示 ReuseLeeway=0 偵測舊 Token 重複使用並撤銷全家族授權</desc>
+  <defs>
+    <marker id="d05-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="var(--svg-stroke)"/>
+    </marker>
+    <marker id="d05-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="var(--svg-accent)"/>
+    </marker>
+    <marker id="d05-arrow-open" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polyline points="0 0, 8 3, 0 6" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="920" height="476" rx="8" fill="var(--svg-paper)"/>
+  <line x1="112" y1="72" x2="112" y2="456" stroke="var(--rule-strong)" stroke-width="1" stroke-dasharray="4,3"/>
+  <line x1="344" y1="72" x2="344" y2="456" stroke="var(--rule-strong)" stroke-width="1" stroke-dasharray="4,3"/>
+  <line x1="576" y1="72" x2="576" y2="456" stroke="var(--rule-strong)" stroke-width="1" stroke-dasharray="4,3"/>
+  <line x1="812" y1="72" x2="812" y2="456" stroke="var(--rule-strong)" stroke-width="1" stroke-dasharray="4,3"/>
+  <rect x="108" y="84" width="8" height="360" rx="2" fill="var(--raised)" stroke="var(--rule-strong)" stroke-width="0.8"/>
+  <rect x="340" y="84" width="8" height="360" rx="2" fill="var(--raised)" stroke="var(--rule-strong)" stroke-width="0.8"/>
+  <rect x="572" y="84" width="8" height="360" rx="2" fill="var(--raised)" stroke="var(--rule-strong)" stroke-width="0.8"/>
+  <rect x="808" y="84" width="8" height="360" rx="2" fill="var(--raised)" stroke="var(--rule-strong)" stroke-width="0.8"/>
+  <line x1="116" y1="100" x2="572" y2="100" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d05-arrow)"/>
+  <line x1="580" y1="144" x2="808" y2="144" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d05-arrow)"/>
+  <line x1="572" y1="188" x2="116" y2="188" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#d05-arrow-accent)"/>
+  <line x1="348" y1="232" x2="572" y2="232" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d05-arrow)"/>
+  <line x1="580" y1="276" x2="808" y2="276" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d05-arrow)"/>
+  <line x1="572" y1="320" x2="348" y2="320" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#d05-arrow)"/>
+  <line x1="116" y1="364" x2="572" y2="364" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d05-arrow)"/>
+  <line x1="116" y1="408" x2="572" y2="408" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d05-arrow)"/>
+  <rect x="246" y="80" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="344" y="92" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">POST /connect/token (refresh_token=RT1)</text>
+  <rect x="598" y="124" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="696" y="136" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">作廢 RT1，核發新 RT2 (同家族)</text>
+  <rect x="246" y="168" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="344" y="180" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">200 OK (新 Access Token + RT2)</text>
+  <rect x="402" y="212" width="116" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="460" y="224" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">重放已失效的 RT1</text>
+  <rect x="598" y="256" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="696" y="268" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">觸發 Family Revocation：撤銷家族全 Token</text>
+  <rect x="400" y="300" width="120" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="460" y="312" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">400 invalid_grant</text>
+  <rect x="246" y="344" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="344" y="356" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">後續使用 RT2 亦遭拒 (強制重登)</text>
+  <rect x="246" y="388" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="344" y="400" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">POST /connect/revocation (RFC 7009 主動撤銷)</text>
+  <rect x="38" y="24" width="148" height="48" rx="6" fill="var(--svg-paper)"/>
+  <rect x="38" y="24" width="148" height="48" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="112" y="45" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">合法客戶端</text>
+  <text x="112" y="60" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">OAuth Client</text>
+  <rect x="270" y="24" width="148" height="48" rx="6" fill="var(--svg-paper)"/>
+  <rect x="270" y="24" width="148" height="48" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="344" y="45" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">重放攻擊者</text>
+  <text x="344" y="60" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Stolen RT1</text>
+  <rect x="502" y="24" width="148" height="48" rx="6" fill="var(--svg-paper)"/>
+  <rect x="502" y="24" width="148" height="48" rx="6" fill="var(--svg-accent-fill)" stroke="var(--svg-accent)" stroke-width="1.6"/>
+  <text x="576" y="45" fill="var(--svg-accent)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">auth-server</text>
+  <text x="576" y="60" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">ReuseLeeway = 0</text>
+  <rect x="738" y="24" width="148" height="48" rx="6" fill="var(--svg-paper)"/>
+  <rect x="738" y="24" width="148" height="48" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="812" y="45" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">OpenIddict DB</text>
+  <text x="812" y="60" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Authorizations</text>
+</svg>

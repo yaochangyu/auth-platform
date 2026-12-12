@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 588" role="img" aria-labelledby="d01-title d01-desc" style="min-width:920px;width:100%;height:auto;display:block">
+  <title id="d01-title">系統全景與 10 容器服務拓撲</title>
+  <desc id="d01-desc">展示前端入口、.NET 10 微服務與 PostgreSQL、dp-keys、Mailpit/SMSpit 邊界</desc>
+  <defs>
+    <marker id="d01-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="var(--svg-stroke)"/>
+    </marker>
+    <marker id="d01-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="var(--svg-accent)"/>
+    </marker>
+    <marker id="d01-arrow-open" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polyline points="0 0, 8 3, 0 6" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="920" height="588" rx="8" fill="var(--svg-paper)"/>
+  <rect x="36" y="112" width="848" height="124" rx="8" fill="var(--raised)" fill-opacity="0.45" stroke="var(--rule-strong)" stroke-width="1" stroke-dasharray="4,3"/>
+  <rect x="48" y="116" width="160" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="128" y="128" fill="var(--muted)" font-size="10" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">對外入口與 Nginx 同源代理層</text>
+  <rect x="36" y="268" width="220" height="116" rx="8" fill="var(--raised)" fill-opacity="0.45" stroke="var(--rule-strong)" stroke-width="1" stroke-dasharray="4,3"/>
+  <rect x="48" y="272" width="76" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="86" y="284" fill="var(--muted)" font-size="10" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">會員中心後端</text>
+  <rect x="456" y="268" width="428" height="116" rx="8" fill="var(--raised)" fill-opacity="0.45" stroke="var(--rule-strong)" stroke-width="1" stroke-dasharray="4,3"/>
+  <rect x="468" y="272" width="104" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="520" y="284" fill="var(--muted)" font-size="10" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">開發者與管理員後端</text>
+  <rect x="36" y="444" width="848" height="120" rx="8" fill="var(--raised)" fill-opacity="0.45" stroke="var(--rule-strong)" stroke-width="1" stroke-dasharray="4,3"/>
+  <rect x="48" y="448" width="176" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="136" y="460" fill="var(--muted)" font-size="10" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">共享資料庫、持久化金鑰與通知閘道</text>
+  <path d="M 200,72 V 92 Q 200,100 192,100 H 152 Q 144,100 144,108 V 152" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d01-arrow)"/>
+  <path d="M 332,72 V 152" fill="none" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#d01-arrow-accent)"/>
+  <path d="M 604,72 V 88 Q 604,96 596,96 H 396 Q 388,96 388,104 V 152" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#d01-arrow)"/>
+  <path d="M 684,72 V 92 Q 684,100 676,100 H 576 Q 568,100 568,108 V 152" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d01-arrow)"/>
+  <path d="M 144,208 V 308" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d01-arrow)"/>
+  <path d="M 236,180 H 264" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d01-arrow)"/>
+  <path d="M 564,208 V 308" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d01-arrow)"/>
+  <path d="M 772,208 V 308" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d01-arrow)"/>
+  <path d="M 340,208 V 484" fill="none" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#d01-arrow-accent)"/>
+  <path d="M 424,208 V 404 Q 424,412 432,412 H 524 Q 532,412 532,420 V 484" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d01-arrow)"/>
+  <path d="M 124,364 V 484" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#d01-arrow)"/>
+  <path d="M 184,364 V 388 Q 184,396 192,396 H 304 Q 312,396 312,404 V 484" fill="none" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#d01-arrow-accent)"/>
+  <path d="M 216,364 V 420 Q 216,428 224,428 H 712 Q 720,428 720,436 V 484" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d01-arrow)"/>
+  <path d="M 516,364 V 388 Q 516,396 508,396 H 404 Q 396,396 396,404 V 484" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#d01-arrow)"/>
+  <path d="M 616,364 V 396 Q 616,404 624,404 H 740 Q 748,404 748,412 V 484" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d01-arrow)"/>
+  <path d="M 776,364 V 484" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d01-arrow)"/>
+  <rect x="106" y="84" width="76" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="144" y="96" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">SSO Cookie</text>
+  <rect x="294" y="84" width="76" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="332" y="96" fill="var(--svg-accent)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">PKCE / 302</text>
+  <rect x="430" y="80" width="124" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="492" y="92" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">client_credentials</text>
+  <rect x="598" y="84" width="100" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="648" y="96" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">API Key + HMAC</text>
+  <rect x="280" y="324" width="120" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="340" y="336" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">SSO Cookie 解密</text>
+  <rect x="442" y="396" width="84" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="484" y="408" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">RS256 簽章</text>
+  <rect x="70" y="408" width="108" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="124" y="420" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Outbox SMTP/SMS</text>
+  <rect x="148" y="24" width="224" height="48" rx="6" fill="var(--svg-paper)"/>
+  <rect x="148" y="24" width="224" height="48" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="260" y="45" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">會員瀏覽器 / 原生 App</text>
+  <text x="260" y="60" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">User-Facing Client</text>
+  <rect x="544" y="24" width="224" height="48" rx="6" fill="var(--svg-paper)"/>
+  <rect x="544" y="24" width="224" height="48" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="656" y="45" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">外部夥伴後端服務</text>
+  <text x="656" y="60" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">S2S / M2M Client</text>
+  <rect x="56" y="152" width="180" height="56" rx="6" fill="var(--svg-paper)"/>
+  <rect x="56" y="152" width="180" height="56" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="146" y="177" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">member-web</text>
+  <text x="146" y="193" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">:8080 (Vue 3)</text>
+  <rect x="264" y="152" width="184" height="56" rx="6" fill="var(--svg-paper)"/>
+  <rect x="264" y="152" width="184" height="56" rx="6" fill="var(--svg-accent-fill)" stroke="var(--svg-accent)" stroke-width="1.6"/>
+  <text x="356" y="177" fill="var(--svg-accent)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">auth-server</text>
+  <text x="356" y="193" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">:8091 (OpenIddict)</text>
+  <rect x="476" y="152" width="180" height="56" rx="6" fill="var(--svg-paper)"/>
+  <rect x="476" y="152" width="180" height="56" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="566" y="177" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">developer-web</text>
+  <text x="566" y="193" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">:8092 (Vue 3)</text>
+  <rect x="684" y="152" width="180" height="56" rx="6" fill="var(--svg-paper)"/>
+  <rect x="684" y="152" width="180" height="56" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="774" y="177" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">admin-web</text>
+  <text x="774" y="193" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">:8093 (Vue 3)</text>
+  <rect x="56" y="308" width="180" height="56" rx="6" fill="var(--svg-paper)"/>
+  <rect x="56" y="308" width="180" height="56" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="146" y="333" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">member-api</text>
+  <text x="146" y="349" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">.NET 10 + DualScheme</text>
+  <rect x="476" y="308" width="180" height="56" rx="6" fill="var(--svg-paper)"/>
+  <rect x="476" y="308" width="180" height="56" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="566" y="333" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">developer-api</text>
+  <text x="566" y="349" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">.NET 10 + HMAC</text>
+  <rect x="684" y="308" width="180" height="56" rx="6" fill="var(--svg-paper)"/>
+  <rect x="684" y="308" width="180" height="56" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="774" y="333" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">admin-api</text>
+  <text x="774" y="349" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">.NET 10 + Breaker</text>
+  <rect x="56" y="484" width="188" height="56" rx="6" fill="var(--svg-paper)"/>
+  <rect x="56" y="484" width="188" height="56" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3"/>
+  <text x="150" y="509" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Mailpit / SMSpit</text>
+  <text x="150" y="525" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">SMTP :1025 | HTTP :8026</text>
+  <rect x="276" y="484" width="176" height="56" rx="6" fill="var(--svg-paper)"/>
+  <rect x="276" y="484" width="176" height="56" rx="6" fill="var(--svg-accent-fill)" stroke="var(--svg-accent)" stroke-width="1.6"/>
+  <text x="364" y="509" fill="var(--svg-accent)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">dp-keys 共享金鑰環</text>
+  <text x="364" y="525" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">DataProtection Vol</text>
+  <rect x="484" y="484" width="176" height="56" rx="6" fill="var(--svg-paper)"/>
+  <rect x="484" y="484" width="176" height="56" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="572" y="509" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">auth-keys 私鑰</text>
+  <text x="572" y="525" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">RS256 Signing PEM</text>
+  <rect x="692" y="484" width="172" height="56" rx="6" fill="var(--svg-paper)"/>
+  <rect x="692" y="484" width="172" height="56" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="778" y="509" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">postgres :5432</text>
+  <text x="778" y="525" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">PostgreSQL 16 + Trigger</text>
+</svg>

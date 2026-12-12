@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 736" role="img" aria-labelledby="d02-title d02-desc" style="min-width:920px;width:100%;height:auto;display:block">
+  <title id="d02-title">會員雙軌註冊與啟用流程</title>
+  <desc id="d02-desc">包含 Email Outbox 派發啟用與手機 SMS OTP 60 秒冷卻驗證</desc>
+  <defs>
+    <marker id="d02-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="var(--svg-stroke)"/>
+    </marker>
+    <marker id="d02-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="var(--svg-accent)"/>
+    </marker>
+    <marker id="d02-arrow-open" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polyline points="0 0, 8 3, 0 6" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="920" height="736" rx="8" fill="var(--svg-paper)"/>
+  <rect x="64" y="460" width="796" height="232" rx="6" fill="var(--raised)" fill-opacity="0.32" stroke="var(--rule-strong)" stroke-width="1"/>
+  <rect x="236" y="220" width="448" height="144" rx="6" fill="var(--raised)" fill-opacity="0.32" stroke="var(--rule-strong)" stroke-width="1"/>
+  <line x1="112" y1="72" x2="112" y2="716" stroke="var(--rule-strong)" stroke-width="1" stroke-dasharray="4,3"/>
+  <line x1="284" y1="72" x2="284" y2="716" stroke="var(--rule-strong)" stroke-width="1" stroke-dasharray="4,3"/>
+  <line x1="460" y1="72" x2="460" y2="716" stroke="var(--rule-strong)" stroke-width="1" stroke-dasharray="4,3"/>
+  <line x1="636" y1="72" x2="636" y2="716" stroke="var(--rule-strong)" stroke-width="1" stroke-dasharray="4,3"/>
+  <line x1="812" y1="72" x2="812" y2="716" stroke="var(--rule-strong)" stroke-width="1" stroke-dasharray="4,3"/>
+  <rect x="108" y="84" width="8" height="620" rx="2" fill="var(--raised)" stroke="var(--rule-strong)" stroke-width="0.8"/>
+  <rect x="280" y="84" width="8" height="620" rx="2" fill="var(--raised)" stroke="var(--rule-strong)" stroke-width="0.8"/>
+  <rect x="456" y="84" width="8" height="620" rx="2" fill="var(--raised)" stroke="var(--rule-strong)" stroke-width="0.8"/>
+  <rect x="632" y="84" width="8" height="620" rx="2" fill="var(--raised)" stroke="var(--rule-strong)" stroke-width="0.8"/>
+  <rect x="808" y="84" width="8" height="620" rx="2" fill="var(--raised)" stroke="var(--rule-strong)" stroke-width="0.8"/>
+  <line x1="116" y1="100" x2="280" y2="100" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d02-arrow)"/>
+  <line x1="288" y1="144" x2="456" y2="144" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d02-arrow)"/>
+  <line x1="280" y1="188" x2="116" y2="188" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#d02-arrow)"/>
+  <line x1="288" y1="280" x2="456" y2="280" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d02-arrow)"/>
+  <line x1="288" y1="324" x2="632" y2="324" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#d02-arrow-open)"/>
+  <line x1="116" y1="384" x2="280" y2="384" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d02-arrow)"/>
+  <line x1="280" y1="428" x2="116" y2="428" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#d02-arrow-accent)"/>
+  <line x1="116" y1="520" x2="280" y2="520" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d02-arrow)"/>
+  <line x1="288" y1="564" x2="808" y2="564" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#d02-arrow-open)"/>
+  <line x1="116" y1="608" x2="280" y2="608" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d02-arrow)"/>
+  <line x1="280" y1="652" x2="116" y2="652" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#d02-arrow)"/>
+  <rect x="112" y="80" width="176" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="200" y="92" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">POST /api/v1/auth/register</text>
+  <rect x="274" y="124" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="372" y="136" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">ACID 交易寫入 Pending + OutboxMessage</text>
+  <rect x="104" y="168" width="192" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="200" y="180" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">201 Created (已寄出驗證信)</text>
+  <rect x="248" y="236" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="252" y="248" fill="var(--muted)" font-size="11" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">[EmailDispatchWorker 非同步派發]</text>
+  <rect x="288" y="260" width="168" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="372" y="272" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">撈取待寄 OutboxMessage</text>
+  <rect x="386" y="304" width="148" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="460" y="316" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">SMTP 寄出信箱驗證連結</text>
+  <rect x="236" y="220" width="52" height="18" rx="2" fill="var(--svg-paper)" stroke="var(--rule-strong)" stroke-width="1"/>
+  <text x="262" y="233" fill="var(--muted)" font-size="10" font-weight="600" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">LOOP</text>
+  <rect x="102" y="364" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="200" y="376" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">POST /api/v1/auth/verify-email (token)</text>
+  <rect x="102" y="408" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="200" y="420" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">200 OK (會員狀態轉 Active)</text>
+  <rect x="76" y="476" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="80" y="488" fill="var(--muted)" font-size="11" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">[手機號碼 SMS OTP 驗證 (60s 冷卻 / 5m 效期)]</text>
+  <rect x="102" y="500" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="200" y="512" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">POST /api/v1/auth/send-sms-otp</text>
+  <rect x="452" y="544" width="192" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="548" y="556" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Mitake HTTP 發送 6 碼 OTP</text>
+  <rect x="102" y="588" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="200" y="600" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">POST /api/v1/auth/verify-phone (6碼)</text>
+  <rect x="102" y="632" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="200" y="644" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">200 OK (phone_verified = true)</text>
+  <rect x="64" y="460" width="52" height="18" rx="2" fill="var(--svg-paper)" stroke="var(--rule-strong)" stroke-width="1"/>
+  <text x="90" y="473" fill="var(--muted)" font-size="10" font-weight="600" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">OPT</text>
+  <rect x="38" y="24" width="148" height="48" rx="6" fill="var(--svg-paper)"/>
+  <rect x="38" y="24" width="148" height="48" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="112" y="45" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">自然人會員</text>
+  <text x="112" y="60" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">member-web</text>
+  <rect x="210" y="24" width="148" height="48" rx="6" fill="var(--svg-paper)"/>
+  <rect x="210" y="24" width="148" height="48" rx="6" fill="var(--svg-accent-fill)" stroke="var(--svg-accent)" stroke-width="1.6"/>
+  <text x="284" y="45" fill="var(--svg-accent)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">member-api</text>
+  <text x="284" y="60" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">.NET 10</text>
+  <rect x="386" y="24" width="148" height="48" rx="6" fill="var(--svg-paper)"/>
+  <rect x="386" y="24" width="148" height="48" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="460" y="45" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">PostgreSQL</text>
+  <text x="460" y="60" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Outbox / OTP</text>
+  <rect x="562" y="24" width="148" height="48" rx="6" fill="var(--svg-paper)"/>
+  <rect x="562" y="24" width="148" height="48" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="636" y="45" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Mailpit / SMTP</text>
+  <text x="636" y="60" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">:1025 / :8025</text>
+  <rect x="738" y="24" width="148" height="48" rx="6" fill="var(--svg-paper)"/>
+  <rect x="738" y="24" width="148" height="48" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="812" y="45" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">SMSpit / 三竹</text>
+  <text x="812" y="60" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">:8026 Mitake</text>
+</svg>
