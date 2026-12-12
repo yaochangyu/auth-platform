@@ -15,10 +15,14 @@ info:
   version: 1.0.0
 
 servers:
+  - url: http://developer.1111.com.tw:8092
+    description: 本地 Docker Compose 開發／驗收環境
   - url: https://developer.1111.com.tw
     description: 正式營運環境 (Production)
 
 tags:
+  - name: System Health
+    description: 開發者後台 API 健康檢查
   - name: Applications
     description: 應用專案（Application）生命週期管理
   - name: API Keys
@@ -32,6 +36,20 @@ security:
   - bearerAuth: []
 
 paths:
+  /health:
+    get:
+      tags: [System Health]
+      summary: 開發者後台 API 健康檢查
+      operationId: getDeveloperApiHealth
+      security: []
+      responses:
+        '200':
+          description: 服務正常運作
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
   /api/v1/applications:
     get:
       tags: [Applications]
@@ -693,6 +711,14 @@ components:
             type: string
         bodyLength:
           type: integer
+
+    HealthResponse:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          example: Healthy
 
     ProblemDetails:
       type: object

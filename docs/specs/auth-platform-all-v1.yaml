@@ -1,0 +1,3275 @@
+# 此檔案由 scripts/build-docs.mjs 自動合併 4 個微服務 OpenAPI 規格產出，請勿手動編輯。
+# 若需更新請編輯 member-api-v1.yaml / auth-server-v1.yaml / developer-api-v1.yaml / admin-api-v1.yaml 後執行 npm run docs:build。
+openapi: 3.0.3
+info:
+  title: Auth Platform 全平台整合 API 規格 (All-in-One)
+  description: |-
+    由 `scripts/build-docs.mjs` 自動彙整 4 個微服務之 OpenAPI 3.0.3 契約：
+    - **Member API**：自然人會員註冊、驗證、登入、OTP、雙軌鑑權個人檔案、已連結應用管理
+    - **Auth Server**：OAuth 2.1 / OIDC 授權伺服器（PKCE、Consent Ticket、Token 輪替、UserInfo、JWKS）
+    - **Developer API**：開發者應用專案管理、OAuth Client 雙金鑰輪替、API Key 與 M2M HMAC 驗簽
+    - **Admin API**：平台管理員審核、一鍵緊急斷路器與不可篡改稽核日誌
+
+    > 各服務 Path Item 皆已保留獨立 `servers` 定義，可直接在支援多主機的檢視器中切換目標伺服器。
+  version: 1.0.0
+servers:
+  - url: http://member.1111.com.tw:8080
+    description: '[Member API] 本地 Docker Compose 開發／驗收環境'
+  - url: https://member.1111.com.tw
+    description: '[Member API] 正式營運環境 (Production)'
+  - url: https://auth-staging.1111.com.tw
+    description: '[Member API] 測試/預發環境 (Staging)'
+  - url: http://auth.1111.com.tw:8091
+    description: '[Auth Server] 本地 Docker Compose 開發／驗收環境'
+  - url: https://auth.1111.com.tw
+    description: '[Auth Server] 正式營運環境 (Production)'
+  - url: http://developer.1111.com.tw:8092
+    description: '[Developer API] 本地 Docker Compose 開發／驗收環境'
+  - url: https://developer.1111.com.tw
+    description: '[Developer API] 正式營運環境 (Production)'
+  - url: http://admin.1111.com.tw:8093
+    description: '[Admin API] 本地 Docker Compose 開發／驗收環境'
+  - url: https://admin.1111.com.tw
+    description: '[Admin API] 正式營運環境 (Production)'
+tags:
+  - name: '[System] Health'
+    description: 各微服務統一健康檢查端點（/health）
+  - name: '[Member] Authentication'
+    description: 會員認證與會員生命週期（註冊、信箱驗證、登入、登出、忘記密碼、重設密碼）
+  - name: '[Member] Member Profile'
+    description: 已登入會員之個人資料管理與密碼變更
+  - name: '[Member] Connected Apps'
+    description: 已授權存取之第三方應用程式 (Connected Apps) 檢視與權限撤銷
+  - name: '[Auth Server] OIDC Discovery & JWKS'
+    description: OpenID Connect 中繼資料探索與非對稱公開金鑰集合
+  - name: '[Auth Server] OAuth 2.1 Authorization & Token'
+    description: 授權碼發放（PKCE）、權杖交換（Authorization Code / Refresh Token / Client Credentials）與權杖撤銷
+  - name: '[Auth Server] OIDC UserInfo'
+    description: 依 Access Token 已授權範疇回傳最小揭露之會員基本資料
+  - name: '[Auth Server] Consent Ticket'
+    description: 供會員中心前端查詢與提交第三方授權同意決策的票證端點
+  - name: '[Developer] Applications'
+    description: 應用專案（Application）生命週期管理
+  - name: '[Developer] API Keys'
+    description: Server-to-Server（M2M）API Key 的發行與撤銷
+  - name: '[Developer] M2M'
+    description: 以 API Key + HMAC 簽章呼叫的 Server-to-Server 端點
+  - name: '[Developer] OAuth Client'
+    description: 應用專案的 OAuth 2.1 Client 設定與 Client Secret 生命週期
+  - name: '[Admin] Applications'
+    description: 全平台應用專案檢視、審核與緊急斷路
+  - name: '[Admin] Audit Logs'
+    description: 不可篡改的稽核紀錄查詢
+paths:
+  /api/v1/auth/register:
+    post:
+      tags:
+        - '[Member] Authentication'
+      summary: 註冊新會員 (Register)
+      description: |
+        提交 Email、密碼與暱稱以建立新會員身分。
+        - 建立成功後，會員進入「待驗證 (Pending)」狀態。
+        - 系統同步在交易中建立驗證權杖 (Verification Token) 並寫入發信交易任務 (Outbox Message) 發送信箱啟用信。
+        - 若送出之 Email 過去已註冊但處於 Pending 狀態，系統將靜默重新寄送啟用信且不更動原憑據，並回傳一致的成功回應，防範會員狀態探測與惡意竄改。
+      operationId: registerMember
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Member_RegisterRequest'
+      responses:
+        '201':
+          description: 會員註冊成功，已建立待驗證會員 (Pending Member) 並派發驗證信件
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member_RegisterResponse'
+        '400':
+          description: 請求參數驗證失敗（如 Email 格式不合規、密碼強度不足或確認密碼不一致）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ValidationProblemDetails'
+        '409':
+          description: 此 Email 已完成驗證並處於已啟用 (Active) 狀態，或該手機號碼已被其他會員綁定，無法重複註冊
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '429':
+          description: 請求頻率過高，超出業務層限速上限
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                example: 60
+              description: 建議重試等待時間（秒）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+    servers:
+      - url: http://member.1111.com.tw:8080
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://member.1111.com.tw
+        description: 正式營運環境 (Production)
+      - url: https://auth-staging.1111.com.tw
+        description: 測試/預發環境 (Staging)
+  /api/v1/auth/verify-email:
+    post:
+      tags:
+        - '[Member] Authentication'
+      summary: 驗證啟用 Email (Verify Email)
+      description: |
+        攜帶單次有效的驗證權杖 (Verification Token) 啟用會員身分。
+        驗證通過後，會員狀態由待驗證 (Pending) 轉換為已啟用 (Active)。
+      operationId: verifyEmail
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Member_VerifyEmailRequest'
+      responses:
+        '200':
+          description: 信箱驗證成功，會員狀態已轉為已啟用 (Active)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member_VerifyEmailResponse'
+        '400':
+          description: 驗證權杖無效或格式錯誤
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ValidationProblemDetails'
+        '404':
+          description: 查無此驗證權杖
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '409':
+          description: 會員目前狀態非待驗證 (Pending)，無法進行信箱驗證
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '410':
+          description: 驗證權杖已過期或已遭使用
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '429':
+          description: 請求頻率過高，超出業務層限速上限
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                example: 60
+              description: 建議重試等待時間（秒）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+    servers:
+      - url: http://member.1111.com.tw:8080
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://member.1111.com.tw
+        description: 正式營運環境 (Production)
+      - url: https://auth-staging.1111.com.tw
+        description: 測試/預發環境 (Staging)
+  /api/v1/auth/login:
+    post:
+      tags:
+        - '[Member] Authentication'
+      summary: 會員登入 (Login)
+      description: |
+        驗證會員 Email 與認證憑據 (密碼)。
+        - 驗證成功後，於 Response Header 發行作用域為 `.1111.com.tw` 之 HttpOnly Session Cookie。
+        - 包含連續憑據錯誤防護：連續失敗 5 次將啟動 15 分鐘的暫時鎖定 (Lockout)。
+        - 未完成信箱驗證的待驗證會員 (Pending Member) 將被明確拒絕登入。
+        - 支援 `returnUrl` 轉址引導（自動防範開放重定向 Open Redirect 漏洞）。
+      operationId: loginMember
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Member_LoginRequest'
+      responses:
+        '200':
+          description: 登入成功，已發放 HttpOnly Session Cookie
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+                example: .AspNetCore.Cookies=CfDJ8...; domain=.1111.com.tw; path=/; secure; samesite=lax; httponly
+              description: 儲存會員會話識別與安全戳記 (Security Stamp) 之 Session Cookie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member_LoginResponse'
+        '400':
+          description: 請求格式錯誤或提供了非法的開放重定向目標 (Invalid Return URL)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ValidationProblemDetails'
+        '401':
+          description: 認證憑據錯誤（Email 或密碼不正確）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '403':
+          description: 會員身分尚未啟用（信箱未驗證）或會員處於停權狀態
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '423':
+          description: 連續憑據錯誤達上限，會員已進入暫時鎖定 (Lockout) 狀態
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_LockoutProblemDetails'
+        '429':
+          description: 請求頻率過高，超出業務層限速上限
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                example: 60
+              description: 建議重試等待時間（秒）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+    servers:
+      - url: http://member.1111.com.tw:8080
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://member.1111.com.tw
+        description: 正式營運環境 (Production)
+      - url: https://auth-staging.1111.com.tw
+        description: 測試/預發環境 (Staging)
+  /api/v1/auth/logout:
+    post:
+      tags:
+        - '[Member] Authentication'
+      summary: 會員登出 (Logout)
+      description: |
+        當前瀏覽器會話登出（清除該裝置之 Session Cookie，不影響其他裝置的有效會話）。
+        與密碼重設或變更時觸發的全域會話註銷（更新安全戳記 Security Stamp）作明確區隔。
+      operationId: logoutMember
+      security:
+        - Member_SessionCookieAuth: []
+      responses:
+        '200':
+          description: 成功登出，已發出過期 Session Cookie
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+                example: >-
+                  .AspNetCore.Cookies=; expires=Thu, 01 Jan 1970 00:00:00 GMT; domain=.1111.com.tw; path=/; secure;
+                  samesite=lax; httponly
+              description: 清除瀏覽器端 Session Cookie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member_LogoutResponse'
+        '401':
+          description: 未提供有效 Session Cookie 或會話已逾期失效
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+    servers:
+      - url: http://member.1111.com.tw:8080
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://member.1111.com.tw
+        description: 正式營運環境 (Production)
+      - url: https://auth-staging.1111.com.tw
+        description: 測試/預發環境 (Staging)
+  /api/v1/auth/forgot-password:
+    post:
+      tags:
+        - '[Member] Authentication'
+      summary: 申請忘記密碼 (Forgot Password)
+      description: |
+        輸入會員 Email 申請重設密碼驗證信。
+        - **隱私防護 (Privacy-Preserving)**：無論輸入的 Email 是否已註冊，一律回傳通用的成功回應，阻斷攻擊者枚舉探測平台會員清單。
+        - **權杖單一有效性**：若會員存在，既有尚未使用的重設密碼 Verification Token 即刻失效，僅最新派發的權杖有效。
+        - **頻率限制 (Rate Limit)**：同一個 Email 每次申請具備 60 秒冷卻間隔，防範信件派發服務被惡意濫用。
+      operationId: forgotPassword
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Member_ForgotPasswordRequest'
+      responses:
+        '200':
+          description: 重設密碼請求已受理。若信箱存在，系統將透過發信交易任務派送重設密碼信。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member_ForgotPasswordResponse'
+        '400':
+          description: Email 格式無效
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ValidationProblemDetails'
+        '429':
+          description: 請求頻率過高，尚未度過冷卻間隔時間或超出業務限速上限
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                example: 60
+              description: 建議重試等待時間（秒）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+    servers:
+      - url: http://member.1111.com.tw:8080
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://member.1111.com.tw
+        description: 正式營運環境 (Production)
+      - url: https://auth-staging.1111.com.tw
+        description: 測試/預發環境 (Staging)
+  /api/v1/auth/reset-password:
+    post:
+      tags:
+        - '[Member] Authentication'
+      summary: 重設密碼 (Reset Password)
+      description: |
+        攜帶單次有效的驗證權杖 (Verification Token) 並設定全新密碼。
+        重設成功後：
+        1. 標記該 Verification Token 為已使用。
+        2. 會員之安全戳記 (Security Stamp) 立即重新生成更新，使所有既有裝置的歷史 Session Cookie 瞬間作廢。
+      operationId: resetPassword
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Member_ResetPasswordRequest'
+      responses:
+        '200':
+          description: 密碼重設成功，所有歷史登入會話已即刻失效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member_ResetPasswordResponse'
+        '400':
+          description: 請求參數錯誤、新密碼強度不足或確認密碼不一致
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ValidationProblemDetails'
+        '404':
+          description: 查無此驗證權杖
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '410':
+          description: 驗證權杖已過期或已遭使用
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '429':
+          description: 請求頻率過高，超出業務層限速上限
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                example: 60
+              description: 建議重試等待時間（秒）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+    servers:
+      - url: http://member.1111.com.tw:8080
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://member.1111.com.tw
+        description: 正式營運環境 (Production)
+      - url: https://auth-staging.1111.com.tw
+        description: 測試/預發環境 (Staging)
+  /api/v1/auth/send-sms-otp:
+    post:
+      tags:
+        - '[Member] Authentication'
+      summary: 發送簡訊驗證碼 (Send SMS OTP)
+      description: |
+        發送 6 碼動態簡訊驗證碼至指定手機號碼。
+        - **冷卻時間 (Cooldown)**：同一手機號碼 60 秒內不得重複發送，超限回傳 429 與 Retry-After 標頭。
+        - **安全有效性**：驗證碼有效期限為 5 分鐘，重新發送將自動註銷先前的未消耗驗證碼。
+      operationId: sendSmsOtp
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Member_SendSmsOtpRequest'
+      responses:
+        '200':
+          description: 簡訊驗證碼已成功發送
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member_SendSmsOtpResponse'
+        '400':
+          description: 手機號碼格式不符
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ValidationProblemDetails'
+        '429':
+          description: 發送頻率過高，尚未度過冷卻間隔時間
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                example: 60
+              description: 建議重試等待時間（秒）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+    servers:
+      - url: http://member.1111.com.tw:8080
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://member.1111.com.tw
+        description: 正式營運環境 (Production)
+      - url: https://auth-staging.1111.com.tw
+        description: 測試/預發環境 (Staging)
+  /api/v1/auth/verify-phone:
+    post:
+      tags:
+        - '[Member] Authentication'
+      summary: 驗證手機號碼簡訊驗證碼 (Verify Phone SMS OTP)
+      description: |
+        校驗輸入的 6 碼數字簡訊驗證碼。
+        - 驗證成功後將標記該驗證碼已被消耗（防止重播）。
+        - 若當前為已登入之會員連線，將同步更新會員之手機號碼與已驗證時間。
+        - 連續 5 次錯誤將自動失效鎖定該驗證碼。
+      operationId: verifyPhone
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Member_VerifyPhoneRequest'
+      responses:
+        '200':
+          description: 手機號碼驗證成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member_VerifyPhoneResponse'
+        '400':
+          description: 驗證碼錯誤、已過期或已達嘗試上限
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '409':
+          description: 此手機號碼已被其他會員帳號綁定
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+    servers:
+      - url: http://member.1111.com.tw:8080
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://member.1111.com.tw
+        description: 正式營運環境 (Production)
+      - url: https://auth-staging.1111.com.tw
+        description: 測試/預發環境 (Staging)
+  /api/v1/member/profile:
+    get:
+      tags:
+        - '[Member] Member Profile'
+      summary: 取得會員個人檔案 (Get Member Profile)
+      description: |
+        檢視目前已登入會員的基本資訊、狀態與信箱驗證時間。
+        支援第一方瀏覽器會話 Cookie 或攜帶 profile scope 之 Bearer Token 雙軌鑑權調用。
+      operationId: getMemberProfile
+      security:
+        - Member_SessionCookieAuth: []
+        - Member_OAuth2BearerAuth:
+            - profile
+      responses:
+        '200':
+          description: 成功取得會員個人檔案資料
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member_MemberProfileResponse'
+        '401':
+          description: 未提供憑據、憑據無效或會話已因安全戳記更新而失效
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '403':
+          description: 權限不足，Bearer Token 缺少必要的 profile 存取範疇 (Scope)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '404':
+          description: 查無該會員資料（例如 sub 無效或該帳號不存在）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+    patch:
+      tags:
+        - '[Member] Member Profile'
+      summary: 增量補填/更新會員個人檔案 (Incremental Profile Update)
+      description: |
+        支援增量屬性補填與欄位級可變性策略防護（Field Mutability Policies）：
+        - 自由流動欄位（最高學歷、通訊地址、職稱）：可隨時自主更新。
+        - 防弊特徵欄位（生日）：採 Write-Once（填寫後鎖定）原則，未填寫時允許首次補填，已存在值時嘗試覆寫將回傳 409 Conflict。
+        支援第一方瀏覽器會話 Cookie 或攜帶 profile/profile:write scope 之 Bearer Token 雙軌鑑權調用。
+      operationId: updateMemberProfile
+      security:
+        - Member_SessionCookieAuth: []
+        - Member_OAuth2BearerAuth:
+            - profile
+        - Member_OAuth2BearerAuth:
+            - profile:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Member_UpdateMemberProfileRequest'
+      responses:
+        '200':
+          description: 個人檔案更新成功，回傳最新個人檔案資料
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member_MemberProfileResponse'
+        '400':
+          description: 欄位格式錯誤（如生日日期格式無效或超過今天）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ValidationProblemDetails'
+        '401':
+          description: 未提供有效憑據或會話已失效
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '403':
+          description: 權限不足，Bearer Token 缺少必要的 profile 存取範疇 (Scope)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '404':
+          description: 查無該會員資料
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '409':
+          description: 欄位可變性衝突（生日屬性已存在且受 Write-Once 保護，不允許覆寫）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+    servers:
+      - url: http://member.1111.com.tw:8080
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://member.1111.com.tw
+        description: 正式營運環境 (Production)
+      - url: https://auth-staging.1111.com.tw
+        description: 測試/預發環境 (Staging)
+  /api/v1/member/password:
+    put:
+      tags:
+        - '[Member] Member Profile'
+      summary: 變更會員密碼 (Change Password)
+      description: |
+        已登入狀態下驗證舊密碼並更新為新密碼。
+        密碼變更成功後：
+        1. 刷新會員之安全戳記 (Security Stamp)，使其他瀏覽器或裝置上的 Session 立即失效。
+        2. 重新發行當前連線之 Session Cookie，確保當前操作裝置維持登入。
+      operationId: changeMemberPassword
+      security:
+        - Member_SessionCookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Member_ChangePasswordRequest'
+      responses:
+        '200':
+          description: 密碼變更成功，已更新安全戳記並廢止其他歷史會話
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+                example: .AspNetCore.Cookies=CfDJ8...; domain=.1111.com.tw; path=/; secure; samesite=lax; httponly
+              description: 攜帶最新安全戳記之新 Session Cookie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member_ChangePasswordResponse'
+        '400':
+          description: 輸入資料不符驗證規範（如新密碼強度不足或確認密碼不一致）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ValidationProblemDetails'
+        '401':
+          description: 目前舊密碼錯誤或未通過會話認證
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '403':
+          description: 權限不足，高敏感密碼變更操作僅限第一方瀏覽器會話 (Cookie) 存取
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+    servers:
+      - url: http://member.1111.com.tw:8080
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://member.1111.com.tw
+        description: 正式營運環境 (Production)
+      - url: https://auth-staging.1111.com.tw
+        description: 測試/預發環境 (Staging)
+  /api/v1/member/connected-apps:
+    get:
+      tags:
+        - '[Member] Connected Apps'
+      summary: 查詢已連結的應用程式清單 (List Connected Apps)
+      description: 取得經由會員本人明確同意授權之所有第三方「已連結應用程式 (Connected Apps)」清單及其授權範疇。
+      operationId: listConnectedApps
+      security:
+        - Member_SessionCookieAuth: []
+      responses:
+        '200':
+          description: 成功取得已連結應用程式清單
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member_ConnectedAppListResponse'
+        '401':
+          description: 未提供有效 Session Cookie 或會話已逾期
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '403':
+          description: 權限不足，查詢授權應用清單僅限第一方瀏覽器會話 (Cookie) 存取
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+    servers:
+      - url: http://member.1111.com.tw:8080
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://member.1111.com.tw
+        description: 正式營運環境 (Production)
+      - url: https://auth-staging.1111.com.tw
+        description: 測試/預發環境 (Staging)
+  /api/v1/member/connected-apps/{appId}:
+    delete:
+      tags:
+        - '[Member] Connected Apps'
+      summary: 撤銷已連結應用程式授權 (Revoke Connected App)
+      description: 會員主動解除/撤銷特定第三方應用程式的存取授權，防止該應用程式繼續代表會員存取資源。
+      operationId: revokeConnectedApp
+      security:
+        - Member_SessionCookieAuth: []
+      parameters:
+        - name: appId
+          in: path
+          required: true
+          description: 已連結應用程式的唯一識別碼 (UUID)
+          schema:
+            type: string
+            format: uuid
+            example: 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d
+      responses:
+        '204':
+          description: 授權撤銷成功，該第三方應用程式已無法存取會員資料
+        '401':
+          description: 未登入或會話已過期失效
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '403':
+          description: 權限不足，撤銷應用程式授權僅限第一方瀏覽器會話 (Cookie) 存取
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '404':
+          description: 查無該已連結應用程式授權紀錄
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+    servers:
+      - url: http://member.1111.com.tw:8080
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://member.1111.com.tw
+        description: 正式營運環境 (Production)
+      - url: https://auth-staging.1111.com.tw
+        description: 測試/預發環境 (Staging)
+  /.well-known/openid-configuration:
+    get:
+      tags:
+        - '[Auth Server] OIDC Discovery & JWKS'
+      summary: 取得 OIDC Discovery 中繼資料
+      description: >-
+        回傳 OpenID Connect Provider Metadata（包含
+        issuer、authorization_endpoint、token_endpoint、userinfo_endpoint、revocation_endpoint、jwks_uri 與支援的
+        scopes/grant_types）。
+      operationId: getOpenIdConfiguration
+      security: []
+      responses:
+        '200':
+          description: OIDC Discovery JSON 文件
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Auth_OidcDiscoveryDocument'
+    servers:
+      - url: http://auth.1111.com.tw:8091
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://auth.1111.com.tw
+        description: 正式營運環境 (Production)
+  /.well-known/jwks.json:
+    get:
+      tags:
+        - '[Auth Server] OIDC Discovery & JWKS'
+      summary: 取得 JWKS 公開金鑰集合
+      description: 回傳用於離線驗證 Access Token / ID Token (RS256) 簽章的 JSON Web Key Set。
+      operationId: getJwks
+      security: []
+      responses:
+        '200':
+          description: JSON Web Key Set
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Auth_JwksDocument'
+    servers:
+      - url: http://auth.1111.com.tw:8091
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://auth.1111.com.tw
+        description: 正式營運環境 (Production)
+  /connect/authorize:
+    get:
+      tags:
+        - '[Auth Server] OAuth 2.1 Authorization & Token'
+      summary: OAuth 2.1 / OIDC 授權端點 (Authorization Endpoint)
+      description: |
+        啟動 Authorization Code + PKCE (S256) 授權流程（瀏覽器 302 重定向互動端點）：
+        1. 驗證主網域 `.1111.com.tw` Session Cookie 與 `SecurityStamp`。
+        2. 若未登入：當 `prompt=none` 時導回 `redirect_uri?error=login_required`；否則 302 導向會員中心登入頁（附 `returnUrl`）。
+        3. 若已登入：
+           - 第一方（`ConsentType=Implicit`）建立 Ad-hoc 授權紀錄後直接核發 `code`（效期 1 分鐘）並 302 導回 `redirect_uri`。
+           - 第三方（`ConsentType=Explicit`）若尚未存在涵蓋本次 Scopes 的有效 Permanent 授權，且 `prompt!=none`，則簽發 5 分鐘加密 `consent_id` 並 302 導向會員中心同意頁。
+      operationId: authorizeOAuth
+      security:
+        - Auth_SessionCookie: []
+        - {}
+      parameters:
+        - name: client_id
+          in: query
+          required: true
+          description: 已註冊的 OAuth Client 識別碼
+          schema:
+            type: string
+            example: member-web-spa
+        - name: redirect_uri
+          in: query
+          required: true
+          description: 須與 Client 預先登記之 Redirect URI 完全一致
+          schema:
+            type: string
+            format: uri
+            example: http://member.1111.com.tw:8080/oauth/callback
+        - name: response_type
+          in: query
+          required: true
+          description: 僅支援 `code`（OAuth 2.1）
+          schema:
+            type: string
+            enum:
+              - code
+        - name: scope
+          in: query
+          required: true
+          description: 空格分隔之存取範疇（如 `openid profile email offline_access`）
+          schema:
+            type: string
+            example: openid profile email offline_access
+        - name: code_challenge
+          in: query
+          required: true
+          description: Base64URL(SHA256(code_verifier))
+          schema:
+            type: string
+        - name: code_challenge_method
+          in: query
+          required: true
+          description: 強制僅允許 `S256`
+          schema:
+            type: string
+            enum:
+              - S256
+        - name: state
+          in: query
+          required: false
+          description: 防範 CSRF 的不透明狀態字串，原樣回傳於 redirect_uri
+          schema:
+            type: string
+        - name: nonce
+          in: query
+          required: false
+          description: 綁定 ID Token 防範重放攻擊之隨機值
+          schema:
+            type: string
+        - name: prompt
+          in: query
+          required: false
+          description: 支援 `none`（Silent SSO 靜默續期檢查，未登入或未授權回傳 `login_required` / `consent_required`）
+          schema:
+            type: string
+            enum:
+              - none
+              - login
+              - consent
+      responses:
+        '302':
+          description: 導向會員中心登入頁、同意頁（`?consent_id=...`），或帶授權碼/錯誤碼導回客戶端 `redirect_uri`
+          headers:
+            Location:
+              description: 重定向目標 URI
+              schema:
+                type: string
+                format: uri
+        '400':
+          description: 請求參數不合法（例如未登記的 `redirect_uri`、不支援的 `code_challenge_method`）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Auth_OAuthErrorResponse'
+    servers:
+      - url: http://auth.1111.com.tw:8091
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://auth.1111.com.tw
+        description: 正式營運環境 (Production)
+  /connect/token:
+    post:
+      tags:
+        - '[Auth Server] OAuth 2.1 Authorization & Token'
+      summary: 權杖交換端點 (Token Endpoint)
+      description: >
+        支援三種 Grant Type：
+
+        1. **`authorization_code`**：以單次使用授權碼 + PKCE `code_verifier` 交換 Access Token（15 分鐘）、ID Token（若含 `openid`）與
+        Refresh Token（若含 `offline_access`，30 天滑動效期）。
+
+        2. **`refresh_token`**：執行 **Refresh Token Rotation (RTR)** 並比對會員最新 `SecurityStamp`（與更新後 `role`）。若偵測到已作廢的舊
+        Refresh Token 被重複使用（`ReuseLeeway=0`），系統會立刻撤銷整個授權家族並回傳 `invalid_grant`。
+
+        3. **`client_credentials`**：Server-to-Server（M2M）換票；必須提供 Confidential Client 憑證（Basic Auth 或 Body），簽發 `sub =
+        client_id` 的 Access Token；禁止要求 `openid` 或 `offline_access`。
+      operationId: exchangeToken
+      security:
+        - Auth_ClientBasicAuth: []
+        - {}
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Auth_TokenRequest'
+      responses:
+        '200':
+          description: 換票成功，回傳簽發之權杖
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Auth_TokenResponse'
+        '400':
+          description: 無效請求、授權碼失效、PKCE 驗證失敗、Security Stamp 已變更或違反禁止範疇
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Auth_OAuthErrorResponse'
+        '401':
+          description: Confidential Client 驗證失敗
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Auth_OAuthErrorResponse'
+    servers:
+      - url: http://auth.1111.com.tw:8091
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://auth.1111.com.tw
+        description: 正式營運環境 (Production)
+  /connect/userinfo:
+    get:
+      tags:
+        - '[Auth Server] OIDC UserInfo'
+      summary: 取得已認證會員資訊 (GET)
+      description: '依 Access Token 內已核准之 Scopes（`openid` 必填，外加 `email`、`profile`）最小揭露會員身分欄位；回應附帶 `Cache-Control: no-store`。'
+      operationId: getUserInfo
+      security:
+        - Auth_BearerAuth: []
+      responses:
+        '200':
+          description: 回傳與授權範疇對應的 OIDC Claims
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Auth_UserInfoResponse'
+        '401':
+          description: Access Token 缺少、無效、過期或對應會員不存在（含 `WWW-Authenticate`）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Auth_OAuthErrorResponse'
+        '403':
+          description: Access Token 未包含 `openid` 範疇（`insufficient_scope`）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Auth_OAuthErrorResponse'
+    post:
+      tags:
+        - '[Auth Server] OIDC UserInfo'
+      summary: 取得已認證會員資訊 (POST)
+      description: 依 OIDC Core 5.3.1 規範同步支援 POST 呼叫，規格與回應同 GET `/connect/userinfo`。
+      operationId: postUserInfo
+      security:
+        - Auth_BearerAuth: []
+      responses:
+        '200':
+          description: 回傳與授權範疇對應的 OIDC Claims
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Auth_UserInfoResponse'
+        '401':
+          description: Access Token 缺少、無效、過期或對應會員不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Auth_OAuthErrorResponse'
+        '403':
+          description: Access Token 未包含 `openid` 範疇（`insufficient_scope`）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Auth_OAuthErrorResponse'
+    servers:
+      - url: http://auth.1111.com.tw:8091
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://auth.1111.com.tw
+        description: 正式營運環境 (Production)
+  /connect/revocation:
+    post:
+      tags:
+        - '[Auth Server] OAuth 2.1 Authorization & Token'
+      summary: 主動撤銷權杖 (RFC 7009)
+      description: |
+        客戶端於登出或取消連動時，依 RFC 7009 主動通知授權伺服器撤銷 Refresh Token 或 Access Token。
+        依規範無論 Token 是否存在或已失效，只要請求與 Client 身分合法，均回傳 `200 OK` 避免洩漏狀態。
+      operationId: revokeToken
+      security:
+        - Auth_ClientBasicAuth: []
+        - {}
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Auth_RevocationRequest'
+      responses:
+        '200':
+          description: 撤銷請求已處理完成
+        '400':
+          description: 缺少 `token` 或請求格式不合法
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Auth_OAuthErrorResponse'
+        '401':
+          description: Confidential Client 驗證失敗
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Auth_OAuthErrorResponse'
+    servers:
+      - url: http://auth.1111.com.tw:8091
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://auth.1111.com.tw
+        description: 正式營運環境 (Production)
+  /api/v1/oauth/consent/{consentId}:
+    get:
+      tags:
+        - '[Auth Server] Consent Ticket'
+      summary: 查詢第三方授權同意頁面詳情
+      description: 供 `member-web` 的 `/oauth/consent` 頁面憑 URL 中的 `consent_id` 與瀏覽器 Session Cookie 取得應用名稱及請求的範疇清單（5 分鐘有效、必須屬於當前登入會員）。
+      operationId: getConsentDetails
+      security:
+        - Auth_SessionCookie: []
+      parameters:
+        - name: consentId
+          in: path
+          required: true
+          description: 由 `/connect/authorize` 簽發的加密同意票證
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 成功讀取授權應用與請求範疇
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Auth_ConsentDetails'
+        '400':
+          description: '`consent_id` 無效或已過期（超過 5 分鐘）'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Auth_ProblemDetails'
+        '401':
+          description: 未提供有效 Session Cookie 或會話已逾期失效
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Auth_ProblemDetails'
+        '403':
+          description: 此 `consent_id` 不屬於目前登入的會員
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Auth_ProblemDetails'
+    post:
+      tags:
+        - '[Auth Server] Consent Ticket'
+      summary: 提交會員的授權同意或拒絕決策
+      description: |
+        由瀏覽器原生表單以 `application/x-www-form-urlencoded` 直接提交（讓瀏覽器能跟隨跨網域 302 導回第三方 `redirect_uri`）。
+        - 每個 `consent_id` 僅能消費一次。
+        - 當 `decision=approve` 時，僅在原票證請求範疇內允許縮減，且 `openid` 不可被移除；寫入 Permanent 授權後 302 導回 `/connect/authorize` 完成發碼。
+        - 當 `decision=deny` 時，302 導回 `redirect_uri?error=access_denied`。
+      operationId: submitConsentDecision
+      security:
+        - Auth_SessionCookie: []
+      parameters:
+        - name: consentId
+          in: path
+          required: true
+          description: 加密同意票證
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Auth_ConsentDecisionForm'
+      responses:
+        '302':
+          description: 已完成決策，302 導回 `/connect/authorize`（核准）或第三方 `redirect_uri?error=access_denied`（拒絕）
+          headers:
+            Location:
+              schema:
+                type: string
+                format: uri
+        '400':
+          description: '`consent_id` 無效、已過期或已使用過'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Auth_ProblemDetails'
+        '401':
+          description: 未提供有效 Session Cookie
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Auth_ProblemDetails'
+        '403':
+          description: 此 `consent_id` 不屬於目前登入的會員
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Auth_ProblemDetails'
+    servers:
+      - url: http://auth.1111.com.tw:8091
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://auth.1111.com.tw
+        description: 正式營運環境 (Production)
+  /api/v1/applications:
+    get:
+      tags:
+        - '[Developer] Applications'
+      summary: 取得我擁有的應用專案清單
+      operationId: listApplications
+      responses:
+        '200':
+          description: 僅包含呼叫者擁有的專案，依建立時間由新到舊排序
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Developer_ApplicationListResponse'
+        '401':
+          $ref: '#/components/responses/Developer_Unauthorized'
+        '403':
+          $ref: '#/components/responses/Developer_Forbidden'
+      security:
+        - Developer_bearerAuth: []
+    post:
+      tags:
+        - '[Developer] Applications'
+      summary: 建立應用專案
+      description: 專案自動綁定呼叫者的 MemberId，並產生唯一的 `clientId`。
+      operationId: createApplication
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Developer_ApplicationRequest'
+      responses:
+        '201':
+          description: 建立成功
+          headers:
+            Location:
+              description: 新專案的詳情網址
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Developer_ApplicationResponse'
+        '400':
+          $ref: '#/components/responses/Developer_ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Developer_Unauthorized'
+        '403':
+          $ref: '#/components/responses/Developer_Forbidden'
+      security:
+        - Developer_bearerAuth: []
+    servers:
+      - url: http://developer.1111.com.tw:8092
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://developer.1111.com.tw
+        description: 正式營運環境 (Production)
+  /api/v1/applications/{applicationId}:
+    parameters:
+      - name: applicationId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags:
+        - '[Developer] Applications'
+      summary: 取得應用專案詳情
+      operationId: getApplication
+      responses:
+        '200':
+          description: 專案詳情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Developer_ApplicationResponse'
+        '401':
+          $ref: '#/components/responses/Developer_Unauthorized'
+        '403':
+          $ref: '#/components/responses/Developer_Forbidden'
+        '404':
+          $ref: '#/components/responses/Developer_NotFound'
+      security:
+        - Developer_bearerAuth: []
+    put:
+      tags:
+        - '[Developer] Applications'
+      summary: 更新應用專案
+      description: 以請求內容完整取代可編輯欄位（名稱、簡介、聯絡 Email、Logo、官網）。`clientId` 與狀態不可經此端點變更。
+      operationId: updateApplication
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Developer_ApplicationRequest'
+      responses:
+        '200':
+          description: 更新成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Developer_ApplicationResponse'
+        '400':
+          $ref: '#/components/responses/Developer_ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Developer_Unauthorized'
+        '403':
+          $ref: '#/components/responses/Developer_Forbidden'
+        '404':
+          $ref: '#/components/responses/Developer_NotFound'
+      security:
+        - Developer_bearerAuth: []
+    servers:
+      - url: http://developer.1111.com.tw:8092
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://developer.1111.com.tw
+        description: 正式營運環境 (Production)
+  /api/v1/applications/{applicationId}/oauth-client:
+    parameters:
+      - name: applicationId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags:
+        - '[Developer] OAuth Client'
+      summary: 取得應用專案的 OAuth Client 設定
+      description: 尚未設定時回傳預設值（Public、無網址、無範疇）。含 Client Secret 的摘要（不含明文與雜湊）。
+      operationId: getOAuthClient
+      responses:
+        '200':
+          description: OAuth Client 設定
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Developer_OAuthClientResponse'
+        '401':
+          $ref: '#/components/responses/Developer_Unauthorized'
+        '403':
+          $ref: '#/components/responses/Developer_Forbidden'
+        '404':
+          $ref: '#/components/responses/Developer_NotFound'
+      security:
+        - Developer_bearerAuth: []
+    put:
+      tags:
+        - '[Developer] OAuth Client'
+      summary: 設定應用專案的 OAuth Client
+      description: |
+        設定客戶端類型、Redirect URIs、Post Logout Redirect URIs 與申請的範疇，並同步到 auth-server。
+        開發者建立的 Client 一律需要會員同意（Explicit）且強制 PKCE；只有申請 `offline_access` 時才可使用 Refresh Token。
+        改為 Public 時既有的 Client Secret 一併清除。
+      operationId: putOAuthClient
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Developer_OAuthClientRequest'
+      responses:
+        '200':
+          description: 設定成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Developer_OAuthClientResponse'
+        '400':
+          $ref: '#/components/responses/Developer_ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Developer_Unauthorized'
+        '403':
+          $ref: '#/components/responses/Developer_Forbidden'
+        '404':
+          $ref: '#/components/responses/Developer_NotFound'
+        '409':
+          $ref: '#/components/responses/Developer_Conflict'
+      security:
+        - Developer_bearerAuth: []
+    servers:
+      - url: http://developer.1111.com.tw:8092
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://developer.1111.com.tw
+        description: 正式營運環境 (Production)
+  /api/v1/applications/{applicationId}/oauth-client/secrets:
+    parameters:
+      - name: applicationId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags:
+        - '[Developer] OAuth Client'
+      summary: 發行新的 Client Secret
+      description: |
+        僅 Confidential Client 可發行。明文只在此回應出現一次（`Cache-Control: no-store`），資料庫只保存 SHA-256 雜湊。
+        雙金鑰平滑輪替：既有有效的 Secret 進入 24 小時過渡期（期間新舊皆可向 auth-server 換發 Token）；
+        同時有效的 Secret 最多 2 組，已達上限回 `409`。
+      operationId: issueClientSecret
+      responses:
+        '201':
+          description: 發行成功
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Developer_IssuedClientSecretResponse'
+        '401':
+          $ref: '#/components/responses/Developer_Unauthorized'
+        '403':
+          $ref: '#/components/responses/Developer_Forbidden'
+        '404':
+          $ref: '#/components/responses/Developer_NotFound'
+        '409':
+          $ref: '#/components/responses/Developer_Conflict'
+      security:
+        - Developer_bearerAuth: []
+    servers:
+      - url: http://developer.1111.com.tw:8092
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://developer.1111.com.tw
+        description: 正式營運環境 (Production)
+  /api/v1/applications/{applicationId}/oauth-client/secrets/{secretId}:
+    parameters:
+      - name: applicationId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: secretId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    delete:
+      tags:
+        - '[Developer] OAuth Client'
+      summary: 手動作廢 Client Secret
+      description: 立即失效，不論是否仍在過渡期。找不到或已作廢回 `404`。
+      operationId: revokeClientSecret
+      responses:
+        '204':
+          description: 已作廢
+        '401':
+          $ref: '#/components/responses/Developer_Unauthorized'
+        '403':
+          $ref: '#/components/responses/Developer_Forbidden'
+        '404':
+          $ref: '#/components/responses/Developer_NotFound'
+        '409':
+          $ref: '#/components/responses/Developer_Conflict'
+      security:
+        - Developer_bearerAuth: []
+    servers:
+      - url: http://developer.1111.com.tw:8092
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://developer.1111.com.tw
+        description: 正式營運環境 (Production)
+  /api/v1/applications/{applicationId}/api-keys:
+    parameters:
+      - name: applicationId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags:
+        - '[Developer] API Keys'
+      summary: 取得應用專案的 API Key 清單
+      description: 只回傳前綴等摘要，不含 API Key 與 API Secret 明文。
+      operationId: listApiKeys
+      responses:
+        '200':
+          description: API Key 清單與可綁定的範疇
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Developer_ApiKeyListResponse'
+        '401':
+          $ref: '#/components/responses/Developer_Unauthorized'
+        '403':
+          $ref: '#/components/responses/Developer_Forbidden'
+        '404':
+          $ref: '#/components/responses/Developer_NotFound'
+      security:
+        - Developer_bearerAuth: []
+    post:
+      tags:
+        - '[Developer] API Keys'
+      summary: 發行 API Key
+      description: |
+        產生環境前綴的 API Key（`ak_live_…` / `ak_test_…`）與專供 HMAC 簽章使用的 API Secret（`as_…`）。
+        兩者明文只在此回應出現一次（`Cache-Control: no-store`）。資料庫只存 API Key 的 SHA-256 雜湊與辨識用前綴；
+        API Secret 因伺服器需要還原才能重算簽章，以 Data Protection 加密保存。
+      operationId: createApiKey
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Developer_ApiKeyRequest'
+      responses:
+        '201':
+          description: 發行成功
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Developer_IssuedApiKeyResponse'
+        '400':
+          $ref: '#/components/responses/Developer_ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Developer_Unauthorized'
+        '403':
+          $ref: '#/components/responses/Developer_Forbidden'
+        '404':
+          $ref: '#/components/responses/Developer_NotFound'
+      security:
+        - Developer_bearerAuth: []
+    servers:
+      - url: http://developer.1111.com.tw:8092
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://developer.1111.com.tw
+        description: 正式營運環境 (Production)
+  /api/v1/applications/{applicationId}/api-keys/{keyId}:
+    parameters:
+      - name: applicationId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: keyId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    delete:
+      tags:
+        - '[Developer] API Keys'
+      summary: 撤銷 API Key
+      description: 立即失效。找不到或已撤銷回 `404`。
+      operationId: revokeApiKey
+      responses:
+        '204':
+          description: 已撤銷
+        '401':
+          $ref: '#/components/responses/Developer_Unauthorized'
+        '403':
+          $ref: '#/components/responses/Developer_Forbidden'
+        '404':
+          $ref: '#/components/responses/Developer_NotFound'
+      security:
+        - Developer_bearerAuth: []
+    servers:
+      - url: http://developer.1111.com.tw:8092
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://developer.1111.com.tw
+        description: 正式營運環境 (Production)
+  /api/v1/m2m/echo:
+    post:
+      tags:
+        - '[Developer] M2M'
+      summary: Server-to-Server 連線檢查
+      description: |
+        以 API Key + HMAC 簽章驗證（不使用 Bearer Token），需要 `profile` 範疇。讓後端服務整合時確認金鑰與簽章計算是否正確。
+
+        **簽章方式**
+        1. 待簽字串（以 `\n` 串接）：`METHOD` `\n` `PATH_AND_QUERY` `\n` `TIMESTAMP` `\n` `SHA256_HEX(BODY)`。
+           - `METHOD` 為大寫；`PATH_AND_QUERY` 為實際送出的路徑與查詢字串（查詢字串也受保護）；
+             `TIMESTAMP` 為 Unix 秒；`SHA256_HEX(BODY)` 為 Body 位元組的 SHA-256（小寫 16 進位，空 Body 也要計算）。
+        2. `X-Signature` = 以 API Secret 對待簽字串做 HMAC-SHA256，取小寫 16 進位。
+        3. 時間戳記與伺服器時間差超過 ±5 分鐘一律拒絕（防重放）。
+
+        **注意事項**
+        - `PATH_AND_QUERY` 中的路徑以伺服器解碼後的形式為準（例如 `/` 不要寫成 `%2F`），查詢字串則為原樣送出的內容。
+        - Body 上限 1 MB，超過一律拒絕。
+        - 已知限制：在 ±5 分鐘視窗內，完全相同的請求可被重送（沒有 nonce 快取）。需要嚴格一次性的操作，請由業務端自行以冪等鍵處理。
+
+        驗證失敗（金鑰不存在／過期／撤銷、簽章不符、時間戳記無效、缺少標頭）一律回 `401`，不說明是哪一項；金鑰有效但缺少範疇回 `403`。
+      operationId: m2mEcho
+      security:
+        - Developer_hmacSignature: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: 驗證成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Developer_M2mEchoResponse'
+        '401':
+          $ref: '#/components/responses/Developer_Unauthorized'
+        '403':
+          $ref: '#/components/responses/Developer_Forbidden'
+    servers:
+      - url: http://developer.1111.com.tw:8092
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://developer.1111.com.tw
+        description: 正式營運環境 (Production)
+  /api/v1/admin/applications:
+    get:
+      tags:
+        - '[Admin] Applications'
+      summary: 取得全平台應用專案清單
+      description: 不分擁有者，依建立時間由新到舊排序。
+      operationId: listAdminApplications
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/Admin_ApplicationStatus'
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: 應用專案清單
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Admin_AdminApplicationListResponse'
+        '401':
+          $ref: '#/components/responses/Admin_Unauthorized'
+        '403':
+          $ref: '#/components/responses/Admin_Forbidden'
+      security:
+        - Admin_bearerAuth: []
+    servers:
+      - url: http://admin.1111.com.tw:8093
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://admin.1111.com.tw
+        description: 正式營運環境 (Production)
+  /api/v1/admin/applications/{applicationId}:
+    parameters:
+      - name: applicationId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags:
+        - '[Admin] Applications'
+      summary: 取得應用專案詳情
+      operationId: getAdminApplication
+      responses:
+        '200':
+          description: 應用專案詳情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Admin_AdminApplicationResponse'
+        '401':
+          $ref: '#/components/responses/Admin_Unauthorized'
+        '403':
+          $ref: '#/components/responses/Admin_Forbidden'
+        '404':
+          $ref: '#/components/responses/Admin_NotFound'
+      security:
+        - Admin_bearerAuth: []
+    servers:
+      - url: http://admin.1111.com.tw:8093
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://admin.1111.com.tw
+        description: 正式營運環境 (Production)
+  /api/v1/admin/applications/{applicationId}/status:
+    parameters:
+      - name: applicationId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    put:
+      tags:
+        - '[Admin] Applications'
+      summary: 切換應用專案狀態（審核與緊急斷路）
+      description: |
+        只能在 `Active` 與 `Suspended` 之間切換（`PendingReview` 是新專案的初始審核狀態，不能被設回去）。
+
+        **停用（`Suspended`）即緊急斷路器**，在同一個資料庫交易內：
+        1. 作廢該專案所有尚未撤銷的 API Key；
+        2. 作廢其 OAuth Client 的所有授權（Authorizations）與 Token；
+        3. 在 Client 上標記停用，auth-server 之後拒絕它的所有請求（授權、換票、續約、Client Credentials）；
+        4. 寫入稽核紀錄。任何一步失敗就全部回復。
+
+        **取消停用（`Active`）** 只解除 Client 的停用標記；已作廢的授權、Token 與 API Key 不會復原
+        （使用者需重新授權，開發者需重新發行 API Key）。
+
+        停用必須填寫 `reason`。狀態沒有改變回 `409`。
+      operationId: changeApplicationStatus
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Admin_StatusChangeRequest'
+      responses:
+        '200':
+          description: 變更成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Admin_StatusChangeResponse'
+        '400':
+          $ref: '#/components/responses/Admin_ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Admin_Unauthorized'
+        '403':
+          $ref: '#/components/responses/Admin_Forbidden'
+        '404':
+          $ref: '#/components/responses/Admin_NotFound'
+        '409':
+          $ref: '#/components/responses/Admin_Conflict'
+      security:
+        - Admin_bearerAuth: []
+    servers:
+      - url: http://admin.1111.com.tw:8093
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://admin.1111.com.tw
+        description: 正式營運環境 (Production)
+  /api/v1/admin/audit-logs:
+    get:
+      tags:
+        - '[Admin] Audit Logs'
+      summary: 查詢稽核紀錄
+      description: 只提供查詢，沒有任何修改或刪除端點。依時間由新到舊排序。
+      operationId: listAuditLogs
+      parameters:
+        - name: action
+          in: query
+          schema:
+            type: string
+            example: application.suspend
+        - name: targetId
+          in: query
+          schema:
+            type: string
+        - name: actorMemberId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        '200':
+          description: 稽核紀錄
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Admin_AuditLogListResponse'
+        '401':
+          $ref: '#/components/responses/Admin_Unauthorized'
+        '403':
+          $ref: '#/components/responses/Admin_Forbidden'
+      security:
+        - Admin_bearerAuth: []
+    servers:
+      - url: http://admin.1111.com.tw:8093
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://admin.1111.com.tw
+        description: 正式營運環境 (Production)
+  /health:
+    get:
+      tags:
+        - '[System] Health'
+      summary: 微服務健康檢查 (/health)
+      description: |-
+        4 個後端微服務皆獨立提供 `GET /health` 端點供 Docker Compose / Load Balancer 探測：
+        - **Member API**：`http://member.1111.com.tw:8080/health`（本地 Docker Compose 開發／驗收環境）
+        - **Member API**：`https://member.1111.com.tw/health`（正式營運環境 (Production)）
+        - **Member API**：`https://auth-staging.1111.com.tw/health`（測試/預發環境 (Staging)）
+        - **Auth Server**：`http://auth.1111.com.tw:8091/health`（本地 Docker Compose 開發／驗收環境）
+        - **Auth Server**：`https://auth.1111.com.tw/health`（正式營運環境 (Production)）
+        - **Developer API**：`http://developer.1111.com.tw:8092/health`（本地 Docker Compose 開發／驗收環境）
+        - **Developer API**：`https://developer.1111.com.tw/health`（正式營運環境 (Production)）
+        - **Admin API**：`http://admin.1111.com.tw:8093/health`（本地 Docker Compose 開發／驗收環境）
+        - **Admin API**：`https://admin.1111.com.tw/health`（正式營運環境 (Production)）
+      operationId: checkPlatformServiceHealth
+      security: []
+      responses:
+        '200':
+          description: 服務健康運作中
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Shared_HealthResponse'
+components:
+  schemas:
+    Member_MemberStatus:
+      type: string
+      description: 會員狀態 (Member Status) 生命週期
+      enum:
+        - Pending
+        - Active
+        - Suspended
+      example: Active
+    Member_ProblemDetails:
+      type: object
+      description: RFC 7807 標準 HTTP API 錯誤回應模型
+      required:
+        - type
+        - title
+        - status
+      properties:
+        type:
+          type: string
+          format: uri
+          description: 識別問題類型的 URI 參考
+          example: https://auth.1111.com.tw/errors/unauthorized
+        title:
+          type: string
+          description: 簡短且人類可讀的問題類型摘要
+          example: Unauthorized
+        status:
+          type: integer
+          description: HTTP 狀態碼
+          example: 401
+        detail:
+          type: string
+          description: 針對本次具體問題發生的詳細說明
+          example: 憑據驗證失敗，請檢查 Email 與密碼是否正確。
+        instance:
+          type: string
+          format: uri-reference
+          description: 發生問題的具體端點或資源 URI 參照
+          example: /api/v1/auth/login
+        traceId:
+          type: string
+          description: 系統端對端追蹤識別碼 (Correlation / Trace ID)
+          example: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+    Member_ValidationProblemDetails:
+      allOf:
+        - $ref: '#/components/schemas/Member_ProblemDetails'
+        - type: object
+          properties:
+            errors:
+              type: object
+              description: 欄位驗證錯誤清單，鍵值為欄位屬性名稱，內容為錯誤說明字串陣列
+              additionalProperties:
+                type: array
+                items:
+                  type: string
+              example:
+                email:
+                  - Email 格式無效。
+                password:
+                  - 密碼長度至少需 8 碼，且必須包含英文字母與數字。
+    Member_LockoutProblemDetails:
+      allOf:
+        - $ref: '#/components/schemas/Member_ProblemDetails'
+        - type: object
+          properties:
+            failedLoginAttempts:
+              type: integer
+              description: 當前累積之連續憑據驗證失敗次數
+              example: 5
+            lockoutEndAt:
+              type: string
+              format: date-time
+              description: 暫時鎖定截止時間（鎖定 15 分鐘後解除）
+              example: '2026-09-28T16:00:00Z'
+    Member_HealthResponse:
+      type: object
+      required:
+        - status
+        - timestamp
+        - version
+        - checks
+      properties:
+        status:
+          type: string
+          description: 系統總體狀態
+          enum:
+            - Healthy
+            - Degraded
+            - Unhealthy
+          example: Healthy
+        timestamp:
+          type: string
+          format: date-time
+          example: '2026-09-28T15:45:00Z'
+        version:
+          type: string
+          example: 1.0.0
+        checks:
+          type: array
+          description: 各相依子系統與資料庫連線檢測狀態
+          items:
+            type: object
+            required:
+              - component
+              - status
+            properties:
+              component:
+                type: string
+                example: PostgreSQL
+              status:
+                type: string
+                enum:
+                  - Healthy
+                  - Unhealthy
+                example: Healthy
+              latencyMs:
+                type: number
+                example: 12.5
+    Member_RegisterRequest:
+      type: object
+      required:
+        - email
+        - password
+        - confirmPassword
+        - displayName
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          description: 會員註冊電子信箱（平台唯一識別 Email 憑據）
+          example: member@1111.com.tw
+        password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 128
+          description: 會員登入密碼（需符合強度規範）
+          example: P@ssw0rd2026!
+        confirmPassword:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 128
+          description: 確認密碼（需與密碼一致）
+          example: P@ssw0rd2026!
+        displayName:
+          type: string
+          maxLength: 50
+          description: 會員暱稱或顯示名稱
+          example: 王大明
+        phoneNumber:
+          type: string
+          nullable: true
+          description: 會員聯絡手機號碼（可選，支援台灣 09xx 手機格式）
+          example: '0912345678'
+    Member_RegisterResponse:
+      type: object
+      required:
+        - memberId
+        - email
+        - status
+        - message
+      properties:
+        memberId:
+          type: string
+          format: uuid
+          description: 系統為會員派發之唯一識別碼
+          example: a8098c1a-f86e-11da-bd1a-00112444be1e
+        email:
+          type: string
+          format: email
+          example: member@1111.com.tw
+        status:
+          $ref: '#/components/schemas/Member_MemberStatus'
+        message:
+          type: string
+          example: 註冊成功，請前往信箱點擊驗證連結啟用會員身分。
+    Member_VerifyEmailRequest:
+      type: object
+      required:
+        - verificationToken
+      properties:
+        verificationToken:
+          type: string
+          description: 於信件中派發之單次有效驗證權杖 (Verification Token)
+          example: vtoken_8f3b2a1c9e4d5f6a7b8c9d0e1f2a3b4c
+    Member_VerifyEmailResponse:
+      type: object
+      required:
+        - memberId
+        - email
+        - status
+        - message
+      properties:
+        memberId:
+          type: string
+          format: uuid
+          example: a8098c1a-f86e-11da-bd1a-00112444be1e
+        email:
+          type: string
+          format: email
+          example: member@1111.com.tw
+        status:
+          $ref: '#/components/schemas/Member_MemberStatus'
+        message:
+          type: string
+          example: 信箱驗證成功，會員身分已啟用，現在可登入使用。
+    Member_LoginRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          description: 會員帳號識別憑據（支援 Email 或手機號碼雙軌登入）
+          example: member@1111.com.tw
+        password:
+          type: string
+          format: password
+          description: 會員登入密碼
+          example: P@ssw0rd2026!
+        returnUrl:
+          type: string
+          nullable: true
+          description: 登入完成後目標導向網址（需為合法的平台內部位址以防範 Open Redirect）
+          example: https://profile.1111.com.tw/dashboard
+    Member_LoginResponse:
+      type: object
+      required:
+        - memberId
+        - email
+        - displayName
+        - status
+      properties:
+        memberId:
+          type: string
+          format: uuid
+          example: a8098c1a-f86e-11da-bd1a-00112444be1e
+        email:
+          type: string
+          format: email
+          example: member@1111.com.tw
+        displayName:
+          type: string
+          example: 王大明
+        status:
+          $ref: '#/components/schemas/Member_MemberStatus'
+        returnUrl:
+          type: string
+          nullable: true
+          description: 經伺服器校驗後允許轉址之目標路徑
+          example: https://profile.1111.com.tw/dashboard
+    Member_LogoutResponse:
+      type: object
+      required:
+        - message
+      properties:
+        message:
+          type: string
+          example: 已成功登出並註銷會話。
+    Member_ForgotPasswordRequest:
+      type: object
+      required:
+        - email
+      properties:
+        email:
+          type: string
+          format: email
+          description: 欲申請重設密碼之會員信箱
+          example: member@1111.com.tw
+    Member_ForgotPasswordResponse:
+      type: object
+      required:
+        - message
+      properties:
+        message:
+          type: string
+          description: 為防止會員枚舉之通用隱私回應訊息
+          example: 若該信箱已在平台註冊，系統將寄出重設密碼說明信件，請於 15 分鐘內完成重設。
+    Member_ResetPasswordRequest:
+      type: object
+      required:
+        - verificationToken
+        - newPassword
+        - confirmPassword
+      properties:
+        verificationToken:
+          type: string
+          description: 重設密碼驗證權杖 (Verification Token)
+          example: pwreset_9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a
+        newPassword:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 128
+          description: 符合強度規範之新密碼
+          example: N3wP@ssw0rd2026!
+        confirmPassword:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 128
+          description: 確認新密碼（需與 newPassword 一致）
+          example: N3wP@ssw0rd2026!
+    Member_ResetPasswordResponse:
+      type: object
+      required:
+        - message
+      properties:
+        message:
+          type: string
+          example: 密碼重設成功，所有歷史裝置之會話已立即失效，請使用新密碼重新登入。
+    Member_MemberProfileResponse:
+      type: object
+      required:
+        - id
+        - email
+        - displayName
+        - status
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: 會員識別碼
+          example: a8098c1a-f86e-11da-bd1a-00112444be1e
+        email:
+          type: string
+          format: email
+          description: 會員註冊信箱
+          example: member@1111.com.tw
+        displayName:
+          type: string
+          description: 會員暱稱或顯示名稱
+          example: 王大明
+        status:
+          $ref: '#/components/schemas/Member_MemberStatus'
+        emailVerifiedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: 信箱驗證啟用時間
+          example: '2026-09-28T15:30:00Z'
+        createdAt:
+          type: string
+          format: date-time
+          description: 會員建立時間
+          example: '2026-09-28T15:20:00Z'
+        updatedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: 最後更新時間
+          example: '2026-09-28T15:30:00Z'
+        birthday:
+          type: string
+          format: date
+          nullable: true
+          description: 生日（Write-Once 防弊特徵欄位，填寫後鎖定不允許修改）
+          example: '1990-05-20'
+        education:
+          type: string
+          nullable: true
+          description: 最高學歷（自由流動欄位）
+          example: 碩士
+        address:
+          type: string
+          nullable: true
+          description: 通訊地址（自由流動欄位）
+          example: 台北市信義區信義路五段7號
+        jobTitle:
+          type: string
+          nullable: true
+          description: 目前職稱（自由流動欄位）
+          example: 資深軟體工程師
+    Member_UpdateMemberProfileRequest:
+      type: object
+      description: 增量補填個人檔案請求參數（所有欄位均為可選）
+      properties:
+        birthday:
+          type: string
+          format: date
+          description: 生日（首次補填放行，已存在生日時嘗試覆寫不同生日則回傳 409 衝突）
+          example: '1990-05-20'
+        education:
+          type: string
+          maxLength: 50
+          description: 最高學歷（自由流動欄位，隨時覆寫更新）
+          example: 碩士
+        address:
+          type: string
+          maxLength: 200
+          description: 通訊地址（自由流動欄位，隨時覆寫更新）
+          example: 台北市信義區信義路五段7號
+        jobTitle:
+          type: string
+          maxLength: 50
+          description: 目前職稱（自由流動欄位，隨時覆寫更新）
+          example: 資深軟體工程師
+    Member_ChangePasswordRequest:
+      type: object
+      required:
+        - currentPassword
+        - newPassword
+        - confirmPassword
+      properties:
+        currentPassword:
+          type: string
+          format: password
+          description: 當前舊密碼
+          example: P@ssw0rd2026!
+        newPassword:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 128
+          description: 符合強度規範之新密碼
+          example: BrandN3wP@ss2026!
+        confirmPassword:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 128
+          description: 確認新密碼（需與 newPassword 一致）
+          example: BrandN3wP@ss2026!
+    Member_ChangePasswordResponse:
+      type: object
+      required:
+        - message
+      properties:
+        message:
+          type: string
+          example: 密碼變更成功，已更新安全戳記並廢止其他歷史登入會話。
+    Member_ConnectedAppDto:
+      type: object
+      required:
+        - appId
+        - appName
+        - appIdentifier
+        - scopes
+        - authorizedAt
+      properties:
+        appId:
+          type: string
+          format: uuid
+          description: 授權關係唯一識別碼
+          example: 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d
+        appName:
+          type: string
+          description: 已連結應用程式名稱
+          example: 1111 人力銀行履歷快易通
+        appIdentifier:
+          type: string
+          description: 已連結應用程式公開識別碼
+          example: app_resume_plus_001
+        logoUrl:
+          type: string
+          format: uri
+          nullable: true
+          description: 應用程式圖示網址
+          example: https://static.1111.com.tw/apps/resume-plus/logo.png
+        scopes:
+          type: array
+          description: 經會員同意授權之權限範疇清單
+          items:
+            type: string
+          example:
+            - read:profile
+            - read:email
+        authorizedAt:
+          type: string
+          format: date-time
+          description: 會員初次授權時間
+          example: '2026-09-25T10:15:30Z'
+        lastUsedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: 應用程式最後存取時間
+          example: '2026-09-28T09:40:12Z'
+    Member_ConnectedAppListResponse:
+      type: object
+      required:
+        - items
+        - totalCount
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Member_ConnectedAppDto'
+        totalCount:
+          type: integer
+          description: 已連結應用程式總數量
+          example: 1
+    Member_SendSmsOtpRequest:
+      type: object
+      required:
+        - phoneNumber
+      properties:
+        phoneNumber:
+          type: string
+          description: 目標接收簡訊驗證碼之手機號碼（支援台灣 09xx 手機格式）
+          example: '0912345678'
+        purpose:
+          type: string
+          enum:
+            - PhoneVerification
+            - Login
+            - PasswordReset
+          default: PhoneVerification
+          description: 驗證碼發送目的
+    Member_SendSmsOtpResponse:
+      type: object
+      required:
+        - message
+        - retryAfterSeconds
+      properties:
+        message:
+          type: string
+          example: 驗證碼已發送至指定手機號碼，請於 5 分鐘內完成驗證。
+        retryAfterSeconds:
+          type: integer
+          description: 建議下次可重新發送之冷卻秒數
+          example: 60
+    Member_VerifyPhoneRequest:
+      type: object
+      required:
+        - phoneNumber
+        - code
+      properties:
+        phoneNumber:
+          type: string
+          description: 手機號碼
+          example: '0912345678'
+        code:
+          type: string
+          pattern: ^[0-9]{6}$
+          description: 6 碼動態數字驗證碼
+          example: '123456'
+    Member_VerifyPhoneResponse:
+      type: object
+      required:
+        - success
+        - message
+        - phoneNumber
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: 手機號碼驗證成功。
+        phoneNumber:
+          type: string
+          example: '0912345678'
+        verifiedAt:
+          type: string
+          format: date-time
+          nullable: true
+          example: '2026-09-30T14:30:00Z'
+    Auth_HealthResponse:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          example: Healthy
+    Auth_OidcDiscoveryDocument:
+      type: object
+      properties:
+        issuer:
+          type: string
+          format: uri
+          example: https://auth.1111.com.tw
+        authorization_endpoint:
+          type: string
+          format: uri
+        token_endpoint:
+          type: string
+          format: uri
+        userinfo_endpoint:
+          type: string
+          format: uri
+        revocation_endpoint:
+          type: string
+          format: uri
+        jwks_uri:
+          type: string
+          format: uri
+        response_types_supported:
+          type: array
+          items:
+            type: string
+          example:
+            - code
+        grant_types_supported:
+          type: array
+          items:
+            type: string
+          example:
+            - authorization_code
+            - refresh_token
+            - client_credentials
+        code_challenge_methods_supported:
+          type: array
+          items:
+            type: string
+          example:
+            - S256
+        scopes_supported:
+          type: array
+          items:
+            type: string
+          example:
+            - openid
+            - profile
+            - email
+            - offline_access
+            - developer_api
+            - admin_api
+    Auth_JwksDocument:
+      type: object
+      required:
+        - keys
+      properties:
+        keys:
+          type: array
+          items:
+            type: object
+            properties:
+              kty:
+                type: string
+                example: RSA
+              use:
+                type: string
+                example: sig
+              kid:
+                type: string
+              alg:
+                type: string
+                example: RS256
+              'n':
+                type: string
+              e:
+                type: string
+                example: AQAB
+    Auth_TokenRequest:
+      type: object
+      required:
+        - grant_type
+      properties:
+        grant_type:
+          type: string
+          enum:
+            - authorization_code
+            - refresh_token
+            - client_credentials
+        client_id:
+          type: string
+          description: Public Client 必填；Confidential Client 可改用 HTTP Basic Auth
+        client_secret:
+          type: string
+          description: Confidential Client 密鑰（若未使用 Basic Auth）
+        code:
+          type: string
+          description: '`grant_type=authorization_code` 時必填'
+        redirect_uri:
+          type: string
+          format: uri
+          description: '`grant_type=authorization_code` 時必填，須與授權請求相同'
+        code_verifier:
+          type: string
+          description: '`grant_type=authorization_code` 時必填之 PKCE 原始驗證碼'
+        refresh_token:
+          type: string
+          description: '`grant_type=refresh_token` 時必填'
+        scope:
+          type: string
+          description: '`grant_type=client_credentials` 或縮減範疇時使用（不可包含 `openid` 或 `offline_access`）'
+    Auth_TokenResponse:
+      type: object
+      required:
+        - access_token
+        - token_type
+        - expires_in
+      properties:
+        access_token:
+          type: string
+          description: RS256 JWT（效期 900 秒 / 15 分鐘）
+        token_type:
+          type: string
+          example: Bearer
+        expires_in:
+          type: integer
+          example: 900
+        scope:
+          type: string
+          example: openid profile email
+        id_token:
+          type: string
+          description: 若授權包含 `openid` 時簽發之 OIDC ID Token
+        refresh_token:
+          type: string
+          description: 若授權包含 `offline_access` 時簽發之輪替式 Refresh Token（30 天滑動）
+    Auth_RevocationRequest:
+      type: object
+      required:
+        - token
+      properties:
+        token:
+          type: string
+          description: 欲撤銷之 Refresh Token 或 Access Token
+        token_type_hint:
+          type: string
+          enum:
+            - refresh_token
+            - access_token
+        client_id:
+          type: string
+        client_secret:
+          type: string
+    Auth_UserInfoResponse:
+      type: object
+      required:
+        - sub
+      properties:
+        sub:
+          type: string
+          format: uuid
+          description: 會員唯一識別碼 (MemberId)
+        email:
+          type: string
+          format: email
+          description: 需具 `email` 範疇
+        email_verified:
+          type: boolean
+          description: 需具 `email` 範疇
+        nickname:
+          type: string
+          description: 會員暱稱（需具 `profile` 範疇）
+        updated_at:
+          type: integer
+          format: int64
+          description: 資料最後更新 Unix Timestamp（需具 `profile` 範疇）
+    Auth_ScopeItem:
+      type: object
+      required:
+        - name
+        - description
+      properties:
+        name:
+          type: string
+          example: profile
+        description:
+          type: string
+          example: 讀取您的基本個人資料（暱稱）
+    Auth_ConsentDetails:
+      type: object
+      required:
+        - applicationName
+        - scopes
+      properties:
+        applicationName:
+          type: string
+          example: 示範第三方應用程式
+        scopes:
+          type: array
+          items:
+            $ref: '#/components/schemas/Auth_ScopeItem'
+    Auth_ConsentDecisionForm:
+      type: object
+      required:
+        - decision
+      properties:
+        decision:
+          type: string
+          enum:
+            - approve
+            - deny
+          description: '`approve` 代表同意授權，`deny` 代表拒絕授權'
+        scope:
+          type: array
+          items:
+            type: string
+          description: 會員勾選保留授權的範疇清單（`openid` 會自動保留）
+    Auth_OAuthErrorResponse:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: string
+          example: invalid_grant
+        error_description:
+          type: string
+          example: 會員的登入狀態已變更，請重新授權。
+        error_uri:
+          type: string
+          format: uri
+    Auth_ProblemDetails:
+      type: object
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+    Developer_ApplicationRequest:
+      type: object
+      required:
+        - name
+        - description
+        - contactEmail
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: 應用程式名稱
+        description:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: 應用程式簡介
+        contactEmail:
+          type: string
+          format: email
+          maxLength: 254
+          description: 聯絡窗口 Email
+        logoUrl:
+          type: string
+          format: uri
+          maxLength: 2048
+          nullable: true
+          description: Logo 網址（僅允許 http / https）
+        homepageUrl:
+          type: string
+          format: uri
+          maxLength: 2048
+          nullable: true
+          description: 官網首頁（僅允許 http / https）
+    Developer_ApplicationResponse:
+      type: object
+      required:
+        - id
+        - clientId
+        - name
+        - description
+        - contactEmail
+        - status
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        clientId:
+          type: string
+          description: 系統產生的唯一 OAuth Client 識別碼
+        name:
+          type: string
+        description:
+          type: string
+        contactEmail:
+          type: string
+          format: email
+        logoUrl:
+          type: string
+          nullable: true
+        homepageUrl:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum:
+            - Active
+            - PendingReview
+            - Suspended
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    Developer_ApplicationListResponse:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Developer_ApplicationResponse'
+    Developer_OAuthClientRequest:
+      type: object
+      required:
+        - clientType
+        - redirectUris
+        - postLogoutRedirectUris
+        - scopes
+      properties:
+        clientType:
+          type: string
+          enum:
+            - Public
+            - Confidential
+        redirectUris:
+          type: array
+          maxItems: 10
+          description: >-
+            嚴格比對；Public Client 強制要求 https 官方 App 網域深層連結（iOS Universal Links / Android App Links，禁止 http 與自訂
+            scheme）；Confidential Client 須為 https（本機開發可用 http://localhost），不可含 `#`、帳號密碼或萬用字元
+          items:
+            type: string
+            format: uri
+        postLogoutRedirectUris:
+          type: array
+          maxItems: 10
+          description: 嚴格比對；Public Client 須為 https 官方網址；Confidential Client 可用 http://localhost
+          items:
+            type: string
+            format: uri
+        scopes:
+          type: array
+          minItems: 1
+          description: 只能從 `openid`、`profile`、`email`、`offline_access` 選擇（`developer_api` 為平台內部專用，不開放）
+          items:
+            type: string
+    Developer_ClientSecretSummary:
+      type: object
+      required:
+        - id
+        - prefix
+        - createdAt
+        - status
+      properties:
+        id:
+          type: string
+          format: uuid
+        prefix:
+          type: string
+          description: 明文的前 7 碼，僅供辨識
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: 過渡期結束時間；使用中的 Secret 為 null
+        revokedAt:
+          type: string
+          format: date-time
+          nullable: true
+        status:
+          type: string
+          enum:
+            - Active
+            - Expiring
+            - Expired
+            - Revoked
+    Developer_OAuthClientResponse:
+      type: object
+      required:
+        - clientId
+        - clientType
+        - redirectUris
+        - postLogoutRedirectUris
+        - scopes
+        - allowedScopes
+        - secrets
+      properties:
+        clientId:
+          type: string
+        clientType:
+          type: string
+          enum:
+            - Public
+            - Confidential
+        redirectUris:
+          type: array
+          items:
+            type: string
+        postLogoutRedirectUris:
+          type: array
+          items:
+            type: string
+        scopes:
+          type: array
+          items:
+            type: string
+        allowedScopes:
+          type: array
+          description: 開發者可申請的範疇清單
+          items:
+            type: string
+        secrets:
+          type: array
+          items:
+            $ref: '#/components/schemas/Developer_ClientSecretSummary'
+    Developer_IssuedClientSecretResponse:
+      type: object
+      required:
+        - id
+        - secret
+        - prefix
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        secret:
+          type: string
+          description: Client Secret 明文，只會出現這一次
+        prefix:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+    Developer_ApiKeyRequest:
+      type: object
+      required:
+        - name
+        - environment
+        - scopes
+      properties:
+        name:
+          type: string
+          maxLength: 100
+        environment:
+          type: string
+          enum:
+            - Live
+            - Test
+          description: 決定前綴：`Live` 為 `ak_live_`，`Test` 為 `ak_test_`
+        scopes:
+          type: array
+          minItems: 1
+          description: 只能從 `profile`、`email` 選擇
+          items:
+            type: string
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: 到期時間，必須晚於現在；不填為不過期
+    Developer_ApiKeySummary:
+      type: object
+      required:
+        - id
+        - name
+        - environment
+        - prefix
+        - scopes
+        - createdAt
+        - status
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        environment:
+          type: string
+          enum:
+            - Live
+            - Test
+        prefix:
+          type: string
+          description: 環境前綴加金鑰前 8 碼，僅供辨識
+        scopes:
+          type: array
+          items:
+            type: string
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+        revokedAt:
+          type: string
+          format: date-time
+          nullable: true
+        status:
+          type: string
+          enum:
+            - Active
+            - Expired
+            - Revoked
+    Developer_ApiKeyListResponse:
+      type: object
+      required:
+        - items
+        - allowedScopes
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Developer_ApiKeySummary'
+        allowedScopes:
+          type: array
+          items:
+            type: string
+    Developer_IssuedApiKeyResponse:
+      type: object
+      required:
+        - id
+        - apiKey
+        - apiSecret
+        - prefix
+        - scopes
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        apiKey:
+          type: string
+          description: API Key 明文，只會出現這一次
+        apiSecret:
+          type: string
+          description: HMAC 簽章用的 API Secret 明文，只會出現這一次
+        prefix:
+          type: string
+        scopes:
+          type: array
+          items:
+            type: string
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+    Developer_M2mEchoResponse:
+      type: object
+      required:
+        - clientId
+        - apiKeyId
+        - scopes
+        - bodyLength
+      properties:
+        clientId:
+          type: string
+        apiKeyId:
+          type: string
+          format: uuid
+        scopes:
+          type: array
+          items:
+            type: string
+        bodyLength:
+          type: integer
+    Developer_HealthResponse:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          example: Healthy
+    Developer_ProblemDetails:
+      type: object
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+    Admin_ApplicationStatus:
+      type: string
+      enum:
+        - Active
+        - PendingReview
+        - Suspended
+    Admin_AdminApplicationResponse:
+      type: object
+      required:
+        - id
+        - ownerMemberId
+        - clientId
+        - name
+        - description
+        - contactEmail
+        - status
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        ownerMemberId:
+          type: string
+          format: uuid
+        clientId:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        contactEmail:
+          type: string
+          format: email
+        clientType:
+          type: string
+          enum:
+            - Public
+            - Confidential
+          nullable: true
+          description: OAuth 客戶端類型；尚未建立 OAuth Client 時為 null
+        status:
+          $ref: '#/components/schemas/Admin_ApplicationStatus'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    Admin_AdminApplicationListResponse:
+      type: object
+      required:
+        - items
+        - total
+        - page
+        - pageSize
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Admin_AdminApplicationResponse'
+        total:
+          type: integer
+        page:
+          type: integer
+        pageSize:
+          type: integer
+    Admin_StatusChangeRequest:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - Active
+            - Suspended
+        reason:
+          type: string
+          maxLength: 500
+          nullable: true
+          description: 停用時必填，寫入稽核紀錄
+    Admin_CircuitBreakerResult:
+      type: object
+      required:
+        - revokedApiKeys
+        - revokedAuthorizations
+        - revokedTokens
+      properties:
+        revokedApiKeys:
+          type: integer
+        revokedAuthorizations:
+          type: integer
+        revokedTokens:
+          type: integer
+    Admin_StatusChangeResponse:
+      type: object
+      required:
+        - application
+      properties:
+        application:
+          $ref: '#/components/schemas/Admin_AdminApplicationResponse'
+        circuitBreaker:
+          allOf:
+            - $ref: '#/components/schemas/Admin_CircuitBreakerResult'
+          nullable: true
+          description: 只有停用時才有
+    Admin_AuditLogResponse:
+      type: object
+      required:
+        - id
+        - occurredAt
+        - actorMemberId
+        - clientIp
+        - action
+        - targetType
+        - targetId
+      properties:
+        id:
+          type: integer
+          format: int64
+        occurredAt:
+          type: string
+          format: date-time
+        actorMemberId:
+          type: string
+          format: uuid
+        clientIp:
+          type: string
+        action:
+          type: string
+          example: application.suspend
+        targetType:
+          type: string
+          example: application
+        targetId:
+          type: string
+        before:
+          type: object
+          nullable: true
+          description: 變更前的內容
+        after:
+          type: object
+          nullable: true
+          description: 變更後的內容
+        details:
+          type: object
+          nullable: true
+          description: 補充資訊（原因、連帶作廢的數量等）
+    Admin_AuditLogListResponse:
+      type: object
+      required:
+        - items
+        - total
+        - page
+        - pageSize
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Admin_AuditLogResponse'
+        total:
+          type: integer
+        page:
+          type: integer
+        pageSize:
+          type: integer
+    Admin_HealthResponse:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          example: Healthy
+    Admin_ProblemDetails:
+      type: object
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+    Shared_HealthResponse:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          example: Healthy
+  responses:
+    Developer_ValidationFailed:
+      description: 請求參數驗證失敗
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Developer_ProblemDetails'
+    Developer_Unauthorized:
+      description: 未提供、格式錯誤、偽造或已過期的 Access Token
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Developer_ProblemDetails'
+    Developer_Conflict:
+      description: 與目前狀態衝突（例如 Public Client 不能發行 Secret、同時有效的 Secret 已達 2 組、同時被其他請求修改）
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Developer_ProblemDetails'
+    Developer_Forbidden:
+      description: Access Token 有效但缺少 `developer_api` 範疇
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Developer_ProblemDetails'
+    Developer_NotFound:
+      description: 專案不存在，或不屬於呼叫者（不區分以免洩漏存在與否）
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Developer_ProblemDetails'
+    Admin_ValidationFailed:
+      description: 請求參數驗證失敗
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Admin_ProblemDetails'
+    Admin_Unauthorized:
+      description: 未提供、格式錯誤、偽造或已過期的 Access Token
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Admin_ProblemDetails'
+    Admin_Forbidden:
+      description: Access Token 有效但不是管理員（缺少 `admin_api` 範疇、`role` 不是 `admin`，或 `sub` 不是有效的會員識別碼）
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Admin_ProblemDetails'
+    Admin_NotFound:
+      description: 應用專案不存在
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Admin_ProblemDetails'
+    Admin_Conflict:
+      description: 狀態沒有改變
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Admin_ProblemDetails'
+  securitySchemes:
+    Member_SessionCookieAuth:
+      type: apiKey
+      in: cookie
+      name: .AspNetCore.Cookies
+      description: |
+        作用域限定於 `.1111.com.tw` 之 HttpOnly 安全會話 Cookie。
+        代表會員在瀏覽器中的有效登入會話，並包含 Security Stamp 驗證。
+    Member_OAuth2BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        由授權伺服器簽發之 RS256 JWT Access Token，包含 `sub` 與受保護之 `scope`。
+    Auth_SessionCookie:
+      type: apiKey
+      in: cookie
+      name: .AspNetCore.Cookies
+      description: 由 member-api 簽發、主網域 `.1111.com.tw` 共用的 HttpOnly Session Cookie
+    Auth_BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: auth-server 簽發的 RS256 Access Token
+    Auth_ClientBasicAuth:
+      type: http
+      scheme: basic
+      description: Confidential Client 以 HTTP Basic 傳遞 `client_id:client_secret`
+    Developer_hmacSignature:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+      description: |
+        API Key 放在 `X-Api-Key`，另需帶 `X-Timestamp`（Unix 秒）與 `X-Signature`（HMAC-SHA256，見 `/api/v1/m2m/echo` 的簽章方式）。
+    Developer_bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: auth-server 簽發的 Access Token，需含 `developer_api` 範疇。
+    Admin_bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: auth-server 簽發的 Access Token，需含 `admin_api` 範疇且 `role` 為 `admin`。

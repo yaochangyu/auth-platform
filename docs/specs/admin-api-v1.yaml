@@ -17,10 +17,14 @@ info:
   version: 1.0.0
 
 servers:
+  - url: http://admin.1111.com.tw:8093
+    description: 本地 Docker Compose 開發／驗收環境
   - url: https://admin.1111.com.tw
     description: 正式營運環境 (Production)
 
 tags:
+  - name: System Health
+    description: 管理後台 API 健康檢查
   - name: Applications
     description: 全平台應用專案檢視、審核與緊急斷路
   - name: Audit Logs
@@ -30,6 +34,20 @@ security:
   - bearerAuth: []
 
 paths:
+  /health:
+    get:
+      tags: [System Health]
+      summary: 管理後台 API 健康檢查
+      operationId: getAdminApiHealth
+      security: []
+      responses:
+        '200':
+          description: 服務正常運作
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
   /api/v1/admin/applications:
     get:
       tags: [Applications]
@@ -334,6 +352,14 @@ components:
           type: integer
         pageSize:
           type: integer
+
+    HealthResponse:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          example: Healthy
 
     ProblemDetails:
       type: object

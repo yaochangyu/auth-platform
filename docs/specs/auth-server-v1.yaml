@@ -1,0 +1,656 @@
+openapi: 3.0.3
+info:
+  title: Auth Server API (OAuth 2.1 / OIDC 授權伺服器)
+  description: |
+    統一身分與授權平台之核心授權伺服器（`apps/auth-server`），基於 **OpenIddict** 與 .NET 10 建構，實作 **OAuth 2.1** 與 **OpenID Connect (OIDC)** 規範。
+
+    ### 核心安全規範
+    - **強制 PKCE (`S256`)**：所有授權碼流程皆須提供 `code_challenge` 與 `code_challenge_method=S256`；全面廢除 Implicit 與 ROPC（密碼）模式。
+    - **Silent SSO 與 Security Stamp**：透過與 `member-api` 共用的 Data Protection 金鑰環解密 `.AspNetCore.Cookies`，每次授權與換票均比對資料庫 `SecurityStamp`，密碼變更後立即失效。
+    - **5 分鐘加密 Consent Ticket**：第三方應用需會員明確同意時，授權伺服器簽發單次使用、不可讀取與不可竄改的 `consent_id`，302 導向 `member-web` 呈現授權頁；使用者提交後僅允許縮減 Scope（且保留 `openid`）。
+    - **Refresh Token Rotation (RTR) 與重放偵測**：Access Token 效期 15 分鐘（RS256 JWT，停用加密以利各微服務離線驗簽）；Refresh Token 為 30 天滑動效期、`ReuseLeeway=0`，偵測到舊 Token 重複使用即觸發授權家族全面撤銷（Family Revocation）。
+    - **M2M Client Credentials**：支援機對機端點換票（`sub = client_id`），禁止申請 `openid` 與 `offline_access` 範疇。
+  version: 1.0.0
+
+servers:
+  - url: http://auth.1111.com.tw:8091
+    description: 本地 Docker Compose 開發／驗收環境
+  - url: https://auth.1111.com.tw
+    description: 正式營運環境 (Production)
+
+tags:
+  - name: System Health
+    description: 授權伺服器健康檢查端點
+  - name: OIDC Discovery & JWKS
+    description: OpenID Connect 中繼資料探索與非對稱公開金鑰集合
+  - name: OAuth 2.1 Authorization & Token
+    description: 授權碼發放（PKCE）、權杖交換（Authorization Code / Refresh Token / Client Credentials）與權杖撤銷
+  - name: OIDC UserInfo
+    description: 依 Access Token 已授權範疇回傳最小揭露之會員基本資料
+  - name: Consent Ticket
+    description: 供會員中心前端查詢與提交第三方授權同意決策的票證端點
+
+paths:
+  /health:
+    get:
+      tags:
+        - System Health
+      summary: 授權伺服器健康檢查
+      description: 檢查 auth-server HTTP 管線是否正常運作。
+      operationId: getAuthServerHealth
+      security: []
+      responses:
+        '200':
+          description: 服務正常運作
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+  /.well-known/openid-configuration:
+    get:
+      tags:
+        - OIDC Discovery & JWKS
+      summary: 取得 OIDC Discovery 中繼資料
+      description: 回傳 OpenID Connect Provider Metadata（包含 issuer、authorization_endpoint、token_endpoint、userinfo_endpoint、revocation_endpoint、jwks_uri 與支援的 scopes/grant_types）。
+      operationId: getOpenIdConfiguration
+      security: []
+      responses:
+        '200':
+          description: OIDC Discovery JSON 文件
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OidcDiscoveryDocument'
+
+  /.well-known/jwks.json:
+    get:
+      tags:
+        - OIDC Discovery & JWKS
+      summary: 取得 JWKS 公開金鑰集合
+      description: 回傳用於離線驗證 Access Token / ID Token (RS256) 簽章的 JSON Web Key Set。
+      operationId: getJwks
+      security: []
+      responses:
+        '200':
+          description: JSON Web Key Set
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JwksDocument'
+
+  /connect/authorize:
+    get:
+      tags:
+        - OAuth 2.1 Authorization & Token
+      summary: OAuth 2.1 / OIDC 授權端點 (Authorization Endpoint)
+      description: |
+        啟動 Authorization Code + PKCE (S256) 授權流程（瀏覽器 302 重定向互動端點）：
+        1. 驗證主網域 `.1111.com.tw` Session Cookie 與 `SecurityStamp`。
+        2. 若未登入：當 `prompt=none` 時導回 `redirect_uri?error=login_required`；否則 302 導向會員中心登入頁（附 `returnUrl`）。
+        3. 若已登入：
+           - 第一方（`ConsentType=Implicit`）建立 Ad-hoc 授權紀錄後直接核發 `code`（效期 1 分鐘）並 302 導回 `redirect_uri`。
+           - 第三方（`ConsentType=Explicit`）若尚未存在涵蓋本次 Scopes 的有效 Permanent 授權，且 `prompt!=none`，則簽發 5 分鐘加密 `consent_id` 並 302 導向會員中心同意頁。
+      operationId: authorizeOAuth
+      security:
+        - SessionCookie: []
+        - {}
+      parameters:
+        - name: client_id
+          in: query
+          required: true
+          description: 已註冊的 OAuth Client 識別碼
+          schema:
+            type: string
+            example: member-web-spa
+        - name: redirect_uri
+          in: query
+          required: true
+          description: 須與 Client 預先登記之 Redirect URI 完全一致
+          schema:
+            type: string
+            format: uri
+            example: http://member.1111.com.tw:8080/oauth/callback
+        - name: response_type
+          in: query
+          required: true
+          description: 僅支援 `code`（OAuth 2.1）
+          schema:
+            type: string
+            enum: [code]
+        - name: scope
+          in: query
+          required: true
+          description: 空格分隔之存取範疇（如 `openid profile email offline_access`）
+          schema:
+            type: string
+            example: openid profile email offline_access
+        - name: code_challenge
+          in: query
+          required: true
+          description: Base64URL(SHA256(code_verifier))
+          schema:
+            type: string
+        - name: code_challenge_method
+          in: query
+          required: true
+          description: 強制僅允許 `S256`
+          schema:
+            type: string
+            enum: [S256]
+        - name: state
+          in: query
+          required: false
+          description: 防範 CSRF 的不透明狀態字串，原樣回傳於 redirect_uri
+          schema:
+            type: string
+        - name: nonce
+          in: query
+          required: false
+          description: 綁定 ID Token 防範重放攻擊之隨機值
+          schema:
+            type: string
+        - name: prompt
+          in: query
+          required: false
+          description: 支援 `none`（Silent SSO 靜默續期檢查，未登入或未授權回傳 `login_required` / `consent_required`）
+          schema:
+            type: string
+            enum: [none, login, consent]
+      responses:
+        '302':
+          description: 導向會員中心登入頁、同意頁（`?consent_id=...`），或帶授權碼/錯誤碼導回客戶端 `redirect_uri`
+          headers:
+            Location:
+              description: 重定向目標 URI
+              schema:
+                type: string
+                format: uri
+        '400':
+          description: 請求參數不合法（例如未登記的 `redirect_uri`、不支援的 `code_challenge_method`）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OAuthErrorResponse'
+
+  /connect/token:
+    post:
+      tags:
+        - OAuth 2.1 Authorization & Token
+      summary: 權杖交換端點 (Token Endpoint)
+      description: |
+        支援三種 Grant Type：
+        1. **`authorization_code`**：以單次使用授權碼 + PKCE `code_verifier` 交換 Access Token（15 分鐘）、ID Token（若含 `openid`）與 Refresh Token（若含 `offline_access`，30 天滑動效期）。
+        2. **`refresh_token`**：執行 **Refresh Token Rotation (RTR)** 並比對會員最新 `SecurityStamp`（與更新後 `role`）。若偵測到已作廢的舊 Refresh Token 被重複使用（`ReuseLeeway=0`），系統會立刻撤銷整個授權家族並回傳 `invalid_grant`。
+        3. **`client_credentials`**：Server-to-Server（M2M）換票；必須提供 Confidential Client 憑證（Basic Auth 或 Body），簽發 `sub = client_id` 的 Access Token；禁止要求 `openid` 或 `offline_access`。
+      operationId: exchangeToken
+      security:
+        - ClientBasicAuth: []
+        - {}
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TokenRequest'
+      responses:
+        '200':
+          description: 換票成功，回傳簽發之權杖
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '400':
+          description: 無效請求、授權碼失效、PKCE 驗證失敗、Security Stamp 已變更或違反禁止範疇
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OAuthErrorResponse'
+        '401':
+          description: Confidential Client 驗證失敗
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OAuthErrorResponse'
+
+  /connect/userinfo:
+    get:
+      tags:
+        - OIDC UserInfo
+      summary: 取得已認證會員資訊 (GET)
+      description: "依 Access Token 內已核准之 Scopes（`openid` 必填，外加 `email`、`profile`）最小揭露會員身分欄位；回應附帶 `Cache-Control: no-store`。"
+      operationId: getUserInfo
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: 回傳與授權範疇對應的 OIDC Claims
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserInfoResponse'
+        '401':
+          description: Access Token 缺少、無效、過期或對應會員不存在（含 `WWW-Authenticate`）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OAuthErrorResponse'
+        '403':
+          description: Access Token 未包含 `openid` 範疇（`insufficient_scope`）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OAuthErrorResponse'
+    post:
+      tags:
+        - OIDC UserInfo
+      summary: 取得已認證會員資訊 (POST)
+      description: "依 OIDC Core 5.3.1 規範同步支援 POST 呼叫，規格與回應同 GET `/connect/userinfo`。"
+      operationId: postUserInfo
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: 回傳與授權範疇對應的 OIDC Claims
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserInfoResponse'
+        '401':
+          description: Access Token 缺少、無效、過期或對應會員不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OAuthErrorResponse'
+        '403':
+          description: Access Token 未包含 `openid` 範疇（`insufficient_scope`）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OAuthErrorResponse'
+
+  /connect/revocation:
+    post:
+      tags:
+        - OAuth 2.1 Authorization & Token
+      summary: 主動撤銷權杖 (RFC 7009)
+      description: |
+        客戶端於登出或取消連動時，依 RFC 7009 主動通知授權伺服器撤銷 Refresh Token 或 Access Token。
+        依規範無論 Token 是否存在或已失效，只要請求與 Client 身分合法，均回傳 `200 OK` 避免洩漏狀態。
+      operationId: revokeToken
+      security:
+        - ClientBasicAuth: []
+        - {}
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/RevocationRequest'
+      responses:
+        '200':
+          description: 撤銷請求已處理完成
+        '400':
+          description: 缺少 `token` 或請求格式不合法
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OAuthErrorResponse'
+        '401':
+          description: Confidential Client 驗證失敗
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OAuthErrorResponse'
+
+  /api/v1/oauth/consent/{consentId}:
+    get:
+      tags:
+        - Consent Ticket
+      summary: 查詢第三方授權同意頁面詳情
+      description: 供 `member-web` 的 `/oauth/consent` 頁面憑 URL 中的 `consent_id` 與瀏覽器 Session Cookie 取得應用名稱及請求的範疇清單（5 分鐘有效、必須屬於當前登入會員）。
+      operationId: getConsentDetails
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: consentId
+          in: path
+          required: true
+          description: 由 `/connect/authorize` 簽發的加密同意票證
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 成功讀取授權應用與請求範疇
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsentDetails'
+        '400':
+          description: "`consent_id` 無效或已過期（超過 5 分鐘）"
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: 未提供有效 Session Cookie 或會話已逾期失效
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: 此 `consent_id` 不屬於目前登入的會員
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    post:
+      tags:
+        - Consent Ticket
+      summary: 提交會員的授權同意或拒絕決策
+      description: |
+        由瀏覽器原生表單以 `application/x-www-form-urlencoded` 直接提交（讓瀏覽器能跟隨跨網域 302 導回第三方 `redirect_uri`）。
+        - 每個 `consent_id` 僅能消費一次。
+        - 當 `decision=approve` 時，僅在原票證請求範疇內允許縮減，且 `openid` 不可被移除；寫入 Permanent 授權後 302 導回 `/connect/authorize` 完成發碼。
+        - 當 `decision=deny` 時，302 導回 `redirect_uri?error=access_denied`。
+      operationId: submitConsentDecision
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: consentId
+          in: path
+          required: true
+          description: 加密同意票證
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ConsentDecisionForm'
+      responses:
+        '302':
+          description: 已完成決策，302 導回 `/connect/authorize`（核准）或第三方 `redirect_uri?error=access_denied`（拒絕）
+          headers:
+            Location:
+              schema:
+                type: string
+                format: uri
+        '400':
+          description: "`consent_id` 無效、已過期或已使用過"
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: 未提供有效 Session Cookie
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: 此 `consent_id` 不屬於目前登入的會員
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+
+components:
+  securitySchemes:
+    SessionCookie:
+      type: apiKey
+      in: cookie
+      name: .AspNetCore.Cookies
+      description: 由 member-api 簽發、主網域 `.1111.com.tw` 共用的 HttpOnly Session Cookie
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: auth-server 簽發的 RS256 Access Token
+    ClientBasicAuth:
+      type: http
+      scheme: basic
+      description: Confidential Client 以 HTTP Basic 傳遞 `client_id:client_secret`
+
+  schemas:
+    HealthResponse:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          example: Healthy
+
+    OidcDiscoveryDocument:
+      type: object
+      properties:
+        issuer:
+          type: string
+          format: uri
+          example: https://auth.1111.com.tw
+        authorization_endpoint:
+          type: string
+          format: uri
+        token_endpoint:
+          type: string
+          format: uri
+        userinfo_endpoint:
+          type: string
+          format: uri
+        revocation_endpoint:
+          type: string
+          format: uri
+        jwks_uri:
+          type: string
+          format: uri
+        response_types_supported:
+          type: array
+          items:
+            type: string
+          example: [code]
+        grant_types_supported:
+          type: array
+          items:
+            type: string
+          example: [authorization_code, refresh_token, client_credentials]
+        code_challenge_methods_supported:
+          type: array
+          items:
+            type: string
+          example: [S256]
+        scopes_supported:
+          type: array
+          items:
+            type: string
+          example: [openid, profile, email, offline_access, developer_api, admin_api]
+
+    JwksDocument:
+      type: object
+      required: [keys]
+      properties:
+        keys:
+          type: array
+          items:
+            type: object
+            properties:
+              kty:
+                type: string
+                example: RSA
+              use:
+                type: string
+                example: sig
+              kid:
+                type: string
+              alg:
+                type: string
+                example: RS256
+              n:
+                type: string
+              e:
+                type: string
+                example: AQAB
+
+    TokenRequest:
+      type: object
+      required: [grant_type]
+      properties:
+        grant_type:
+          type: string
+          enum: [authorization_code, refresh_token, client_credentials]
+        client_id:
+          type: string
+          description: Public Client 必填；Confidential Client 可改用 HTTP Basic Auth
+        client_secret:
+          type: string
+          description: Confidential Client 密鑰（若未使用 Basic Auth）
+        code:
+          type: string
+          description: "`grant_type=authorization_code` 時必填"
+        redirect_uri:
+          type: string
+          format: uri
+          description: "`grant_type=authorization_code` 時必填，須與授權請求相同"
+        code_verifier:
+          type: string
+          description: "`grant_type=authorization_code` 時必填之 PKCE 原始驗證碼"
+        refresh_token:
+          type: string
+          description: "`grant_type=refresh_token` 時必填"
+        scope:
+          type: string
+          description: "`grant_type=client_credentials` 或縮減範疇時使用（不可包含 `openid` 或 `offline_access`）"
+
+    TokenResponse:
+      type: object
+      required: [access_token, token_type, expires_in]
+      properties:
+        access_token:
+          type: string
+          description: RS256 JWT（效期 900 秒 / 15 分鐘）
+        token_type:
+          type: string
+          example: Bearer
+        expires_in:
+          type: integer
+          example: 900
+        scope:
+          type: string
+          example: openid profile email
+        id_token:
+          type: string
+          description: 若授權包含 `openid` 時簽發之 OIDC ID Token
+        refresh_token:
+          type: string
+          description: 若授權包含 `offline_access` 時簽發之輪替式 Refresh Token（30 天滑動）
+
+    RevocationRequest:
+      type: object
+      required: [token]
+      properties:
+        token:
+          type: string
+          description: 欲撤銷之 Refresh Token 或 Access Token
+        token_type_hint:
+          type: string
+          enum: [refresh_token, access_token]
+        client_id:
+          type: string
+        client_secret:
+          type: string
+
+    UserInfoResponse:
+      type: object
+      required: [sub]
+      properties:
+        sub:
+          type: string
+          format: uuid
+          description: 會員唯一識別碼 (MemberId)
+        email:
+          type: string
+          format: email
+          description: 需具 `email` 範疇
+        email_verified:
+          type: boolean
+          description: 需具 `email` 範疇
+        nickname:
+          type: string
+          description: 會員暱稱（需具 `profile` 範疇）
+        updated_at:
+          type: integer
+          format: int64
+          description: 資料最後更新 Unix Timestamp（需具 `profile` 範疇）
+
+    ScopeItem:
+      type: object
+      required: [name, description]
+      properties:
+        name:
+          type: string
+          example: profile
+        description:
+          type: string
+          example: 讀取您的基本個人資料（暱稱）
+
+    ConsentDetails:
+      type: object
+      required: [applicationName, scopes]
+      properties:
+        applicationName:
+          type: string
+          example: 示範第三方應用程式
+        scopes:
+          type: array
+          items:
+            $ref: '#/components/schemas/ScopeItem'
+
+    ConsentDecisionForm:
+      type: object
+      required: [decision]
+      properties:
+        decision:
+          type: string
+          enum: [approve, deny]
+          description: "`approve` 代表同意授權，`deny` 代表拒絕授權"
+        scope:
+          type: array
+          items:
+            type: string
+          description: 會員勾選保留授權的範疇清單（`openid` 會自動保留）
+
+    OAuthErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          example: invalid_grant
+        error_description:
+          type: string
+          example: 會員的登入狀態已變更，請重新授權。
+        error_uri:
+          type: string
+          format: uri
+
+    ProblemDetails:
+      type: object
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string

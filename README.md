@@ -87,17 +87,21 @@ dotnet test AuthPlatform.slnx
 
 ## 規格文件與架構指南 (Documentation & Specs)
 
-- 🌟 **系統全景規格與架構白皮書（人類可讀 HTML 文件）**：
-  - [`docs/auth-platform-spec-guide.html`](docs/auth-platform-spec-guide.html)（專案內）
+- 🌟 **平台導讀手冊與 9 大使用場景流程圖（Markdown 來源）**：
+  - [`docs/auth-platform-guide.md`](docs/auth-platform-guide.md)（涵蓋系統拓撲、核心概念、9 組實作流程圖、ADR 總覽與常用指令）
+- 🌐 **整合版文件中心（導讀指南 ＋ 5 套 OpenAPI UI 檢視器，支援 30 組亮暗雙主題）**：
+  - [`docs/auth-platform-spec-guide.html`](docs/auth-platform-spec-guide.html)（由 `npm run docs:build` 依 `docs/auth-platform-guide.md` 與 `docs/specs/*.yaml` 自動產生；可用 `node scripts/build-docs.mjs --list-themes` / `--theme <名稱>` 指定預設 `/to-html` 配色，並支援 Scalar、Redoc、Stoplight Elements、RapiDoc、Swagger UI）
 - 📖 **端到端驗收與啟動手冊**：
   - [`docs/oauth-e2e-verification.md`](docs/oauth-e2e-verification.md)
   - [`docs/specs/developer-portal-spec.md`](docs/specs/developer-portal-spec.md)
 - 📐 **OpenAPI 3.0 契約定義**：
+  - 全部服務統合版（自動合併）：[`docs/specs/auth-platform-all-v1.yaml`](docs/specs/auth-platform-all-v1.yaml)
   - 會員中心：[`docs/specs/member-api-v1.yaml`](docs/specs/member-api-v1.yaml)
+  - 授權伺服器：[`docs/specs/auth-server-v1.yaml`](docs/specs/auth-server-v1.yaml)
   - 開發者後台：[`docs/specs/developer-api-v1.yaml`](docs/specs/developer-api-v1.yaml)
   - 管理員後台：[`docs/specs/admin-api-v1.yaml`](docs/specs/admin-api-v1.yaml)
 - 🏛️ **架構決策記錄 (Architecture Decision Records, ADR)**：
-  - 位於 [`docs/adr/`](docs/adr/)，完整記錄 ADR 0001 至 ADR 0008 之技術選型與取捨權衡。
+  - 位於 [`docs/adr/`](docs/adr/)，完整記錄 ADR 0001 至 ADR 0011 之技術選型與取捨權衡。
 - 📚 **領域模型與統一語言**：
   - 詳見 [`CONTEXT.md`](CONTEXT.md)。
 

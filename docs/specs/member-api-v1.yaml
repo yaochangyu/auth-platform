@@ -12,13 +12,15 @@ info:
   version: 1.0.0
   contact:
     name: 統一身分與授權平台團隊
-    url: https://auth.1111.com.tw
+    url: https://member.1111.com.tw
   license:
     name: Proprietary
     url: https://www.1111.com.tw/terms
 
 servers:
-  - url: https://auth.1111.com.tw
+  - url: http://member.1111.com.tw:8080
+    description: 本地 Docker Compose 開發／驗收環境
+  - url: https://member.1111.com.tw
     description: 正式營運環境 (Production)
   - url: https://auth-staging.1111.com.tw
     description: 測試/預發環境 (Staging)
