@@ -9,6 +9,9 @@
   <Folder Name="/apps/auth-server/">
     <Project Path="apps/auth-server/AuthServer.csproj" />
   </Folder>
+  <Folder Name="/apps/demo-hub/">
+    <Project Path="apps/demo-hub/DemoHub.csproj" />
+  </Folder>
   <Folder Name="/apps/developer-api/">
     <Project Path="apps/developer-api/DeveloperApi.csproj" />
   </Folder>

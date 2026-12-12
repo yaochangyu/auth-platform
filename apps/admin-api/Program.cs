@@ -2,6 +2,7 @@ using System.Net;
 using System.Security.Claims;
 using System.Text.Json.Serialization;
 using AdminApi;
+using AuthShared.Web;
 using AdminApi.Contracts;
 using AdminApi.Infrastructure;
 using AdminApi.Services;
@@ -64,6 +65,12 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
         // ponytail: auth-server 目前不簽發 aud；改以 admin_api 範疇與 role 限定可用的 Token。
         options.TokenValidationParameters.ValidateAudience = false;
+
+        if (builder.Configuration["Auth:InternalAuthority"] is { Length: > 0 } internalAuthority
+            && options.Authority is { Length: > 0 } publicAuthority)
+        {
+            options.BackchannelHttpHandler = new AuthorityBackchannelHandler(publicAuthority, internalAuthority);
+        }
     });
 
 // 僅限管理員：Token 需帶 admin_api 範疇（只授權給 admin-web），且 role 為 admin（auth-server 於換票當下讀取會員最新角色）。

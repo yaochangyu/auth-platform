@@ -58,6 +58,11 @@ public class LoginRequestValidator : AbstractValidator<LoginRequest>
         if (Uri.TryCreate(returnUrl, UriKind.Absolute, out var uri)
             && (uri.Scheme == Uri.UriSchemeHttps || (this._allowHttp && uri.Scheme == Uri.UriSchemeHttp)))
         {
+            if (this._allowHttp && uri.IsLoopback)
+            {
+                return true;
+            }
+
             return uri.Host.Equals("1111.com.tw", StringComparison.OrdinalIgnoreCase)
                 || uri.Host.EndsWith(".1111.com.tw", StringComparison.OrdinalIgnoreCase);
         }
