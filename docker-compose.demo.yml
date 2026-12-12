@@ -1,0 +1,96 @@
+# 本機免改 hosts 演示覆寫編排：
+#   docker compose -f docker-compose.yml -f docker-compose.demo.yml up -d --build
+#
+# - 平台站台走 http://localhost:{8080,8091,8092,8093}，Cookie 不指定 Domain（host-only），跨埠共用 SSO Session。
+# - Demo Hub 走 http://127.0.0.1:8094，以不同主機名稱模擬外部第三方應用程式。
+
+x-shared-db: &shared-db
+  Host=postgres;Database=member_api;Username=member_api;Password=member_api
+
+x-demo-secrets:
+  shop-a: &demo-shop-secret "demo-shop-a-local-secret-2026"
+  forum-b: &demo-forum-secret "demo-forum-b-local-secret-2026"
+
+services:
+  member-api:
+    environment:
+      Auth__Authority: http://localhost:8091
+      Auth__InternalAuthority: http://auth-server:8091
+      Auth__CookieDomain: ""
+      Auth__PublicBaseUrl: http://localhost:8080
+
+  auth-server:
+    environment:
+      Auth__Issuer: http://localhost:8091
+      Auth__MemberLoginUrl: http://localhost:8080/login
+      Auth__MemberConsentUrl: http://localhost:8080/oauth/consent
+      Auth__SeedRedirectUris__member-web-spa__0: http://localhost:8080/oauth/callback
+      Auth__SeedRedirectUris__developer-web__0: http://localhost:8092/oauth/callback
+      Auth__SeedRedirectUris__admin-web__0: http://localhost:8093/oauth/callback
+      Auth__SeedRedirectUris__demo-hub__0: http://127.0.0.1:8094/auth/developer/callback
+      Auth__DemoShopSecret: *demo-shop-secret
+      Auth__SeedRedirectUris__demo-shop-a__0: http://127.0.0.1:8094/sites/shop-a/callback
+      Auth__DemoForumSecret: *demo-forum-secret
+      Auth__SeedRedirectUris__demo-forum-b__0: http://127.0.0.1:8094/sites/forum-b/callback
+
+  developer-api:
+    environment:
+      Auth__Authority: http://localhost:8091
+      Auth__InternalAuthority: http://auth-server:8091
+
+  developer-web:
+    build:
+      args:
+        VITE_AUTH_SERVER_URL: http://localhost:8091
+
+  admin-api:
+    environment:
+      Auth__Authority: http://localhost:8091
+      Auth__InternalAuthority: http://auth-server:8091
+
+  admin-web:
+    build:
+      args:
+        VITE_AUTH_SERVER_URL: http://localhost:8091
+
+  demo-hub:
+    build:
+      context: .
+      dockerfile: apps/demo-hub/Dockerfile
+    environment:
+      ConnectionStrings__DemoHubDb: *shared-db
+      Auth__DataProtectionKeyDirectory: /keys/dp
+      DemoHub__PublicBaseUrl: http://127.0.0.1:8094
+      DemoHub__AuthPublicBaseUrl: http://localhost:8091
+      DemoHub__AuthInternalBaseUrl: http://auth-server:8091
+      DemoHub__MemberWebPublicBaseUrl: http://localhost:8080
+      DemoHub__DeveloperWebPublicBaseUrl: http://localhost:8092
+      DemoHub__AdminWebPublicBaseUrl: http://localhost:8093
+      DemoHub__DeveloperApiBaseUrl: http://developer-api:8080
+      DemoHub__MailpitBaseUrl: http://mailpit:8025
+      DemoHub__SmspitBaseUrl: http://smspit:8026
+      DemoHub__MailpitPublicUrl: http://localhost:8025
+      DemoHub__SmspitPublicUrl: http://localhost:8026
+      DemoHub__DevHubClientId: demo-hub
+      DemoHub__SeedShopSecret: *demo-shop-secret
+      DemoHub__SeedForumSecret: *demo-forum-secret
+    volumes:
+      - dp-keys:/keys/dp
+    depends_on:
+      postgres:
+        condition: service_healthy
+      auth-server:
+        condition: service_healthy
+      developer-api:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+      smspit:
+        condition: service_started
+    ports:
+      - "8094:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 20

@@ -1,10 +1,29 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, onMounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { Button } from '@/components/ui/button'
 import { useVerification } from '@/composables/useVerification'
 
 const route = useRoute()
+const router = useRouter()
 const { isVerifying, error, result, verifyEmail } = useVerification()
+
+const pendingReturnUrl = computed(() => {
+  if (typeof route.query.returnUrl === 'string' && route.query.returnUrl.length > 0) {
+    return route.query.returnUrl
+  }
+  return sessionStorage.getItem('member.pendingReturnUrl')
+})
+
+function goToLogin() {
+  const target = pendingReturnUrl.value
+  sessionStorage.removeItem('member.pendingReturnUrl')
+  if (target) {
+    router.push({ path: '/login', query: { returnUrl: target } })
+  } else {
+    router.push('/login')
+  }
+}
 
 onMounted(() => {
   const token = route.query.token
@@ -22,6 +41,9 @@ onMounted(() => {
   <div v-else-if="result" class="mt-4 space-y-2">
     <p class="text-card-foreground">{{ result.message }}</p>
     <p class="text-sm text-muted-foreground">會員狀態：{{ result.status }}</p>
+    <div class="pt-2">
+      <Button type="button" class="w-full" @click="goToLogin">前往登入</Button>
+    </div>
   </div>
 
   <div v-else-if="error" class="mt-4 space-y-2">

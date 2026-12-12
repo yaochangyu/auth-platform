@@ -140,7 +140,10 @@ builder.Services.AddAuthentication(options =>
 .AddCookie(options =>
 {
     options.Cookie.Name = ".AspNetCore.Cookies";
-    options.Cookie.Domain = cookieDomain;
+    if (!string.IsNullOrWhiteSpace(cookieDomain))
+    {
+        options.Cookie.Domain = cookieDomain;
+    }
     options.Cookie.HttpOnly = true;
     options.Cookie.SecurePolicy = requireHttps ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
     options.Cookie.SameSite = SameSiteMode.Lax;
@@ -216,6 +219,11 @@ builder.Services.AddAuthentication(options =>
     options.RequireHttpsMetadata = builder.Configuration.GetValue("Auth:RequireHttps", true);
     options.MapInboundClaims = false;
     options.TokenValidationParameters.ValidateAudience = false;
+    if (builder.Configuration["Auth:InternalAuthority"] is { Length: > 0 } internalAuthority
+        && options.Authority is { Length: > 0 } publicAuthority)
+    {
+        options.BackchannelHttpHandler = new AuthorityBackchannelHandler(publicAuthority, internalAuthority);
+    }
     options.Events = new JwtBearerEvents
     {
         OnChallenge = async context =>

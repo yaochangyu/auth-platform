@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { reactive } from 'vue'
+import { computed, reactive, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -12,7 +13,16 @@ const form = reactive({
   displayName: '',
 })
 
+const route = useRoute()
+const returnUrl = computed(() => (typeof route.query.returnUrl === 'string' && route.query.returnUrl.length > 0 ? route.query.returnUrl : null))
+
 const { isSubmitting, error, result, register } = useAuth()
+
+watch(result, (value) => {
+  if (value && returnUrl.value) {
+    sessionStorage.setItem('member.pendingReturnUrl', returnUrl.value)
+  }
+})
 
 function onSubmit() {
   register({ ...form })
@@ -63,6 +73,14 @@ function onSubmit() {
   <div v-else class="space-y-2">
     <p class="text-card-foreground">{{ result.message }}</p>
     <p class="text-sm text-muted-foreground">會員狀態：{{ result.status }}</p>
+    <div class="pt-2 text-sm">
+      <RouterLink
+        :to="returnUrl ? { path: '/login', query: { returnUrl } } : '/login'"
+        class="text-primary hover:underline"
+      >
+        已驗證完成？前往登入
+      </RouterLink>
+    </div>
   </div>
 </template>
 

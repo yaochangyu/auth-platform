@@ -9,7 +9,8 @@ namespace MemberApi.Handlers;
 public class RegisterMemberHandler(
     IMemberRepository memberRepository,
     IPasswordHasher<Member> passwordHasher,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    IConfiguration? configuration = null)
 {
     private static readonly TimeSpan TokenLifetime = TimeSpan.FromHours(24);
 
@@ -73,12 +74,13 @@ public class RegisterMemberHandler(
             CreatedAt = now,
         });
 
+        var publicBaseUrl = (configuration?["Auth:PublicBaseUrl"] ?? "https://auth.1111.com.tw").TrimEnd('/');
         memberRepository.AddOutboxMessage(new OutboxMessage
         {
             Id = Guid.NewGuid(),
             ToEmail = member.Email,
             Subject = "請驗證您的會員信箱",
-            Body = $"請點擊連結以驗證您的信箱：https://auth.1111.com.tw/verify-email?token={rawToken}",
+            Body = $"請點擊連結以驗證您的信箱：{publicBaseUrl}/verify-email?token={rawToken}",
             CreatedAt = now,
         });
 

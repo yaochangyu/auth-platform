@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using System.Text.Json.Serialization;
+using AuthShared.Web;
 using DeveloperApi;
 using DeveloperApi.Contracts;
 using DeveloperApi.Infrastructure;
@@ -62,6 +63,12 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
         // ponytail: auth-server 目前不簽發 aud；改以 developer_api 範疇限定可用的 Token。日後有多個資源伺服器時改用 aud。
         options.TokenValidationParameters.ValidateAudience = false;
+
+        if (builder.Configuration["Auth:InternalAuthority"] is { Length: > 0 } internalAuthority
+            && options.Authority is { Length: > 0 } publicAuthority)
+        {
+            options.BackchannelHttpHandler = new AuthorityBackchannelHandler(publicAuthority, internalAuthority);
+        }
     })
     .AddHmacSignature<ApiKeyHmacResolver>();
 

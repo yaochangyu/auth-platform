@@ -41,6 +41,30 @@ public static class ClientSeeder
             await SeedClientAsync(applications, "demo-confidential-app", "示範後端應用程式", ConsentTypes.Implicit, clientSecret: demoConfidentialSecret,
                 standardScopes, ["https://demo-backend.1111.com.tw/callback", .. Extra("demo-confidential-app")]);
         }
+
+        // 本機演示用 Client：僅在 Auth:RequireHttps 為 false 且明確設定 Extra 回呼網址時才播種。
+        var demoHubUris = Extra("demo-hub");
+        if (demoHubUris.Length > 0)
+        {
+            await SeedClientAsync(applications, "demo-hub", "演示管理中心", ConsentTypes.Implicit, clientSecret: null,
+                [Scopes.OpenId, Scopes.Profile, Scopes.Email, AuthScopes.DeveloperApi], demoHubUris);
+        }
+
+        var demoShopSecret = configuration["Auth:DemoShopSecret"];
+        var demoShopUris = Extra("demo-shop-a");
+        if (!string.IsNullOrEmpty(demoShopSecret) && demoShopUris.Length > 0)
+        {
+            await SeedClientAsync(applications, "demo-shop-a", "A 購物網", ConsentTypes.Explicit, clientSecret: demoShopSecret,
+                standardScopes, demoShopUris);
+        }
+
+        var demoForumSecret = configuration["Auth:DemoForumSecret"];
+        var demoForumUris = Extra("demo-forum-b");
+        if (!string.IsNullOrEmpty(demoForumSecret) && demoForumUris.Length > 0)
+        {
+            await SeedClientAsync(applications, "demo-forum-b", "B 論壇", ConsentTypes.Explicit, clientSecret: demoForumSecret,
+                standardScopes, demoForumUris);
+        }
     }
 
     private static async Task SeedClientAsync(

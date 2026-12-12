@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { reactive, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -11,6 +12,7 @@ const form = reactive({
   password: '',
 })
 
+const route = useRoute()
 const { isSubmitting, error, loginAndRedirect } = useAuth()
 const countdown = useCountdown()
 // 模板只會自動解包頂層的 ref；直接寫 countdown.isRunning 會拿到 ComputedRef 物件（恆為真值），登入按鈕會永遠停用。
@@ -58,7 +60,12 @@ function onSubmit() {
     </Button>
 
     <div class="flex justify-between text-sm text-muted-foreground">
-      <RouterLink to="/register" class="hover:underline">還沒有帳號？前往註冊</RouterLink>
+      <RouterLink
+        :to="route.query.returnUrl ? { path: '/register', query: { returnUrl: String(route.query.returnUrl) } } : '/register'"
+        class="hover:underline"
+      >
+        還沒有帳號？前往註冊
+      </RouterLink>
       <RouterLink to="/forgot-password" class="hover:underline">忘記密碼？</RouterLink>
     </div>
   </form>

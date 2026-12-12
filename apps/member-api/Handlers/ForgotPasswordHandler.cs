@@ -5,7 +5,10 @@ using MemberApi.Security;
 
 namespace MemberApi.Handlers;
 
-public class ForgotPasswordHandler(IMemberRepository memberRepository, TimeProvider timeProvider)
+public class ForgotPasswordHandler(
+    IMemberRepository memberRepository,
+    TimeProvider timeProvider,
+    IConfiguration? configuration = null)
 {
     private static readonly TimeSpan CooldownDuration = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan TokenLifetime = TimeSpan.FromMinutes(15);
@@ -45,12 +48,13 @@ public class ForgotPasswordHandler(IMemberRepository memberRepository, TimeProvi
             CreatedAt = now,
         });
 
+        var publicBaseUrl = (configuration?["Auth:PublicBaseUrl"] ?? "https://auth.1111.com.tw").TrimEnd('/');
         memberRepository.AddOutboxMessage(new OutboxMessage
         {
             Id = Guid.NewGuid(),
             ToEmail = member.Email,
             Subject = "重設您的密碼",
-            Body = $"請點擊連結以重設您的密碼：https://auth.1111.com.tw/reset-password?token={rawToken}",
+            Body = $"請點擊連結以重設您的密碼：{publicBaseUrl}/reset-password?token={rawToken}",
             CreatedAt = now,
         });
 
