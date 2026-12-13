@@ -13,6 +13,7 @@ const SPECS_DIR = path.join(DOCS_DIR, 'specs');
 
 const GUIDE_MD_PATH = path.join(DOCS_DIR, 'auth-platform-guide.md');
 const STATE_MACHINES_MD_PATH = path.join(DOCS_DIR, 'state-machines.md');
+const API_SCENARIOS_MD_PATH = path.join(SPECS_DIR, 'api-scenarios.md');
 const DIAGRAMS_DIR = path.join(DOCS_DIR, 'diagrams');
 const OUTPUT_HTML_PATH = path.join(DOCS_DIR, 'auth-platform-spec-guide.html');
 const OUTPUT_MERGED_YAML_PATH = path.join(SPECS_DIR, 'auth-platform-all-v1.yaml');
@@ -116,20 +117,12 @@ function rewriteRefsAndSecurity(node, prefix) {
   }
 }
 
-function mergeOpenApiSpecs(loadedServices) {
+function mergeOpenApiSpecs(loadedServices, apiScenariosDescription) {
   const merged = {
     openapi: '3.0.3',
     info: {
       title: 'Auth Platform 全平台整合 API 規格 (All-in-One)',
-      description: [
-        '由 `scripts/build-docs.mjs` 自動彙整 4 個微服務之 OpenAPI 3.0.3 契約：',
-        '- **Member API**：自然人會員註冊、驗證、登入、OTP、雙軌鑑權個人檔案、已連結應用管理',
-        '- **Auth Server**：OAuth 2.1 / OIDC 授權伺服器（PKCE、Consent Ticket、Token 輪替、UserInfo、JWKS）',
-        '- **Developer API**：開發者應用專案管理、OAuth Client 雙金鑰輪替、API Key 與 M2M HMAC 驗簽',
-        '- **Admin API**：平台管理員審核、一鍵緊急斷路器與不可篡改稽核日誌',
-        '',
-        '> 各服務 Path Item 皆已保留獨立 `servers` 定義，可直接在支援多主機的檢視器中切換目標伺服器。',
-      ].join('\n'),
+      description: apiScenariosDescription.trim(),
       version: '1.0.0',
     },
     servers: loadedServices.flatMap((svc) =>
@@ -2251,6 +2244,9 @@ function main() {
   if (!fs.existsSync(STATE_MACHINES_MD_PATH)) {
     throw new Error(`找不到狀態機來源檔案：${STATE_MACHINES_MD_PATH}`);
   }
+  if (!fs.existsSync(API_SCENARIOS_MD_PATH)) {
+    throw new Error(`找不到 API 使用場景來源檔案：${API_SCENARIOS_MD_PATH}`);
+  }
 
   const loadedServices = SERVICE_SPECS.map((svc) => {
     const filePath = path.join(SPECS_DIR, svc.file);
@@ -2262,7 +2258,8 @@ function main() {
     return { ...svc, spec };
   });
 
-  const mergedSpec = mergeOpenApiSpecs(loadedServices);
+  const apiScenariosDescription = fs.readFileSync(API_SCENARIOS_MD_PATH, 'utf8');
+  const mergedSpec = mergeOpenApiSpecs(loadedServices, apiScenariosDescription);
   const mergedYamlHeader =
     '# 此檔案由 scripts/build-docs.mjs 自動合併 4 個微服務 OpenAPI 規格產出，請勿手動編輯。\n' +
     '# 若需更新請編輯 member-api-v1.yaml / auth-server-v1.yaml / developer-api-v1.yaml / admin-api-v1.yaml 後執行 npm run docs:build。\n';
