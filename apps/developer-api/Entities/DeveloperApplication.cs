@@ -20,6 +20,14 @@ public class DeveloperApplication
 
     public string? HomepageUrl { get; set; }
 
+    public required string Purpose { get; set; }
+
+    public string? OrganizationName { get; set; }
+
+    public string? ReviewComment { get; set; }
+
+    public DateTimeOffset? ReviewedAt { get; set; }
+
     public ApplicationStatus Status { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }

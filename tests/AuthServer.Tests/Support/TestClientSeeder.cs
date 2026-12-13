@@ -14,7 +14,21 @@ public static class TestClientSeeder
     public const string PlaceholderSecret = "placeholder-never-used-for-authentication";
 
     public static async Task SaveConfidentialAsync(
-        IServiceProvider services, string clientId, ClientSecretSet secrets, bool clientCredentials, bool suspended, params string[] scopes)
+        IServiceProvider services, string clientId, ClientSecretSet secrets, bool clientCredentials, bool suspended, params string[] scopes) =>
+        await SaveConfidentialCoreAsync(services, clientId, secrets, clientCredentials, suspended, pendingApproval: false, scopes);
+
+    public static async Task SaveConfidentialPendingAsync(
+        IServiceProvider services, string clientId, ClientSecretSet secrets, bool clientCredentials, params string[] scopes) =>
+        await SaveConfidentialCoreAsync(services, clientId, secrets, clientCredentials, suspended: false, pendingApproval: true, scopes);
+
+    private static async Task SaveConfidentialCoreAsync(
+        IServiceProvider services,
+        string clientId,
+        ClientSecretSet secrets,
+        bool clientCredentials,
+        bool suspended,
+        bool pendingApproval,
+        params string[] scopes)
     {
         await using var scope = services.CreateAsyncScope();
         var applications = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
@@ -51,6 +65,11 @@ public static class TestClientSeeder
         if (suspended)
         {
             descriptor.Properties[ClientProperties.Suspended] = JsonSerializer.SerializeToElement(true);
+        }
+
+        if (pendingApproval)
+        {
+            descriptor.Properties[ClientProperties.PendingApproval] = JsonSerializer.SerializeToElement(true);
         }
 
         if (await applications.FindByClientIdAsync(clientId) is { } existing)

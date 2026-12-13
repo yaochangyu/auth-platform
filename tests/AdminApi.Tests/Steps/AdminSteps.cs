@@ -74,6 +74,8 @@ public class AdminSteps(AdminApiTestBase testBase)
             Name = name,
             Description = "測試用簡介",
             ContactEmail = "dev@example.com",
+            Purpose = "串接平台登入與個人資料讀取",
+            OrganizationName = "測試研發團隊",
             Status = Enum.Parse<ApplicationStatus>(status),
             CreatedAt = now,
             UpdatedAt = now,
@@ -167,6 +169,31 @@ public class AdminSteps(AdminApiTestBase testBase)
                 ClientType = type,
             });
         }
+    }
+
+    [Given("專案 \"([^\"]*)\" 已建立待審核 OAuth Client，Redirect URI \"([^\"]*)\"、範疇 \"([^\"]*)\"")]
+    public async Task Given已建立待審核OAuthClient(string project, string redirectUri, string scopes)
+    {
+        await using var scope = testBase.Factory.Services.CreateAsyncScope();
+        var applications = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
+        var clientId = testBase.Applications[project].ClientId;
+        var descriptor = new OpenIddictApplicationDescriptor
+        {
+            ClientId = clientId,
+            DisplayName = project,
+            ClientType = ClientTypes.Confidential,
+            ClientSecret = "placeholder-secret-for-test",
+            ConsentType = ConsentTypes.Explicit,
+            RedirectUris = { new Uri(redirectUri) },
+            Permissions = { Permissions.Endpoints.Authorization, Permissions.Endpoints.Token },
+        };
+        foreach (var s in scopes.Split('、', StringSplitOptions.RemoveEmptyEntries))
+        {
+            descriptor.Permissions.Add(Permissions.Prefixes.Scope + s);
+        }
+
+        descriptor.Properties[ClientProperties.PendingApproval] = System.Text.Json.JsonSerializer.SerializeToElement(true);
+        await applications.CreateAsync(descriptor);
     }
 
     // ---- 操作 ----
@@ -271,9 +298,45 @@ public class AdminSteps(AdminApiTestBase testBase)
     public void Then客戶端類型(string expectedType) =>
         Assert.Equal(expectedType, testBase.LastBody.GetProperty("clientType").GetString());
 
+    [Then("詳情應包含申請用途 \"([^\"]*)\"、團隊 \"([^\"]*)\"、Redirect URI \"([^\"]*)\"、範疇 \"([^\"]*)\"")]
+    public void Then詳情申請欄位(string purpose, string org, string redirectUri, string scopes)
+    {
+        Assert.Equal(purpose, testBase.LastBody.GetProperty("purpose").GetString());
+        Assert.Equal(org, testBase.LastBody.GetProperty("organizationName").GetString());
+        Assert.Contains(redirectUri, testBase.LastBody.GetProperty("redirectUris").EnumerateArray().Select(e => e.GetString()));
+        var actualScopes = testBase.LastBody.GetProperty("scopes").EnumerateArray().Select(e => e.GetString()!).Order();
+        Assert.Equal(scopes.Split('、').Order(), actualScopes);
+    }
+
     [Then("回應的專案狀態應為 \"([^\"]*)\"")]
     public void Then專案狀態(string status) =>
         Assert.Equal(status, testBase.LastBody.GetProperty("application").GetProperty("status").GetString());
+
+    [Then("回應的專案審核備註應為 \"([^\"]*)\"")]
+    public void Then審核備註(string comment) =>
+        Assert.Equal(comment, testBase.LastBody.GetProperty("application").GetProperty("reviewComment").GetString());
+
+    [Then("專案 \"([^\"]*)\" 的 OAuth Client 應仍標記為待審核")]
+    public async Task ThenClient待審核(string project) => Assert.True(await this.IsClientPendingApprovalAsync(project));
+
+    [Then("專案 \"([^\"]*)\" 的 OAuth Client 不應標記為待審核")]
+    public async Task ThenClient非待審核(string project) => Assert.False(await this.IsClientPendingApprovalAsync(project));
+
+    [Then("應寄出 (核准|退件) 通知信給 \"([^\"]*)\"，主旨應用為 \"([^\"]*)\"，內容包含 \"([^\"]*)\"")]
+    public void Then應寄出通知信(string kind, string toEmail, string appName, string expectedText)
+    {
+        var expectedKind = kind == "核准" ? "Approved" : "Rejected";
+        var sent = Assert.Single(testBase.Factory.EmailSender.Sent, m => m.Kind == expectedKind);
+        Assert.Equal(toEmail, sent.ToEmail);
+        Assert.Equal(appName, sent.ApplicationName);
+        if (!string.IsNullOrEmpty(expectedText))
+        {
+            Assert.Contains(expectedText, sent.CommentOrReason ?? string.Empty);
+        }
+    }
+
+    [Then("不應寄出任何審核通知信")]
+    public void Then不寄通知信() => Assert.Empty(testBase.Factory.EmailSender.Sent);
 
     // ---- 驗證：斷路器 ----
 
@@ -424,5 +487,14 @@ public class AdminSteps(AdminApiTestBase testBase)
         var client = (await clients.FindByClientIdAsync(testBase.Applications[project].ClientId))!;
         var properties = await clients.GetPropertiesAsync(client);
         return properties.TryGetValue(ClientProperties.Suspended, out var suspended) && suspended.ValueKind == System.Text.Json.JsonValueKind.True;
+    }
+
+    private async Task<bool> IsClientPendingApprovalAsync(string project)
+    {
+        await using var scope = testBase.Factory.Services.CreateAsyncScope();
+        var clients = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
+        var client = (await clients.FindByClientIdAsync(testBase.Applications[project].ClientId))!;
+        var properties = await clients.GetPropertiesAsync(client);
+        return properties.TryGetValue(ClientProperties.PendingApproval, out var pending) && pending.ValueKind == System.Text.Json.JsonValueKind.True;
     }
 }

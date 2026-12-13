@@ -17,6 +17,18 @@ public class ManagedApplication
 
     public required string ContactEmail { get; set; }
 
+    public string? LogoUrl { get; set; }
+
+    public string? HomepageUrl { get; set; }
+
+    public string Purpose { get; set; } = string.Empty;
+
+    public string? OrganizationName { get; set; }
+
+    public string? ReviewComment { get; set; }
+
+    public DateTimeOffset? ReviewedAt { get; set; }
+
     public ApplicationStatus Status { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }

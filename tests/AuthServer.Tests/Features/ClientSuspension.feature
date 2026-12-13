@@ -38,3 +38,12 @@ Feature: 被管理員停用的 Client（緊急斷路）
     Then 回應狀態碼應為 400
     And 回應不應包含 access_token
 
+  Scenario: 尚在待審核狀態的 Client 無法發起授權也無法以 Client Credentials 換票
+    Given Confidential Client "pending-test-app" 允許 Client Credentials，範疇為 "openid、profile"，且尚在待審核狀態
+    When 以 Client "pending-test-app" 及合法的 PKCE 參數並要求範疇 "openid、profile" 發起授權請求
+    Then 回應狀態碼應為 400
+    And 回應不應包含 Location 標頭
+    When 以 Client "pending-test-app" 使用 client_credentials 換票，要求範疇 "profile"
+    Then 回應狀態碼應為 400
+    And 回應不應包含 access_token
+

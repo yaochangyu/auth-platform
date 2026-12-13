@@ -1,6 +1,12 @@
 import { ref } from 'vue'
 import { apiRequest, problemOf } from '@/composables/useApi'
-import type { ApplicationDto, ApplicationListResponse, ApplicationRequest, ProblemDetails } from '@/types/application'
+import type {
+  ApplicationDto,
+  ApplicationListResponse,
+  ApplicationRequest,
+  CreateApplicationRequest,
+  ProblemDetails,
+} from '@/types/application'
 
 export function useApplications() {
   const isLoading = ref(false)
@@ -38,7 +44,7 @@ export function useApplications() {
     }
   }
 
-  async function create(body: ApplicationRequest): Promise<ApplicationDto | null> {
+  async function create(body: CreateApplicationRequest): Promise<ApplicationDto | null> {
     isSaving.value = true
     try {
       return await load<ApplicationDto>('/api/v1/applications', { method: 'POST', body: JSON.stringify(body) })
@@ -64,5 +70,22 @@ export function useApplications() {
     }
   }
 
-  return { isLoading, isSaving, error, applications, application, fetchList, fetchOne, create, update }
+  async function resubmit(applicationId: string, body: CreateApplicationRequest): Promise<boolean> {
+    isSaving.value = true
+    try {
+      const updated = await load<ApplicationDto>(`/api/v1/applications/${encodeURIComponent(applicationId)}/resubmit`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      })
+      if (updated) {
+        application.value = updated
+      }
+
+      return updated !== null
+    } finally {
+      isSaving.value = false
+    }
+  }
+
+  return { isLoading, isSaving, error, applications, application, fetchList, fetchOne, create, update, resubmit }
 }

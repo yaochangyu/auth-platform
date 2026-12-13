@@ -1,5 +1,6 @@
 using System.Text.Json;
 using AdminApi.Contracts;
+using AdminApi.Email;
 using AdminApi.Entities;
 using AdminApi.Infrastructure;
 using AuthShared;
@@ -13,7 +14,13 @@ public enum StatusChangeOutcome
     Changed,
     NotFound,
     Unchanged,
+    InvalidTransition,
 }
+
+public record StatusChangeExecutionResult(
+    StatusChangeOutcome Outcome,
+    StatusChangeResponse? Result,
+    string? ErrorMessage = null);
 
 // 應用專案審核狀態切換與緊急斷路器。所有動作與稽核紀錄在同一個資料庫交易內，任何一步失敗就全部回復。
 public class ApplicationStatusService(
@@ -21,9 +28,11 @@ public class ApplicationStatusService(
     IOpenIddictApplicationManager clients,
     IOpenIddictAuthorizationManager authorizations,
     IOpenIddictTokenManager tokens,
+    IApplicationReviewEmailSender emailSender,
+    ILogger<ApplicationStatusService> logger,
     TimeProvider timeProvider)
 {
-    public async Task<(StatusChangeOutcome Outcome, StatusChangeResponse? Result)> ChangeAsync(
+    public async Task<StatusChangeExecutionResult> ChangeAsync(
         Guid actorMemberId, string clientIp, Guid applicationId, ApplicationStatus newStatus, string? reason, CancellationToken cancellationToken)
     {
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
@@ -35,25 +44,61 @@ public class ApplicationStatusService(
         var application = await dbContext.Applications.SingleOrDefaultAsync(item => item.Id == applicationId, cancellationToken);
         if (application is null)
         {
-            return (StatusChangeOutcome.NotFound, null);
+            return new StatusChangeExecutionResult(StatusChangeOutcome.NotFound, null);
         }
 
         var before = application.Status;
         if (before == newStatus)
         {
-            return (StatusChangeOutcome.Unchanged, null);
+            return new StatusChangeExecutionResult(StatusChangeOutcome.Unchanged, null);
+        }
+
+        if (before == ApplicationStatus.Rejected)
+        {
+            return new StatusChangeExecutionResult(
+                StatusChangeOutcome.InvalidTransition,
+                null,
+                "已退件的申請單需由申請人修改並重新送審後才能審核。");
+        }
+
+        if (newStatus == ApplicationStatus.Rejected && before != ApplicationStatus.PendingReview)
+        {
+            return new StatusChangeExecutionResult(
+                StatusChangeOutcome.InvalidTransition,
+                null,
+                "只有待審核的申請單可以退件。");
         }
 
         var now = timeProvider.GetUtcNow();
         CircuitBreakerResult? breaker = null;
+        string auditAction;
+        var trimmedReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+
         if (newStatus == ApplicationStatus.Suspended)
         {
             breaker = await this.TripAsync(application, now, cancellationToken);
+            auditAction = "application.suspend";
         }
-        else if (before == ApplicationStatus.Suspended)
+        else if (newStatus == ApplicationStatus.Rejected)
         {
-            // 取消停用只解除 Client 的停用標記；已撤銷的授權、Token 與 API Key 不會復原，需要使用者重新授權、開發者重新發行。
-            await this.SetClientSuspendedAsync(application.ClientId, suspended: false, cancellationToken);
+            await this.UpdateClientPropertiesAsync(application.ClientId, pendingApproval: true, suspended: null, cancellationToken);
+            application.ReviewComment = trimmedReason;
+            application.ReviewedAt = now;
+            auditAction = "application.reject";
+        }
+        else if (before == ApplicationStatus.PendingReview)
+        {
+            // PendingReview -> Active（核准上線）
+            await this.UpdateClientPropertiesAsync(application.ClientId, pendingApproval: false, suspended: false, cancellationToken);
+            application.ReviewComment = trimmedReason;
+            application.ReviewedAt = now;
+            auditAction = "application.approve";
+        }
+        else
+        {
+            // Suspended -> Active（取消停用）：只解除 Client 的停用標記，已作廢的授權、Token 與 API Key 不會復原。
+            await this.UpdateClientPropertiesAsync(application.ClientId, pendingApproval: false, suspended: false, cancellationToken);
+            auditAction = "application.activate";
         }
 
         application.Status = newStatus;
@@ -64,14 +109,14 @@ public class ApplicationStatusService(
             OccurredAt = now,
             ActorMemberId = actorMemberId,
             ClientIp = clientIp,
-            Action = newStatus == ApplicationStatus.Suspended ? "application.suspend" : "application.activate",
+            Action = auditAction,
             TargetType = "application",
             TargetId = application.Id.ToString(),
             BeforeJson = JsonSerializer.Serialize(new { status = before.ToString() }),
             AfterJson = JsonSerializer.Serialize(new { status = newStatus.ToString() }),
             DetailsJson = JsonSerializer.Serialize(new
             {
-                reason,
+                reason = trimmedReason,
                 clientId = application.ClientId,
                 revokedApiKeys = breaker?.RevokedApiKeys,
                 revokedAuthorizations = breaker?.RevokedAuthorizations,
@@ -81,7 +126,50 @@ public class ApplicationStatusService(
 
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return (StatusChangeOutcome.Changed, new StatusChangeResponse(AdminApplicationResponse.From(application), breaker));
+
+        await this.SendReviewEmailSafelyAsync(before, newStatus, application, trimmedReason, cancellationToken);
+
+        return new StatusChangeExecutionResult(
+            StatusChangeOutcome.Changed,
+            new StatusChangeResponse(AdminApplicationResponse.From(application), breaker));
+    }
+
+    private async Task SendReviewEmailSafelyAsync(
+        ApplicationStatus before,
+        ApplicationStatus newStatus,
+        ManagedApplication application,
+        string? reason,
+        CancellationToken cancellationToken)
+    {
+        if (before != ApplicationStatus.PendingReview)
+        {
+            return;
+        }
+
+        try
+        {
+            if (newStatus == ApplicationStatus.Active)
+            {
+                await emailSender.SendApprovedAsync(
+                    application.ContactEmail,
+                    application.Name,
+                    application.ClientId,
+                    reason,
+                    cancellationToken);
+            }
+            else if (newStatus == ApplicationStatus.Rejected)
+            {
+                await emailSender.SendRejectedAsync(
+                    application.ContactEmail,
+                    application.Name,
+                    reason ?? string.Empty,
+                    cancellationToken);
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "審核結果已提交，但寄送通知信至 {ContactEmail} 失敗。", application.ContactEmail);
+        }
     }
 
     private async Task<CircuitBreakerResult> TripAsync(ManagedApplication application, DateTimeOffset now, CancellationToken cancellationToken)
@@ -98,31 +186,48 @@ public class ApplicationStatusService(
             var clientId = (await clients.GetIdAsync(client, cancellationToken))!;
             revokedAuthorizations = await authorizations.RevokeByApplicationIdAsync(clientId, cancellationToken);
             revokedTokens = await tokens.RevokeByApplicationIdAsync(clientId, cancellationToken);
-            await this.SetClientSuspendedAsync(client, suspended: true, cancellationToken);
+            await this.UpdateClientPropertiesAsync(client, pendingApproval: null, suspended: true, cancellationToken);
         }
 
         return new CircuitBreakerResult(revokedKeys, revokedAuthorizations, revokedTokens);
     }
 
-    private async Task SetClientSuspendedAsync(string clientId, bool suspended, CancellationToken cancellationToken)
+    private async Task UpdateClientPropertiesAsync(
+        string clientId,
+        bool? pendingApproval,
+        bool? suspended,
+        CancellationToken cancellationToken)
     {
         if (await clients.FindByClientIdAsync(clientId, cancellationToken) is { } client)
         {
-            await this.SetClientSuspendedAsync(client, suspended, cancellationToken);
+            await this.UpdateClientPropertiesAsync(client, pendingApproval, suspended, cancellationToken);
         }
     }
 
-    // 在 Client 的 Properties 標記停用，auth-server 據此拒絕它的所有請求；Client 設定原樣保留。
-    private async Task SetClientSuspendedAsync(object client, bool suspended, CancellationToken cancellationToken)
+    // 控制 OpenIddict Client 的審核與停用標記；auth-server 據此決定是否允許授權／換票。
+    private async Task UpdateClientPropertiesAsync(
+        object client,
+        bool? pendingApproval,
+        bool? suspended,
+        CancellationToken cancellationToken)
     {
         var descriptor = new OpenIddictApplicationDescriptor();
         await clients.PopulateAsync(descriptor, client, cancellationToken);
 
-        if (suspended)
+        if (pendingApproval == true)
+        {
+            descriptor.Properties[ClientProperties.PendingApproval] = JsonSerializer.SerializeToElement(true);
+        }
+        else if (pendingApproval == false)
+        {
+            descriptor.Properties.Remove(ClientProperties.PendingApproval);
+        }
+
+        if (suspended == true)
         {
             descriptor.Properties[ClientProperties.Suspended] = JsonSerializer.SerializeToElement(true);
         }
-        else
+        else if (suspended == false)
         {
             descriptor.Properties.Remove(ClientProperties.Suspended);
         }

@@ -15,6 +15,7 @@ public class ApplicationsController(
     ApplicationRepository repository,
     OAuthClientRepository oauthClients,
     IValidator<ApplicationRequest> validator,
+    IValidator<CreateApplicationRequest> createValidator,
     TimeProvider timeProvider) : ApiControllerBase
 {
     [HttpGet]
@@ -37,9 +38,9 @@ public class ApplicationsController(
     [HttpPost]
     [ProducesResponseType(typeof(ApplicationResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
-    public async Task<IActionResult> Create(ApplicationRequest request, CancellationToken cancellationToken)
+    public async Task<IActionResult> Create(CreateApplicationRequest request, CancellationToken cancellationToken)
     {
-        var validation = await validator.ValidateAsync(request, cancellationToken);
+        var validation = await createValidator.ValidateAsync(request, cancellationToken);
         if (!validation.IsValid)
         {
             return this.ToValidationProblem(validation);
@@ -56,12 +57,15 @@ public class ApplicationsController(
             ContactEmail = request.ContactEmail,
             LogoUrl = NullIfEmpty(request.LogoUrl),
             HomepageUrl = NullIfEmpty(request.HomepageUrl),
-            Status = ApplicationStatus.Active,
+            Purpose = request.Purpose,
+            OrganizationName = NullIfEmpty(request.OrganizationName),
+            Status = ApplicationStatus.PendingReview,
             CreatedAt = now,
             UpdatedAt = now,
         };
         repository.Add(application);
         await repository.SaveChangesAsync(cancellationToken);
+        await oauthClients.SaveConfigAsync(application, request.OAuthClient, cancellationToken, setPendingApproval: true);
 
         return this.CreatedAtAction(nameof(this.Get), new { applicationId = application.Id }, ApplicationResponse.From(application));
     }
@@ -70,6 +74,7 @@ public class ApplicationsController(
     [ProducesResponseType(typeof(ApplicationResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Update(Guid applicationId, ApplicationRequest request, CancellationToken cancellationToken)
     {
         var validation = await validator.ValidateAsync(request, cancellationToken);
@@ -84,14 +89,61 @@ public class ApplicationsController(
             return this.NotFoundProblem();
         }
 
+        if (application.Status == ApplicationStatus.PendingReview)
+        {
+            return this.ConflictProblem("申請單審核中，鎖定無法修改。");
+        }
+
         application.Name = request.Name;
         application.Description = request.Description;
         application.ContactEmail = request.ContactEmail;
         application.LogoUrl = NullIfEmpty(request.LogoUrl);
         application.HomepageUrl = NullIfEmpty(request.HomepageUrl);
+        application.Purpose = request.Purpose;
+        application.OrganizationName = NullIfEmpty(request.OrganizationName);
         application.UpdatedAt = timeProvider.GetUtcNow();
         await repository.SaveChangesAsync(cancellationToken);
         await oauthClients.RenameAsync(application.ClientId, application.Name, cancellationToken);
+
+        return this.Ok(ApplicationResponse.From(application));
+    }
+
+    [HttpPost("{applicationId:guid}/resubmit")]
+    [ProducesResponseType(typeof(ApplicationResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Resubmit(Guid applicationId, CreateApplicationRequest request, CancellationToken cancellationToken)
+    {
+        var validation = await createValidator.ValidateAsync(request, cancellationToken);
+        if (!validation.IsValid)
+        {
+            return this.ToValidationProblem(validation);
+        }
+
+        var application = await repository.FindAsync(this.CurrentMemberId(), applicationId, cancellationToken);
+        if (application is null)
+        {
+            return this.NotFoundProblem();
+        }
+
+        if (application.Status != ApplicationStatus.Rejected)
+        {
+            return this.ConflictProblem("只有已退件的申請單才能重新送出審核。");
+        }
+
+        application.Name = request.Name;
+        application.Description = request.Description;
+        application.ContactEmail = request.ContactEmail;
+        application.LogoUrl = NullIfEmpty(request.LogoUrl);
+        application.HomepageUrl = NullIfEmpty(request.HomepageUrl);
+        application.Purpose = request.Purpose;
+        application.OrganizationName = NullIfEmpty(request.OrganizationName);
+        application.Status = ApplicationStatus.PendingReview;
+        application.ReviewComment = null;
+        application.UpdatedAt = timeProvider.GetUtcNow();
+        await repository.SaveChangesAsync(cancellationToken);
+        await oauthClients.SaveConfigAsync(application, request.OAuthClient, cancellationToken, setPendingApproval: true);
 
         return this.Ok(ApplicationResponse.From(application));
     }

@@ -8,6 +8,7 @@ import type { ApiKeyEnvironment, ApiKeyRequest } from '@/types/apiKey'
 const props = defineProps<{
   allowedScopes: string[]
   isSaving: boolean
+  disabled?: boolean
   errors?: Record<string, string[]>
 }>()
 
@@ -28,6 +29,7 @@ const fieldErrors = (field: string) =>
     .flatMap(([, messages]) => messages)
 
 function onSubmit() {
+  if (props.disabled) return
   emit('submit', {
     name: form.name,
     environment: form.environment,
@@ -75,7 +77,7 @@ function onSubmit() {
       <p v-for="message in fieldErrors('expiresAt')" :key="message" class="text-sm text-destructive">{{ message }}</p>
     </div>
 
-    <Button type="submit" class="w-full" :disabled="isSaving">{{ isSaving ? '建立中...' : '建立 API Key' }}</Button>
+    <Button type="submit" class="w-full" :disabled="isSaving || disabled">{{ isSaving ? '建立中...' : '建立 API Key' }}</Button>
   </form>
 </template>
 

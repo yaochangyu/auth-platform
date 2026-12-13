@@ -382,6 +382,7 @@ app.MapMemberHealthChecks();
 using (var scope = app.Services.CreateScope())
 {
     await scope.ServiceProvider.GetRequiredService<MemberApiDbContext>().Database.MigrateAsync();
+    await DemoAdminSeeder.SeedAsync(scope.ServiceProvider);
 }
 
 app.Run();

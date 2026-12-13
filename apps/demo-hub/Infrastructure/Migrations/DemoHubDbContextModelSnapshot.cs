@@ -53,6 +53,10 @@ namespace DemoHub.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("description");
 
+                    b.Property<Guid?>("DeveloperApplicationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("developer_application_id");
+
                     b.Property<bool>("IsSeeded")
                         .HasColumnType("boolean")
                         .HasColumnName("is_seeded");

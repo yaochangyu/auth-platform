@@ -8,11 +8,16 @@ public class StatusChangeRequestValidator : AbstractValidator<StatusChangeReques
 {
     public StatusChangeRequestValidator()
     {
-        // 管理員只在 Active 與 Suspended 之間切換；PendingReview 是新專案的初始審核狀態，不能被設回去。
-        this.RuleFor(request => request.Status).Must(status => status is ApplicationStatus.Active or ApplicationStatus.Suspended)
-            .WithMessage("狀態只能設為 Active 或 Suspended。");
+        // PendingReview 是新專案與重送的初始審核狀態，管理員不可手動設回。
+        this.RuleFor(request => request.Status)
+            .Must(status => status is ApplicationStatus.Active or ApplicationStatus.Suspended or ApplicationStatus.Rejected)
+            .WithMessage("狀態只能設為 Active、Suspended 或 Rejected。");
         this.RuleFor(request => request.Reason).MaximumLength(500);
-        this.RuleFor(request => request.Reason).NotEmpty().WithMessage("停用應用程式必須填寫原因，供稽核追溯。")
+        this.RuleFor(request => request.Reason)
+            .NotEmpty().WithMessage("停用應用程式必須填寫原因，供稽核追溯。")
             .When(request => request.Status == ApplicationStatus.Suspended);
+        this.RuleFor(request => request.Reason)
+            .NotEmpty().WithMessage("退件必須填寫原因，供申請人修改後重新送審。")
+            .When(request => request.Status == ApplicationStatus.Rejected);
     }
 }

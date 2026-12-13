@@ -18,6 +18,8 @@ services:
       Auth__InternalAuthority: http://auth-server:8091
       Auth__CookieDomain: ""
       Auth__PublicBaseUrl: http://localhost:8080
+      Auth__SeedAdminEmail: admin@demo.local
+      Auth__SeedAdminPassword: AdminDemo123!
 
   auth-server:
     environment:
@@ -47,6 +49,15 @@ services:
     environment:
       Auth__Authority: http://localhost:8091
       Auth__InternalAuthority: http://auth-server:8091
+      Email__Provider: "Smtp"
+      Smtp__Host: "mailpit"
+      Smtp__Port: "1025"
+      Admin__DeveloperWebPublicBaseUrl: "http://localhost:8092"
+    depends_on:
+      developer-api:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
 
   admin-web:
     build:

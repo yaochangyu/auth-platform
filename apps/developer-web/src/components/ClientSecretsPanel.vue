@@ -18,6 +18,7 @@ const props = defineProps<{
   secrets: ClientSecretSummary[]
   issuedSecret: IssuedClientSecret | null
   isBusy: boolean
+  canIssue?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -56,8 +57,11 @@ const statusLabel: Record<ClientSecretSummary['status'], string> = {
   <section class="space-y-4">
     <div class="flex items-center justify-between">
       <h2 class="text-lg font-semibold text-foreground">Client Secret</h2>
-      <Button size="sm" :disabled="isBusy" @click="emit('issue')">產生新 Secret</Button>
+      <Button size="sm" :disabled="isBusy || canIssue === false" @click="emit('issue')">產生新 Secret</Button>
     </div>
+    <p v-if="canIssue === false" class="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+      應用程式核准上線（Active）後才可發行 Client Secret。
+    </p>
 
     <p class="text-sm text-muted-foreground">
       產生新 Secret 時，目前使用中的 Secret 會進入 24 小時過渡期，期間新舊兩組都可以換發 Token；

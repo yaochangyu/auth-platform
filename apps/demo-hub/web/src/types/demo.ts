@@ -6,6 +6,7 @@ export interface DemoSite {
   accentColor: string
   clientId: string
   hasSecret: boolean
+  developerApplicationId: string | null
   redirectUri: string
   defaultScopes: string[]
   isSeeded: boolean
@@ -94,8 +95,16 @@ export interface ProvisionSitePayload {
   slug: string
   name: string
   description: string
+  purpose: string
+  organizationName: string | null
   accentColor: string
   defaultScopes: string[]
+}
+
+export interface DeveloperApplicationStatus {
+  status: 'Active' | 'PendingReview' | 'Suspended' | 'Rejected' | string
+  reviewComment: string | null
+  reviewedAt: string | null
 }
 
 export interface EmailInboxItem {

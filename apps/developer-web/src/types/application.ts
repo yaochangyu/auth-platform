@@ -1,4 +1,6 @@
-export type ApplicationStatus = 'Active' | 'PendingReview' | 'Suspended'
+import type { OAuthClientRequest } from '@/types/oauthClient'
+
+export type ApplicationStatus = 'Active' | 'PendingReview' | 'Suspended' | 'Rejected'
 
 export interface ApplicationRequest {
   name: string
@@ -6,11 +8,19 @@ export interface ApplicationRequest {
   contactEmail: string
   logoUrl: string | null
   homepageUrl: string | null
+  purpose: string
+  organizationName: string | null
+}
+
+export interface CreateApplicationRequest extends ApplicationRequest {
+  oauthClient: OAuthClientRequest
 }
 
 export interface ApplicationDto extends ApplicationRequest {
   id: string
   clientId: string
+  reviewComment: string | null
+  reviewedAt: string | null
   status: ApplicationStatus
   createdAt: string
   updatedAt: string

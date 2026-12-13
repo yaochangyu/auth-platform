@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { ExternalLink, Inbox, KeyRound, Pencil, Plus, Trash2, Unlink } from '@lucide/vue'
+import { ExternalLink, Inbox, KeyRound, Pencil, Plus, RefreshCw, ShieldCheck, Trash2, Unlink } from '@lucide/vue'
 import InboxDrawer from '@/components/InboxDrawer.vue'
 import SiteFormModal from '@/components/SiteFormModal.vue'
 import { useDemoHub } from '@/composables/useDemoHub'
@@ -16,6 +16,7 @@ const route = useRoute()
 const {
   config,
   sites,
+  applicationStatuses,
   isLoading,
   error,
   refreshAll,
@@ -23,6 +24,8 @@ const {
   unlinkDeveloperAccount,
   createSite,
   provisionSite,
+  fetchApplicationStatus,
+  issueSiteSecret,
   updateSite,
   deleteSite,
 } = useDemoHub()
@@ -30,6 +33,7 @@ const {
 const modalOpen = ref(false)
 const inboxOpen = ref(false)
 const editingSite = ref<DemoSite | null>(null)
+const actingSlug = ref<string | null>(null)
 const modalRef = ref<InstanceType<typeof SiteFormModal> | null>(null)
 
 onMounted(refreshAll)
@@ -83,6 +87,24 @@ async function handleUpdateSite(slug: string, payload: UpdateSitePayload) {
   }
 }
 
+async function handleCheckStatus(slug: string) {
+  actingSlug.value = slug
+  try {
+    await fetchApplicationStatus(slug)
+  } finally {
+    actingSlug.value = null
+  }
+}
+
+async function handleIssueSecret(slug: string) {
+  actingSlug.value = slug
+  try {
+    await issueSiteSecret(slug)
+  } finally {
+    actingSlug.value = null
+  }
+}
+
 async function handleDelete(site: DemoSite) {
   if (!window.confirm(`確定要刪除 Demo 站台「${site.name}」嗎？`)) return
   await deleteSite(site.slug)
@@ -95,7 +117,7 @@ async function handleDelete(site: DemoSite) {
       <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-4">
         <div>
           <h1 class="text-xl font-bold text-slate-900">Auth Platform — 第三方 SSO 演示管理中心</h1>
-          <p class="text-xs text-slate-500">管理模擬的外部應用站台、串接開發者申請流程與即時追蹤 OAuth 2.1 / OIDC</p>
+          <p class="text-xs text-slate-500">管理模擬的外部應用站台、串接開發者申請／管理員審核流程與即時追蹤 OAuth 2.1 / OIDC</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <button
@@ -132,7 +154,7 @@ async function handleDelete(site: DemoSite) {
             <div>
               <h2 class="text-sm font-semibold text-slate-900">開發者後台一鍵授權狀態</h2>
               <p class="mt-0.5 text-xs text-slate-500">
-                連結開發者帳號後，新增站台可直接向 <code class="font-mono">developer-api</code> 自動建立 App 與發行 Client Secret
+                連結開發者帳號後，新增站台可直接向 <code class="font-mono">developer-api</code> 送出申請單，待管理後台核准後發行 Secret
               </p>
             </div>
             <div v-if="config.developer.connected" class="flex items-center gap-2">
@@ -179,6 +201,9 @@ async function handleDelete(site: DemoSite) {
               Smspit <ExternalLink class="size-3" />
             </a>
           </div>
+          <p class="mt-2.5 text-[11px] text-slate-500">
+            本機 Demo 管理員：<code class="font-mono">admin@demo.local</code> / <code class="font-mono">AdminDemo123!</code>
+          </p>
         </div>
       </section>
 
@@ -218,6 +243,69 @@ async function handleDelete(site: DemoSite) {
                 <p class="truncate"><strong>Client ID:</strong> {{ site.clientId }}</p>
                 <p class="truncate"><strong>Redirect URI:</strong> {{ site.redirectUri }}</p>
                 <p class="truncate"><strong>Scopes:</strong> {{ site.defaultScopes.join(' ') }}</p>
+              </div>
+
+              <div
+                v-if="!site.hasSecret && site.developerApplicationId"
+                class="space-y-2 rounded-lg border p-3 text-xs"
+                :class="
+                  applicationStatuses[site.slug]?.status === 'Rejected'
+                    ? 'border-rose-200 bg-rose-50 text-rose-900'
+                    : applicationStatuses[site.slug]?.status === 'Active'
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                      : 'border-amber-200 bg-amber-50 text-amber-900'
+                "
+              >
+                <p class="font-medium">
+                  <template v-if="applicationStatuses[site.slug]?.status === 'Rejected'">
+                    申請單已被退件：{{ applicationStatuses[site.slug]?.reviewComment ?? '請至開發者後台查看' }}
+                  </template>
+                  <template v-else-if="applicationStatuses[site.slug]?.status === 'Active'">
+                    已核准上線，請點下方「發行 Secret 並啟用」完成設定
+                  </template>
+                  <template v-else>
+                    待管理員審核／尚未發行 Client Secret
+                  </template>
+                </p>
+                <div class="flex flex-wrap gap-2">
+                  <a
+                    v-if="config"
+                    :href="`${config.adminWebPublicBaseUrl}/applications/${site.developerApplicationId}`"
+                    target="_blank"
+                    rel="noreferrer"
+                    class="inline-flex items-center gap-1 rounded border border-current/25 bg-white px-2.5 py-1 font-medium text-slate-800 hover:bg-slate-50"
+                  >
+                    <ShieldCheck class="size-3.5" />
+                    前往管理後台審核
+                  </a>
+                  <a
+                    v-if="config && applicationStatuses[site.slug]?.status === 'Rejected'"
+                    :href="`${config.developerWebPublicBaseUrl}/apps/${site.developerApplicationId}`"
+                    target="_blank"
+                    rel="noreferrer"
+                    class="inline-flex items-center gap-1 rounded border border-current/25 bg-white px-2.5 py-1 font-medium text-slate-800 hover:bg-slate-50"
+                  >
+                    開發者後台修改重送
+                    <ExternalLink class="size-3" />
+                  </a>
+                  <button
+                    type="button"
+                    :disabled="actingSlug === site.slug || !config?.developer.connected"
+                    class="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                    @click="handleCheckStatus(site.slug)"
+                  >
+                    <RefreshCw class="size-3" />
+                    檢查審核狀態
+                  </button>
+                  <button
+                    type="button"
+                    :disabled="actingSlug === site.slug || !config?.developer.connected"
+                    class="inline-flex items-center gap-1 rounded bg-teal-600 px-2.5 py-1 font-medium text-white hover:bg-teal-700 disabled:opacity-50"
+                    @click="handleIssueSecret(site.slug)"
+                  >
+                    發行 Secret 並啟用
+                  </button>
+                </div>
               </div>
 
               <div class="flex flex-wrap items-center justify-between gap-2 pt-1">

@@ -180,7 +180,7 @@ public sealed class DemoSitesController(
         var client = httpClientFactory.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", dev.AccessToken);
 
-        // 1. 建立應用專案
+        // 送出單一申請單至 developer-api，狀態預設為 PendingReview（需經管理員審核後才可發行 Secret）
         var appPayload = new
         {
             name = request.Name.Trim(),
@@ -190,6 +190,15 @@ public sealed class DemoSitesController(
             contactEmail = dev.Email ?? "demo@example.com",
             logoUrl = (string?)null,
             homepageUrl = $"{publicBase}/sites/{slug}",
+            purpose = request.Purpose.Trim(),
+            organizationName = string.IsNullOrWhiteSpace(request.OrganizationName) ? null : request.OrganizationName.Trim(),
+            oauthClient = new
+            {
+                clientType = "Confidential",
+                redirectUris = new[] { redirectUri },
+                postLogoutRedirectUris = Array.Empty<string>(),
+                scopes,
+            },
         };
         using var createAppResponse = await client.PostAsJsonAsync($"{devApiBase}/api/v1/applications", appPayload, cancellationToken);
         if (!createAppResponse.IsSuccessStatusCode)
@@ -197,54 +206,14 @@ public sealed class DemoSitesController(
             var errBody = await createAppResponse.Content.ReadAsStringAsync(cancellationToken);
             return this.StatusCode((int)createAppResponse.StatusCode, new ProblemDetails
             {
-                Title = "向 developer-api 建立應用專案失敗。",
+                Title = "向 developer-api 送出申請單失敗。",
                 Detail = errBody,
             });
         }
 
         var appJson = await createAppResponse.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
-        var applicationId = appJson.GetProperty("id").GetString()!;
+        var applicationId = appJson.GetProperty("id").GetGuid();
         var clientId = appJson.GetProperty("clientId").GetString()!;
-
-        // 2. 配置 OAuth 2.1 Confidential Client 設定
-        var oauthPayload = new
-        {
-            clientType = "Confidential",
-            redirectUris = new[] { redirectUri },
-            postLogoutRedirectUris = Array.Empty<string>(),
-            scopes,
-        };
-        using var putOAuthResponse = await client.PutAsJsonAsync(
-            $"{devApiBase}/api/v1/applications/{applicationId}/oauth-client",
-            oauthPayload,
-            cancellationToken);
-        if (!putOAuthResponse.IsSuccessStatusCode)
-        {
-            var errBody = await putOAuthResponse.Content.ReadAsStringAsync(cancellationToken);
-            return this.StatusCode((int)putOAuthResponse.StatusCode, new ProblemDetails
-            {
-                Title = "設定 OAuth 2.1 客戶端參數失敗。",
-                Detail = errBody,
-            });
-        }
-
-        // 3. 發行 Client Secret
-        using var secretResponse = await client.PostAsync(
-            $"{devApiBase}/api/v1/applications/{applicationId}/oauth-client/secrets",
-            content: null,
-            cancellationToken);
-        if (!secretResponse.IsSuccessStatusCode)
-        {
-            var errBody = await secretResponse.Content.ReadAsStringAsync(cancellationToken);
-            return this.StatusCode((int)secretResponse.StatusCode, new ProblemDetails
-            {
-                Title = "發行 Client Secret 失敗。",
-                Detail = errBody,
-            });
-        }
-
-        var secretJson = await secretResponse.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
-        var plaintextSecret = secretJson.GetProperty("secret").GetString()!;
 
         var now = timeProvider.GetUtcNow();
         var site = new DemoSite
@@ -255,7 +224,8 @@ public sealed class DemoSitesController(
             Description = request.Description.Trim(),
             AccentColor = NormalizeColor(request.AccentColor),
             ClientId = clientId,
-            ProtectedClientSecret = protector.Protect(plaintextSecret),
+            ProtectedClientSecret = string.Empty,
+            DeveloperApplicationId = applicationId,
             DefaultScopes = string.Join(' ', scopes),
             IsSeeded = false,
             CreatedAt = now,
@@ -268,6 +238,118 @@ public sealed class DemoSitesController(
         return this.CreatedAtAction(nameof(this.GetSite), new { slug = site.Slug }, this.ToDto(site));
     }
 
+    [HttpGet("sites/{slug}/application-status")]
+    public async Task<ActionResult<DeveloperApplicationStatusDto>> GetApplicationStatus(string slug, CancellationToken cancellationToken)
+    {
+        var dev = store.GetDevSession(this.Request.Cookies[DeveloperAuthController.DevCookieName]);
+        if (dev is null)
+        {
+            return this.Unauthorized(new ProblemDetails { Title = "請先連結開發者帳號後再查詢審核狀態。" });
+        }
+
+        var site = await db.DemoSites.SingleOrDefaultAsync(entry => entry.Slug == slug, cancellationToken);
+        if (site is null)
+        {
+            return this.NotFound(new ProblemDetails { Title = "找不到指定的 Demo 站台。" });
+        }
+
+        if (site.DeveloperApplicationId is null)
+        {
+            return this.BadRequest(new ProblemDetails { Title = "此站台未關聯平台申請單。" });
+        }
+
+        var client = httpClientFactory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", dev.AccessToken);
+        var devApiBase = this._cfg.DeveloperApiBaseUrl.TrimEnd('/');
+
+        using var response = await client.GetAsync(
+            $"{devApiBase}/api/v1/applications/{site.DeveloperApplicationId}",
+            cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            var errBody = await response.Content.ReadAsStringAsync(cancellationToken);
+            return this.StatusCode((int)response.StatusCode, new ProblemDetails
+            {
+                Title = "查詢平台審核狀態失敗。",
+                Detail = errBody,
+            });
+        }
+
+        var appJson = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
+        var status = appJson.GetProperty("status").GetString() ?? "Unknown";
+        var reviewComment = appJson.TryGetProperty("reviewComment", out var commentProp) && commentProp.ValueKind == JsonValueKind.String
+            ? commentProp.GetString()
+            : null;
+        DateTimeOffset? reviewedAt = appJson.TryGetProperty("reviewedAt", out var reviewedProp) && reviewedProp.ValueKind == JsonValueKind.String
+            && DateTimeOffset.TryParse(reviewedProp.GetString(), out var parsedDate)
+            ? parsedDate
+            : null;
+
+        return this.Ok(new DeveloperApplicationStatusDto(status, reviewComment, reviewedAt));
+    }
+
+    [HttpPost("sites/{slug}/issue-secret")]
+    public async Task<ActionResult<DemoSiteDto>> IssueSiteSecret(string slug, CancellationToken cancellationToken)
+    {
+        var dev = store.GetDevSession(this.Request.Cookies[DeveloperAuthController.DevCookieName]);
+        if (dev is null)
+        {
+            return this.Unauthorized(new ProblemDetails { Title = "請先連結開發者帳號後再發行 Client Secret。" });
+        }
+
+        var site = await db.DemoSites.SingleOrDefaultAsync(entry => entry.Slug == slug, cancellationToken);
+        if (site is null)
+        {
+            return this.NotFound(new ProblemDetails { Title = "找不到指定的 Demo 站台。" });
+        }
+
+        if (site.DeveloperApplicationId is null)
+        {
+            return this.BadRequest(new ProblemDetails { Title = "此站台未關聯平台申請單。" });
+        }
+
+        var client = httpClientFactory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", dev.AccessToken);
+        var devApiBase = this._cfg.DeveloperApiBaseUrl.TrimEnd('/');
+
+        using var secretResponse = await client.PostAsync(
+            $"{devApiBase}/api/v1/applications/{site.DeveloperApplicationId}/oauth-client/secrets",
+            content: null,
+            cancellationToken);
+        if (!secretResponse.IsSuccessStatusCode)
+        {
+            var errBody = await secretResponse.Content.ReadAsStringAsync(cancellationToken);
+            var title = "發行 Client Secret 失敗。";
+            try
+            {
+                var errJson = JsonSerializer.Deserialize<JsonElement>(errBody);
+                if (errJson.TryGetProperty("title", out var titleProp) && titleProp.ValueKind == JsonValueKind.String)
+                {
+                    title = titleProp.GetString() ?? title;
+                }
+            }
+            catch
+            {
+                // 保持預設訊息
+            }
+
+            return this.StatusCode((int)secretResponse.StatusCode, new ProblemDetails
+            {
+                Title = title,
+                Detail = errBody,
+            });
+        }
+
+        var secretJson = await secretResponse.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
+        var plaintextSecret = secretJson.GetProperty("secret").GetString()!;
+
+        site.ProtectedClientSecret = protector.Protect(plaintextSecret);
+        site.UpdatedAt = timeProvider.GetUtcNow();
+        await db.SaveChangesAsync(cancellationToken);
+
+        return this.Ok(this.ToDto(site));
+    }
+
     internal DemoSiteDto ToDto(DemoSite site) =>
         new(
             site.Id,
@@ -277,6 +359,7 @@ public sealed class DemoSitesController(
             site.AccentColor,
             site.ClientId,
             !string.IsNullOrEmpty(site.ProtectedClientSecret),
+            site.DeveloperApplicationId,
             $"{this._cfg.PublicBaseUrl.TrimEnd('/')}/sites/{site.Slug}/callback",
             site.DefaultScopes.Split(' ', StringSplitOptions.RemoveEmptyEntries),
             site.IsSeeded,
