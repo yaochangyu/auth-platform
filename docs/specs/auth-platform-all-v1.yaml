@@ -122,6 +122,9 @@ info:
     | 5 | `PUT /api/v1/member/password` | Member API | `FirstPartyCookie` | 驗證舊密碼並更換新密碼；強制刷新 `SecurityStamp` 使其他裝置
     Cookie 立即失效並撤銷所有 Token（Bearer JWT 呼叫回 `403`） |
 
+    | 6 | `POST /api/v1/member/sessions/logout-all` | Member API | `FirstPartyCookie` | 重新輸入目前密碼後，撤銷除目前這台外的所有
+    Session（含行動端）與該會員的第三方 OAuth Token／Authorization，並寄 Email 通知；**不**刷新 `SecurityStamp`，目前這台維持登入 |
+
 
     ---
 
@@ -1010,6 +1013,60 @@ paths:
                 $ref: '#/components/schemas/Member_ProblemDetails'
         '403':
           description: 權限不足，高敏感密碼變更操作僅限第一方瀏覽器會話 (Cookie) 存取
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+    servers:
+      - url: http://member.1111.com.tw:8080
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://member.1111.com.tw
+        description: 正式營運環境 (Production)
+      - url: https://auth-staging.1111.com.tw
+        description: 測試/預發環境 (Staging)
+  /api/v1/member/sessions/logout-all:
+    post:
+      tags:
+        - '[Member] Member Profile'
+      summary: 登出所有裝置 (Logout All Devices)
+      description: |
+        已登入狀態下重新輸入目前密碼後，登出其他所有裝置，目前操作的這台維持登入。
+        成功後：
+        1. 撤銷該會員**除目前這台外**的所有 Session（含行動端）。
+        2. 撤銷該會員的第三方 OAuth token 與 authorization（已發出的 Access Token 最長仍有效至自然到期，15 分鐘）。
+        3. 寄出 Email 通知（經 Transactional Outbox）。
+        4. **不**輪替 Security Stamp（Security Stamp 僅用於改密碼與重設密碼）。
+        密碼不正確時不做任何撤銷。僅限第一方瀏覽器會話 (Cookie)。
+      operationId: logoutAllDevices
+      security:
+        - Member_SessionCookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Member_LogoutAllDevicesRequest'
+      responses:
+        '200':
+          description: 已登出其他所有裝置
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member_LogoutAllDevicesResponse'
+        '400':
+          description: 未提供目前密碼
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ValidationProblemDetails'
+        '401':
+          description: 目前密碼錯誤或未通過會話認證
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '403':
+          description: 權限不足，僅限第一方瀏覽器會話 (Cookie) 存取
           content:
             application/problem+json:
               schema:
@@ -2536,6 +2593,24 @@ components:
           maxLength: 50
           description: 目前職稱（自由流動欄位，隨時覆寫更新）
           example: 資深軟體工程師
+    Member_LogoutAllDevicesRequest:
+      type: object
+      required:
+        - currentPassword
+      properties:
+        currentPassword:
+          type: string
+          format: password
+          description: 目前密碼（重新驗證身分）
+          example: P@ssw0rd2026!
+    Member_LogoutAllDevicesResponse:
+      type: object
+      required:
+        - message
+      properties:
+        message:
+          type: string
+          example: 已登出其他所有裝置。
     Member_ChangePasswordRequest:
       type: object
       required:

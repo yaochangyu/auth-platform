@@ -87,6 +87,24 @@ public class MemberRepository(MemberApiDbContext dbContext) : IMemberRepository
         return dbContext.SaveChangesAsync(cancellationToken);
     }
 
+    public async Task RevokeAllOAuthGrantsForMemberAsync(Guid memberId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var subject = memberId.ToString();
+            await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE openiddict_tokens SET status = 'revoked' WHERE subject = {subject} AND status = 'valid'",
+                cancellationToken);
+            await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE openiddict_authorizations SET status = 'revoked' WHERE subject = {subject} AND status = 'valid'",
+                cancellationToken);
+        }
+        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UndefinedTable)
+        {
+            // 在獨立環境或 auth-server 資料表尚未建立時略過
+        }
+    }
+
     public async Task RevokeAllTokensForMemberAsync(Guid memberId, CancellationToken cancellationToken)
     {
         try

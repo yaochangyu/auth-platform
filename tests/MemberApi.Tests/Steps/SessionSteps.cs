@@ -55,6 +55,13 @@ public class SessionSteps(PostgreSqlTestBase testBase, ScenarioContext scenarioC
         testBase.LastResponse = await testBase.Client.SendAsync(request);
     }
 
+    [Then("使用者攜帶「裝置 A」的 Session Cookie 呼叫取得個人檔案 API 應回應 200")]
+    public async Task 裝置A仍可使用()
+    {
+        var response = await this.GetProfileAsync(scenarioContext.Get<string>("sessionCookieA"));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
     [Then("使用者攜帶「裝置 B」的 Session Cookie 呼叫取得個人檔案 API 應回應 200")]
     public async Task 裝置B仍可使用()
     {

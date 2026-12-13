@@ -19,6 +19,8 @@ public class MemberController(
     IChangePasswordHandler changePasswordHandler,
     IListConnectedAppsHandler listConnectedAppsHandler,
     IRevokeConnectedAppHandler revokeConnectedAppHandler,
+    LogoutAllDevicesHandler logoutAllDevicesHandler,
+    IValidator<LogoutAllDevicesRequest> logoutAllDevicesValidator,
     IValidator<ChangePasswordRequest> changePasswordValidator,
     IValidator<UpdateMemberProfileRequest> updateMemberProfileValidator) : MemberApiControllerBase
 {
@@ -118,6 +120,35 @@ public class MemberController(
         await SessionCookie.SignInAsync(this.HttpContext, principal);
 
         return this.Ok(new ChangePasswordResponse("密碼變更成功，已更新安全戳記並廢止其他歷史登入會話。"));
+    }
+
+    [HttpPost("sessions/logout-all")]
+    [Authorize(Policy = "FirstPartyOnly")]
+    [ProducesResponseType(typeof(LogoutAllDevicesResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> LogoutAllDevices(LogoutAllDevicesRequest request, CancellationToken cancellationToken)
+    {
+        var validationResult = await logoutAllDevicesValidator.ValidateAsync(request, cancellationToken);
+        if (!validationResult.IsValid)
+        {
+            return this.ToValidationProblem(validationResult, "請求參數驗證失敗");
+        }
+
+        var sessionId = Guid.TryParse(this.User.FindFirst(SessionClaimTypes.ClaimType)?.Value, out var parsedSessionId)
+            ? parsedSessionId
+            : throw new InvalidOperationException("已驗證的 Session Cookie 缺少 Session 識別碼。");
+        var succeeded = await logoutAllDevicesHandler.HandleAsync(this.CurrentMemberId(), sessionId, request, cancellationToken);
+        if (!succeeded)
+        {
+            return this.Problem(
+                type: "https://auth.1111.com.tw/errors/invalid-credentials",
+                title: "目前密碼不正確",
+                statusCode: StatusCodes.Status401Unauthorized);
+        }
+
+        return this.Ok(new LogoutAllDevicesResponse("已登出其他所有裝置。"));
     }
 
     [HttpGet("connected-apps")]

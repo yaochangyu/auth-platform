@@ -25,6 +25,19 @@ public class FirstPartyAccountIsolationSteps(PostgreSqlTestBase testBase, Scenar
         await testBase.SendAndRecordAsync(request);
     }
 
+    [When("客戶端於 Authorization 標頭攜帶該 Bearer Token 嘗試呼叫登出所有裝置 API")]
+    public async Task When客戶端於Authorization標頭攜帶該BearerToken嘗試呼叫登出所有裝置Api()
+    {
+        var token = scenarioContext.Get<string>("bearerToken");
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/member/sessions/logout-all")
+        {
+            Content = JsonContent.Create(new LogoutAllDevicesRequest("P@ssw0rd2026!")),
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        await testBase.SendAndRecordAsync(request);
+    }
+
     [When("客戶端於 Authorization 標頭攜帶該 Bearer Token 嘗試呼叫查詢已連結應用程式清單 API")]
     public async Task When客戶端於Authorization標頭攜帶該BearerToken嘗試呼叫查詢已連結應用程式清單Api()
     {

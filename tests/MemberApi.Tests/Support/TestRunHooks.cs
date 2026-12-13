@@ -30,6 +30,24 @@ public static class TestRunHooks
             .Options;
         await using var dbContext = new MemberApiDbContext(options);
         await dbContext.Database.MigrateAsync();
+
+        // 比照 auth-server 實際結構的最小 OpenIddict 資料表（欄位名稱與型別一致），
+        // 讓登出所有裝置的 OAuth 撤銷契約可以在 member-api 測試中被真實驗證；於整個 Test Run 開始時建立一次，避免並行建表競爭。
+        await dbContext.Database.ExecuteSqlRawAsync("""
+            CREATE TABLE IF NOT EXISTS openiddict_authorizations (
+                id text PRIMARY KEY,
+                subject varchar(400),
+                status varchar(50),
+                type varchar(50)
+            );
+            CREATE TABLE IF NOT EXISTS openiddict_tokens (
+                id text PRIMARY KEY,
+                authorization_id text,
+                subject varchar(400),
+                status varchar(50),
+                type varchar(150)
+            );
+            """);
     }
 
     [AfterTestRun]

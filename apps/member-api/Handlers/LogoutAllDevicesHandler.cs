@@ -1,0 +1,41 @@
+using MemberApi.Contracts;
+using MemberApi.Entities;
+using MemberApi.Repositories;
+using MemberApi.Security;
+using Microsoft.AspNetCore.Identity;
+
+namespace MemberApi.Handlers;
+
+public class LogoutAllDevicesHandler(
+    IMemberRepository memberRepository,
+    IPasswordHasher<Member> passwordHasher,
+    SessionStore sessionStore,
+    TimeProvider timeProvider)
+{
+    public const string NotificationSubject = "您已登出所有其他裝置";
+
+    // 回傳 false 表示目前密碼不正確（不做任何撤銷）。不輪替 Security Stamp，Security Stamp 只用於改密碼與重設密碼。
+    public async Task<bool> HandleAsync(Guid memberId, Guid currentSessionId, LogoutAllDevicesRequest request, CancellationToken cancellationToken)
+    {
+        var member = await memberRepository.FindByIdAsync(memberId, cancellationToken);
+        if (member is null || passwordHasher.VerifyHashedPassword(member, member.PasswordHash, request.CurrentPassword) == PasswordVerificationResult.Failed)
+        {
+            return false;
+        }
+
+        // Session 撤銷與通知信（Outbox）同一次 SaveChanges 提交；OAuth 撤銷是獨立 SQL，放在最後，冪等、失敗可由會員重試。
+        await sessionStore.StageRevokeForMemberAsync(member.Id, currentSessionId, cancellationToken);
+        memberRepository.AddOutboxMessage(new OutboxMessage
+        {
+            Id = Guid.NewGuid(),
+            ToEmail = member.Email,
+            Subject = NotificationSubject,
+            Body = "您的帳號剛剛執行了「登出所有裝置」：除目前操作的裝置外，其他裝置的登入與第三方應用程式的授權都已失效。若不是您本人操作，請立即重設密碼。",
+            CreatedAt = timeProvider.GetUtcNow(),
+        });
+        await memberRepository.SaveChangesAsync(cancellationToken);
+        await memberRepository.RevokeAllOAuthGrantsForMemberAsync(member.Id, cancellationToken);
+
+        return true;
+    }
+}

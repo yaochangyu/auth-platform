@@ -55,6 +55,7 @@
 | 3 | `POST /api/v1/auth/forgot-password` | Member API | 匿名 | 同一 Email **60 秒** 冷卻；產生 **15 分鐘** 重設 Token 並透過 Outbox 派發 |
 | 4 | `POST /api/v1/auth/reset-password` | Member API | 匿名 | 逾期回 `410 Gone`；重設成功時刷新 `SecurityStamp` 並整批撤銷該會員全裝置 OAuth Token |
 | 5 | `PUT /api/v1/member/password` | Member API | `FirstPartyCookie` | 驗證舊密碼並更換新密碼；強制刷新 `SecurityStamp` 使其他裝置 Cookie 立即失效並撤銷所有 Token（Bearer JWT 呼叫回 `403`） |
+| 6 | `POST /api/v1/member/sessions/logout-all` | Member API | `FirstPartyCookie` | 重新輸入目前密碼後，撤銷除目前這台外的所有 Session（含行動端）與該會員的第三方 OAuth Token／Authorization，並寄 Email 通知；**不**刷新 `SecurityStamp`，目前這台維持登入 |
 
 ---
 

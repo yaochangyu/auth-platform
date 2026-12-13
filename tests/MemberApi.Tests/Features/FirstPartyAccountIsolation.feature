@@ -27,3 +27,8 @@ Feature: 客戶端信任分級與高敏感帳號治理端點隔離防護
     Given 使用者已成功登入並取得有效的 Session Cookie
     When 使用者攜帶該 Session Cookie 呼叫取得已連結應用程式清單 API
     Then 回應狀態碼應為 200
+
+  Scenario: 攜帶有效 Bearer Token 嘗試登出所有裝置應被阻擋並回應 403
+    When 客戶端於 Authorization 標頭攜帶該 Bearer Token 嘗試呼叫登出所有裝置 API
+    Then 回應狀態碼應為 403
+    And 回應內容應為符合 RFC 7807 的 Problem Details 錯誤，標題包含 "權限不足"
