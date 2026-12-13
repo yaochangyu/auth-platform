@@ -56,6 +56,8 @@
 | 4 | `POST /api/v1/auth/reset-password` | Member API | 匿名 | 逾期回 `410 Gone`；重設成功時刷新 `SecurityStamp` 並整批撤銷該會員全裝置 OAuth Token |
 | 5 | `PUT /api/v1/member/password` | Member API | `FirstPartyCookie` | 驗證舊密碼並更換新密碼；強制刷新 `SecurityStamp` 使其他裝置 Cookie 立即失效並撤銷所有 Token（Bearer JWT 呼叫回 `403`） |
 | 6 | `POST /api/v1/member/sessions/logout-all` | Member API | `FirstPartyCookie` | 重新輸入目前密碼後，撤銷除目前這台外的所有 Session（含行動端）與該會員的第三方 OAuth Token／Authorization，並寄 Email 通知；**不**刷新 `SecurityStamp`，目前這台維持登入 |
+| 7 | `GET /api/v1/member/sessions`、`DELETE /api/v1/member/sessions/{sessionId}` | Member API | `FirstPartyCookie` | 列出登入中的裝置（含地點與裝置、標示目前這台）；單獨登出非目前裝置，該裝置的 Cookie 或行動端 Bearer 下一次請求立即 `401`；登出目前這台回 `400`，不存在或非本人回 `404` |
+| 8 | `GET /api/v1/member/login-attempts` | Member API | `FirstPartyCookie` | 近 90 天登入紀錄（含失敗、完整 IP、地點、裝置），僅本人 |
 
 ---
 

@@ -21,7 +21,7 @@ export function failureReasonText(reason?: string | null) {
 }
 
 // 查不到地點時顯示「未知」；國家代碼以瀏覽器的 Intl 轉成中文名稱。
-export function locationText(attempt: LoginAttemptDto) {
+export function locationText(attempt: { countryCode?: string | null; city?: string | null }) {
   if (!attempt.countryCode) {
     return '未知'
   }
@@ -30,7 +30,7 @@ export function locationText(attempt: LoginAttemptDto) {
   return attempt.city ? `${country} ${attempt.city}` : country
 }
 
-export function deviceText(attempt: LoginAttemptDto) {
+export function deviceText(attempt: { deviceType: string; operatingSystem: string; browser: string }) {
   const parts = [
     DEVICE_TYPES[attempt.deviceType],
     attempt.operatingSystem === 'unknown' ? undefined : attempt.operatingSystem,

@@ -41,6 +41,9 @@ onMounted(() => {
       </div>
 
       <div class="space-y-2 border-t pt-6">
+        <RouterLink to="/devices" class="block text-sm text-muted-foreground hover:underline">
+          管理登入中的裝置 →
+        </RouterLink>
         <RouterLink to="/login-history" class="block text-sm text-muted-foreground hover:underline">
           查看登入紀錄 →
         </RouterLink>

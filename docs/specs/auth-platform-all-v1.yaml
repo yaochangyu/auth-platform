@@ -125,6 +125,11 @@ info:
     | 6 | `POST /api/v1/member/sessions/logout-all` | Member API | `FirstPartyCookie` | 重新輸入目前密碼後，撤銷除目前這台外的所有
     Session（含行動端）與該會員的第三方 OAuth Token／Authorization，並寄 Email 通知；**不**刷新 `SecurityStamp`，目前這台維持登入 |
 
+    | 7 | `GET /api/v1/member/sessions`、`DELETE /api/v1/member/sessions/{sessionId}` | Member API | `FirstPartyCookie` |
+    列出登入中的裝置（含地點與裝置、標示目前這台）；單獨登出非目前裝置，該裝置的 Cookie 或行動端 Bearer 下一次請求立即 `401`；登出目前這台回 `400`，不存在或非本人回 `404` |
+
+    | 8 | `GET /api/v1/member/login-attempts` | Member API | `FirstPartyCookie` | 近 90 天登入紀錄（含失敗、完整 IP、地點、裝置），僅本人 |
+
 
     ---
 
@@ -389,6 +394,8 @@ tags:
     description: 會員認證與會員生命週期（註冊、信箱驗證、登入、登出、忘記密碼、重設密碼）
   - name: '[Member] Member Profile'
     description: 已登入會員之個人資料管理與密碼變更
+  - name: '[Member] Devices'
+    description: 登入中的裝置（Session）清單與單機登出
   - name: '[Member] Login History'
     description: 登入紀錄（含失敗嘗試與地理位置）查詢，僅限會員本人
   - name: '[Member] Connected Apps'
@@ -1015,6 +1022,104 @@ paths:
                 $ref: '#/components/schemas/Member_ProblemDetails'
         '403':
           description: 權限不足，高敏感密碼變更操作僅限第一方瀏覽器會話 (Cookie) 存取
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+    servers:
+      - url: http://member.1111.com.tw:8080
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://member.1111.com.tw
+        description: 正式營運環境 (Production)
+      - url: https://auth-staging.1111.com.tw
+        description: 測試/預發環境 (Staging)
+  /api/v1/member/sessions:
+    get:
+      tags:
+        - '[Member] Devices'
+      summary: 查詢登入中的裝置 (List Active Sessions)
+      description: |
+        列出目前會員所有仍有效的 Session（網頁與行動端），依最後活動時間由新到舊排序，並以 `isCurrent` 標示目前這台。
+
+        - **有效**：未被撤銷、最後活動未滿 14 天、建立未滿 30 天（與 Cookie 驗證同一套規則）；已撤銷或過期者不列出。
+        - **排序**：最後活動時間由新到舊，相同時依建立時間由新到舊；不分頁（有效 Session 最長存活 30 天，數量有限）。
+        - **地點與裝置**：取自該 Session 最早一筆成功登入紀錄（國家、城市、裝置、作業系統、瀏覽器）；沒有對應登入紀錄時為 null 或 `unknown`。不含 IP（完整 IP 請見登入紀錄）。
+        - **最後活動時間**：Cookie 與 Bearer 請求皆會更新，更新有 5 分鐘節流，因此最多落後 5 分鐘；auth-server 的 SSO 授權不更新。
+        - 僅限第一方瀏覽器會話 (Cookie)，僅本人。
+      operationId: listSessions
+      security:
+        - Member_SessionCookieAuth: []
+      responses:
+        '200':
+          description: 成功取得登入中的裝置
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member_SessionListResponse'
+        '401':
+          description: 未提供有效 Session Cookie 或會話已失效
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '403':
+          description: 僅限第一方瀏覽器會話 (Cookie) 存取
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+    servers:
+      - url: http://member.1111.com.tw:8080
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://member.1111.com.tw
+        description: 正式營運環境 (Production)
+      - url: https://auth-staging.1111.com.tw
+        description: 測試/預發環境 (Staging)
+  /api/v1/member/sessions/{sessionId}:
+    delete:
+      tags:
+        - '[Member] Devices'
+      summary: 登出指定裝置 (Revoke Session)
+      description: |
+        撤銷指定的 Session，該裝置（Cookie 或行動端 Bearer Token）下一次請求立即被拒（401）。
+
+        - 不可登出目前這台（回 400，請改用登出 API）。
+        - 該 Session 不存在、屬於其他會員、或已撤銷／過期，一律回 404（不洩漏他人 Session 是否存在）。
+        - 不影響第三方 OAuth token；不輪替安全戳記。
+        - 僅限第一方瀏覽器會話 (Cookie)。
+      operationId: revokeSession
+      security:
+        - Member_SessionCookieAuth: []
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: 已登出該裝置
+        '400':
+          description: 不可登出目前這台裝置（type `https://auth.1111.com.tw/errors/cannot-revoke-current-session`，請改用登出 API）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '401':
+          description: 未提供有效 Session Cookie 或會話已失效
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '403':
+          description: 僅限第一方瀏覽器會話 (Cookie) 存取
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '404':
+          description: 查無該裝置（type `https://auth.1111.com.tw/errors/session-not-found`；不存在、非本人、已登出或已過期）
           content:
             application/problem+json:
               schema:
@@ -2746,6 +2851,72 @@ components:
           nullable: true
           description: 應用程式最後存取時間
           example: '2026-09-28T09:40:12Z'
+    Member_SessionListResponse:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Member_SessionDto'
+    Member_SessionDto:
+      type: object
+      required:
+        - sessionId
+        - isCurrent
+        - createdAt
+        - lastSeenAt
+        - deviceType
+        - operatingSystem
+        - browser
+      properties:
+        sessionId:
+          type: string
+          format: uuid
+        isCurrent:
+          type: boolean
+          description: 是否為目前發出請求的這台裝置
+        createdAt:
+          type: string
+          format: date-time
+          description: 登入時間
+        lastSeenAt:
+          type: string
+          format: date-time
+        countryCode:
+          type: string
+          nullable: true
+          example: TW
+        city:
+          type: string
+          nullable: true
+          example: Taipei
+        deviceType:
+          type: string
+          enum:
+            - desktop
+            - mobile
+            - tablet
+            - unknown
+        operatingSystem:
+          type: string
+          enum:
+            - Windows
+            - macOS
+            - Linux
+            - Android
+            - iOS
+            - unknown
+        browser:
+          type: string
+          enum:
+            - Chrome
+            - Edge
+            - Firefox
+            - Safari
+            - other
+            - unknown
     Member_LoginAttemptListResponse:
       type: object
       required:

@@ -21,6 +21,7 @@ public class MemberController(
     IRevokeConnectedAppHandler revokeConnectedAppHandler,
     LogoutAllDevicesHandler logoutAllDevicesHandler,
     ListLoginAttemptsHandler listLoginAttemptsHandler,
+    SessionDevicesHandler sessionDevicesHandler,
     IValidator<LogoutAllDevicesRequest> logoutAllDevicesValidator,
     IValidator<ChangePasswordRequest> changePasswordValidator,
     IValidator<UpdateMemberProfileRequest> updateMemberProfileValidator) : MemberApiControllerBase
@@ -152,6 +153,38 @@ public class MemberController(
         return this.Ok(new LogoutAllDevicesResponse("已登出其他所有裝置。"));
     }
 
+    [HttpGet("sessions")]
+    [Authorize(Policy = "FirstPartyOnly")]
+    [ProducesResponseType(typeof(SessionListResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> ListSessions(CancellationToken cancellationToken) =>
+        this.Ok(await sessionDevicesHandler.ListAsync(this.CurrentMemberId(), this.CurrentSessionId(), cancellationToken));
+
+    [HttpDelete("sessions/{sessionId:guid}")]
+    [Authorize(Policy = "FirstPartyOnly")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> RevokeSession(Guid sessionId, CancellationToken cancellationToken)
+    {
+        var outcome = await sessionDevicesHandler.RevokeAsync(this.CurrentMemberId(), this.CurrentSessionId(), sessionId, cancellationToken);
+        return outcome switch
+        {
+            RevokeSessionOutcome.Revoked => this.NoContent(),
+            RevokeSessionOutcome.IsCurrentSession => this.Problem(
+                type: "https://auth.1111.com.tw/errors/cannot-revoke-current-session",
+                title: "不可登出目前這台裝置，請改用登出",
+                statusCode: StatusCodes.Status400BadRequest),
+            _ => this.Problem(
+                type: "https://auth.1111.com.tw/errors/session-not-found",
+                title: "查無該裝置",
+                statusCode: StatusCodes.Status404NotFound),
+        };
+    }
+
     [HttpGet("login-attempts")]
     [Authorize(Policy = "FirstPartyOnly")]
     [ProducesResponseType(typeof(LoginAttemptListResponse), StatusCodes.Status200OK)]
@@ -198,6 +231,12 @@ public class MemberController(
         var memberIdText = this.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? this.User.FindFirstValue("sub");
         return Guid.TryParse(memberIdText, out var id) ? id : Guid.Empty;
     }
+
+    // FirstPartyOnly 保證是 Cookie 驗證，Cookie 一定帶 Session 識別碼（缺少者已在驗證時被拒）。
+    private Guid CurrentSessionId() =>
+        Guid.TryParse(this.User.FindFirstValue(SessionClaimTypes.ClaimType), out var id)
+            ? id
+            : throw new InvalidOperationException("已驗證的 Session Cookie 缺少 Session 識別碼。");
 
     private ObjectResult MemberNotFoundProblem()
     {

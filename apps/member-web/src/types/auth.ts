@@ -109,6 +109,18 @@ export interface LoginAttemptListResponse {
   items: LoginAttemptDto[]
 }
 
+export interface SessionDto {
+  sessionId: string
+  isCurrent: boolean
+  createdAt: string
+  lastSeenAt: string
+  countryCode?: string | null
+  city?: string | null
+  deviceType: string
+  operatingSystem: string
+  browser: string
+}
+
 export interface ProblemDetails {
   type: string
   title: string
