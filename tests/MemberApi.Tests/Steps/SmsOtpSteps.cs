@@ -168,6 +168,17 @@ public class SmsOtpSteps(PostgreSqlTestBase testBase, ScenarioContext scenarioCo
         Assert.NotNull(member.PhoneVerifiedAt);
     }
 
+    [Then("資料庫中該會員不應有手機號碼")]
+    public async Task Then資料庫中該會員不應有手機號碼()
+    {
+        var email = scenarioContext.Get<string>("email");
+        using var scope = testBase.Factory.Services.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<MemberApiDbContext>();
+        var member = await dbContext.Members.SingleAsync(m => m.Email == email);
+        Assert.Null(member.PhoneNumber);
+        Assert.Null(member.PhoneVerifiedAt);
+    }
+
     [Then("回應內容應包含成功訊息 \"([^\"]*)\"")]
     public void Then回應內容應包含成功訊息(string message)
     {

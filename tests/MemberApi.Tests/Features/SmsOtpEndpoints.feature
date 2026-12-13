@@ -50,10 +50,11 @@ Feature: 簡訊 SMS OTP 發送與手機號碼驗證 API 端點
     Then 第 5 次回應狀態碼應為 400
     And 回應內容應包含 "嘗試次數已達上限"
 
-  Scenario: 已登入會員驗證手機成功後同步更新會員資料庫之手機與驗證時間
+  Scenario: 已登入會員呼叫 verify-phone 只校驗驗證碼，不會寫入會員的手機（綁定與變更改走 PUT /api/v1/member/phone）
     Given 系統已存在一筆狀態為 Active 的會員，Email 為 "verifiedmember@1111.com.tw"，密碼為 "P@ssw0rd2026!"
     When 使用者以 Email "verifiedmember@1111.com.tw" 密碼 "P@ssw0rd2026!" 呼叫登入 API
-    And 已發送簡訊驗證碼至手機 "0988776655" 並取得驗證碼
+    Then 回應狀態碼應為 200
+    Given 已發送簡訊驗證碼至手機 "0988776655" 並取得驗證碼
     When 使用正確的驗證碼驗證手機 "0988776655"
     Then 回應狀態碼應為 200
-    And 資料庫中該會員的手機號碼應為 "0988776655" 且已標記驗證時間
+    And 資料庫中該會員不應有手機號碼

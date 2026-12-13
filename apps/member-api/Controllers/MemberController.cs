@@ -23,6 +23,8 @@ public class MemberController(
     ListLoginAttemptsHandler listLoginAttemptsHandler,
     SessionDevicesHandler sessionDevicesHandler,
     EmailChangeHandler emailChangeHandler,
+    ChangePhoneHandler changePhoneHandler,
+    IValidator<ChangePhoneRequest> changePhoneValidator,
     IValidator<RequestEmailChangeRequest> requestEmailChangeValidator,
     IValidator<LogoutAllDevicesRequest> logoutAllDevicesValidator,
     IValidator<ChangePasswordRequest> changePasswordValidator,
@@ -124,6 +126,60 @@ public class MemberController(
         await SessionCookie.SignInAsync(this.HttpContext, principal);
 
         return this.Ok(new ChangePasswordResponse("密碼變更成功，已更新安全戳記並廢止其他歷史登入會話。"));
+    }
+
+    [HttpPut("phone")]
+    [Authorize(Policy = "FirstPartyOnly")]
+    [ProducesResponseType(typeof(ChangePhoneResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> ChangePhone(ChangePhoneRequest request, CancellationToken cancellationToken)
+    {
+        var validationResult = await changePhoneValidator.ValidateAsync(request, cancellationToken);
+        if (!validationResult.IsValid)
+        {
+            return this.ToValidationProblem(validationResult, "請求參數驗證失敗");
+        }
+
+        var result = await changePhoneHandler.HandleAsync(this.CurrentMemberId(), request, cancellationToken);
+        return result.Outcome switch
+        {
+            ChangePhoneOutcome.Changed => this.Ok(result.Response),
+            ChangePhoneOutcome.InvalidPassword => this.Problem(
+                type: "https://auth.1111.com.tw/errors/invalid-credentials",
+                title: "目前密碼不正確",
+                statusCode: StatusCodes.Status401Unauthorized),
+            ChangePhoneOutcome.MemberNotActive => this.Problem(
+                type: "https://auth.1111.com.tw/errors/member-not-active",
+                title: "會員狀態非啟用，無法變更手機",
+                statusCode: StatusCodes.Status409Conflict),
+            ChangePhoneOutcome.PhoneUnchanged => this.Problem(
+                type: "https://auth.1111.com.tw/errors/phone-unchanged",
+                title: "新手機與目前手機相同",
+                statusCode: StatusCodes.Status400BadRequest),
+            ChangePhoneOutcome.PhoneAlreadyBound => this.Problem(
+                type: "https://auth.1111.com.tw/errors/phone-already-bound",
+                title: "此手機號碼已被其他會員帳號綁定",
+                detail: result.Detail,
+                statusCode: StatusCodes.Status409Conflict),
+            ChangePhoneOutcome.CodeExpired => this.Problem(
+                type: "https://auth.1111.com.tw/errors/sms-otp-expired",
+                title: "驗證碼已過期",
+                detail: result.Detail,
+                statusCode: StatusCodes.Status400BadRequest),
+            ChangePhoneOutcome.MaxAttemptsReached => this.Problem(
+                type: "https://auth.1111.com.tw/errors/sms-otp-max-attempts",
+                title: "驗證碼嘗試次數已達上限，請重新發送",
+                detail: result.Detail,
+                statusCode: StatusCodes.Status400BadRequest),
+            _ => this.Problem(
+                type: "https://auth.1111.com.tw/errors/invalid-sms-otp",
+                title: "驗證碼錯誤",
+                detail: result.Detail,
+                statusCode: StatusCodes.Status400BadRequest),
+        };
     }
 
     [HttpPost("email-change")]

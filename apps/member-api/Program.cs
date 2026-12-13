@@ -115,6 +115,7 @@ builder.Services.AddProblemDetails();
 builder.Services.AddScoped<IValidator<RegisterRequest>, RegisterRequestValidator>();
 builder.Services.AddScoped<IValidator<VerifyEmailRequest>, VerifyEmailRequestValidator>();
 builder.Services.AddScoped<IValidator<RequestEmailChangeRequest>, RequestEmailChangeRequestValidator>();
+builder.Services.AddScoped<IValidator<ChangePhoneRequest>, ChangePhoneRequestValidator>();
 builder.Services.AddScoped<IValidator<LoginRequest>, LoginRequestValidator>();
 builder.Services.AddScoped<IValidator<ForgotPasswordRequest>, ForgotPasswordRequestValidator>();
 builder.Services.AddScoped<IValidator<ResetPasswordRequest>, ResetPasswordRequestValidator>();
@@ -380,6 +381,7 @@ builder.Services.AddScoped<LogoutAllDevicesHandler>();
 builder.Services.AddScoped<ListLoginAttemptsHandler>();
 builder.Services.AddScoped<SessionDevicesHandler>();
 builder.Services.AddScoped<EmailChangeHandler>();
+builder.Services.AddScoped<ChangePhoneHandler>();
 builder.Services.AddScoped<LoginAttemptRecorder>();
 builder.Services.AddHttpContextAccessor();
 // 地理位置：本機 GeoLite2 資料庫（不進 Git，見 docs/geoip-setup.md）；缺檔時地點為未知，不影響登入。

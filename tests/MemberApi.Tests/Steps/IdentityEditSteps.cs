@@ -6,6 +6,7 @@ using MemberApi.Contracts;
 using MemberApi.Entities;
 using MemberApi.Infrastructure.Persistence;
 using MemberApi.Security;
+using MemberApi.Sms;
 using MemberApi.Tests.Support;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -29,6 +30,14 @@ public class IdentityEditSteps(PostgreSqlTestBase testBase)
     private string _lastRawBody = string.Empty;
     private string _lastToken = string.Empty;
     private string _resetToken = string.Empty;
+
+    private readonly Dictionary<string, string> _otpByPhone = new();
+
+    // 手機號碼同樣每個情境加上獨有的變化，避免共用資料庫的唯一索引互相衝突；非 09 開頭 10 碼的原樣保留。
+    private string P(string phone) =>
+        phone.Length == 10 && phone.StartsWith("09", StringComparison.Ordinal)
+            ? "09" + (BitConverter.ToUInt32(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(this._suffix + phone))) % 100_000_000).ToString("D8")
+            : phone;
 
     private string A(string email)
     {
@@ -304,7 +313,136 @@ public class IdentityEditSteps(PostgreSqlTestBase testBase)
         Assert.True(await db.VerificationTokens.AnyAsync(token => token.TokenHash == VerificationTokenHasher.Hash(raw)));
     }
 
+    // ---- 手機 ----
+
+    [Given("^已為手機 \"([^\"]*)\" 發送驗證碼$")]
+    public async Task Given發送驗證碼(string phone)
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var otpService = scope.ServiceProvider.GetRequiredService<ISmsOtpService>();
+        this._otpByPhone[phone] = (await otpService.GenerateOtpAsync(this.P(phone), SmsOtpPurpose.PhoneVerification)).Code;
+    }
+
+    [Given("^手機 \"([^\"]*)\" 的驗證碼已過期$")]
+    public async Task Given驗證碼過期(string phone)
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MemberApiDbContext>();
+        var target = this.P(phone);
+        var otp = await db.SmsOtps.Where(candidate => candidate.PhoneNumber == target).OrderByDescending(candidate => candidate.CreatedAt).FirstAsync();
+        otp.ExpiresAt = new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        await db.SaveChangesAsync();
+    }
+
+    [Given("^會員 \"([^\"]*)\" 已綁定手機 \"([^\"]*)\"$")]
+    public Task Given已綁定手機(string email, string phone) =>
+        this.UpdateMemberAsync(this.A(email), member =>
+        {
+            member.PhoneNumber = this.P(phone);
+            member.PhoneVerifiedAt = testBase.TimeProvider.GetUtcNow();
+        });
+
+    [Given("^會員 \"([^\"]*)\" 以密碼 \"([^\"]*)\" 與手機 \"([^\"]*)\" 的驗證碼變更手機為 \"([^\"]*)\"$")]
+    [When("^會員 \"([^\"]*)\" 以密碼 \"([^\"]*)\" 與手機 \"([^\"]*)\" 的驗證碼變更手機為 \"([^\"]*)\"$")]
+    public Task When變更手機(string email, string password, string codePhone, string newPhone) =>
+        this.ChangePhoneAsync(this._cookieByEmail[email], null, password, this._otpByPhone[codePhone], this.P(newPhone));
+
+    [When("^會員 \"([^\"]*)\" 以密碼 \"([^\"]*)\" 與驗證碼 \"([^\"]*)\" 變更手機為 \"([^\"]*)\"$")]
+    public Task When以指定驗證碼變更手機(string email, string password, string code, string newPhone) =>
+        this.ChangePhoneAsync(this._cookieByEmail[email], null, password, code, this.P(newPhone));
+
+    [When("^會員 \"([^\"]*)\" 以密碼 \"([^\"]*)\" 與驗證碼 \"([^\"]*)\" 變更手機為原樣的 \"([^\"]*)\"$")]
+    public Task When以原樣手機變更(string email, string password, string code, string newPhone) =>
+        this.ChangePhoneAsync(this._cookieByEmail[email], null, password, code, newPhone);
+
+    [Given("^會員 \"([^\"]*)\" 以密碼 \"([^\"]*)\" 與驗證碼 \"([^\"]*)\" 連續 (\\d+) 次變更手機為 \"([^\"]*)\"$")]
+    public async Task Given連續變更(string email, string password, string code, int times, string newPhone)
+    {
+        for (var i = 0; i < times; i++)
+        {
+            await this.ChangePhoneAsync(this._cookieByEmail[email], null, password, code, this.P(newPhone));
+            Assert.Equal(HttpStatusCode.BadRequest, testBase.LastResponse!.StatusCode);
+        }
+    }
+
+    [When("^匿名使用者以密碼 \"([^\"]*)\" 與手機 \"([^\"]*)\" 的驗證碼變更手機為 \"([^\"]*)\"$")]
+    public Task When匿名變更手機(string password, string codePhone, string newPhone) =>
+        this.ChangePhoneAsync(null, null, password, this._otpByPhone[codePhone], this.P(newPhone));
+
+    [When("^會員 \"([^\"]*)\" 改以含 \"([^\"]*)\" 範疇的 Bearer Token 以密碼 \"([^\"]*)\" 與手機 \"([^\"]*)\" 的驗證碼變更手機為 \"([^\"]*)\"$")]
+    public async Task When以Bearer變更手機(string email, string scope, string password, string codePhone, string newPhone) =>
+        await this.ChangePhoneAsync(null, await this.BearerAsync(email, scope), password, this._otpByPhone[codePhone], this.P(newPhone));
+
+    [Then("^回應的手機應為 \"([^\"]*)\"$")]
+    public void Then回應手機(string expected) =>
+        Assert.Equal(this.P(expected), JsonDocument.Parse(this._lastRawBody).RootElement.GetProperty("phoneNumber").GetString());
+
+    [Then("^會員 \"([^\"]*)\" 的手機應為 \"([^\"]*)\"$")]
+    public async Task Then會員手機(string email, string expected) =>
+        Assert.Equal(this.P(expected), (await this.MemberAsync(email)).PhoneNumber);
+
+    [Then("^會員 \"([^\"]*)\" 的手機應為空$")]
+    public async Task Then會員手機為空(string email) => Assert.Null((await this.MemberAsync(email)).PhoneNumber);
+
+    [Then("^會員 \"([^\"]*)\" 的手機驗證時間應為目前時間$")]
+    public async Task Then手機驗證時間(string email)
+    {
+        var verifiedAt = (await this.MemberAsync(email)).PhoneVerifiedAt;
+        Assert.NotNull(verifiedAt);
+        Assert.True((testBase.TimeProvider.GetUtcNow() - verifiedAt.Value).Duration() < TimeSpan.FromSeconds(1));
+    }
+
+    [Then("^以手機 \"([^\"]*)\" 與密碼 \"([^\"]*)\" 登入應回應 (\\d+)$")]
+    public async Task Then以手機登入(string phone, string password, int status)
+    {
+        using var response = await testBase.Client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest(this.P(phone), password, null));
+        Assert.Equal(status, (int)response.StatusCode);
+    }
+
+    [Then("^該信內容應包含手機 \"([^\"]*)\" 的遮罩$")]
+    public void Then信含遮罩(string phone)
+    {
+        var full = this.P(phone);
+        Assert.Contains(new string('*', full.Length - 3) + full[^3..], this._lastMailBody);
+    }
+
+    [Given("^會員 \"([^\"]*)\" 填寫過但未驗證的手機 \"([^\"]*)\"$")]
+    public Task Given未驗證手機(string email, string phone) =>
+        this.UpdateMemberAsync(this.A(email), member =>
+        {
+            member.PhoneNumber = this.P(phone);
+            member.PhoneVerifiedAt = null;
+        });
+
+    [Given("^已為手機 \"([^\"]*)\" 發送用途為 \"([^\"]*)\" 的驗證碼$")]
+    public async Task Given發送指定用途驗證碼(string phone, string purpose)
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var otpService = scope.ServiceProvider.GetRequiredService<ISmsOtpService>();
+        this._otpByPhone[phone] = (await otpService.GenerateOtpAsync(this.P(phone), Enum.Parse<SmsOtpPurpose>(purpose))).Code;
+    }
+
+    [Then("^該信內容不應包含完整手機 \"([^\"]*)\"$")]
+    public void Then信不含完整手機(string phone) => Assert.DoesNotContain(this.P(phone), this._lastMailBody);
+
     // ---- 內部 ----
+
+    private async Task ChangePhoneAsync(string? cookie, string? bearer, string password, string code, string phoneNumber)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Put, "/api/v1/member/phone")
+        {
+            Content = JsonContent.Create(new { phoneNumber, code, currentPassword = password }),
+        };
+        await this.SendAsync(request, cookie, bearer);
+    }
+
+    private async Task<Member> MemberAsync(string email)
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MemberApiDbContext>();
+        return await db.Members.AsNoTracking().SingleAsync(candidate => candidate.Email == this.A(email));
+    }
+
 
     private async Task<string> CaptureNewTokenAsync(string recipient)
     {

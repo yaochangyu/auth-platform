@@ -318,7 +318,6 @@ public class AuthController(
     [ProducesResponseType(typeof(VerifyPhoneResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> VerifyPhone(VerifyPhoneRequest request, CancellationToken cancellationToken)
     {
         var validationResult = await verifyPhoneValidator.ValidateAsync(request, cancellationToken);
@@ -327,14 +326,7 @@ public class AuthController(
             return this.ToValidationProblem(validationResult, "請求參數驗證失敗");
         }
 
-        Guid? currentMemberId = null;
-        var memberIdClaim = this.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
-        if (Guid.TryParse(memberIdClaim, out var parsedId))
-        {
-            currentMemberId = parsedId;
-        }
-
-        var result = await verifyPhoneHandler.HandleAsync(request, currentMemberId, cancellationToken);
+        var result = await verifyPhoneHandler.HandleAsync(request, cancellationToken);
         return result.Outcome switch
         {
             VerifyPhoneOutcome.Success => this.Ok(new VerifyPhoneResponse(
@@ -342,11 +334,6 @@ public class AuthController(
                 result.Message ?? "手機號碼驗證成功。",
                 request.PhoneNumber,
                 result.VerifiedAt)),
-            VerifyPhoneOutcome.PhoneAlreadyBound => this.Problem(
-                type: "https://auth.1111.com.tw/errors/phone-already-bound",
-                title: "此手機號碼已被其他會員帳號綁定",
-                detail: result.Message,
-                statusCode: StatusCodes.Status409Conflict),
             VerifyPhoneOutcome.Expired => this.Problem(
                 type: "https://auth.1111.com.tw/errors/sms-otp-expired",
                 title: "驗證碼已過期",
