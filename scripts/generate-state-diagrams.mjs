@@ -525,6 +525,85 @@ function genSm08() {
   );
 }
 
+// =========================================================================
+// SM-09: 登入會話生命週期 (Session) — 規劃中，見 ADR 0012
+// =========================================================================
+function genSm09() {
+  const id = 'sm09';
+  const zones = drawZone(24, 20, 872, 240, 'Session 登入會話（網頁 Cookie SessionId／行動端 sid · 滑動 14 天 · 絕對上限 30 天）');
+
+  const arrows = [
+    `<path d="M 54,136 H 260" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
+    `<path d="M 330,108 V 80 Q 330,72 338,72 H 382 Q 390,72 390,80 V 108" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
+    `<path d="M 460,124 H 548 Q 556,124 556,116 V 92 Q 556,84 564,84 H 700" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
+    `<path d="M 460,148 H 548 Q 556,148 556,156 V 196 Q 556,204 564,204 H 700" fill="none" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#${id}-arrow-accent)"/>`,
+  ].join('\n  ');
+
+  const labels = [
+    arrowLabel(157, 126, '登入成功（含第二因子）'),
+    arrowLabel(360, 62, '有活動：節流更新 LastSeenAt'),
+    arrowLabel(632, 74, '登出／改密碼／重設'),
+    arrowLabel(626, 194, '閒置或滿期限', true),
+  ].join('\n  ');
+
+  const nodes = [
+    drawStartDot(48, 136),
+    drawNode(260, 108, 200, 56, 'Active', 'RevokedAt = null'),
+    drawNode(700, 56, 172, 56, 'Revoked', 'RevokedAt != null'),
+    drawNode(700, 176, 172, 56, 'Expired', '超過滑動或絕對期限', { accent: true }),
+  ].join('\n  ');
+
+  return svgWrap(
+    id,
+    920,
+    280,
+    '登入會話 Session 狀態機',
+    '登入成功建立 Session 進入 Active，有活動時滑動更新；單機登出、登出所有裝置、改密碼或重設密碼轉 Revoked；閒置 14 天或滿 30 天轉 Expired',
+    [zones, arrows, labels, nodes].join('\n  ')
+  );
+}
+
+// =========================================================================
+// SM-10: 二階段驗證登入挑戰 (Two-Factor Challenge) — 規劃中，見 ADR 0012
+// =========================================================================
+function genSm10() {
+  const id = 'sm10';
+  const zones = drawZone(24, 20, 872, 308, '2FA 登入挑戰（密碼通過後僅發待驗證票證，第二因子通過才建立 Session）');
+
+  const arrows = [
+    `<path d="M 54,176 H 260" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
+    `<path d="M 330,148 V 120 Q 330,112 338,112 H 382 Q 390,112 390,120 V 148" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
+    `<path d="M 460,160 H 548 Q 556,160 556,152 V 84 Q 556,76 564,76 H 700" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
+    `<path d="M 460,176 H 700" fill="none" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#${id}-arrow-accent)"/>`,
+    `<path d="M 460,192 H 548 Q 556,192 556,200 V 268 Q 556,276 564,276 H 700" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
+  ].join('\n  ');
+
+  const labels = [
+    arrowLabel(157, 166, '密碼驗證通過'),
+    arrowLabel(360, 102, '錯誤未滿 5 次：計數 +1'),
+    arrowLabel(632, 66, '第二因子正確'),
+    arrowLabel(632, 166, '連錯 5 次', true),
+    arrowLabel(632, 266, '票證逾時'),
+  ].join('\n  ');
+
+  const nodes = [
+    drawStartDot(48, 176),
+    drawNode(260, 148, 200, 56, 'Challenge Pending', '單次短效票證 · 無登入狀態'),
+    drawNode(700, 48, 172, 56, 'Session Issued', '建立 Session'),
+    drawNode(700, 148, 172, 56, 'Locked', '沿用既有鎖定政策', { accent: true }),
+    drawNode(700, 248, 172, 56, 'Expired', '須重新輸入密碼'),
+  ].join('\n  ');
+
+  return svgWrap(
+    id,
+    920,
+    348,
+    '二階段驗證登入挑戰狀態機',
+    '密碼通過後僅發待驗證票證；第二因子正確建立 Session，連錯 5 次暫時鎖定，票證逾時須重新輸入密碼',
+    [zones, arrows, labels, nodes].join('\n  ')
+  );
+}
+
 const files = [
   ['sm-01-member-account-lockout.svg', genSm01()],
   ['sm-02-client-secret-rotation.svg', genSm02()],
@@ -535,6 +614,8 @@ const files = [
   ['sm-06-verification-token-sms-otp.svg', genSm06()],
   ['sm-07-outbox-email-dispatch.svg', genSm07()],
   ['sm-08-consent-ticket-member-grant.svg', genSm08()],
+  ['sm-09-session-lifecycle.svg', genSm09()],
+  ['sm-10-two-factor-challenge.svg', genSm10()],
 ];
 
 for (const [name, content] of files) {

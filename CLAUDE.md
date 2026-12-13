@@ -44,7 +44,7 @@
   - 各服務 OpenAPI 3.0 規格：`docs/specs/member-api-v1.yaml`、`docs/specs/auth-server-v1.yaml`、`docs/specs/developer-api-v1.yaml`、`docs/specs/admin-api-v1.yaml`。
   - 合併 OpenAPI「全部服務合併」完整 API 使用場景：`docs/specs/api-scenarios.md`（嵌入至 `auth-platform-all-v1.yaml` 的 `info.description`）。
 - **自動化產出腳本（禁止繞過）**：
-  - 預產正交圖表腳本：`scripts/generate-guide-diagrams.mjs`（產出 `01`～`08`、`10`）、`scripts/generate-state-diagrams.mjs`（產出 `sm-01`～`sm-08` 與四狀態 `09`）；依 `diagram-design` 規範使用 CSS 變數且無陰影。若更新或新增圖表，必須通過 `verify_geometry.py` 確認 `0 finding(s)`。
+  - 預產正交圖表腳本：`scripts/generate-guide-diagrams.mjs`（產出 `01`～`08`、`10`）、`scripts/generate-state-diagrams.mjs`（產出 `sm-01`～`sm-10` 與四狀態 `09`）；依 `diagram-design` 規範使用 CSS 變數且無陰影。若更新或新增圖表，必須通過 `verify_geometry.py` 確認 `0 finding(s)`。
   - 整合建置與配色腳本：`scripts/build-docs.mjs` ＋ `scripts/docs-themes.mjs`（收錄 30 組 `/to-html` 亮／暗雙主題配色，整合 Scalar 預設、Redoc、Stoplight Elements、RapiDoc、Swagger UI）。
 - **重新建置指令**：
   - `npm run docs:diagrams`（僅重新由腳本產出全數 SVG 圖表）

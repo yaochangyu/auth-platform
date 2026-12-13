@@ -30,7 +30,22 @@ _避免使用_: BearerToken (持有者權杖), JWT, AccessToken (存取權杖)
 
 **Security Stamp (安全戳記)**:
 儲存於會員紀錄上之唯一識別碼，每當密碼變更或重設時立即更新，用於使既有歷史 Session Cookie 瞬間作廢。
-_避免使用_: SessionId (會話ID), Salt (鹽值), TokenVersion (權杖版本)
+_避免使用_: Salt (鹽值), TokenVersion (權杖版本)
+
+**Session (登入會話)**:
+伺服器端記錄的一次有效登入，網頁以 Cookie 帶 SessionId、第一方行動端以 `sid` claim 對應；可被單獨撤銷，滑動 14 天、絕對上限 30 天。
+_避免使用_: Device (裝置，僅指其顯示資訊)
+
+**LoginAttempt (登入紀錄)**:
+一次成功或失敗的登入嘗試歷史，含時間、結果、方式、IP、地點與裝置資訊，保留 90 天；與 Session 為獨立概念。
+_避免使用_: AuditLog (稽核紀錄)
+
+**Second Factor (第二因子)**:
+密碼之外的驗證方式，包含 Authenticator（TOTP）與 Email 驗證碼，另有一次性復原碼作為備援。
+_避免使用_: MFA, OTP (動態密碼)
+
+**Trusted Device (信任裝置)**:
+通過第二因子後勾選信任、30 天內免再驗證的伺服器端記錄；改密碼、重設密碼、關閉 2FA、登出所有裝置時全部清除。
 
 **Lockout (暫時鎖定)**:
 因連續憑據驗證失敗而對會員施加的暫時性安全限制，在鎖定期間內拒絕所有登入嘗試。

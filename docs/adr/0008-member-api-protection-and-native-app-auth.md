@@ -1,7 +1,7 @@
 # ADR 0008：會員中心受保護 API 鑑權機制、原生 App 認證與用戶資料寫入邊界
 
 ## 狀態
-已拍板 (Accepted) - 2026-09-30
+已拍板 (Accepted) - 2026-09-30；§4「登出所有裝置」部分已由 ADR 0012 取代
 
 ## 背景
 專案已完成 Phase 1（會員中心基礎與 Cookie 鑑權）與 Phase 2（OAuth 2.1 授權中心、開發者與管理平台）。目前 `member-api` 的受保護端點（個人資料、修改密碼、已授權應用管理）主要依賴 ASP.NET Core Identity Cookie（`.AspNetCore.Cookies`，網域 `.1111.com.tw`）進行身分識別。

@@ -620,7 +620,7 @@ sequenceDiagram
 | **OpenAPI（Auth）** | `docs/specs/auth-server-v1.yaml` | OIDC Discovery、JWKS、PKCE `/connect/authorize`、Token、UserInfo、Revocation、Consent |
 | **OpenAPI（Developer）** | `docs/specs/developer-api-v1.yaml` | 開發者應用管理、OAuth Client、雙 Secret、API Key、M2M Echo |
 | **OpenAPI（Admin）** | `docs/specs/admin-api-v1.yaml` | 管理員全域審核、緊急斷路器、不可篡改稽核紀錄 |
-| **核心狀態機總覽** | `docs/state-machines.md` | 8 組核心領域狀態機（12 個實體生命週期）與實作級轉換表 |
+| **核心狀態機總覽** | `docs/state-machines.md` | 10 組核心領域狀態機（8 組已實作、2 組規劃中）與實作級轉換表 |
 | **詳細功能規格** | `docs/specs/*.md` | 涵蓋會員中心、開發者後台、Phase 3 雙軌鑑權、Mailpit、SMSpit、E2E 套件等 |
 
 ---

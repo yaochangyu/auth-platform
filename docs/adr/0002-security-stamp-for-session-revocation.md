@@ -1,6 +1,6 @@
 # 0002. 透過安全戳記 (Security Stamp) 實現跨裝置會話註銷
 
-- **狀態 (Status)**: 已採納 (accepted)
+- **狀態 (Status)**: 已採納 (accepted)；「登出所有裝置」部分已由 ADR 0012 取代（Security Stamp 仍用於改密碼與重設密碼）
 - **日期 (Date)**: 2026-09-28
 
 ## 背景脈絡 (Context)

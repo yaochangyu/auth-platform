@@ -1,6 +1,6 @@
 # Auth Platform 核心狀態機總覽
 
-> **一句話定位**：本文件彙整 Auth Platform 全平台 8 組核心領域狀態機（涵蓋 12 個實體與憑證生命週期），所有狀態值、轉換條件、HTTP 錯誤碼與資料庫鎖定行為皆以現行 `HEAD` 程式碼為唯一事實基準。
+> **一句話定位**：本文件彙整 Auth Platform 全平台 10 組核心領域狀態機（涵蓋 12 個既有實體與憑證生命週期，另含 2 組規劃中的 Session 與 2FA 挑戰），第一至八組的狀態值、轉換條件、HTTP 錯誤碼與資料庫鎖定行為皆以現行 `HEAD` 程式碼為唯一事實基準；第九、十組為 ADR 0012 的**規劃設計，尚未實作**。
 
 ---
 
@@ -16,6 +16,8 @@
 | **六** | 一次性驗證憑證 | `verification_tokens` + `sms_otps` | Email: `Active` / `Used` / `Expired`；SMS: `Active` / `Consumed` / `MaxAttempts` / `Expired` | 發新碼先作廢同用途舊碼；60s 冷卻；SMS 錯誤 5 次鎖死 | `SmsOtpPurpose.Login` / `PasswordReset` 尚未開通驗證端點 |
 | **七** | Transactional Outbox 寄信 | `outbox_messages`（`OutboxMessage`） | `Pending` / `Retrying` / `Processed` / `Exhausted` | 與業務請求同 DB 交易原子寫入；最多 5 次指數退避 `2^n` 秒 | 達 `MaxRetries = 5` 後 Worker 停止撈取，不自動刪除 |
 | **八** | Consent Ticket ＋ 已連結授權 | Data Protection + `_consumed`；`member_grants` | Ticket: `Issued` / `Approved` / `Denied` / `Expired`；Grant: `Active` / `Revoked` | Consent Ticket 效期 5 分鐘且 `TryConsume` 記憶體單次消費 | `DELETE connected-apps` 僅軟刪除 `member_grants.revoked_at`，尚未連動撤銷 OpenIddict Token |
+| **九**（規劃） | 登入會話 | `sessions`（`Session`，規劃新增） | `Active` / `Revoked` / `Expired` | 每次請求查詢未撤銷；滑動 14 天、絕對上限 30 天；行動端以 `sid` 對應 | 尚未實作，見 ADR 0012 與 `member-security-and-devices-spec` |
+| **十**（規劃） | 2FA 登入挑戰 | 待驗證票證（規劃） | `Challenge Pending` / `Session Issued` / `Locked` / `Expired` | 密碼通過前後皆不發登入狀態；失敗計數以會員為單位，連錯 5 次鎖定 | 尚未實作，見 ADR 0012 |
 
 ---
 
@@ -297,3 +299,56 @@ stateDiagram-v2
 | `ConsentTicket` | `Issued` | 超過 5 分鐘效期 | `Read` 驗證時間戳失敗 | `Expired` | `ConsentTicketService.Read` 回傳 `null`（400） | `apps/auth-server/Infrastructure/ConsentTicketService.cs:20-45` |
 | `MemberGrant` | `[*]` | 授權建立紀錄 | — | `Active`（`RevokedAt == null`） | 目前主要由測試 / Repository 寫入（`auth-server` 尚無自動同步寫入） | `apps/member-api/Entities/MemberGrant.cs:5-24`, `ConnectedAppRepository.cs:9-23` |
 | `MemberGrant` | `Active` | `DELETE /api/v1/member/connected-apps/{appId}` | 限 `FirstPartyCookie` 會員本人呼叫 | `Revoked` | **僅寫入 `member_grants.revoked_at`**，尚未連動 OpenIddict 撤銷表 | `apps/member-api/Handlers/RevokeConnectedAppHandler.cs:7-19`, `MemberController.cs:117-148` |
+
+---
+
+## 九、登入會話生命週期（Session，規劃中）
+
+> **狀態：規劃設計，尚未實作**。依據 ADR 0012 與 `docs/specs/member-security-and-devices-spec.md`。
+
+<!-- diagram: sm-09-session-lifecycle | 登入會話 Session 狀態機（規劃中） -->
+```mermaid
+stateDiagram-v2
+  [*] --> Active: 登入成功（含第二因子）建立 Session
+  Active --> Active: 有活動，節流更新 LastSeenAt
+  Active --> Revoked: 單機登出 / 登出所有裝置 / 改密碼 / 重設密碼
+  Active --> Expired: 閒置 14 天或滿 30 天
+```
+
+### 狀態轉換表
+
+| 起點狀態 | 觸發事件 | 前置條件 | 目標狀態 | 副作用 |
+|---|---|---|---|---|
+| `[*]` | 登入成功；第一方 App 換 token | 已通過密碼與（若啟用）第二因子 | `Active` | 寫入 Session 與 LoginAttempt；網頁 Cookie 帶 SessionId，行動端 token 帶 `sid` |
+| `Active` | 任何已驗證請求 | 距上次更新超過節流間隔 | `Active` | 更新 `LastSeenAt` 並延長滑動期限（不超過絕對上限） |
+| `Active` | 單機登出 | 會員本人於第一方 Cookie 操作 | `Revoked` | 寫入撤銷時間；該 Session 下一次請求立即被拒 |
+| `Active` | 登出所有裝置 | 重新輸入密碼；保留目前這台 | `Revoked` | 撤銷其他 Session、撤銷第三方 OAuth token、清除信任裝置 |
+| `Active` | 改密碼 | 保留目前這台 | `Revoked` | 輪替 Security Stamp，撤銷其他 Session |
+| `Active` | 重設密碼 | — | `Revoked` | 輪替 Security Stamp，撤銷全部 Session（含目前這台與行動端） |
+| `Active` | 閒置 14 天或距建立滿 30 天 | — | `Expired` | 請求被拒，需重新登入；紀錄保留供裝置清單與稽核 |
+
+---
+
+## 十、二階段驗證登入挑戰（Two-Factor Challenge，規劃中）
+
+> **狀態：規劃設計，尚未實作**。依據 ADR 0012。
+
+<!-- diagram: sm-10-two-factor-challenge | 二階段驗證登入挑戰狀態機（規劃中） -->
+```mermaid
+stateDiagram-v2
+  [*] --> ChallengePending: 密碼驗證通過，發待驗證票證
+  ChallengePending --> ChallengePending: 錯誤未滿 5 次，計數 +1
+  ChallengePending --> SessionIssued: 第二因子正確
+  ChallengePending --> Locked: 連錯 5 次
+  ChallengePending --> Expired: 票證逾時
+```
+
+### 狀態轉換表
+
+| 起點狀態 | 觸發事件 | 前置條件 | 目標狀態 | 副作用 |
+|---|---|---|---|---|
+| `[*]` | 密碼驗證通過 | 會員已啟用 2FA 且該裝置不在信任名單 | `Challenge Pending` | 發短效、單次、綁定會員與回跳目標的票證；不建立 Session |
+| `Challenge Pending` | 第二因子錯誤 | 錯誤未滿 5 次 | `Challenge Pending` | 失敗計數 +1（以會員為單位，不因重登歸零） |
+| `Challenge Pending` | 第二因子正確（TOTP、Email 驗證碼或復原碼） | 驗證碼未過期、未重複使用 | `Session Issued` | 建立 Session；若勾選信任裝置則寫入伺服器端記錄；復原碼用過即作廢 |
+| `Challenge Pending` | 連錯 5 次 | 沿用既有鎖定政策 | `Locked` | 暫時鎖定，鎖定期間拒絕所有登入嘗試 |
+| `Challenge Pending` | 票證逾時 | — | `Expired` | 須重新輸入密碼取得新票證 |

@@ -76,7 +76,7 @@
 
 - 自建 OAuth 2.0 / OIDC 授權發號端點（交由未來獨立的 `identity-server` 模組處理）。
 - 手機號碼與簡訊 OTP 驗證登入（此階段以 Email 為唯一主帳號）。
-- 多因素驗證 (MFA / TOTP / WebAuthn)。
+- WebAuthn / Passkey（TOTP 與 Email OTP 已改列入 `member-security-and-devices-spec.md`，見 ADR 0012）。
 - 第三方社群帳號登入整合（Google, Apple, Facebook）。
 - 企業級 SAML 2.0 / LDAP 連接器。
 
@@ -87,4 +87,4 @@
   - 前端：`apps/member-web/`
   - 規格文件：`docs/specs/`
   - 架構決策記錄：`docs/adr/`
-- 受 ADR 0001 (Testcontainers BDD 測試)、ADR 0002 (Security Stamp 會話註銷) 與 ADR 0003 (Transactional Outbox 郵件派發) 約束。
+- 受 ADR 0001 (Testcontainers BDD 測試)、ADR 0002 (Security Stamp 會話註銷) 與 ADR 0003 (Transactional Outbox 郵件派發) 約束；2FA 與 Session 管理另見 ADR 0012。
