@@ -6,6 +6,7 @@ Feature: API Key 發行與 HMAC 請求簽章驗證（Server-to-Server）
   Background:
     Given 初始化 Developer API 測試伺服器
     And 開發者 "Alice" 已建立專案 "Alice-1"
+    And 專案 "Alice-1" 已通過管理員審核
 
   Scenario: 發行正式環境 API Key，金鑰與簽章密鑰只顯示一次且資料庫只存雜湊
     When 開發者 "Alice" 為專案 "Alice-1" 建立 API Key，名稱 "後端服務"、環境 "Live"、範疇 "profile、email"、到期 ""
@@ -95,3 +96,11 @@ Feature: API Key 發行與 HMAC 請求簽章驗證（Server-to-Server）
     Given 開發者 "Alice" 已為專案 "Alice-1" 建立 API Key，範疇 "email"，到期 ""
     When 以第 1 把 API Key 簽章呼叫 M2M 連線檢查端點
     Then 回應狀態碼應為 403
+
+  Scenario: 待審核或已退件的專案不能建立 API Key
+    Given 開發者 "Alice" 已建立專案 "Pending-Key-App"
+    When 開發者 "Alice" 為專案 "Pending-Key-App" 建立 API Key，名稱 "後端"、環境 "Live"、範疇 "profile"、到期 ""
+    Then 回應狀態碼應為 409
+    Given 專案 "Pending-Key-App" 已被管理員退件，原因 "資料不足"
+    When 開發者 "Alice" 為專案 "Pending-Key-App" 建立 API Key，名稱 "後端"、環境 "Live"、範疇 "profile"、到期 ""
+    Then 回應狀態碼應為 409

@@ -21,33 +21,63 @@ Feature: 全平台應用程式審核與緊急斷路器
     Then 回應狀態碼應為 200
     And 詳情的擁有者應為 "Alice"
 
-  Scenario: 管理員檢視單一應用程式詳情包含 OAuth 客戶端類型
-    Given 平台上有應用專案 "A1"，擁有者 "Alice"，狀態 "Active"
-    And 專案 "A1" 已建立 OAuth Client，且類型為 "Public"
+  Scenario: 管理員檢視單一應用程式詳情包含 OAuth 客戶端類型與申請資料
+    Given 平台上有應用專案 "A1"，擁有者 "Alice"，狀態 "PendingReview"
+    And 專案 "A1" 已建立待審核 OAuth Client，Redirect URI "https://app.example.com/callback"、範疇 "openid、profile"
     When 管理員 "Root" 查看專案 "A1" 的詳情
     Then 回應狀態碼應為 200
-    And 詳情的客戶端類型應為 "Public"
+    And 詳情的客戶端類型應為 "Confidential"
+    And 詳情應包含申請用途 "串接平台登入與個人資料讀取"、團隊 "測試研發團隊"、Redirect URI "https://app.example.com/callback"、範疇 "openid、profile"
+
+  Scenario: 審核通過待審核的應用程式時解除待審核標記並寄出核准通知信
+    Given 平台上有應用專案 "B1"，擁有者 "Bob"，狀態 "PendingReview"
+    And 專案 "B1" 已建立待審核 OAuth Client，Redirect URI "https://b1.example.com/cb"、範疇 "openid"
+    When 管理員 "Root" 將專案 "B1" 的狀態改為 "Active"，原因 "資料齊全，准予上線"
+    Then 回應狀態碼應為 200
+    And 回應的專案狀態應為 "Active"
+    And 回應的專案審核備註應為 "資料齊全，准予上線"
+    And 專案 "B1" 的 OAuth Client 不應標記為待審核
+    And 應寄出 核准 通知信給 "dev@example.com"，主旨應用為 "B1"，內容包含 "資料齊全，准予上線"
+
+  Scenario: 退件待審核的應用程式時記錄退件原因、維持 Client 待審核並寄出退件通知信
+    Given 平台上有應用專案 "B1"，擁有者 "Bob"，狀態 "PendingReview"
+    And 專案 "B1" 已建立待審核 OAuth Client，Redirect URI "https://b1.example.com/cb"、範疇 "openid"
+    When 管理員 "Root" 將專案 "B1" 的狀態改為 "Rejected"，原因 "缺少隱私權政策連結"
+    Then 回應狀態碼應為 200
+    And 回應的專案狀態應為 "Rejected"
+    And 回應的專案審核備註應為 "缺少隱私權政策連結"
+    And 專案 "B1" 的 OAuth Client 應仍標記為待審核
+    And 應寄出 退件 通知信給 "dev@example.com"，主旨應用為 "B1"，內容包含 "缺少隱私權政策連結"
+
+  Scenario Outline: 狀態變更的欄位不合法時拒絕
+    Given 平台上有應用專案 "A1"，擁有者 "Alice"，狀態 "<初始狀態>"
+    When 管理員 "Root" 將專案 "A1" 的狀態改為 "<狀態>"，原因 "<原因>"
+    Then 回應狀態碼應為 400
+    And 回應的錯誤應指出欄位 "<欄位>"
+    And 不應寄出任何審核通知信
+
+    Examples:
+      | 初始狀態      | 狀態          | 原因 | 欄位   |
+      | Active        | Suspended     |      | reason |
+      | PendingReview | Rejected      |      | reason |
+      | Active        | PendingReview | 重審 | status |
+
+  Scenario Outline: 非待審核或已退件狀態不允許不合法的狀態轉換
+    Given 平台上有應用專案 "A1"，擁有者 "Alice"，狀態 "<初始狀態>"
+    When 管理員 "Root" 將專案 "A1" 的狀態改為 "<目標狀態>"，原因 "不合流程的操作"
+    Then 回應狀態碼應為 409
+    And 不應寄出任何審核通知信
+
+    Examples:
+      | 初始狀態  | 目標狀態  |
+      | Active    | Rejected  |
+      | Suspended | Rejected  |
+      | Rejected  | Active    |
+      | Rejected  | Suspended |
 
   Scenario: 查看不存在的應用程式回傳 404
     When 管理員 "Root" 查看不存在的應用程式
     Then 回應狀態碼應為 404
-
-  Scenario: 審核通過待審核的應用程式
-    Given 平台上有應用專案 "B1"，擁有者 "Bob"，狀態 "PendingReview"
-    When 管理員 "Root" 將專案 "B1" 的狀態改為 "Active"，原因 ""
-    Then 回應狀態碼應為 200
-    And 回應的專案狀態應為 "Active"
-
-  Scenario Outline: 狀態變更的欄位不合法時拒絕
-    Given 平台上有應用專案 "A1"，擁有者 "Alice"，狀態 "Active"
-    When 管理員 "Root" 將專案 "A1" 的狀態改為 "<狀態>"，原因 "<原因>"
-    Then 回應狀態碼應為 400
-    And 回應的錯誤應指出欄位 "<欄位>"
-
-    Examples:
-      | 狀態          | 原因 | 欄位   |
-      | Suspended     |      | reason |
-      | PendingReview | 重審 | status |
 
   Scenario: 狀態沒有改變時回傳 409
     Given 平台上有應用專案 "A1"，擁有者 "Alice"，狀態 "Active"

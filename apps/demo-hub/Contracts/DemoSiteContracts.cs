@@ -11,6 +11,7 @@ public sealed record DemoSiteDto(
     string AccentColor,
     string ClientId,
     bool HasSecret,
+    Guid? DeveloperApplicationId,
     string RedirectUri,
     IReadOnlyList<string> DefaultScopes,
     bool IsSeeded,
@@ -38,8 +39,15 @@ public sealed record ProvisionDemoSiteRequest(
     string Slug,
     string Name,
     string Description,
+    string Purpose,
+    string? OrganizationName,
     string? AccentColor,
     IReadOnlyList<string>? DefaultScopes);
+
+public sealed record DeveloperApplicationStatusDto(
+    string Status,
+    string? ReviewComment,
+    DateTimeOffset? ReviewedAt);
 
 public sealed record DemoHubConfigResponse(
     string PublicBaseUrl,

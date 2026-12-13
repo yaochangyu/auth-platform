@@ -31,6 +31,20 @@ Feature: 不可篡改的稽核紀錄
     And 最新一筆稽核紀錄的動作應為 "application.activate"，目標為該專案
     And 最新一筆稽核紀錄的變更前後狀態應為 "Suspended" 與 "Active"
 
+  Scenario: 核准與退件應用程式各自寫入對應的稽核動作
+    Given 平台上有應用專案 "P1"，擁有者 "Alice"，狀態 "PendingReview"
+    And 平台上有應用專案 "P2"，擁有者 "Bob"，狀態 "PendingReview"
+    When 管理員 "Root" 將專案 "P1" 的狀態改為 "Active"，原因 "符合規範"
+    And 管理員 "Root" 查詢專案 "P1" 的稽核紀錄
+    Then 稽核紀錄應有 1 筆
+    And 最新一筆稽核紀錄的動作應為 "application.approve"，目標為該專案
+    And 最新一筆稽核紀錄的變更前後狀態應為 "PendingReview" 與 "Active"
+    When 管理員 "Root" 將專案 "P2" 的狀態改為 "Rejected"，原因 "用途不明"
+    And 管理員 "Root" 查詢專案 "P2" 的稽核紀錄
+    Then 稽核紀錄應有 1 筆
+    And 最新一筆稽核紀錄的動作應為 "application.reject"，目標為該專案
+    And 最新一筆稽核紀錄的變更前後狀態應為 "PendingReview" 與 "Rejected"
+
   Scenario Outline: 失敗的操作不會寫入稽核紀錄
     When 管理員 "Root" 將專案 "A1" 的狀態改為 "<狀態>"，原因 "<原因>"
     And 管理員 "Root" 查詢專案 "A1" 的稽核紀錄

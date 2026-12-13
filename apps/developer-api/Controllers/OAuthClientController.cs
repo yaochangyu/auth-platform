@@ -1,3 +1,4 @@
+using AuthShared;
 using AuthShared.Web;
 using DeveloperApi.Contracts;
 using DeveloperApi.Entities;
@@ -30,6 +31,7 @@ public class OAuthClientController(
     [ProducesResponseType(typeof(OAuthClientResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Put(Guid applicationId, OAuthClientRequest request, CancellationToken cancellationToken)
     {
         var validation = await validator.ValidateAsync(request, cancellationToken);
@@ -44,9 +46,18 @@ public class OAuthClientController(
             return this.NotFoundProblem();
         }
 
+        if (project.Status == ApplicationStatus.PendingReview)
+        {
+            return this.ConflictProblem("申請單審核中，鎖定無法修改 OAuth 設定。");
+        }
+
         return await this.HandleConcurrencyAsync(async () =>
         {
-            await oauthClients.SaveConfigAsync(project, request, cancellationToken);
+            await oauthClients.SaveConfigAsync(
+                project,
+                request,
+                cancellationToken,
+                setPendingApproval: project.Status == ApplicationStatus.Rejected ? true : null);
             return this.Ok(await this.BuildResponseAsync(project, cancellationToken));
         });
     }
@@ -61,6 +72,11 @@ public class OAuthClientController(
         if (project is null)
         {
             return this.NotFoundProblem();
+        }
+
+        if (project.Status != ApplicationStatus.Active)
+        {
+            return this.ConflictProblem("應用程式尚未核准上線，無法發行 Client Secret。");
         }
 
         return await this.HandleConcurrencyAsync(async () =>

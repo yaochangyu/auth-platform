@@ -37,6 +37,8 @@ const form = reactive({
   slug: '',
   name: '',
   description: '',
+  purpose: 'Demo Hub 模擬第三方網站串接平台 SSO 登入演示',
+  organizationName: '',
   accentColor: '#0f766e',
   clientId: '',
   clientSecret: '',
@@ -70,6 +72,8 @@ watch(
       form.slug = ''
       form.name = ''
       form.description = ''
+      form.purpose = 'Demo Hub 模擬第三方網站串接平台 SSO 登入演示'
+      form.organizationName = ''
       form.accentColor = '#0f766e'
       form.clientId = ''
       form.clientSecret = ''
@@ -121,6 +125,8 @@ function submit() {
       slug: form.slug.trim().toLowerCase(),
       name: form.name,
       description: form.description,
+      purpose: form.purpose,
+      organizationName: form.organizationName.trim() ? form.organizationName.trim() : null,
       accentColor: form.accentColor,
       defaultScopes: normalizedScopes,
     })
@@ -201,7 +207,7 @@ defineExpose({
           v-else-if="!isEdit && mode === 'provision' && developerConnected"
           class="rounded-lg border border-teal-200 bg-teal-50 px-4 py-2.5 text-xs text-teal-900"
         >
-          將以已連結的開發者帳號 <strong>{{ developerEmail ?? '已登入' }}</strong> 自動建立 OAuth 2.1 Confidential Client 並發行 Secret。
+          將以已連結的開發者帳號 <strong>{{ developerEmail ?? '已登入' }}</strong> 送出完整申請單（狀態為「待審核」）；請於管理後台核准後再回來發行 Client Secret。
         </div>
 
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -237,6 +243,29 @@ defineExpose({
             class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
           />
         </div>
+
+        <template v-if="!isEdit && mode === 'provision'">
+          <div>
+            <label class="mb-1 block text-sm font-medium text-slate-700">申請用途／業務說明（送審必填）</label>
+            <textarea
+              v-model="form.purpose"
+              rows="2"
+              required
+              maxlength="1000"
+              class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label class="mb-1 block text-sm font-medium text-slate-700">所屬團隊／公司名稱（選填）</label>
+            <input
+              v-model="form.organizationName"
+              type="text"
+              maxlength="100"
+              placeholder="例如：Demo 測試團隊"
+              class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+        </template>
 
         <div>
           <label class="mb-1 block text-sm font-medium text-slate-700">自動產生的 Redirect URI</label>
@@ -340,7 +369,7 @@ defineExpose({
             :disabled="isSubmitting || (!isEdit && mode === 'provision' && !developerConnected)"
             class="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
           >
-            {{ isSubmitting ? '處理中...' : isEdit ? '儲存變更' : mode === 'provision' ? '一鍵建立並申請權限' : '建立站台' }}
+            {{ isSubmitting ? '處理中...' : isEdit ? '儲存變更' : mode === 'provision' ? '一鍵送出審核申請' : '建立站台' }}
           </button>
         </div>
       </form>

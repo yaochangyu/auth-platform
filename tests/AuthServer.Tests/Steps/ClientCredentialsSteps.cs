@@ -18,6 +18,15 @@ public class ClientCredentialsSteps(AuthServerTestBase testBase, TokenSteps toke
     [Given("Confidential Client \"(.*)\" 已發行 Secret，允許 Client Credentials，範疇為 \"(.*)\"，且已被管理員停用")]
     public Task Given已停用(string clientId, string scopes) => this.SeedAsync(clientId, scopes, clientCredentials: true, suspended: true);
 
+    [Given("Confidential Client \"(.*)\" 允許 Client Credentials，範疇為 \"(.*)\"，且尚在待審核狀態")]
+    public async Task Given待審核(string clientId, string scopes)
+    {
+        var (set, plaintext, _) = ClientSecretSet.Empty.Issue(this.Now, GracePeriod);
+        this._secret = plaintext;
+        await TestClientSeeder.SaveConfidentialPendingAsync(
+            testBase.Factory.Services, clientId, set, clientCredentials: true, scopes.Split('、'));
+    }
+
     [Given("Confidential Client \"(.*)\" 已發行 Secret，不允許 Client Credentials，範疇為 \"(.*)\"")]
     public Task Given不允許(string clientId, string scopes) => this.SeedAsync(clientId, scopes, clientCredentials: false);
 

@@ -32,6 +32,14 @@ public sealed class SiteAuthController(
             return this.NotFound($"找不到 Demo 站台：{slug}");
         }
 
+        if (string.IsNullOrEmpty(site.ProtectedClientSecret))
+        {
+            var session = store.GetOrCreateSiteSession(this.Request.Cookies[CookieNameFor(slug)], slug);
+            this.AppendSiteCookie(slug, session.SessionId);
+            session.LastError = "此站台尚未完成管理員審核或尚未發行 Client Secret，無法進行 SSO 登入。";
+            return this.Redirect($"/sites/{slug}");
+        }
+
         var requestedList = string.IsNullOrWhiteSpace(scopes)
             ? site.DefaultScopes.Split(' ', StringSplitOptions.RemoveEmptyEntries)
             : scopes.Split(' ', StringSplitOptions.RemoveEmptyEntries);
@@ -417,6 +425,7 @@ public sealed class SiteAuthController(
             site.AccentColor,
             site.ClientId,
             !string.IsNullOrEmpty(site.ProtectedClientSecret),
+            site.DeveloperApplicationId,
             $"{this._cfg.PublicBaseUrl.TrimEnd('/')}/sites/{site.Slug}/callback",
             site.DefaultScopes.Split(' ', StringSplitOptions.RemoveEmptyEntries),
             site.IsSeeded,

@@ -6,8 +6,9 @@ Feature: OAuth Client 設定與 Client Secret 雙金鑰平滑輪替
   Background:
     Given 初始化 Developer API 測試伺服器
     And 開發者 "Alice" 已建立專案 "Alice-1"
+    And 專案 "Alice-1" 已通過管理員審核
 
-  Scenario: 尚未設定時回傳預設的 OAuth 設定
+  Scenario: 取得剛建立時包含在申請單內的 OAuth 設定
     When 開發者 "Alice" 取得專案 "Alice-1" 的 OAuth 設定
     Then 回應狀態碼應為 200
     And 回應的客戶端類型應為 "Public"
@@ -139,3 +140,14 @@ Feature: OAuth Client 設定與 Client Secret 雙金鑰平滑輪替
     Given 開發者 "Alice" 已將專案 "Alice-1" 設為 Confidential Client
     When 開發者 "Alice" 將專案 "Alice-1" 更新為名稱 "新名稱"
     Then Auth Server 中專案 "Alice-1" 的 Client 顯示名稱應為 "新名稱"
+
+  Scenario: 尚未通過審核的專案不能發行 Client Secret
+    Given 開發者 "Alice" 已建立專案 "Pending-App"
+    When 開發者 "Alice" 為專案 "Pending-App" 產生 Client Secret
+    Then 回應狀態碼應為 409
+
+  Scenario: 已被退件的專案不能發行 Client Secret
+    Given 開發者 "Alice" 已建立專案 "Rejected-App"
+    And 專案 "Rejected-App" 已被管理員退件，原因 "設定錯誤"
+    When 開發者 "Alice" 為專案 "Rejected-App" 產生 Client Secret
+    Then 回應狀態碼應為 409

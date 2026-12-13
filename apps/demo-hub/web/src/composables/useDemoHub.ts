@@ -3,6 +3,7 @@ import type {
   CreateSitePayload,
   DemoHubConfig,
   DemoSite,
+  DeveloperApplicationStatus,
   ProvisionSitePayload,
   UpdateSitePayload,
 } from '@/types/demo'
@@ -27,6 +28,7 @@ async function extractErrorMessage(response: Response): Promise<string> {
 export function useDemoHub() {
   const config = ref<DemoHubConfig | null>(null)
   const sites = ref<DemoSite[]>([])
+  const applicationStatuses = ref<Record<string, DeveloperApplicationStatus>>({})
   const isLoading = ref(false)
   const error = ref<string | null>(null)
 
@@ -84,6 +86,37 @@ export function useDemoHub() {
     return created
   }
 
+  async function fetchApplicationStatus(slug: string): Promise<DeveloperApplicationStatus> {
+    error.value = null
+    const res = await fetch(`/api/demo/sites/${encodeURIComponent(slug)}/application-status`, {
+      credentials: 'include',
+    })
+    if (!res.ok) {
+      const msg = await extractErrorMessage(res)
+      error.value = msg
+      throw new Error(msg)
+    }
+    const status = (await res.json()) as DeveloperApplicationStatus
+    applicationStatuses.value = { ...applicationStatuses.value, [slug]: status }
+    return status
+  }
+
+  async function issueSiteSecret(slug: string): Promise<DemoSite> {
+    error.value = null
+    const res = await fetch(`/api/demo/sites/${encodeURIComponent(slug)}/issue-secret`, {
+      method: 'POST',
+      credentials: 'include',
+    })
+    if (!res.ok) {
+      const msg = await extractErrorMessage(res)
+      error.value = msg
+      throw new Error(msg)
+    }
+    const updated = (await res.json()) as DemoSite
+    await refreshAll()
+    return updated
+  }
+
   async function updateSite(slug: string, payload: UpdateSitePayload): Promise<DemoSite> {
     const res = await fetch(`/api/demo/sites/${encodeURIComponent(slug)}`, {
       method: 'PUT',
@@ -109,6 +142,7 @@ export function useDemoHub() {
   return {
     config,
     sites,
+    applicationStatuses,
     isLoading,
     error,
     refreshAll,
@@ -116,6 +150,8 @@ export function useDemoHub() {
     unlinkDeveloperAccount,
     createSite,
     provisionSite,
+    fetchApplicationStatus,
+    issueSiteSecret,
     updateSite,
     deleteSite,
   }

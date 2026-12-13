@@ -7,6 +7,7 @@ using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using OpenIddict.Abstractions;
 using OpenIddict.EntityFrameworkCore.Models;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
@@ -16,6 +17,7 @@ namespace AdminApi.Controllers;
 [Authorize(Policy = AuthPolicies.Admin)]
 public class AdminApplicationsController(
     AdminApiDbContext dbContext,
+    IOpenIddictApplicationManager clients,
     ApplicationStatusService statusService,
     IValidator<StatusChangeRequest> validator) : ApiControllerBase
 {
@@ -58,13 +60,30 @@ public class AdminApplicationsController(
             return this.NotFoundProblem();
         }
 
-        var clientTypeStr = await dbContext.Set<OpenIddictEntityFrameworkCoreApplication>()
-            .AsNoTracking()
-            .Where(app => app.ClientId == application.ClientId)
-            .Select(app => app.ClientType)
-            .FirstOrDefaultAsync(cancellationToken);
+        OAuthClientType? clientType = null;
+        IReadOnlyList<string> redirectUris = [];
+        IReadOnlyList<string> postLogoutRedirectUris = [];
+        IReadOnlyList<string> scopes = [];
 
-        return this.Ok(AdminApplicationResponse.From(application, ToClientType(clientTypeStr)));
+        if (await clients.FindByClientIdAsync(application.ClientId, cancellationToken) is { } client)
+        {
+            clientType = ToClientType(await clients.GetClientTypeAsync(client, cancellationToken));
+            redirectUris = [.. await clients.GetRedirectUrisAsync(client, cancellationToken)];
+            postLogoutRedirectUris = [.. await clients.GetPostLogoutRedirectUrisAsync(client, cancellationToken)];
+            scopes =
+            [
+                .. (await clients.GetPermissionsAsync(client, cancellationToken))
+                    .Where(permission => permission.StartsWith(Permissions.Prefixes.Scope, StringComparison.Ordinal))
+                    .Select(permission => permission[Permissions.Prefixes.Scope.Length..]),
+            ];
+        }
+
+        return this.Ok(AdminApplicationResponse.From(
+            application,
+            clientType,
+            redirectUris,
+            postLogoutRedirectUris,
+            scopes));
     }
 
     private static OAuthClientType? ToClientType(string? type) => type switch
@@ -88,14 +107,15 @@ public class AdminApplicationsController(
         }
 
         var clientIp = this.HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-        var (outcome, result) = await statusService.ChangeAsync(
+        var execution = await statusService.ChangeAsync(
             this.CurrentMemberId(), clientIp, applicationId, request.Status, request.Reason, cancellationToken);
 
-        return outcome switch
+        return execution.Outcome switch
         {
             StatusChangeOutcome.NotFound => this.NotFoundProblem(),
             StatusChangeOutcome.Unchanged => this.ConflictProblem($"應用程式已經是 {request.Status} 狀態。"),
-            _ => this.Ok(result),
+            StatusChangeOutcome.InvalidTransition => this.ConflictProblem(execution.ErrorMessage ?? "目前狀態不允許此轉換。"),
+            _ => this.Ok(execution.Result),
         };
     }
 }

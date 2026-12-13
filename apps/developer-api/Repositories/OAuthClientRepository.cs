@@ -1,4 +1,6 @@
 using System.Security.Cryptography;
+using System.Text.Json;
+using AuthShared;
 using AuthShared.ClientSecrets;
 using DeveloperApi.Contracts;
 using DeveloperApi.Entities;
@@ -51,7 +53,11 @@ public class OAuthClientRepository(IOpenIddictApplicationManager applications, T
             properties.TryGetValue(ClientSecretSet.PropertyName, out var secrets) ? ClientSecretSet.FromJson(secrets) : ClientSecretSet.Empty);
     }
 
-    public async Task SaveConfigAsync(DeveloperApplication project, OAuthClientRequest request, CancellationToken cancellationToken)
+    public async Task SaveConfigAsync(
+        DeveloperApplication project,
+        OAuthClientRequest request,
+        CancellationToken cancellationToken,
+        bool? setPendingApproval = null)
     {
         var existing = await applications.FindByClientIdAsync(project.ClientId, cancellationToken);
         var descriptor = new OpenIddictApplicationDescriptor();
@@ -59,6 +65,15 @@ public class OAuthClientRepository(IOpenIddictApplicationManager applications, T
         {
             // 保留既有的 Secret 集合與（已雜湊的）client_secret，只改設定欄位。
             await applications.PopulateAsync(descriptor, existing, cancellationToken);
+        }
+
+        if (setPendingApproval == true)
+        {
+            descriptor.Properties[ClientProperties.PendingApproval] = JsonSerializer.SerializeToElement(true);
+        }
+        else if (setPendingApproval == false)
+        {
+            descriptor.Properties.Remove(ClientProperties.PendingApproval);
         }
 
         descriptor.ClientId = project.ClientId;

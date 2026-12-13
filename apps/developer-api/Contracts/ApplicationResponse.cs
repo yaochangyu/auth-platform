@@ -11,6 +11,10 @@ public record ApplicationResponse(
     string ContactEmail,
     string? LogoUrl,
     string? HomepageUrl,
+    string Purpose,
+    string? OrganizationName,
+    string? ReviewComment,
+    DateTimeOffset? ReviewedAt,
     ApplicationStatus Status,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt)
@@ -23,6 +27,10 @@ public record ApplicationResponse(
         application.ContactEmail,
         application.LogoUrl,
         application.HomepageUrl,
+        application.Purpose,
+        application.OrganizationName,
+        application.ReviewComment,
+        application.ReviewedAt,
         application.Status,
         application.CreatedAt,
         application.UpdatedAt);

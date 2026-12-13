@@ -1,3 +1,4 @@
+using AuthShared;
 using AuthShared.Web;
 using DeveloperApi.Contracts;
 using DeveloperApi.Repositories;
@@ -34,11 +35,18 @@ public class ApiKeysController(
     [ProducesResponseType(typeof(IssuedApiKeyResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Create(Guid applicationId, ApiKeyRequest request, CancellationToken cancellationToken)
     {
-        if (await applications.FindAsync(this.CurrentMemberId(), applicationId, cancellationToken) is null)
+        var project = await applications.FindAsync(this.CurrentMemberId(), applicationId, cancellationToken);
+        if (project is null)
         {
             return this.NotFoundProblem();
+        }
+
+        if (project.Status != ApplicationStatus.Active)
+        {
+            return this.ConflictProblem("應用程式尚未核准上線，無法建立 API Key。");
         }
 
         var validation = await validator.ValidateAsync(request, cancellationToken);

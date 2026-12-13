@@ -1,4 +1,4 @@
-export type ApplicationStatus = 'Active' | 'PendingReview' | 'Suspended'
+export type ApplicationStatus = 'Active' | 'PendingReview' | 'Suspended' | 'Rejected'
 export type OAuthClientType = 'Public' | 'Confidential'
 
 export interface AdminApplication {
@@ -8,7 +8,16 @@ export interface AdminApplication {
   name: string
   description: string
   contactEmail: string
+  logoUrl: string | null
+  homepageUrl: string | null
+  purpose: string
+  organizationName: string | null
+  reviewComment: string | null
+  reviewedAt: string | null
   clientType: OAuthClientType | null
+  redirectUris: string[]
+  postLogoutRedirectUris: string[]
+  scopes: string[]
   status: ApplicationStatus
   createdAt: string
   updatedAt: string

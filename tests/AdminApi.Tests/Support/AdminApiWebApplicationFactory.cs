@@ -1,4 +1,5 @@
 using System.Net;
+using AdminApi.Email;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -12,11 +13,32 @@ using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 
 namespace AdminApi.Tests.Support;
 
+public class InMemoryApplicationReviewEmailSender : IApplicationReviewEmailSender
+{
+    public record SentEmail(string Kind, string ToEmail, string ApplicationName, string? ClientId, string? CommentOrReason);
+
+    public List<SentEmail> Sent { get; } = [];
+
+    public Task SendApprovedAsync(string toEmail, string applicationName, string clientId, string? reviewComment, CancellationToken cancellationToken)
+    {
+        this.Sent.Add(new SentEmail("Approved", toEmail, applicationName, clientId, reviewComment));
+        return Task.CompletedTask;
+    }
+
+    public Task SendRejectedAsync(string toEmail, string applicationName, string rejectionReason, CancellationToken cancellationToken)
+    {
+        this.Sent.Add(new SentEmail("Rejected", toEmail, applicationName, null, rejectionReason));
+        return Task.CompletedTask;
+    }
+}
+
 public class AdminApiWebApplicationFactory(string connectionString) : WebApplicationFactory<Program>
 {
     public const string ClientIp = "203.0.113.9";
 
     public FakeTimeProvider TimeProvider { get; } = new(DateTimeOffset.UtcNow);
+
+    public InMemoryApplicationReviewEmailSender EmailSender { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -30,6 +52,8 @@ public class AdminApiWebApplicationFactory(string connectionString) : WebApplica
         {
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(this.TimeProvider);
+            services.RemoveAll<IApplicationReviewEmailSender>();
+            services.AddSingleton<IApplicationReviewEmailSender>(this.EmailSender);
             services.AddTransient<IStartupFilter, FixedClientIpStartupFilter>();
 
             // 以測試金鑰取代 Authority 的 OIDC Discovery / JWKS 下載，其餘驗證規則（簽章、issuer、過期）沿用正式設定。

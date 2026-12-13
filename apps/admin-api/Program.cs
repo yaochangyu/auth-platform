@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using AdminApi;
 using AuthShared.Web;
 using AdminApi.Contracts;
+using AdminApi.Email;
 using AdminApi.Infrastructure;
 using AdminApi.Services;
 using AdminApi.Validators;
@@ -38,6 +39,18 @@ builder.Services.AddPlatformHealthChecks<AdminApiDbContext>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<IValidator<StatusChangeRequest>, StatusChangeRequestValidator>();
 builder.Services.AddScoped<ApplicationStatusService>();
+builder.Services.Configure<ReviewEmailOptions>(builder.Configuration.GetSection(ReviewEmailOptions.SectionName));
+builder.Services.AddSingleton<LoggingApplicationReviewEmailSender>();
+builder.Services.AddSingleton<SmtpApplicationReviewEmailSender>();
+builder.Services.AddSingleton<IApplicationReviewEmailSender>(sp =>
+{
+    var config = sp.GetRequiredService<IConfiguration>();
+    var provider = config["Email:Provider"];
+    var smtpHost = config["Smtp:Host"];
+    return string.Equals(provider, "Logging", StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(smtpHost)
+        ? sp.GetRequiredService<LoggingApplicationReviewEmailSender>()
+        : sp.GetRequiredService<SmtpApplicationReviewEmailSender>();
+});
 
 builder.Services.AddDbContext<AdminApiDbContext>(options =>
 {

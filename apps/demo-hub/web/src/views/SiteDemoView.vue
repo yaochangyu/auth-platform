@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { ArrowLeft, Inbox, LogIn, LogOut } from '@lucide/vue'
+import { ArrowLeft, ExternalLink, Inbox, LogIn, LogOut, RefreshCw, ShieldCheck } from '@lucide/vue'
 import InboxDrawer from '@/components/InboxDrawer.vue'
 import OAuthInspector from '@/components/OAuthInspector.vue'
 import { useDemoHub } from '@/composables/useDemoHub'
@@ -12,7 +12,7 @@ const ALL_SCOPES = ['openid', 'profile', 'email', 'offline_access']
 const route = useRoute()
 const slug = computed(() => String(route.params.slug ?? ''))
 
-const { config, refreshAll } = useDemoHub()
+const { config, applicationStatuses, refreshAll, fetchApplicationStatus, issueSiteSecret } = useDemoHub()
 const {
   session,
   isLoading,
@@ -28,6 +28,10 @@ const {
 
 const selectedScopes = ref<string[]>(['openid', 'profile', 'email', 'offline_access'])
 const inboxOpen = ref(false)
+const actionError = ref<string | null>(null)
+const isProvisionActing = ref(false)
+
+const appStatus = computed(() => applicationStatuses.value[slug.value] ?? null)
 
 watch(
   () => session.value?.site.defaultScopes,
@@ -55,6 +59,31 @@ function toggleScope(scope: string) {
     selectedScopes.value.splice(index, 1)
   } else {
     selectedScopes.value.push(scope)
+  }
+}
+
+async function handleCheckStatus() {
+  actionError.value = null
+  isProvisionActing.value = true
+  try {
+    await fetchApplicationStatus(slug.value)
+  } catch (err) {
+    actionError.value = err instanceof Error ? err.message : '查詢失敗'
+  } finally {
+    isProvisionActing.value = false
+  }
+}
+
+async function handleIssueSecret() {
+  actionError.value = null
+  isProvisionActing.value = true
+  try {
+    await issueSiteSecret(slug.value)
+    await loadSession()
+  } catch (err) {
+    actionError.value = err instanceof Error ? err.message : '發行失敗'
+  } finally {
+    isProvisionActing.value = false
   }
 }
 </script>
@@ -93,13 +122,75 @@ function toggleScope(scope: string) {
     <main class="mx-auto max-w-5xl space-y-6 px-6 py-6">
       <p v-if="isLoading" class="text-sm text-slate-500">載入站台狀態中...</p>
       <p v-if="error" class="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{{ error }}</p>
+      <p v-if="actionError" class="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{{ actionError }}</p>
 
       <template v-if="session">
         <p v-if="session.lastError" class="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
           {{ session.lastError }}
         </p>
 
-        <section class="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
+        <section
+          v-if="!session.site.hasSecret"
+          class="space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-6 text-sm text-amber-950"
+        >
+          <h2 class="text-base font-semibold">此站台尚未完成審核或尚未發行 Client Secret</h2>
+          <p class="text-xs text-amber-900">
+            <template v-if="appStatus?.status === 'Rejected'">
+              申請單已被退件（原因：{{ appStatus.reviewComment ?? '無' }}），請前往開發者後台修改資料後重新送出審核。
+            </template>
+            <template v-else-if="appStatus?.status === 'Active'">
+              此申請單已通過管理員審核！請點選下方「發行 Secret 並啟用」取得憑證後即可測試 SSO 登入。
+            </template>
+            <template v-else>
+              新建立的申請單須先由管理員在管理後台核准（本機預設管理員：<code class="font-mono">admin@demo.local</code> / <code class="font-mono">AdminDemo123!</code>），核准後再發行 Client Secret。
+            </template>
+          </p>
+
+          <div class="flex flex-wrap gap-2 pt-1">
+            <a
+              v-if="config && session.site.developerApplicationId"
+              :href="`${config.adminWebPublicBaseUrl}/applications/${session.site.developerApplicationId}`"
+              target="_blank"
+              rel="noreferrer"
+              class="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50"
+            >
+              <ShieldCheck class="size-4 text-teal-600" />
+              前往管理後台審核
+              <ExternalLink class="size-3" />
+            </a>
+            <a
+              v-if="config && session.site.developerApplicationId && appStatus?.status === 'Rejected'"
+              :href="`${config.developerWebPublicBaseUrl}/apps/${session.site.developerApplicationId}`"
+              target="_blank"
+              rel="noreferrer"
+              class="inline-flex items-center gap-1.5 rounded-md border border-rose-300 bg-white px-3 py-2 text-xs font-medium text-rose-800 hover:bg-rose-50"
+            >
+              前往開發者後台修改重送
+              <ExternalLink class="size-3" />
+            </a>
+            <button
+              v-if="session.site.developerApplicationId"
+              type="button"
+              :disabled="isProvisionActing || !config?.developer.connected"
+              class="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              @click="handleCheckStatus"
+            >
+              <RefreshCw class="size-3.5" />
+              檢查審核狀態
+            </button>
+            <button
+              v-if="session.site.developerApplicationId"
+              type="button"
+              :disabled="isProvisionActing || !config?.developer.connected"
+              class="inline-flex items-center gap-1.5 rounded-md bg-teal-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-teal-700 disabled:opacity-50"
+              @click="handleIssueSecret"
+            >
+              發行 Secret 並啟用
+            </button>
+          </div>
+        </section>
+
+        <section v-else class="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
           <template v-if="session.authenticated">
             <div class="flex flex-wrap items-start justify-between gap-4">
               <div>

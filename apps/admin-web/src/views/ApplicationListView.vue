@@ -35,6 +35,7 @@ function go(target: number) {
           <option value="">全部</option>
           <option value="PendingReview">待審核</option>
           <option value="Active">啟用中</option>
+          <option value="Rejected">已退件</option>
           <option value="Suspended">已停用</option>
         </select>
       </div>
@@ -50,6 +51,7 @@ function go(target: number) {
           <div class="min-w-0">
             <div class="flex items-center gap-2">
               <p class="truncate font-medium text-card-foreground">{{ app.name }}</p>
+              <span v-if="app.organizationName" class="truncate text-xs text-muted-foreground">（{{ app.organizationName }}）</span>
               <span v-if="app.clientType" class="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
                 {{ app.clientType }}
               </span>

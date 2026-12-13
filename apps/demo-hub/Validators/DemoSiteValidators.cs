@@ -96,6 +96,14 @@ public sealed class ProvisionDemoSiteValidator : AbstractValidator<ProvisionDemo
         this.RuleFor(request => request.Description)
             .MaximumLength(300);
 
+        this.RuleFor(request => request.Purpose)
+            .NotEmpty().WithMessage("請填寫申請用途／業務說明。")
+            .MaximumLength(1000);
+
+        this.RuleFor(request => request.OrganizationName)
+            .MaximumLength(100)
+            .When(request => !string.IsNullOrEmpty(request.OrganizationName));
+
         this.RuleFor(request => request.DefaultScopes)
             .Must(DemoScopeRules.AreValid)
             .WithMessage($"只能選擇這些範疇：{string.Join("、", DemoScopeRules.AllowedScopes)}。");
