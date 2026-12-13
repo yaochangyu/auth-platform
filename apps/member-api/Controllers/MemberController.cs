@@ -97,7 +97,12 @@ public class MemberController(
         }
 
         var memberId = this.CurrentMemberId();
-        var result = await changePasswordHandler.HandleAsync(memberId, request, cancellationToken);
+
+        // 此端點僅限第一方 Cookie，通過驗證的 Cookie 一定帶有 Session 識別碼；解析不到代表驗證流程有誤，明確報錯而非默默放行。
+        var sessionId = Guid.TryParse(this.User.FindFirst(SessionClaimTypes.ClaimType)?.Value, out var parsedSessionId)
+            ? parsedSessionId
+            : throw new InvalidOperationException("已驗證的 Session Cookie 缺少 Session 識別碼。");
+        var result = await changePasswordHandler.HandleAsync(memberId, sessionId, request, cancellationToken);
         if (result.Outcome == ChangePasswordOutcome.InvalidCurrentPassword)
         {
             return this.Problem(
@@ -108,8 +113,7 @@ public class MemberController(
 
         // 重新發行「當前」裝置的 Session Cookie，帶入剛刷新的安全戳記，確保操作裝置維持登入；
         // 其他裝置持有的舊 Cookie 因戳記不符，會在下次請求時被 OnValidatePrincipal 拒絕。
-        // 沿用目前的 Session（#66 才會撤銷其他 Session），僅帶入新的安全戳記。
-        _ = Guid.TryParse(this.User.FindFirst(SessionClaimTypes.ClaimType)?.Value, out var sessionId);
+        // 沿用目前的 Session，僅帶入新的安全戳記。
         var principal = MemberClaimsFactory.Build(result.Member!, CookieAuthenticationDefaults.AuthenticationScheme, sessionId);
         await SessionCookie.SignInAsync(this.HttpContext, principal);
 

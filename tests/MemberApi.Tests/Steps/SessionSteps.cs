@@ -1,7 +1,10 @@
 using System.Globalization;
 using System.Net;
+using System.Net.Http.Json;
 using System.Security.Claims;
+using MemberApi.Contracts;
 using MemberApi.Domain;
+using MemberApi.Entities;
 using MemberApi.Infrastructure.Persistence;
 using MemberApi.Security;
 using MemberApi.Tests.Support;
@@ -163,6 +166,57 @@ public class SessionSteps(PostgreSqlTestBase testBase, ScenarioContext scenarioC
     public async Task 攜帶舊格式Cookie呼叫取得個人檔案() =>
         await this.GetProfileAsync(scenarioContext.Get<string>("legacyCookie"));
 
+    [Then("該會員共有 (\\d+) 筆 Session 紀錄")]
+    public async Task Session紀錄總數(int expected) => Assert.Equal(expected, (await this.MemberSessionsAsync()).Count);
+
+    [Then("該會員共有 (\\d+) 筆 Session 紀錄且皆已記錄撤銷時間")]
+    public async Task Session紀錄皆已撤銷(int expected)
+    {
+        var sessions = await this.MemberSessionsAsync();
+        Assert.Equal(expected, sessions.Count);
+        Assert.All(sessions, session => Assert.NotNull(session.RevokedAt));
+    }
+
+    [Then("「裝置 A」的 Session 應仍有效")]
+    public async Task 裝置A的Session仍有效()
+    {
+        var id = this.SessionIdOf(scenarioContext.Get<string>("sessionCookieA"));
+        var session = (await this.MemberSessionsAsync()).Single(s => s.Id == id);
+        Assert.True(SessionPolicy.IsActive(session.CreatedAt, session.LastSeenAt, session.RevokedAt, testBase.TimeProvider.GetUtcNow()));
+    }
+
+    [Then("「裝置 B」的 Session 紀錄應已記錄撤銷時間")]
+    public async Task 裝置B的Session已撤銷()
+    {
+        var id = this.SessionIdOf(scenarioContext.Get<string>("sessionCookieB"));
+        var session = (await this.MemberSessionsAsync()).Single(s => s.Id == id);
+        Assert.NotNull(session.RevokedAt);
+    }
+
+    [Given("另一位會員已成功登入並取得有效的 Session Cookie")]
+    public async Task 另一位會員已登入()
+    {
+        var email = $"session-other-{Guid.NewGuid():N}@1111.com.tw";
+        await MemberSeeder.SeedMemberAsync(testBase.Factory, email, MemberStatus.Active, "P@ssw0rd2026!");
+        await this.LoginCookieAsync(email, "P@ssw0rd2026!");
+        scenarioContext.Set(email, "otherEmail");
+    }
+
+    [Then("另一位會員應仍有 (\\d+) 筆有效 Session")]
+    public async Task 另一位會員的有效Session數(int expected)
+    {
+        var now = testBase.TimeProvider.GetUtcNow();
+        var sessions = await this.SessionsOfAsync(scenarioContext.Get<string>("otherEmail"));
+        Assert.Equal(expected, sessions.Count(s => SessionPolicy.IsActive(s.CreatedAt, s.LastSeenAt, s.RevokedAt, now)));
+    }
+
+    [Given("使用者以新密碼 \"([^\"]*)\" 重新登入並取得有效的 Session Cookie")]
+    public async Task 以新密碼重新登入(string password)
+    {
+        var cookie = await this.LoginCookieAsync(scenarioContext.Get<string>("email"), password);
+        scenarioContext.Set(cookie, "sessionCookie");
+    }
+
     private async Task<HttpResponseMessage> GetProfileAsync(string cookie)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/member/profile");
@@ -172,15 +226,32 @@ public class SessionSteps(PostgreSqlTestBase testBase, ScenarioContext scenarioC
         return response;
     }
 
-    private async Task<List<MemberApi.Entities.Session>> MemberSessionsAsync()
+    private Task<List<MemberApi.Entities.Session>> MemberSessionsAsync() =>
+        this.SessionsOfAsync(scenarioContext.Get<string>("email"));
+
+    private async Task<List<MemberApi.Entities.Session>> SessionsOfAsync(string email)
     {
-        var email = scenarioContext.Get<string>("email");
         using var scope = testBase.Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MemberApiDbContext>();
         return await db.Sessions
             .Where(s => db.Members.Any(m => m.Id == s.MemberId && m.Email == email))
             .OrderBy(s => s.CreatedAt)
             .ToListAsync();
+    }
+
+    private Guid SessionIdOf(string cookie)
+    {
+        var options = testBase.Factory.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
+            .Get(CookieAuthenticationDefaults.AuthenticationScheme);
+        var ticket = options.TicketDataFormat.Unprotect(cookie[(CookieName.Length + 1)..]);
+        return Guid.Parse(ticket!.Principal.FindFirstValue(SessionClaimTypes.ClaimType)!);
+    }
+
+    private async Task<string> LoginCookieAsync(string email, string password)
+    {
+        var response = await testBase.Client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest(email, password, null));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return response.Headers.GetValues("Set-Cookie").First().Split(';')[0].Trim();
     }
 
     private async Task<MemberApi.Entities.Session> LatestSessionAsync() => (await this.MemberSessionsAsync()).Last();

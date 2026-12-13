@@ -31,6 +31,20 @@ public class SessionStore(MemberApiDbContext dbContext, TimeProvider timeProvide
             .ExecuteUpdateAsync(setters => setters.SetProperty(session => session.RevokedAt, now), cancellationToken);
     }
 
+    // 在呼叫端的 SaveChanges 同一個交易內，撤銷該會員的 Session（可排除目前這台）。
+    // 只標記、不儲存：改密碼與撤銷 Session 必須一起成功或一起失敗。
+    public async Task StageRevokeForMemberAsync(Guid memberId, Guid? exceptSessionId, CancellationToken cancellationToken)
+    {
+        var now = timeProvider.GetUtcNow();
+        var sessions = await dbContext.Sessions
+            .Where(session => session.MemberId == memberId && session.RevokedAt == null && session.Id != exceptSessionId)
+            .ToListAsync(cancellationToken);
+        foreach (var session in sessions)
+        {
+            session.RevokedAt = now;
+        }
+    }
+
     // 每次 Cookie 驗證都查一次（主鍵查詢，不加快取，理由同 ADR-0002）；有活動時以節流間隔更新最後活動時間。
     public async Task<SessionCheck> CheckAsync(Guid sessionId, Guid memberId, CancellationToken cancellationToken)
     {

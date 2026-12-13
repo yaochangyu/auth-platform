@@ -119,6 +119,17 @@ public class ResetPasswordSteps(PostgreSqlTestBase testBase, ScenarioContext sce
         await this.AddPasswordResetTokenAsync(member.Id, token, expired: false, used: false);
     }
 
+    [Given("該會員已取得(已過期|已使用)的重設密碼權杖 \"([^\"]*)\"")]
+    public async Task Given該會員已取得無法使用的重設密碼權杖(string state, string token)
+    {
+        var email = scenarioContext.Get<string>("email");
+        using var scope = testBase.Factory.Services.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<MemberApiDbContext>();
+        var member = await dbContext.Members.SingleAsync(m => m.Email == email);
+        await this.AddPasswordResetTokenAsync(member.Id, token, expired: state == "已過期", used: state == "已使用");
+    }
+
+    [Given("使用者攜帶驗證權杖 \"([^\"]*)\" 設定新密碼 \"([^\"]*)\" 並確認密碼 \"([^\"]*)\" 呼叫重設密碼 API")]
     [When("使用者攜帶驗證權杖 \"([^\"]*)\" 設定新密碼 \"([^\"]*)\" 並確認密碼 \"([^\"]*)\" 呼叫重設密碼 API")]
     public async Task When使用者攜帶驗證權杖設定新密碼並確認密碼呼叫重設密碼Api(string token, string newPassword, string confirmPassword)
     {

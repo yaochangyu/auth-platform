@@ -329,7 +329,8 @@ paths:
         攜帶單次有效的驗證權杖 (Verification Token) 並設定全新密碼。
         重設成功後：
         1. 標記該 Verification Token 為已使用。
-        2. 會員之安全戳記 (Security Stamp) 立即重新生成更新，使所有既有裝置的歷史 Session Cookie 瞬間作廢。
+        2. 會員之安全戳記 (Security Stamp) 立即重新生成更新，並撤銷該會員的**全部** Session（含目前這台與行動端），所有既有裝置的歷史 Session Cookie 瞬間作廢。
+        權杖無效、過期或已使用時不做任何撤銷。
       operationId: resetPassword
       security: []
       requestBody:
@@ -565,8 +566,9 @@ paths:
       description: |
         已登入狀態下驗證舊密碼並更新為新密碼。
         密碼變更成功後：
-        1. 刷新會員之安全戳記 (Security Stamp)，使其他瀏覽器或裝置上的 Session 立即失效。
-        2. 重新發行當前連線之 Session Cookie，確保當前操作裝置維持登入。
+        1. 刷新會員之安全戳記 (Security Stamp)，並撤銷該會員**除目前這台外**的所有 Session，使其他瀏覽器或裝置立即失效。
+        2. 重新發行當前連線之 Session Cookie（沿用目前的 Session），確保當前操作裝置維持登入。
+        舊密碼不正確時不做任何撤銷。
       operationId: changeMemberPassword
       security:
         - SessionCookieAuth: []

@@ -1,13 +1,14 @@
 using MemberApi.Contracts;
 using MemberApi.Entities;
 using MemberApi.Repositories;
+using MemberApi.Security;
 using Microsoft.AspNetCore.Identity;
 
 namespace MemberApi.Handlers;
 
-public class ChangePasswordHandler(IMemberRepository memberRepository, IPasswordHasher<Member> passwordHasher) : IChangePasswordHandler
+public class ChangePasswordHandler(IMemberRepository memberRepository, IPasswordHasher<Member> passwordHasher, SessionStore sessionStore) : IChangePasswordHandler
 {
-    public async Task<ChangePasswordResult> HandleAsync(Guid memberId, ChangePasswordRequest request, CancellationToken cancellationToken)
+    public async Task<ChangePasswordResult> HandleAsync(Guid memberId, Guid currentSessionId, ChangePasswordRequest request, CancellationToken cancellationToken)
     {
         var member = await memberRepository.FindByIdAsync(memberId, cancellationToken);
         if (member is null || passwordHasher.VerifyHashedPassword(member, member.PasswordHash, request.CurrentPassword) == PasswordVerificationResult.Failed)
@@ -21,6 +22,8 @@ public class ChangePasswordHandler(IMemberRepository memberRepository, IPassword
         // 當前裝置由 Controller 在回應中以新戳記重新發行 Session Cookie，維持登入狀態。
         member.SecurityStamp = Guid.NewGuid().ToString("N");
 
+        // ADR-0012：撤銷其他 Session，目前這台沿用原 Session；與上面的密碼、戳記變更同一次 SaveChanges 提交。
+        await sessionStore.StageRevokeForMemberAsync(member.Id, currentSessionId, cancellationToken);
         await memberRepository.RevokeAllTokensForMemberAsync(member.Id, cancellationToken);
         await memberRepository.SaveChangesAsync(cancellationToken);
 

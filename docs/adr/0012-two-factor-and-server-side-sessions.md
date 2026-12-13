@@ -13,7 +13,7 @@
 2. **新增 `sessions` 資料表**：Web Cookie 帶 SessionId，行動端 JWT 帶 `sid` claim；每次請求直接查資料庫驗證未撤銷（主鍵索引，不加快取）。滑動 14 天、絕對上限 30 天。
 3. **新增 `login_attempts` 資料表**：成功與失敗都記，保留 90 天。
 4. **職責切分**：
-   - 登出所有裝置、單一裝置登出 → 撤銷 Session（登出所有裝置保留目前這台，並一併撤銷第三方 OAuth token）。
+   - 登出所有裝置、單一裝置登出 → 撤銷 Session（登出所有裝置保留目前這台）。第三方 OAuth token 在登出所有裝置、改密碼、重設密碼時撤銷，單機登出不撤銷。
    - 改密碼 → 輪替 Security Stamp 並撤銷其他 Session，保留目前這台；重設密碼 → 輪替 Security Stamp 並撤銷全部 Session。
    - 行動端：第一方 App 換 token 時建立自己的 Session，`sid` 放進 Access 與 Refresh Token；第三方 token 不帶 `sid`。
    - auth-server 透過唯讀接縫查詢 member-api 擁有的 Session，已撤銷即拒絕授權與換 token。
