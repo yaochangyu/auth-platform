@@ -2,11 +2,16 @@ using MemberApi.Contracts;
 using MemberApi.Domain;
 using MemberApi.Entities;
 using MemberApi.Repositories;
+using MemberApi.Security;
 using Microsoft.AspNetCore.Identity;
 
 namespace MemberApi.Handlers;
 
-public class LoginHandler(IMemberRepository memberRepository, IPasswordHasher<Member> passwordHasher, TimeProvider timeProvider)
+public class LoginHandler(
+    IMemberRepository memberRepository,
+    IPasswordHasher<Member> passwordHasher,
+    TimeProvider timeProvider,
+    LoginAttemptRecorder loginAttemptRecorder)
 {
     public async Task<LoginResult> LoginAsync(LoginRequest request, CancellationToken cancellationToken)
     {
@@ -23,6 +28,7 @@ public class LoginHandler(IMemberRepository memberRepository, IPasswordHasher<Me
 
         if (LoginLockoutPolicy.IsLocked(member.Lockout, now))
         {
+            await loginAttemptRecorder.RecordAsync(member.Id, LoginFailureReasons.AccountLocked, null, cancellationToken);
             return new LoginResult(LoginOutcome.AccountLocked, null, member, member.FailedLoginAttempts, member.LockoutEndAt);
         }
 
@@ -31,6 +37,7 @@ public class LoginHandler(IMemberRepository memberRepository, IPasswordHasher<Me
         {
             var lockout = (await memberRepository.RegisterFailedLoginAsync(member.Id, now, cancellationToken))!;
             member.ApplyLockout(lockout);
+            await loginAttemptRecorder.RecordAsync(member.Id, LoginFailureReasons.InvalidPassword, null, cancellationToken);
 
             if (LoginLockoutPolicy.IsLocked(lockout, now))
             {
@@ -46,12 +53,14 @@ public class LoginHandler(IMemberRepository memberRepository, IPasswordHasher<Me
         if (member.Status == MemberStatus.Pending)
         {
             await memberRepository.SaveChangesAsync(cancellationToken);
+            await loginAttemptRecorder.RecordAsync(member.Id, LoginFailureReasons.MemberNotActive, null, cancellationToken);
             return new LoginResult(LoginOutcome.MemberPending, null, member);
         }
 
         if (member.Status == MemberStatus.Suspended)
         {
             await memberRepository.SaveChangesAsync(cancellationToken);
+            await loginAttemptRecorder.RecordAsync(member.Id, LoginFailureReasons.MemberSuspended, null, cancellationToken);
             return new LoginResult(LoginOutcome.MemberSuspended, null, member);
         }
 

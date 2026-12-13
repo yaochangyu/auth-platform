@@ -53,6 +53,78 @@ namespace MemberApi.Infrastructure.Persistence.Migrations
                     b.ToTable("connected_apps", (string)null);
                 });
 
+            modelBuilder.Entity("MemberApi.Entities.LoginAttempt", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Browser")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("browser");
+
+                    b.Property<string>("City")
+                        .HasColumnType("text")
+                        .HasColumnName("city");
+
+                    b.Property<string>("CountryCode")
+                        .HasColumnType("text")
+                        .HasColumnName("country_code");
+
+                    b.Property<string>("DeviceType")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("device_type");
+
+                    b.Property<string>("FailureReason")
+                        .HasColumnType("text")
+                        .HasColumnName("failure_reason");
+
+                    b.Property<string>("IpAddress")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("ip_address");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<string>("Method")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("method");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<string>("OperatingSystem")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("operating_system");
+
+                    b.Property<Guid?>("SessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("session_id");
+
+                    b.Property<bool>("Succeeded")
+                        .HasColumnType("boolean")
+                        .HasColumnName("succeeded");
+
+                    b.HasKey("Id")
+                        .HasName("pk_login_attempts");
+
+                    b.HasIndex("OccurredAt")
+                        .HasDatabaseName("ix_login_attempts_occurred_at");
+
+                    b.HasIndex("MemberId", "OccurredAt")
+                        .HasDatabaseName("ix_login_attempts_member_id_occurred_at");
+
+                    b.ToTable("login_attempts", (string)null);
+                });
+
             modelBuilder.Entity("MemberApi.Entities.Member", b =>
                 {
                     b.Property<Guid>("Id")
@@ -366,6 +438,16 @@ namespace MemberApi.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_verification_tokens_token_hash");
 
                     b.ToTable("verification_tokens", (string)null);
+                });
+
+            modelBuilder.Entity("MemberApi.Entities.LoginAttempt", b =>
+                {
+                    b.HasOne("MemberApi.Entities.Member", null)
+                        .WithMany()
+                        .HasForeignKey("MemberId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_login_attempts_members_member_id");
                 });
 
             modelBuilder.Entity("MemberApi.Entities.MemberGrant", b =>

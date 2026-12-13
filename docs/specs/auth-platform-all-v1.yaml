@@ -389,6 +389,8 @@ tags:
     description: 會員認證與會員生命週期（註冊、信箱驗證、登入、登出、忘記密碼、重設密碼）
   - name: '[Member] Member Profile'
     description: 已登入會員之個人資料管理與密碼變更
+  - name: '[Member] Login History'
+    description: 登入紀錄（含失敗嘗試與地理位置）查詢，僅限會員本人
   - name: '[Member] Connected Apps'
     description: 已授權存取之第三方應用程式 (Connected Apps) 檢視與權限撤銷
   - name: '[Auth Server] OIDC Discovery & JWKS'
@@ -1067,6 +1069,48 @@ paths:
                 $ref: '#/components/schemas/Member_ProblemDetails'
         '403':
           description: 權限不足，僅限第一方瀏覽器會話 (Cookie) 存取
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+    servers:
+      - url: http://member.1111.com.tw:8080
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://member.1111.com.tw
+        description: 正式營運環境 (Production)
+      - url: https://auth-staging.1111.com.tw
+        description: 測試/預發環境 (Staging)
+  /api/v1/member/login-attempts:
+    get:
+      tags:
+        - '[Member] Login History'
+      summary: 查詢近 90 天登入紀錄 (List Login Attempts)
+      description: |
+        回傳目前會員本人近 90 天的登入嘗試（成功與失敗），依發生時間由新到舊排序，最多 100 筆。超過 90 天的紀錄由背景作業清除，查詢時也不會回傳。
+
+        - **紀錄範圍**：被限流（HTTP 429）擋下的請求不會記錄。只記錄「找得到會員」的嘗試（Email 或手機對應到既有會員）；帳號不存在的嘗試沒有擁有者，不記錄。密碼正確但帳號未啟用或已停權，記為失敗。
+        - **完整 IP**：回傳完整 IP（屬個資，僅本人可見）。IP 為受信任反向代理解析後的客戶端 IP。
+        - **地理位置**：由本機 GeoLite2 資料庫查詢；查不到、資料庫檔案缺失時 `countryCode` 與 `city` 為 null（前端顯示「未知」），不影響登入。
+        - **裝置**：由 User-Agent 解析；無法辨識時為 `unknown`。
+        - 僅限第一方瀏覽器會話 (Cookie)。
+      operationId: listLoginAttempts
+      security:
+        - Member_SessionCookieAuth: []
+      responses:
+        '200':
+          description: 成功取得登入紀錄
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member_LoginAttemptListResponse'
+        '401':
+          description: 未提供有效 Session Cookie 或會話已失效
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '403':
+          description: 權限不足，登入紀錄僅限第一方瀏覽器會話 (Cookie) 存取
           content:
             application/problem+json:
               schema:
@@ -2702,6 +2746,86 @@ components:
           nullable: true
           description: 應用程式最後存取時間
           example: '2026-09-28T09:40:12Z'
+    Member_LoginAttemptListResponse:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/Member_LoginAttemptDto'
+    Member_LoginAttemptDto:
+      type: object
+      required:
+        - occurredAt
+        - succeeded
+        - method
+        - ipAddress
+        - deviceType
+        - operatingSystem
+        - browser
+      properties:
+        occurredAt:
+          type: string
+          format: date-time
+        succeeded:
+          type: boolean
+        failureReason:
+          type: string
+          nullable: true
+          enum:
+            - invalid-password
+            - account-locked
+            - member-not-active
+            - member-suspended
+            - null
+          description: 失敗原因（成功時為 null）；日後可能新增值，client 應容忍未知值
+        method:
+          type: string
+          enum:
+            - password
+          description: 登入方式（目前僅密碼；之後的 2FA、OAuth 登入沿用此欄位擴充，client 應容忍未知值）
+        ipAddress:
+          type: string
+          description: 完整客戶端 IP
+          example: 203.0.113.50
+        countryCode:
+          type: string
+          nullable: true
+          description: ISO 3166-1 alpha-2 國家代碼；查不到為 null
+          example: TW
+        city:
+          type: string
+          nullable: true
+          description: 城市；查不到為 null
+          example: Taipei
+        deviceType:
+          type: string
+          enum:
+            - desktop
+            - mobile
+            - tablet
+            - unknown
+        operatingSystem:
+          type: string
+          enum:
+            - Windows
+            - macOS
+            - Linux
+            - Android
+            - iOS
+            - unknown
+        browser:
+          type: string
+          enum:
+            - Chrome
+            - Edge
+            - Firefox
+            - Safari
+            - other
+            - unknown
     Member_ConnectedAppListResponse:
       type: object
       required:

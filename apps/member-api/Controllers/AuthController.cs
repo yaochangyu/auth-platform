@@ -29,7 +29,8 @@ public class AuthController(
     VerifyPhoneHandler verifyPhoneHandler,
     IValidator<SendSmsOtpRequest> sendSmsOtpValidator,
     IValidator<VerifyPhoneRequest> verifyPhoneValidator,
-    SessionStore sessionStore) : MemberApiControllerBase
+    SessionStore sessionStore,
+    LoginAttemptRecorder loginAttemptRecorder) : MemberApiControllerBase
 {
     private const string ForgotPasswordAcceptedMessage = "若該信箱已在平台註冊，系統將寄出重設密碼說明信件，請於 15 分鐘內完成重設。";
 
@@ -159,6 +160,7 @@ public class AuthController(
         var sessionId = await sessionStore.CreateAsync(result.Member!.Id, cancellationToken);
         var principal = MemberClaimsFactory.Build(result.Member!, CookieAuthenticationDefaults.AuthenticationScheme, sessionId);
         await SessionCookie.SignInAsync(this.HttpContext, principal);
+        await loginAttemptRecorder.RecordAsync(result.Member!.Id, null, sessionId, cancellationToken);
 
         return this.Ok(result.Response);
     }

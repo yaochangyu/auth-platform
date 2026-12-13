@@ -21,6 +21,11 @@ export const router = createRouter({
       meta: { requiresAuth: true },
     },
     {
+      path: '/login-history',
+      component: () => import('@/views/LoginHistoryView.vue'),
+      meta: { requiresAuth: true },
+    },
+    {
       path: '/connected-apps',
       component: () => import('@/views/ConnectedAppsView.vue'),
       meta: { requiresAuth: true },

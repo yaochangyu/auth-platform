@@ -21,6 +21,8 @@ public class MemberApiWebApplicationFactory(string connectionString) : WebApplic
     // 限流與登入紀錄才會採用 X-Forwarded-For；情境可改成不受信任的來源驗證偽造標頭無效。
     public const string TrustedProxyIp = "203.0.113.9";
 
+    public TestGeoIpLookup GeoIp { get; } = new();
+
     public IPAddress RemoteIp { get; set; } = IPAddress.Parse(TrustedProxyIp);
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -29,6 +31,8 @@ public class MemberApiWebApplicationFactory(string connectionString) : WebApplic
         builder.UseSetting("hostBuilder:reloadConfigOnChange", "false");
 
         builder.UseSetting("Auth:TrustedProxies:0", TrustedProxyIp);
+        // 各 Feature 共用資料庫、假時鐘各自推進，清除 Worker 會誤刪別人的資料；清除情境手動啟動 Worker。
+        builder.UseSetting("LoginHistory:PurgeEnabled", "false");
         builder.ConfigureAppConfiguration((_, configBuilder) =>
         {
             configBuilder.AddInMemoryCollection(new Dictionary<string, string?>
@@ -41,6 +45,8 @@ public class MemberApiWebApplicationFactory(string connectionString) : WebApplic
 
         builder.ConfigureTestServices(services =>
         {
+            services.RemoveAll<MemberApi.Infrastructure.GeoIp.IGeoIpLookup>();
+            services.AddSingleton<MemberApi.Infrastructure.GeoIp.IGeoIpLookup>(this.GeoIp);
             services.AddTransient<IStartupFilter>(_ => new FixedClientIpStartupFilter(this));
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(this.TimeProvider);

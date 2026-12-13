@@ -4,6 +4,7 @@ using MemberApi.Contracts;
 using MemberApi.Domain;
 using MemberApi.Entities;
 using MemberApi.Handlers;
+using MemberApi.Infrastructure.GeoIp;
 using MemberApi.Health;
 using MemberApi.Infrastructure.Persistence;
 using MemberApi.Repositories;
@@ -375,6 +376,12 @@ builder.Services.AddScoped<IGetMemberProfileHandler, GetMemberProfileHandler>();
 builder.Services.AddScoped<IUpdateMemberProfileHandler, UpdateMemberProfileHandler>();
 builder.Services.AddScoped<IChangePasswordHandler, ChangePasswordHandler>();
 builder.Services.AddScoped<LogoutAllDevicesHandler>();
+builder.Services.AddScoped<ListLoginAttemptsHandler>();
+builder.Services.AddScoped<LoginAttemptRecorder>();
+builder.Services.AddHttpContextAccessor();
+// 地理位置：本機 GeoLite2 資料庫（不進 Git，見 docs/geoip-setup.md）；缺檔時地點為未知，不影響登入。
+builder.Services.AddSingleton<IGeoIpLookup>(provider => new MaxMindGeoIpLookup(
+    builder.Configuration["GeoIp:DatabasePath"], provider.GetRequiredService<ILogger<MaxMindGeoIpLookup>>()));
 builder.Services.AddScoped<IListConnectedAppsHandler, ListConnectedAppsHandler>();
 builder.Services.AddScoped<IRevokeConnectedAppHandler, RevokeConnectedAppHandler>();
 builder.Services.AddScoped<SendSmsOtpHandler>();
@@ -392,6 +399,10 @@ builder.Services.AddSingleton<IEmailSender>(sp =>
         : sp.GetRequiredService<SmtpEmailSender>();
 });
 builder.Services.AddHostedService<EmailDispatchWorker>();
+if (builder.Configuration.GetValue("LoginHistory:PurgeEnabled", true))
+{
+    builder.Services.AddHostedService<LoginAttemptPurgeWorker>();
+}
 builder.Services.Configure<MitakeSmsOptions>(builder.Configuration.GetSection(MitakeSmsOptions.SectionName));
 builder.Services.AddHttpClient<MitakeSmsSender>((sp, client) =>
 {

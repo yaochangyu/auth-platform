@@ -92,6 +92,23 @@ export interface ConnectedAppListResponse {
   totalCount: number
 }
 
+export interface LoginAttemptDto {
+  occurredAt: string
+  succeeded: boolean
+  failureReason?: string | null
+  method: string
+  ipAddress: string
+  countryCode?: string | null
+  city?: string | null
+  deviceType: string
+  operatingSystem: string
+  browser: string
+}
+
+export interface LoginAttemptListResponse {
+  items: LoginAttemptDto[]
+}
+
 export interface ProblemDetails {
   type: string
   title: string

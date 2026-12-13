@@ -20,6 +20,7 @@ public class MemberController(
     IListConnectedAppsHandler listConnectedAppsHandler,
     IRevokeConnectedAppHandler revokeConnectedAppHandler,
     LogoutAllDevicesHandler logoutAllDevicesHandler,
+    ListLoginAttemptsHandler listLoginAttemptsHandler,
     IValidator<LogoutAllDevicesRequest> logoutAllDevicesValidator,
     IValidator<ChangePasswordRequest> changePasswordValidator,
     IValidator<UpdateMemberProfileRequest> updateMemberProfileValidator) : MemberApiControllerBase
@@ -150,6 +151,14 @@ public class MemberController(
 
         return this.Ok(new LogoutAllDevicesResponse("已登出其他所有裝置。"));
     }
+
+    [HttpGet("login-attempts")]
+    [Authorize(Policy = "FirstPartyOnly")]
+    [ProducesResponseType(typeof(LoginAttemptListResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> ListLoginAttempts(CancellationToken cancellationToken) =>
+        this.Ok(await listLoginAttemptsHandler.HandleAsync(this.CurrentMemberId(), cancellationToken));
 
     [HttpGet("connected-apps")]
     [Authorize(Policy = "FirstPartyOnly")]

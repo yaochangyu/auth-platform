@@ -46,3 +46,6 @@ auth-encryption.key
 test-results/
 playwright-report/
 blob-report/
+
+# GeoIP 資料庫（授權限制，不進版控）
+*.mmdb

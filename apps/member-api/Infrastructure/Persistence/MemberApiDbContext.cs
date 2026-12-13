@@ -19,6 +19,8 @@ public class MemberApiDbContext(DbContextOptions<MemberApiDbContext> options) : 
 
     public DbSet<Session> Sessions => this.Set<Session>();
 
+    public DbSet<LoginAttempt> LoginAttempts => this.Set<LoginAttempt>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Member>(builder =>
@@ -31,6 +33,14 @@ public class MemberApiDbContext(DbContextOptions<MemberApiDbContext> options) : 
         modelBuilder.Entity<Session>(builder =>
         {
             builder.HasIndex(session => session.MemberId);
+        });
+
+        modelBuilder.Entity<LoginAttempt>(builder =>
+        {
+            builder.HasIndex(attempt => new { attempt.MemberId, attempt.OccurredAt });
+            builder.HasIndex(attempt => attempt.OccurredAt);
+            // 帳號刪除時一併清除登入紀錄；SessionId 不設外鍵，Session 清除不影響紀錄。
+            builder.HasOne<Member>().WithMany().HasForeignKey(attempt => attempt.MemberId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<SmsOtp>(builder =>

@@ -1,0 +1,67 @@
+import { ref } from 'vue'
+import type { LoginAttemptDto, LoginAttemptListResponse, ProblemDetails } from '@/types/auth'
+
+const API_BASE = import.meta.env.VITE_API_BASE_URL ?? ''
+
+const FAILURE_REASONS: Record<string, string> = {
+  'invalid-password': '密碼錯誤',
+  'account-locked': '帳號已鎖定',
+  'member-not-active': '帳號尚未啟用',
+  'member-suspended': '帳號已停權',
+}
+
+const DEVICE_TYPES: Record<string, string> = {
+  desktop: '電腦',
+  mobile: '手機',
+  tablet: '平板',
+}
+
+export function failureReasonText(reason?: string | null) {
+  return reason ? (FAILURE_REASONS[reason] ?? reason) : ''
+}
+
+// 查不到地點時顯示「未知」；國家代碼以瀏覽器的 Intl 轉成中文名稱。
+export function locationText(attempt: LoginAttemptDto) {
+  if (!attempt.countryCode) {
+    return '未知'
+  }
+
+  const country = new Intl.DisplayNames(['zh-TW'], { type: 'region' }).of(attempt.countryCode) ?? attempt.countryCode
+  return attempt.city ? `${country} ${attempt.city}` : country
+}
+
+export function deviceText(attempt: LoginAttemptDto) {
+  const parts = [
+    DEVICE_TYPES[attempt.deviceType],
+    attempt.operatingSystem === 'unknown' ? undefined : attempt.operatingSystem,
+    attempt.browser === 'unknown' ? undefined : attempt.browser,
+  ].filter(Boolean)
+  return parts.length > 0 ? parts.join(' · ') : '未知'
+}
+
+export function useLoginHistory() {
+  const isLoading = ref(false)
+  const error = ref<ProblemDetails | null>(null)
+  const attempts = ref<LoginAttemptDto[]>([])
+
+  async function fetchAttempts() {
+    isLoading.value = true
+    error.value = null
+
+    try {
+      const response = await fetch(`${API_BASE}/api/v1/member/login-attempts`, {
+        credentials: 'include',
+      })
+
+      if (response.ok) {
+        attempts.value = ((await response.json()) as LoginAttemptListResponse).items
+      } else {
+        error.value = (await response.json()) as ProblemDetails
+      }
+    } finally {
+      isLoading.value = false
+    }
+  }
+
+  return { isLoading, error, attempts, fetchAttempts }
+}
