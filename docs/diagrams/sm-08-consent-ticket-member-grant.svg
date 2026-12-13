@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 444" role="img" aria-labelledby="sm08-title sm08-desc" style="min-width:920px;width:100%;height:auto;display:block">
+  <title id="sm08-title">Consent Ticket 與已連結應用授權狀態機</title>
+  <desc id="sm08-desc">Consent Ticket 具有 5 分鐘效期且單次消費，MemberGrant 記錄使用者授權並於撤銷時標記 revoked_at</desc>
+  <defs>
+    <marker id="sm08-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="var(--svg-stroke)"/>
+    </marker>
+    <marker id="sm08-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="var(--svg-accent)"/>
+    </marker>
+    <marker id="sm08-arrow-open" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polyline points="0 0, 8 3, 0 6" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="920" height="444" rx="8" fill="var(--svg-paper)"/>
+  <rect x="24" y="20" width="872" height="222" rx="8" fill="var(--raised)" fill-opacity="0.45" stroke="var(--rule-strong)" stroke-width="1" stroke-dasharray="4,3"/>
+  <rect x="36" y="24" width="510" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="42" y="35" fill="var(--muted)" font-size="10" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="start">授權同意票證 (ConsentTicket · Data Protection 加密 + 記憶體 _consumed · 效期 5 分鐘)</text>
+  <rect x="24" y="260" width="872" height="168" rx="8" fill="var(--raised)" fill-opacity="0.45" stroke="var(--rule-strong)" stroke-width="1" stroke-dasharray="4,3"/>
+  <rect x="36" y="264" width="382" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="42" y="275" fill="var(--muted)" font-size="10" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="start">會員已連結應用授權 (MemberGrant · member_grants · 實作差異對照)</text>
+  <rect x="44" y="382" width="832" height="32" rx="6" fill="var(--raised)" stroke="var(--rule)" stroke-width="1"/>
+  <text x="56" y="403" fill="var(--ink2)" font-size="11" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="start">實作差異：DELETE /member/connected-apps/{id} 目前僅軟刪除 member_grants.revoked_at，尚未連動撤銷 OpenIddict Authorizations/Tokens</text>
+  <path d="M 54,134 H 208" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm08-arrow)"/>
+  <path d="M 264,106 V 76 Q 264,68 272,68 H 320 Q 328,68 328,76 V 106" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm08-arrow)"/>
+  <path d="M 380,118 H 428 Q 436,118 436,110 V 78 Q 436,70 444,70 H 644" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm08-arrow)"/>
+  <path d="M 380,134 H 644" fill="none" stroke="var(--svg-accent)" stroke-width="1.4" marker-end="url(#sm08-arrow-accent)"/>
+  <path d="M 380,150 H 428 Q 436,150 436,158 V 190 Q 436,198 444,198 H 644" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm08-arrow)"/>
+  <path d="M 54,332 H 208" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm08-arrow)"/>
+  <path d="M 380,332 H 604" fill="none" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#sm08-arrow-accent)"/>
+  <rect x="69" y="113" width="124" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="131" y="124" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">/connect/authorize</text>
+  <rect x="242" y="49" width="108" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="296" y="60" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">GET 讀取不消費</text>
+  <rect x="428" y="45" width="200" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="528" y="56" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">POST approve (建 Permanent Auth)</text>
+  <rect x="444" y="117" width="168" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="528" y="128" fill="var(--svg-accent)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">POST deny (access_denied)</text>
+  <rect x="428" y="203" width="200" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="528" y="214" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">逾 5 分鐘 (Read 回 null · 400)</text>
+  <rect x="87" y="311" width="88" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="131" y="322" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">授權建立紀錄</text>
+  <rect x="392" y="311" width="200" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="492" y="322" fill="var(--svg-accent)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">DELETE connected-apps/{id} (Cookie)</text>
+  <circle cx="48" cy="134" r="6" fill="var(--ink)"/>
+  
+  <rect x="208" y="106" width="172" height="56" rx="8" fill="var(--svg-paper)"/>
+  <rect x="208" y="106" width="172" height="56" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="294" y="130" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Issued</text>
+  <text x="294" y="147" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">5 分鐘內有效 · 未消費</text>
+  <rect x="644" y="46" width="224" height="48" rx="8" fill="var(--svg-paper)"/>
+  <rect x="644" y="46" width="224" height="48" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="756" y="67" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Consumed (Approved)</text>
+  <text x="756" y="82" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">TryConsume 單次消費</text>
+  <rect x="644" y="110" width="224" height="48" rx="8" fill="var(--svg-paper)"/>
+  <rect x="644" y="110" width="224" height="48" rx="8" fill="var(--svg-accent-fill)" stroke="var(--svg-accent)" stroke-width="1.6"/>
+  <text x="756" y="131" fill="var(--svg-accent)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Consumed (Denied)</text>
+  <text x="756" y="146" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">redirect ?error=access_denied</text>
+  <rect x="644" y="174" width="224" height="48" rx="8" fill="var(--svg-paper)"/>
+  <rect x="644" y="174" width="224" height="48" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="756" y="195" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Expired (Ticket)</text>
+  <text x="756" y="210" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">逾 5 分鐘失效</text>
+  <circle cx="48" cy="332" r="6" fill="var(--ink)"/>
+  
+  <rect x="208" y="306" width="172" height="52" rx="8" fill="var(--svg-paper)"/>
+  <rect x="208" y="306" width="172" height="52" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="294" y="328" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Active (Grant)</text>
+  <text x="294" y="344" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">RevokedAt == null</text>
+  <rect x="604" y="306" width="236" height="52" rx="8" fill="var(--svg-paper)"/>
+  <rect x="604" y="306" width="236" height="52" rx="8" fill="var(--svg-accent-fill)" stroke="var(--svg-accent)" stroke-width="1.6"/>
+  <text x="722" y="328" fill="var(--svg-accent)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Revoked (Grant)</text>
+  <text x="722" y="344" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">RevokedAt != null (僅軟刪除)</text>
+</svg>

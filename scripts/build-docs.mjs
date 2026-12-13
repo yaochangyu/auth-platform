@@ -12,6 +12,7 @@ const DOCS_DIR = path.join(ROOT_DIR, 'docs');
 const SPECS_DIR = path.join(DOCS_DIR, 'specs');
 
 const GUIDE_MD_PATH = path.join(DOCS_DIR, 'auth-platform-guide.md');
+const STATE_MACHINES_MD_PATH = path.join(DOCS_DIR, 'state-machines.md');
 const DIAGRAMS_DIR = path.join(DOCS_DIR, 'diagrams');
 const OUTPUT_HTML_PATH = path.join(DOCS_DIR, 'auth-platform-spec-guide.html');
 const OUTPUT_MERGED_YAML_PATH = path.join(SPECS_DIR, 'auth-platform-all-v1.yaml');
@@ -304,7 +305,8 @@ function extractLeadBlock(mdSource) {
   return { docTitle, docSummaryMd, remainingMd: remaining };
 }
 
-function renderGuideMarkdown(mdSource) {
+function renderGuideMarkdown(mdSource, options = {}) {
+  const { slugPrefix = '', idPrefix = 'guide' } = options;
   const toc = [];
   const usedSlugs = new Map();
   let diagramCount = 0;
@@ -330,17 +332,27 @@ function renderGuideMarkdown(mdSource) {
       .replace(/-+/g, '-')
       .replace(/^-|-$/g, '') || 'section';
 
-    const count = usedSlugs.get(plain) || 0;
-    usedSlugs.set(plain, count + 1);
-    return count === 0 ? plain : `${plain}-${count}`;
+    const prefixed = slugPrefix ? `${slugPrefix}${plain}` : plain;
+    const count = usedSlugs.get(prefixed) || 0;
+    usedSlugs.set(prefixed, count + 1);
+    return count === 0 ? prefixed : `${prefixed}-${count}`;
   }
 
   const renderer = new Renderer();
   const baseTable = Renderer.prototype.table;
 
+  function unescapeHtmlEntities(str) {
+    return String(str)
+      .replaceAll('&amp;', '&')
+      .replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>')
+      .replaceAll('&quot;', '"')
+      .replaceAll('&#39;', "'");
+  }
+
   renderer.heading = function ({ tokens, depth }) {
     const innerHtml = this.parser.parseInline(tokens);
-    const plainText = innerHtml.replace(/<[^>]+>/g, '').trim();
+    const plainText = unescapeHtmlEntities(innerHtml.replace(/<[^>]+>/g, '').trim());
     const slug = makeSlug(plainText);
 
     if (depth === 2 || depth === 3) {
@@ -353,6 +365,7 @@ function renderGuideMarkdown(mdSource) {
     const normalizedLang = (lang || '').trim().toLowerCase();
     if (normalizedLang === 'mermaid') {
       const idx = ++diagramCount;
+      const domKey = `${idPrefix}-${idx}`;
       const hint = diagramHints[idx - 1];
       const svgFile = hint ? path.join(DIAGRAMS_DIR, `${hint.id}.svg`) : null;
       const labelText = hint && hint.caption ? `圖 ${idx} · ${hint.caption}` : `流程圖 #${idx}`;
@@ -361,32 +374,32 @@ function renderGuideMarkdown(mdSource) {
         embeddedDiagramCount += 1;
         const svgContent = fs.readFileSync(svgFile, 'utf8').trim();
         return [
-          `<figure class="diagram-figure" data-diagram-id="${idx}" data-diagram-mode="inline-svg">`,
+          `<figure class="diagram-figure" data-diagram-id="${escapeHtml(domKey)}" data-diagram-mode="inline-svg">`,
           `  <div class="diagram-toolbar">`,
           `    <span class="diagram-label">${escapeHtml(labelText)}</span>`,
           `    <div class="diagram-actions">`,
-          `      <button type="button" class="btn-subtle" data-diagram-zoom="${idx}">放大檢視</button>`,
-          `      <button type="button" class="btn-subtle" data-diagram-source="${idx}">檢視 Mermaid</button>`,
+          `      <button type="button" class="btn-subtle" data-diagram-zoom="${escapeHtml(domKey)}">放大檢視</button>`,
+          `      <button type="button" class="btn-subtle" data-diagram-source="${escapeHtml(domKey)}">檢視 Mermaid</button>`,
           `    </div>`,
           `  </div>`,
-          `  <div class="diagram-svg-host" id="diagram-svg-${idx}">${svgContent}</div>`,
-          `  <pre class="mermaid-src" id="mermaid-src-${idx}" hidden>${escapeHtml(text)}</pre>`,
+          `  <div class="diagram-svg-host" id="diagram-svg-${escapeHtml(domKey)}">${svgContent}</div>`,
+          `  <pre class="mermaid-src" id="mermaid-src-${escapeHtml(domKey)}" hidden>${escapeHtml(text)}</pre>`,
           `</figure>\n`,
         ].join('\n');
       }
 
       hasDynamicMermaid = true;
       return [
-        `<figure class="diagram-figure" data-diagram-id="${idx}" data-diagram-mode="mermaid-cdn">`,
+        `<figure class="diagram-figure" data-diagram-id="${escapeHtml(domKey)}" data-diagram-mode="mermaid-cdn">`,
         `  <div class="diagram-toolbar">`,
         `    <span class="diagram-label">${escapeHtml(labelText)}</span>`,
         `    <div class="diagram-actions">`,
-        `      <button type="button" class="btn-subtle" data-diagram-zoom="${idx}">放大檢視</button>`,
-        `      <button type="button" class="btn-subtle" data-diagram-source="${idx}">檢視原始碼</button>`,
+        `      <button type="button" class="btn-subtle" data-diagram-zoom="${escapeHtml(domKey)}">放大檢視</button>`,
+        `      <button type="button" class="btn-subtle" data-diagram-source="${escapeHtml(domKey)}">檢視原始碼</button>`,
         `    </div>`,
         `  </div>`,
-        `  <div class="mermaid-host" id="mermaid-host-${idx}">載入流程圖中…</div>`,
-        `  <pre class="mermaid-src" id="mermaid-src-${idx}" hidden>${escapeHtml(text)}</pre>`,
+        `  <div class="mermaid-host" id="mermaid-host-${escapeHtml(domKey)}">載入流程圖中…</div>`,
+        `  <pre class="mermaid-src" id="mermaid-src-${escapeHtml(domKey)}" hidden>${escapeHtml(text)}</pre>`,
         `</figure>\n`,
       ].join('\n');
     }
@@ -460,7 +473,7 @@ function buildPaletteSelectHtml(defaultThemeId) {
   return `<select id="palette-select" class="palette-select" aria-label="亮暗配色風格">${groups}</select>`;
 }
 
-function buildTldrHeroHtml({ docTitle, docSummaryHtml, diagramCount, embeddedDiagramCount, totalPaths, totalOps }) {
+function buildTldrHeroHtml({ docTitle, docSummaryHtml, diagramCount, embeddedDiagramCount, statesDiagramCount, totalPaths, totalOps }) {
   const diagramNote =
     embeddedDiagramCount === diagramCount
       ? '使用場景／離線正交 SVG'
@@ -474,6 +487,7 @@ function buildTldrHeroHtml({ docTitle, docSummaryHtml, diagramCount, embeddedDia
           <p class="masthead-summary">${docSummaryHtml}</p>
         </div>
         <div class="masthead-actions">
+          <button type="button" class="btn-outline" id="tldr-go-states">檢視狀態機 (${statesDiagramCount})</button>
           <button type="button" class="btn-accent" id="tldr-go-api">瀏覽 API 規格</button>
         </div>
       </div>
@@ -491,8 +505,48 @@ function buildTldrHeroHtml({ docTitle, docSummaryHtml, diagramCount, embeddedDia
           <div class="metric-label">整合端點數 / API 操作數</div>
         </div>
         <div class="metric-cell">
-          <div class="metric-val">5 × ${THEMES.length}</div>
-          <div class="metric-label">OpenAPI UI 引擎 × 亮暗雙主題</div>
+          <div class="metric-val">${statesDiagramCount} × ${THEMES.length}</div>
+          <div class="metric-label">核心領域狀態機 × 亮暗雙主題</div>
+        </div>
+      </div>
+    </header>
+  `;
+}
+
+function buildStatesMastheadHtml({ docTitle, docSummaryHtml, diagramCount, embeddedDiagramCount }) {
+  const diagramNote =
+    embeddedDiagramCount === diagramCount
+      ? '離線正交狀態機 SVG（支援亮暗與燈箱）'
+      : '狀態機互動流程圖';
+  return `
+    <header class="masthead" aria-label="狀態機總覽標題與摘要">
+      <div class="masthead-top">
+        <div class="masthead-copy">
+          <div class="masthead-kicker">領域生命週期與安全不變量</div>
+          <div class="masthead-title" role="heading" aria-level="1">${escapeHtml(docTitle)}</div>
+          <p class="masthead-summary">${docSummaryHtml}</p>
+        </div>
+        <div class="masthead-actions">
+          <button type="button" class="btn-outline" id="states-go-guide">回到導讀指南</button>
+          <button type="button" class="btn-accent" id="states-go-api">瀏覽 API 規格</button>
+        </div>
+      </div>
+      <div class="tldr-metrics">
+        <div class="metric-cell metric-primary">
+          <div class="metric-val">${diagramCount}</div>
+          <div class="metric-label">${diagramNote}</div>
+        </div>
+        <div class="metric-cell">
+          <div class="metric-val">12</div>
+          <div class="metric-label">涵蓋核心實體與憑證狀態模型</div>
+        </div>
+        <div class="metric-cell">
+          <div class="metric-val">HEAD</div>
+          <div class="metric-label">全數對齊現行程式碼（含 fcaf367 四狀態與缺口註記）</div>
+        </div>
+        <div class="metric-cell">
+          <div class="metric-val">${THEMES.length}</div>
+          <div class="metric-label">/to-html 亮暗雙主題即時連動</div>
         </div>
       </div>
     </header>
@@ -645,14 +699,20 @@ function clientRuntime() {
   }
 
   function setTab(tab) {
-    state.tab = tab === 'api' ? 'api' : 'guide';
+    state.tab = tab === 'api' || tab === 'states' ? tab : 'guide';
     document.querySelectorAll('.tab-btn').forEach(function (btn) {
       var active = btn.dataset.tab === state.tab;
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-selected', active ? 'true' : 'false');
     });
     document.getElementById('view-guide').hidden = state.tab !== 'guide';
+    document.getElementById('view-states').hidden = state.tab !== 'states';
     document.getElementById('view-api').hidden = state.tab !== 'api';
+
+    var mobileTocToggle = document.getElementById('mobile-toc-toggle');
+    if (mobileTocToggle) {
+      mobileTocToggle.hidden = state.tab === 'api';
+    }
 
     if (state.tab === 'api' && apiDirty) {
       renderApiFrame();
@@ -1133,24 +1193,44 @@ function clientRuntime() {
     apiDirty = false;
   }
 
+  function navigateTab(tab, hashValue) {
+    setTab(tab);
+    var targetHash = hashValue || '#' + state.tab;
+    try {
+      if (location.hash !== targetHash) {
+        history.replaceState(null, '', targetHash);
+      }
+    } catch (e) {}
+  }
+
   document.querySelectorAll('.tab-btn').forEach(function (btn) {
     btn.addEventListener('click', function () {
-      setTab(btn.dataset.tab);
-      try {
-        if (location.hash !== '#' + state.tab) {
-          history.replaceState(null, '', '#' + state.tab);
-        }
-      } catch (e) {}
+      navigateTab(btn.dataset.tab);
     });
   });
 
   var tldrGoApi = document.getElementById('tldr-go-api');
   if (tldrGoApi) {
     tldrGoApi.addEventListener('click', function () {
-      setTab('api');
-      try {
-        history.replaceState(null, '', '#api');
-      } catch (e) {}
+      navigateTab('api', '#api');
+    });
+  }
+  var tldrGoStates = document.getElementById('tldr-go-states');
+  if (tldrGoStates) {
+    tldrGoStates.addEventListener('click', function () {
+      navigateTab('states', '#states');
+    });
+  }
+  var statesGoGuide = document.getElementById('states-go-guide');
+  if (statesGoGuide) {
+    statesGoGuide.addEventListener('click', function () {
+      navigateTab('guide', '#guide');
+    });
+  }
+  var statesGoApi = document.getElementById('states-go-api');
+  if (statesGoApi) {
+    statesGoApi.addEventListener('click', function () {
+      navigateTab('api', '#api');
     });
   }
 
@@ -1208,51 +1288,62 @@ function clientRuntime() {
     }, 1000);
   });
 
-  var tocFilter = document.getElementById('toc-filter');
-  tocFilter.addEventListener('input', function () {
-    var q = tocFilter.value.trim().toLowerCase();
-    document.querySelectorAll('#toc-nav .toc-link').forEach(function (link) {
-      var match = !q || link.textContent.toLowerCase().indexOf(q) >= 0;
-      link.hidden = !match;
-    });
-  });
+  function bindDocPanel(sidebarId, filterId, navId, contentId) {
+    var sidebar = document.getElementById(sidebarId);
+    var filter = document.getElementById(filterId);
+    var nav = document.getElementById(navId);
+    var content = document.getElementById(contentId);
+    if (!sidebar || !filter || !nav || !content) return;
 
-  var tocSidebar = document.getElementById('toc-sidebar');
-  document.getElementById('mobile-toc-toggle').addEventListener('click', function () {
-    tocSidebar.classList.toggle('is-open');
-  });
-
-  document.querySelectorAll('#toc-nav .toc-link').forEach(function (link) {
-    link.addEventListener('click', function () {
-      tocSidebar.classList.remove('is-open');
+    filter.addEventListener('input', function () {
+      var q = filter.value.trim().toLowerCase();
+      nav.querySelectorAll('.toc-link').forEach(function (link) {
+        var match = !q || link.textContent.toLowerCase().indexOf(q) >= 0;
+        link.hidden = !match;
+      });
     });
-  });
 
-  var headings = Array.prototype.slice.call(document.querySelectorAll('#guide-content h2[id], #guide-content h3[id]'));
-  if ('IntersectionObserver' in window && headings.length > 0) {
-    var observer = new IntersectionObserver(
-      function (entries) {
-        entries.forEach(function (entry) {
-          if (entry.isIntersecting) {
-            var id = entry.target.id;
-            document.querySelectorAll('#toc-nav .toc-link').forEach(function (l) {
-              l.classList.toggle('is-active', l.dataset.tocId === id);
-            });
-          }
-        });
-      },
-      { rootMargin: '-70px 0px -75% 0px', threshold: 0.01 }
-    );
-    headings.forEach(function (h) {
-      observer.observe(h);
+    nav.querySelectorAll('.toc-link').forEach(function (link) {
+      link.addEventListener('click', function () {
+        sidebar.classList.remove('is-open');
+      });
     });
+
+    var headings = Array.prototype.slice.call(content.querySelectorAll('h2[id], h3[id]'));
+    if ('IntersectionObserver' in window && headings.length > 0) {
+      var observer = new IntersectionObserver(
+        function (entries) {
+          entries.forEach(function (entry) {
+            if (entry.isIntersecting) {
+              var id = entry.target.id;
+              nav.querySelectorAll('.toc-link').forEach(function (l) {
+                l.classList.toggle('is-active', l.dataset.tocId === id);
+              });
+            }
+          });
+        },
+        { rootMargin: '-70px 0px -75% 0px', threshold: 0.01 }
+      );
+      headings.forEach(function (h) {
+        observer.observe(h);
+      });
+    }
   }
+
+  bindDocPanel('toc-sidebar', 'toc-filter', 'toc-nav', 'guide-content');
+  bindDocPanel('states-toc-sidebar', 'states-toc-filter', 'states-toc-nav', 'states-content');
+
+  document.getElementById('mobile-toc-toggle').addEventListener('click', function () {
+    var activeSidebarId = state.tab === 'states' ? 'states-toc-sidebar' : 'toc-sidebar';
+    var activeSidebar = document.getElementById(activeSidebarId);
+    if (activeSidebar) activeSidebar.classList.toggle('is-open');
+  });
 
   var modal = document.getElementById('diagram-modal');
   var modalBody = document.getElementById('modal-body');
   var modalTitle = document.getElementById('modal-title');
 
-  document.getElementById('guide-content').addEventListener('click', function (ev) {
+  document.querySelector('main').addEventListener('click', function (ev) {
     var zoomBtn = ev.target.closest('[data-diagram-zoom]');
     if (zoomBtn) {
       var fig = zoomBtn.closest('.diagram-figure');
@@ -1303,22 +1394,79 @@ function clientRuntime() {
     if (ev.key === 'Escape' && !modal.hidden) modal.hidden = true;
   });
 
-  if (location.hash === '#api') {
-    state.tab = 'api';
+  function syncTabFromHash() {
+    var rawHash = (location.hash || '').slice(1);
+    if (rawHash === 'api') {
+      setTab('api');
+      return;
+    }
+    if (rawHash === 'states' || rawHash.indexOf('sm-') === 0) {
+      setTab('states');
+      if (rawHash.indexOf('sm-') === 0) {
+        requestAnimationFrame(function () {
+          var targetEl = document.getElementById(decodeURIComponent(rawHash));
+          if (targetEl) targetEl.scrollIntoView();
+        });
+      }
+      return;
+    }
+    setTab('guide');
+    if (rawHash && rawHash !== 'guide') {
+      requestAnimationFrame(function () {
+        try {
+          var targetEl2 = document.getElementById(decodeURIComponent(rawHash));
+          if (targetEl2) targetEl2.scrollIntoView();
+        } catch (e) {}
+      });
+    }
   }
+
+  window.addEventListener('hashchange', syncTabFromHash);
   applyTheme(state.themePref);
-  setTab(state.tab);
+  syncTabFromHash();
 }
 
-function buildHtmlDocument({ guideHtml, toc, diagramCount, embeddedDiagramCount, docTitle, docSummaryHtml, specsMap, totalPaths, totalOps, defaultTheme }) {
+function buildHtmlDocument({
+  guideHtml,
+  toc,
+  diagramCount,
+  embeddedDiagramCount,
+  docTitle,
+  docSummaryHtml,
+  statesHtml,
+  statesToc,
+  statesDiagramCount,
+  statesEmbeddedDiagramCount,
+  statesTitle,
+  statesSummaryHtml,
+  specsMap,
+  totalPaths,
+  totalOps,
+  defaultTheme,
+}) {
   const tocHtml = buildTocHtml(toc);
+  const statesTocHtml = buildTocHtml(statesToc);
   const bundleJson = safeJsonForHtmlScript(specsMap);
   const themeCatalogJson = safeJsonForHtmlScript({
     defaultThemeId: defaultTheme.id,
     themes: THEMES,
   });
   const paletteSelectHtml = buildPaletteSelectHtml(defaultTheme.id);
-  const tldrHeroHtml = buildTldrHeroHtml({ docTitle, docSummaryHtml, diagramCount, embeddedDiagramCount, totalPaths, totalOps });
+  const tldrHeroHtml = buildTldrHeroHtml({
+    docTitle,
+    docSummaryHtml,
+    diagramCount,
+    embeddedDiagramCount,
+    statesDiagramCount,
+    totalPaths,
+    totalOps,
+  });
+  const statesMastheadHtml = buildStatesMastheadHtml({
+    docTitle: statesTitle,
+    docSummaryHtml: statesSummaryHtml,
+    diagramCount: statesDiagramCount,
+    embeddedDiagramCount: statesEmbeddedDiagramCount,
+  });
   const dl = defaultTheme.light;
   const dd = defaultTheme.dark;
 
@@ -1499,9 +1647,26 @@ function buildHtmlDocument({ guideHtml, toc, diagramCount, embeddedDiagramCount,
     .masthead-actions {
       display: flex;
       align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
       padding-top: 24px;
       flex-shrink: 0;
     }
+    .btn-outline {
+      appearance: none;
+      height: 36px;
+      border: 1px solid var(--rule-strong);
+      background: var(--surface);
+      color: var(--ink);
+      font-size: 13px;
+      font-weight: 500;
+      padding: 0 14px;
+      border-radius: 4px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: border-color 160ms cubic-bezier(0.22, 1, 0.36, 1), background-color 160ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .btn-outline:hover { border-color: var(--accent); background: var(--raised); }
     .btn-accent {
       appearance: none;
       height: 36px;
@@ -1962,6 +2127,7 @@ function buildHtmlDocument({ guideHtml, toc, diagramCount, embeddedDiagramCount,
 
     <div class="tab-group" role="tablist" aria-label="文件模式切換">
       <button type="button" class="tab-btn is-active" data-tab="guide" role="tab" aria-selected="true">平台導讀指南</button>
+      <button type="button" class="tab-btn" data-tab="states" role="tab" aria-selected="false">狀態機總覽</button>
       <button type="button" class="tab-btn" data-tab="api" role="tab" aria-selected="false">API 規格 (OpenAPI)</button>
     </div>
 
@@ -1990,6 +2156,23 @@ function buildHtmlDocument({ guideHtml, toc, diagramCount, embeddedDiagramCount,
         <article class="guide-content" id="guide-content">
           ${tldrHeroHtml}
           ${guideHtml}
+        </article>
+      </div>
+    </section>
+
+    <!-- 狀態機總覽 -->
+    <section id="view-states" class="view-panel" hidden>
+      <div class="guide-shell">
+        <aside class="toc-sidebar" id="states-toc-sidebar" aria-label="狀態機目錄">
+          <div class="toc-header">狀態機目錄（含 ${statesDiagramCount} 張狀態機圖）</div>
+          <input type="search" class="toc-filter" id="states-toc-filter" placeholder="篩選狀態機或關鍵字…" aria-label="篩選狀態機" />
+          <nav class="toc-nav" id="states-toc-nav">
+            ${statesTocHtml}
+          </nav>
+        </aside>
+        <article class="guide-content" id="states-content">
+          ${statesMastheadHtml}
+          ${statesHtml}
         </article>
       </div>
     </section>
@@ -2065,6 +2248,9 @@ function main() {
   if (!fs.existsSync(GUIDE_MD_PATH)) {
     throw new Error(`找不到導讀來源檔案：${GUIDE_MD_PATH}`);
   }
+  if (!fs.existsSync(STATE_MACHINES_MD_PATH)) {
+    throw new Error(`找不到狀態機來源檔案：${STATE_MACHINES_MD_PATH}`);
+  }
 
   const loadedServices = SERVICE_SPECS.map((svc) => {
     const filePath = path.join(SPECS_DIR, svc.file);
@@ -2085,6 +2271,10 @@ function main() {
 
   const mdSource = fs.readFileSync(GUIDE_MD_PATH, 'utf8');
   const { bodyHtml, toc, diagramCount, embeddedDiagramCount, docTitle, docSummaryHtml } = renderGuideMarkdown(mdSource);
+
+  const statesMdSource = fs.readFileSync(STATE_MACHINES_MD_PATH, 'utf8');
+  const statesRes = renderGuideMarkdown(statesMdSource, { slugPrefix: 'sm-', idPrefix: 'sm' });
+
   const { totalPaths, totalOps } = countSpecStats(mergedSpec);
 
   const specsMap = { all: mergedSpec };
@@ -2099,6 +2289,12 @@ function main() {
     embeddedDiagramCount,
     docTitle,
     docSummaryHtml,
+    statesHtml: statesRes.bodyHtml,
+    statesToc: statesRes.toc,
+    statesDiagramCount: statesRes.diagramCount,
+    statesEmbeddedDiagramCount: statesRes.embeddedDiagramCount,
+    statesTitle: statesRes.docTitle,
+    statesSummaryHtml: statesRes.docSummaryHtml,
     specsMap,
     totalPaths,
     totalOps,
@@ -2118,7 +2314,9 @@ function main() {
   fs.writeFileSync(cli.outPath, finalHtml, 'utf8');
 
   console.log(`已產出合併規格: ${path.relative(ROOT_DIR, OUTPUT_MERGED_YAML_PATH)} (paths: ${totalPaths}, ops: ${totalOps})`);
-  console.log(`已產出整合網頁: ${cli.outPath} (${(Buffer.byteLength(finalHtml, 'utf8') / 1024).toFixed(1)} KB, theme: #${defaultTheme.id} ${defaultTheme.name}, diagrams: ${embeddedDiagramCount}/${diagramCount} inline SVG, toc: ${toc.length})`);
+  console.log(
+    `已產出整合網頁: ${cli.outPath} (${(Buffer.byteLength(finalHtml, 'utf8') / 1024).toFixed(1)} KB, theme: #${defaultTheme.id} ${defaultTheme.name}, guide: ${embeddedDiagramCount}/${diagramCount} inline SVG / ${toc.length} toc, states: ${statesRes.embeddedDiagramCount}/${statesRes.diagramCount} inline SVG / ${statesRes.toc.length} toc)`
+  );
 }
 
 main();

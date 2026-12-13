@@ -175,9 +175,26 @@
     .masthead-actions {
       display: flex;
       align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
       padding-top: 24px;
       flex-shrink: 0;
     }
+    .btn-outline {
+      appearance: none;
+      height: 36px;
+      border: 1px solid var(--rule-strong);
+      background: var(--surface);
+      color: var(--ink);
+      font-size: 13px;
+      font-weight: 500;
+      padding: 0 14px;
+      border-radius: 4px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: border-color 160ms cubic-bezier(0.22, 1, 0.36, 1), background-color 160ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .btn-outline:hover { border-color: var(--accent); background: var(--raised); }
     .btn-accent {
       appearance: none;
       height: 36px;
@@ -638,6 +655,7 @@
 
     <div class="tab-group" role="tablist" aria-label="文件模式切換">
       <button type="button" class="tab-btn is-active" data-tab="guide" role="tab" aria-selected="true">平台導讀指南</button>
+      <button type="button" class="tab-btn" data-tab="states" role="tab" aria-selected="false">狀態機總覽</button>
       <button type="button" class="tab-btn" data-tab="api" role="tab" aria-selected="false">API 規格 (OpenAPI)</button>
     </div>
 
@@ -696,6 +714,7 @@
           <p class="masthead-summary"><code>auth-platform</code> 是遵循 <strong>OAuth 2.1</strong> 與 <strong>OpenID Connect (OIDC)</strong> 規範建構的多服務身分識別中心（IdP）與授權平台，同時服務 <strong>自然人終端會員 (User-Facing)</strong> 與 <strong>伺服器對伺服器 (S2S / M2M)</strong> 整合場景。</p>
         </div>
         <div class="masthead-actions">
+          <button type="button" class="btn-outline" id="tldr-go-states">檢視狀態機 (8)</button>
           <button type="button" class="btn-accent" id="tldr-go-api">瀏覽 API 規格</button>
         </div>
       </div>
@@ -713,8 +732,8 @@
           <div class="metric-label">整合端點數 / API 操作數</div>
         </div>
         <div class="metric-cell">
-          <div class="metric-val">5 × 30</div>
-          <div class="metric-label">OpenAPI UI 引擎 × 亮暗雙主題</div>
+          <div class="metric-val">8 × 30</div>
+          <div class="metric-label">核心領域狀態機 × 亮暗雙主題</div>
         </div>
       </div>
     </header>
@@ -1025,15 +1044,15 @@
 </ol>
 </li>
 </ul>
-<figure class="diagram-figure" data-diagram-id="1" data-diagram-mode="inline-svg">
+<figure class="diagram-figure" data-diagram-id="guide-1" data-diagram-mode="inline-svg">
   <div class="diagram-toolbar">
     <span class="diagram-label">圖 1 · 系統全景與 10 容器服務拓撲</span>
     <div class="diagram-actions">
-      <button type="button" class="btn-subtle" data-diagram-zoom="1">放大檢視</button>
-      <button type="button" class="btn-subtle" data-diagram-source="1">檢視 Mermaid</button>
+      <button type="button" class="btn-subtle" data-diagram-zoom="guide-1">放大檢視</button>
+      <button type="button" class="btn-subtle" data-diagram-source="guide-1">檢視 Mermaid</button>
     </div>
   </div>
-  <div class="diagram-svg-host" id="diagram-svg-1"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 588" role="img" aria-labelledby="d01-title d01-desc" style="min-width:920px;width:100%;height:auto;display:block">
+  <div class="diagram-svg-host" id="diagram-svg-guide-1"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 588" role="img" aria-labelledby="d01-title d01-desc" style="min-width:920px;width:100%;height:auto;display:block">
   <title id="d01-title">系統全景與 10 容器服務拓撲</title>
   <desc id="d01-desc">展示前端入口、.NET 10 微服務與 PostgreSQL、dp-keys、Mailpit/SMSpit 邊界</desc>
   <defs>
@@ -1143,7 +1162,7 @@
   <text x="778" y="509" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">postgres :5432</text>
   <text x="778" y="525" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">PostgreSQL 16 + Trigger</text>
 </svg></div>
-  <pre class="mermaid-src" id="mermaid-src-1" hidden>flowchart TB
+  <pre class="mermaid-src" id="mermaid-src-guide-1" hidden>flowchart TB
   Browser[&quot;使用者瀏覽器 / 原生 App&quot;]
   ExternalS2S[&quot;外部夥伴後端 (M2M)&quot;]
 
@@ -1211,15 +1230,15 @@
 </ul>
 </li>
 </ul>
-<figure class="diagram-figure" data-diagram-id="2" data-diagram-mode="inline-svg">
+<figure class="diagram-figure" data-diagram-id="guide-2" data-diagram-mode="inline-svg">
   <div class="diagram-toolbar">
     <span class="diagram-label">圖 2 · 會員雙軌註冊與啟用（Email Outbox ＋ SMS OTP）</span>
     <div class="diagram-actions">
-      <button type="button" class="btn-subtle" data-diagram-zoom="2">放大檢視</button>
-      <button type="button" class="btn-subtle" data-diagram-source="2">檢視 Mermaid</button>
+      <button type="button" class="btn-subtle" data-diagram-zoom="guide-2">放大檢視</button>
+      <button type="button" class="btn-subtle" data-diagram-source="guide-2">檢視 Mermaid</button>
     </div>
   </div>
-  <div class="diagram-svg-host" id="diagram-svg-2"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 736" role="img" aria-labelledby="d02-title d02-desc" style="min-width:920px;width:100%;height:auto;display:block">
+  <div class="diagram-svg-host" id="diagram-svg-guide-2"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 736" role="img" aria-labelledby="d02-title d02-desc" style="min-width:920px;width:100%;height:auto;display:block">
   <title id="d02-title">會員雙軌註冊與啟用流程</title>
   <desc id="d02-desc">包含 Email Outbox 派發啟用與手機 SMS OTP 60 秒冷卻驗證</desc>
   <defs>
@@ -1308,7 +1327,7 @@
   <text x="812" y="45" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">SMSpit / 三竹</text>
   <text x="812" y="60" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">:8026 Mitake</text>
 </svg></div>
-  <pre class="mermaid-src" id="mermaid-src-2" hidden>sequenceDiagram
+  <pre class="mermaid-src" id="mermaid-src-guide-2" hidden>sequenceDiagram
   autonumber
   actor U as 自然人會員
   participant W as member-web (8080)
@@ -1365,15 +1384,15 @@
 </ul>
 </li>
 </ul>
-<figure class="diagram-figure" data-diagram-id="3" data-diagram-mode="inline-svg">
+<figure class="diagram-figure" data-diagram-id="guide-3" data-diagram-mode="inline-svg">
   <div class="diagram-toolbar">
     <span class="diagram-label">圖 3 · 雙軌登入、暴力破解鎖定與 Security Stamp 秒級註銷</span>
     <div class="diagram-actions">
-      <button type="button" class="btn-subtle" data-diagram-zoom="3">放大檢視</button>
-      <button type="button" class="btn-subtle" data-diagram-source="3">檢視 Mermaid</button>
+      <button type="button" class="btn-subtle" data-diagram-zoom="guide-3">放大檢視</button>
+      <button type="button" class="btn-subtle" data-diagram-source="guide-3">檢視 Mermaid</button>
     </div>
   </div>
-  <div class="diagram-svg-host" id="diagram-svg-3"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 612" role="img" aria-labelledby="d03-title d03-desc" style="min-width:920px;width:100%;height:auto;display:block">
+  <div class="diagram-svg-host" id="diagram-svg-guide-3"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 612" role="img" aria-labelledby="d03-title d03-desc" style="min-width:920px;width:100%;height:auto;display:block">
   <title id="d03-title">雙軌登入、暴力破解鎖定與 Security Stamp 秒級註銷</title>
   <desc id="d03-desc">展示連續失敗 5 次鎖定 15 分鐘與密碼變更後跨裝置即刻踢出</desc>
   <defs>
@@ -1448,7 +1467,7 @@
   <text x="812" y="45" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">PostgreSQL</text>
   <text x="812" y="60" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">members 表</text>
 </svg></div>
-  <pre class="mermaid-src" id="mermaid-src-3" hidden>sequenceDiagram
+  <pre class="mermaid-src" id="mermaid-src-guide-3" hidden>sequenceDiagram
   autonumber
   actor U as 會員 (裝置 A / 裝置 B)
   participant M as member-api
@@ -1507,15 +1526,15 @@
 </ul>
 </li>
 </ul>
-<figure class="diagram-figure" data-diagram-id="4" data-diagram-mode="inline-svg">
+<figure class="diagram-figure" data-diagram-id="guide-4" data-diagram-mode="inline-svg">
   <div class="diagram-toolbar">
     <span class="diagram-label">圖 4 · Silent SSO、OAuth 2.1 PKCE 與 5 分鐘 Consent Ticket</span>
     <div class="diagram-actions">
-      <button type="button" class="btn-subtle" data-diagram-zoom="4">放大檢視</button>
-      <button type="button" class="btn-subtle" data-diagram-source="4">檢視 Mermaid</button>
+      <button type="button" class="btn-subtle" data-diagram-zoom="guide-4">放大檢視</button>
+      <button type="button" class="btn-subtle" data-diagram-source="guide-4">檢視 Mermaid</button>
     </div>
   </div>
-  <div class="diagram-svg-host" id="diagram-svg-4"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 632" role="img" aria-labelledby="d04-title d04-desc" style="min-width:920px;width:100%;height:auto;display:block">
+  <div class="diagram-svg-host" id="diagram-svg-guide-4"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 632" role="img" aria-labelledby="d04-title d04-desc" style="min-width:920px;width:100%;height:auto;display:block">
   <title id="d04-title">Silent SSO、OAuth 2.1 PKCE 與 5 分鐘 Consent Ticket</title>
   <desc id="d04-desc">展示瀏覽器 302 重定向隔離、Consent 範圍縮減與 PKCE S256 換票</desc>
   <defs>
@@ -1590,7 +1609,7 @@
   <text x="812" y="45" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">member-web</text>
   <text x="812" y="60" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">:8080 Consent UI</text>
 </svg></div>
-  <pre class="mermaid-src" id="mermaid-src-4" hidden>sequenceDiagram
+  <pre class="mermaid-src" id="mermaid-src-guide-4" hidden>sequenceDiagram
   autonumber
   actor U as 會員瀏覽器
   participant App as 第三方 / 第一方 App
@@ -1642,15 +1661,15 @@
 </ul>
 </li>
 </ul>
-<figure class="diagram-figure" data-diagram-id="5" data-diagram-mode="inline-svg">
+<figure class="diagram-figure" data-diagram-id="guide-5" data-diagram-mode="inline-svg">
   <div class="diagram-toolbar">
     <span class="diagram-label">圖 5 · Refresh Token 輪替 (RTR)、重放偵測與主動撤銷</span>
     <div class="diagram-actions">
-      <button type="button" class="btn-subtle" data-diagram-zoom="5">放大檢視</button>
-      <button type="button" class="btn-subtle" data-diagram-source="5">檢視 Mermaid</button>
+      <button type="button" class="btn-subtle" data-diagram-zoom="guide-5">放大檢視</button>
+      <button type="button" class="btn-subtle" data-diagram-source="guide-5">檢視 Mermaid</button>
     </div>
   </div>
-  <div class="diagram-svg-host" id="diagram-svg-5"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 476" role="img" aria-labelledby="d05-title d05-desc" style="min-width:920px;width:100%;height:auto;display:block">
+  <div class="diagram-svg-host" id="diagram-svg-guide-5"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 476" role="img" aria-labelledby="d05-title d05-desc" style="min-width:920px;width:100%;height:auto;display:block">
   <title id="d05-title">Refresh Token 輪替 (RTR)、重放家族撤銷與 RFC 7009</title>
   <desc id="d05-desc">展示 ReuseLeeway=0 偵測舊 Token 重複使用並撤銷全家族授權</desc>
   <defs>
@@ -1714,7 +1733,7 @@
   <text x="812" y="45" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">OpenIddict DB</text>
   <text x="812" y="60" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Authorizations</text>
 </svg></div>
-  <pre class="mermaid-src" id="mermaid-src-5" hidden>sequenceDiagram
+  <pre class="mermaid-src" id="mermaid-src-guide-5" hidden>sequenceDiagram
   autonumber
   participant App as 合法客戶端
   participant Attacker as 竊取 RT1 的攻擊者
@@ -1764,15 +1783,15 @@
 </ul>
 </li>
 </ul>
-<figure class="diagram-figure" data-diagram-id="6" data-diagram-mode="inline-svg">
+<figure class="diagram-figure" data-diagram-id="guide-6" data-diagram-mode="inline-svg">
   <div class="diagram-toolbar">
     <span class="diagram-label">圖 6 · Native App 雙軌鑑權與 Write-Once 屬性補填</span>
     <div class="diagram-actions">
-      <button type="button" class="btn-subtle" data-diagram-zoom="6">放大檢視</button>
-      <button type="button" class="btn-subtle" data-diagram-source="6">檢視 Mermaid</button>
+      <button type="button" class="btn-subtle" data-diagram-zoom="guide-6">放大檢視</button>
+      <button type="button" class="btn-subtle" data-diagram-source="guide-6">檢視 Mermaid</button>
     </div>
   </div>
-  <div class="diagram-svg-host" id="diagram-svg-6"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 476" role="img" aria-labelledby="d06-title d06-desc" style="min-width:920px;width:100%;height:auto;display:block">
+  <div class="diagram-svg-host" id="diagram-svg-guide-6"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 476" role="img" aria-labelledby="d06-title d06-desc" style="min-width:920px;width:100%;height:auto;display:block">
   <title id="d06-title">Native App 雙軌鑑權與 Write-Once 屬性增量補填</title>
   <desc id="d06-desc">展示 DualScheme 分流、生日欄位 Write-Once 409 防弊與 FirstPartyOnly 403 隔離</desc>
   <defs>
@@ -1836,7 +1855,7 @@
   <text x="812" y="45" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">PostgreSQL</text>
   <text x="812" y="60" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">members 表</text>
 </svg></div>
-  <pre class="mermaid-src" id="mermaid-src-6" hidden>sequenceDiagram
+  <pre class="mermaid-src" id="mermaid-src-guide-6" hidden>sequenceDiagram
   autonumber
   participant Mobile as 原生 App / 活動站 (Bearer JWT)
   participant Web as 會員中心 Web (Session Cookie)
@@ -1885,15 +1904,15 @@
 </ul>
 </li>
 </ul>
-<figure class="diagram-figure" data-diagram-id="7" data-diagram-mode="inline-svg">
+<figure class="diagram-figure" data-diagram-id="guide-7" data-diagram-mode="inline-svg">
   <div class="diagram-toolbar">
     <span class="diagram-label">圖 7 · 開發者後台 Dogfooding、雙 Secret 輪替與 API Key 發行</span>
     <div class="diagram-actions">
-      <button type="button" class="btn-subtle" data-diagram-zoom="7">放大檢視</button>
-      <button type="button" class="btn-subtle" data-diagram-source="7">檢視 Mermaid</button>
+      <button type="button" class="btn-subtle" data-diagram-zoom="guide-7">放大檢視</button>
+      <button type="button" class="btn-subtle" data-diagram-source="guide-7">檢視 Mermaid</button>
     </div>
   </div>
-  <div class="diagram-svg-host" id="diagram-svg-7"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 476" role="img" aria-labelledby="d07-title d07-desc" style="min-width:920px;width:100%;height:auto;display:block">
+  <div class="diagram-svg-host" id="diagram-svg-guide-7"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 476" role="img" aria-labelledby="d07-title d07-desc" style="min-width:920px;width:100%;height:auto;display:block">
   <title id="d07-title">開發者後台 Dogfooding、雙 Secret 輪替與 API Key 發行</title>
   <desc id="d07-desc">展示 Application Ownership 隔離、最多 2 組有效 Secret 平滑過渡與 ak_live_ 單次顯示</desc>
   <defs>
@@ -1957,7 +1976,7 @@
   <text x="812" y="45" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">PostgreSQL</text>
   <text x="812" y="60" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Applications</text>
 </svg></div>
-  <pre class="mermaid-src" id="mermaid-src-7" hidden>sequenceDiagram
+  <pre class="mermaid-src" id="mermaid-src-guide-7" hidden>sequenceDiagram
   autonumber
   actor Dev as 開發者
   participant DW as developer-web (8092)
@@ -2015,15 +2034,15 @@
 </ul>
 </li>
 </ul>
-<figure class="diagram-figure" data-diagram-id="8" data-diagram-mode="inline-svg">
+<figure class="diagram-figure" data-diagram-id="guide-8" data-diagram-mode="inline-svg">
   <div class="diagram-toolbar">
     <span class="diagram-label">圖 8 · 無固定 IP S2S / M2M 雙模式驗證</span>
     <div class="diagram-actions">
-      <button type="button" class="btn-subtle" data-diagram-zoom="8">放大檢視</button>
-      <button type="button" class="btn-subtle" data-diagram-source="8">檢視 Mermaid</button>
+      <button type="button" class="btn-subtle" data-diagram-zoom="guide-8">放大檢視</button>
+      <button type="button" class="btn-subtle" data-diagram-source="guide-8">檢視 Mermaid</button>
     </div>
   </div>
-  <div class="diagram-svg-host" id="diagram-svg-8"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 524" role="img" aria-labelledby="d08-title d08-desc" style="min-width:920px;width:100%;height:auto;display:block">
+  <div class="diagram-svg-host" id="diagram-svg-guide-8"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 524" role="img" aria-labelledby="d08-title d08-desc" style="min-width:920px;width:100%;height:auto;display:block">
   <title id="d08-title">無固定 IP 伺服器對伺服器 (S2S / M2M) 雙模式驗證</title>
   <desc id="d08-desc">對比 OAuth 2.1 Client Credentials 換票與 API Key + HMAC-SHA256 防重放請求簽章</desc>
   <defs>
@@ -2085,7 +2104,7 @@
   <text x="812" y="45" fill="var(--svg-accent)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">developer-api</text>
   <text x="812" y="60" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">HMAC Middleware</text>
 </svg></div>
-  <pre class="mermaid-src" id="mermaid-src-8" hidden>sequenceDiagram
+  <pre class="mermaid-src" id="mermaid-src-guide-8" hidden>sequenceDiagram
   autonumber
   participant Svc as 夥伴後端 / 排程服務
   participant AS as auth-server
@@ -2119,36 +2138,42 @@
 <li><strong>適用角色</strong>：平台管理員（資料庫 <code>members.role = &#39;admin&#39;</code>）</li>
 <li><strong>前置條件</strong>：由營運透過資料庫賦予管理員角色（無自助升級管道）；管理員透過 <code>admin-web</code> 登入取得含 <code>admin_api</code> scope 的 Token（<code>auth-server</code> 於換票當下讀取最新 <code>role</code> claim，因此若管理員被降級，下次換票立即失去權限）。</li>
 <li><strong>狀態轉換與斷路拆解</strong>：<ol>
-<li><strong>應用狀態機</strong>：新應用專案起始為 <code>PendingReview</code>；管理員可將其審核核准為 <code>Active</code>，或將有濫用疑慮之應用切換為 <code>Suspended</code>（停用必填原因）；亦可由 <code>Suspended</code> 恢復為 <code>Active</code>。注意：<strong>管理員無法將專案改回 <code>PendingReview</code></strong>。</li>
-<li><strong>一鍵緊急斷路器（Circuit Breaker）</strong>：當呼叫 <code>PUT /api/v1/admin/applications/{id}/status</code> 設為 <code>Suspended</code> 時，<code>ApplicationStatusService</code> 在<strong>單一資料庫交易</strong>內鎖定應用列並整批執行：<ul>
-<li>標記 OpenIddict Client 屬性 <code>Suspended = true</code>（拒絕所有新授權、新換票與 <code>client_credentials</code>）；</li>
+<li><strong>應用四狀態審核工作流（已對齊 <code>fcaf367</code>）</strong>：新應用專案起始為 <code>PendingReview</code>（並寫入 OAuth Client 屬性 <code>pending_approval = true</code>，開發者編輯與重送全面鎖定回 <code>409</code>）；管理員可選擇：<ul>
+<li><strong>核准（<code>Active</code>）</strong>：清除 <code>pending_approval</code> 與 <code>suspended</code>，記錄 <code>application.approve</code> 稽核日誌並寄發核准通知信（<strong>僅 <code>Active</code> 狀態可發行 Client Secret 與 API Key</strong>）；</li>
+<li><strong>退件（<code>Rejected</code>）</strong>：必須填寫退件原因（<code>Reason</code>），維持 <code>pending_approval = true</code>，記錄 <code>application.reject</code> 稽核日誌並寄發退件通知信；開發者可於 <code>Rejected</code> 狀態修改應用／OAuth 設定後呼叫 <code>POST /api/v1/applications/{id}/resubmit</code> 清空前次 <code>ReviewComment</code> 回到 <code>PendingReview</code>；</li>
+<li><strong>停用／斷路（<code>Suspended</code>）</strong>：從 <code>PendingReview</code> 或 <code>Active</code> 切換為 <code>Suspended</code>（必填 <code>Reason</code>）時觸發緊急斷路器（<code>application.suspend</code>）；從 <code>Suspended</code> 恢復為 <code>Active</code> 時寫入 <code>application.activate</code>。注意：<strong>管理員無法將專案改回 <code>PendingReview</code>（<code>400</code>），亦不可從 <code>Rejected</code> 直接切換為其他狀態（<code>409</code>）</strong>。</li>
+</ul>
+</li>
+<li><strong>一鍵緊急斷路器（Circuit Breaker）</strong>：當呼叫 <code>PUT /api/v1/admin/applications/{id}/status</code> 設為 <code>Suspended</code> 時，<code>ApplicationStatusService</code> 在<strong>單一資料庫交易</strong>內以 <code>SELECT ... FOR UPDATE</code> 鎖定應用列並整批執行：<ul>
+<li>標記 OpenIddict Client 屬性 <code>suspended = true</code>（拒絕所有新授權、新換票與 <code>client_credentials</code>）；</li>
 <li>撤銷該應用底下的<strong>所有有效 API Key</strong>；</li>
 <li>撤銷所有<strong>既有授權紀錄（Authorizations）與所有已發行 Token（Tokens）</strong>；</li>
 <li>回傳實際作廢數量（<code>revokedApiKeys</code>、<code>revokedAuthorizations</code>、<code>revokedTokens</code>）。</li>
 </ul>
 </li>
 <li><strong>不可逆安全設計</strong>：之後若取消停用恢復 <code>Active</code>，僅解除 Client 停用標記，<strong>已作廢的歷史 API Key、授權與 Token 均不會復原</strong>，必須重新申請與授權。</li>
-<li><strong>不可篡改 Audit Log</strong>：每次核准／停用／恢復成功後，同步寫入 <code>audit_logs</code>（含操作人 <code>actorMemberId</code>、動作、前後狀態、原因、作廢統計與受信任 Proxy 解析出的真實 IP）。PostgreSQL 觸發器在資料庫層直接阻擋任何 <code>UPDATE</code>、<code>DELETE</code> 與 <code>TRUNCATE</code> 操作，確保稽核軌跡無法被銷毀。</li>
+<li><strong>不可篡改 Audit Log</strong>：每次核准／退件／停用／恢復成功後，同步寫入 <code>audit_logs</code>（含操作人 <code>actorMemberId</code>、動作、前後狀態、原因、作廢統計與受信任 Proxy 解析出的真實 IP）。PostgreSQL 觸發器在資料庫層直接阻擋任何 <code>UPDATE</code>、<code>DELETE</code> 與 <code>TRUNCATE</code> 操作，確保稽核軌跡無法被銷毀。</li>
 </ol>
 </li>
 <li><strong>對應 API 端點</strong>：<ul>
 <li><code>GET /api/v1/admin/applications</code>、<code>GET /api/v1/admin/applications/{applicationId}</code></li>
 <li><code>PUT /api/v1/admin/applications/{applicationId}/status</code></li>
+<li><code>POST /api/v1/applications/{applicationId}/resubmit</code>（退件修正重送）</li>
 <li><code>GET /api/v1/admin/audit-logs</code></li>
 </ul>
 </li>
 </ul>
-<figure class="diagram-figure" data-diagram-id="9" data-diagram-mode="inline-svg">
+<figure class="diagram-figure" data-diagram-id="guide-9" data-diagram-mode="inline-svg">
   <div class="diagram-toolbar">
-    <span class="diagram-label">圖 9 · 管理員應用審核與緊急斷路狀態機</span>
+    <span class="diagram-label">圖 9 · 管理員應用審核與緊急斷路狀態機（四狀態）</span>
     <div class="diagram-actions">
-      <button type="button" class="btn-subtle" data-diagram-zoom="9">放大檢視</button>
-      <button type="button" class="btn-subtle" data-diagram-source="9">檢視 Mermaid</button>
+      <button type="button" class="btn-subtle" data-diagram-zoom="guide-9">放大檢視</button>
+      <button type="button" class="btn-subtle" data-diagram-source="guide-9">檢視 Mermaid</button>
     </div>
   </div>
-  <div class="diagram-svg-host" id="diagram-svg-9"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 264" role="img" aria-labelledby="d09-title d09-desc" style="min-width:920px;width:100%;height:auto;display:block">
-  <title id="d09-title">管理員應用專案審核與斷路狀態機</title>
-  <desc id="d09-desc">PendingReview 只可轉往 Active 或 Suspended，且 Suspended 復原不會還原歷史憑證</desc>
+  <div class="diagram-svg-host" id="diagram-svg-guide-9"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 424" role="img" aria-labelledby="d09-title d09-desc" style="min-width:920px;width:100%;height:auto;display:block">
+  <title id="d09-title">應用專案與審核申請單四狀態機（對齊 fcaf367）</title>
+  <desc id="d09-desc">開發者建立應用進入 PendingReview，管理員可核准為 Active、退件為 Rejected（待開發者 resubmit）或觸發緊急斷路為 Suspended</desc>
   <defs>
     <marker id="d09-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
       <polygon points="0 0, 8 3, 0 6" fill="var(--svg-stroke)"/>
@@ -2160,55 +2185,67 @@
       <polyline points="0 0, 8 3, 0 6" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2"/>
     </marker>
   </defs>
-  <rect x="0" y="0" width="920" height="264" rx="8" fill="var(--svg-paper)"/>
-  <path d="M 192,132 H 264" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d09-arrow)"/>
-  <path d="M 440,120 H 472 Q 480,120 480,112 V 80 Q 480,72 488,72 H 520" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d09-arrow)"/>
-  <path d="M 440,144 H 472 Q 480,144 480,152 V 188 Q 480,196 488,196 H 520" fill="none" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#d09-arrow-accent)"/>
-  <path d="M 636,100 V 168" fill="none" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#d09-arrow-accent)"/>
-  <path d="M 572,168 V 100" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#d09-arrow)"/>
-  <rect x="196" y="108" width="64" height="16" rx="2" fill="var(--svg-paper)"/>
-  <text x="228" y="120" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">POST App</text>
-  <rect x="448" y="44" width="64" height="16" rx="2" fill="var(--svg-paper)"/>
-  <text x="480" y="56" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">審核核准</text>
-  <rect x="448" y="212" width="64" height="16" rx="2" fill="var(--svg-paper)"/>
-  <text x="480" y="224" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">直接停用</text>
-  <rect x="658" y="126" width="148" height="16" rx="2" fill="var(--svg-paper)"/>
-  <text x="732" y="138" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">緊急斷路 (作廢全憑證)</text>
-  <rect x="434" y="126" width="148" height="16" rx="2" fill="var(--svg-paper)"/>
-  <text x="508" y="138" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">恢復 (舊 Key 不復原)</text>
-  <rect x="64" y="108" width="128" height="48" rx="6" fill="var(--svg-paper)"/>
-  <rect x="64" y="108" width="128" height="48" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
-  <text x="128" y="129" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">建立專案</text>
-  <text x="128" y="144" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Initial State</text>
-  <rect x="264" y="104" width="176" height="56" rx="6" fill="var(--svg-paper)"/>
-  <rect x="264" y="104" width="176" height="56" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
-  <text x="352" y="129" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">PendingReview</text>
-  <text x="352" y="145" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">待管理員審核</text>
-  <rect x="520" y="44" width="176" height="56" rx="6" fill="var(--svg-paper)"/>
-  <rect x="520" y="44" width="176" height="56" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
-  <text x="608" y="69" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Active</text>
-  <text x="608" y="85" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">正常營運授權</text>
-  <rect x="520" y="168" width="188" height="56" rx="6" fill="var(--svg-paper)"/>
-  <rect x="520" y="168" width="188" height="56" rx="6" fill="var(--svg-accent-fill)" stroke="var(--svg-accent)" stroke-width="1.6"/>
-  <text x="614" y="193" fill="var(--svg-accent)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Suspended</text>
-  <text x="614" y="209" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">緊急斷路 (憑證全作廢)</text>
+  <rect x="0" y="0" width="920" height="424" rx="8" fill="var(--svg-paper)"/>
+  <rect x="28" y="372" width="864" height="34" rx="6" fill="var(--raised)" stroke="var(--rule)" stroke-width="1"/>
+  <text x="40" y="394" fill="var(--ink2)" font-size="11" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="start">防呆與鎖定規則：PendingReview 鎖定開發者編輯 (409)；管理員不可設回 PendingReview (400) 或直切 Rejected (409)</text>
+  <path d="M 54,180 H 184" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d09-arrow)"/>
+  <path d="M 272,152 V 78 Q 272,70 280,70 H 560" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d09-arrow)"/>
+  <path d="M 224,208 V 296" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d09-arrow)"/>
+  <path d="M 320,296 V 208" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d09-arrow)"/>
+  <path d="M 360,180 H 500 Q 508,180 508,188 V 280 Q 508,288 516,288 H 560" fill="none" stroke="var(--svg-accent)" stroke-width="1.4" marker-end="url(#d09-arrow-accent)"/>
+  <path d="M 616,260 V 98" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#d09-arrow)"/>
+  <path d="M 712,98 V 260" fill="none" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#d09-arrow-accent)"/>
+  <rect x="59" y="159" width="120" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="119" y="170" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">POST applications</text>
+  <rect x="304" y="47" width="200" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="404" y="58" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">核准 application.approve (+寄信)</text>
+  <rect x="24" y="247" width="184" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="116" y="258" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">退件 reject (Reason +信)</text>
+  <rect x="344" y="247" width="96" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="392" y="258" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">POST resubmit</text>
+  <rect x="382" y="159" width="172" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="468" y="170" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">直接停用 suspend (斷路)</text>
+  <rect x="516" y="213" width="200" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="616" y="224" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">恢復 activate (舊憑證不復原)</text>
+  <rect x="716" y="173" width="184" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="808" y="184" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">緊急斷路 suspend (全作廢)</text>
+  <circle cx="48" cy="180" r="6" fill="var(--ink)"/>
+  
+  <rect x="184" y="152" width="176" height="56" rx="8" fill="var(--svg-paper)"/>
+  <rect x="184" y="152" width="176" height="56" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="272" y="176" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">PendingReview</text>
+  <text x="272" y="193" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">pending_approval=true</text>
+  <rect x="560" y="42" width="200" height="56" rx="8" fill="var(--svg-paper)"/>
+  <rect x="560" y="42" width="200" height="56" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="660" y="66" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Active</text>
+  <text x="660" y="83" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">可發 Secret / API Key</text>
+  <rect x="184" y="296" width="176" height="56" rx="8" fill="var(--svg-paper)"/>
+  <rect x="184" y="296" width="176" height="56" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="272" y="320" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Rejected</text>
+  <text x="272" y="337" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">可編輯重送 · 不可發金鑰</text>
+  <rect x="560" y="260" width="212" height="56" rx="8" fill="var(--svg-paper)"/>
+  <rect x="560" y="260" width="212" height="56" rx="8" fill="var(--svg-accent-fill)" stroke="var(--svg-accent)" stroke-width="1.6"/>
+  <text x="666" y="284" fill="var(--svg-accent)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Suspended</text>
+  <text x="666" y="301" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">suspended=true · 憑證全作廢</text>
 </svg></div>
-  <pre class="mermaid-src" id="mermaid-src-9" hidden>stateDiagram-v2
-  [*] --&gt; PendingReview: 開發者建立應用專案
-  PendingReview --&gt; Active: 管理員審核通過 (application.activate)
-  PendingReview --&gt; Suspended: 管理員直接停用 (需填原因 + 觸發斷路)
+  <pre class="mermaid-src" id="mermaid-src-guide-9" hidden>stateDiagram-v2
+  [*] --&gt; PendingReview: 開發者建立應用專案 (pending_approval=true)
+  PendingReview --&gt; Active: 管理員核准 (application.approve + 核准信)
+  PendingReview --&gt; Rejected: 管理員退件 (application.reject + Reason + 退件信)
+  Rejected --&gt; PendingReview: 開發者修正重送 (POST .../resubmit)
+  PendingReview --&gt; Suspended: 管理員直接停用 (application.suspend + 觸發斷路)
   Active --&gt; Suspended: 緊急斷路 (單交易作廢全部 API Key / Authorizations / Tokens)
-  Suspended --&gt; Active: 管理員解除停用 (僅恢復 Client，舊憑證不復原)</pre>
+  Suspended --&gt; Active: 管理員解除停用 (application.activate，舊憑證不復原)</pre>
 </figure>
-<figure class="diagram-figure" data-diagram-id="10" data-diagram-mode="inline-svg">
+<figure class="diagram-figure" data-diagram-id="guide-10" data-diagram-mode="inline-svg">
   <div class="diagram-toolbar">
     <span class="diagram-label">圖 10 · 一鍵緊急斷路器與不可篡改 Audit Log</span>
     <div class="diagram-actions">
-      <button type="button" class="btn-subtle" data-diagram-zoom="10">放大檢視</button>
-      <button type="button" class="btn-subtle" data-diagram-source="10">檢視 Mermaid</button>
+      <button type="button" class="btn-subtle" data-diagram-zoom="guide-10">放大檢視</button>
+      <button type="button" class="btn-subtle" data-diagram-source="guide-10">檢視 Mermaid</button>
     </div>
   </div>
-  <div class="diagram-svg-host" id="diagram-svg-10"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 540" role="img" aria-labelledby="d10-title d10-desc" style="min-width:920px;width:100%;height:auto;display:block">
+  <div class="diagram-svg-host" id="diagram-svg-guide-10"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 540" role="img" aria-labelledby="d10-title d10-desc" style="min-width:920px;width:100%;height:auto;display:block">
   <title id="d10-title">一鍵緊急斷路器與不可篡改 Audit Log</title>
   <desc id="d10-desc">展示單一 ACID 交易鎖定並作廢全部憑證，及 PostgreSQL Trigger 防篡改保護</desc>
   <defs>
@@ -2277,7 +2314,7 @@
   <text x="812" y="45" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">PostgreSQL</text>
   <text x="812" y="60" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">audit_logs Trigger</text>
 </svg></div>
-  <pre class="mermaid-src" id="mermaid-src-10" hidden>sequenceDiagram
+  <pre class="mermaid-src" id="mermaid-src-guide-10" hidden>sequenceDiagram
   autonumber
   actor Admin as 平台管理員
   participant AW as admin-web (8093)
@@ -2409,6 +2446,11 @@
 <td>管理員全域審核、緊急斷路器、不可篡改稽核紀錄</td>
 </tr>
 <tr>
+<td><strong>核心狀態機總覽</strong></td>
+<td><code>docs/state-machines.md</code></td>
+<td>8 組核心領域狀態機（12 個實體生命週期）與實作級轉換表</td>
+</tr>
+<tr>
 <td><strong>詳細功能規格</strong></td>
 <td><code>docs/specs/*.md</code></td>
 <td>涵蓋會員中心、開發者後台、Phase 3 雙軌鑑權、Mailpit、SMSpit、E2E 套件等</td>
@@ -2443,6 +2485,7 @@ npm run test:e2e</code></pre>
 <p>未來只要修改下列任一來源檔案，即可一鍵再生：</p>
 <ol>
 <li>編輯導讀內容、表格或 Mermaid 流程圖：<code>docs/auth-platform-guide.md</code></li>
+<li>編輯核心狀態機文件與狀態轉換表：<code>docs/state-machines.md</code></li>
 <li>編輯任一服務 OpenAPI 規格：<code>docs/specs/member-api-v1.yaml</code>、<code>docs/specs/auth-server-v1.yaml</code>、<code>docs/specs/developer-api-v1.yaml</code>、<code>docs/specs/admin-api-v1.yaml</code></li>
 <li>執行建置指令：</li>
 </ol>
@@ -2463,8 +2506,1464 @@ node scripts/build-docs.mjs --theme nord</code></pre>
 <p>腳本（<code>scripts/build-docs.mjs</code> + <code>scripts/docs-themes.mjs</code>）會自動完成：</p>
 <ul>
 <li>驗證並合併 4 份 OpenAPI YAML → 輸出 <code>docs/specs/auth-platform-all-v1.yaml</code></li>
-<li>編譯 <code>docs/auth-platform-guide.md</code> 與全部 OpenAPI 規格 → 輸出單檔整合網頁 <code>docs/auth-platform-spec-guide.html</code>（含 30 組頁內即時切換亮暗雙主題與 Scalar、Redoc、Stoplight Elements、RapiDoc、Swagger UI 5 套 API 檢視器）</li>
+<li>編譯 <code>docs/auth-platform-guide.md</code>、<code>docs/state-machines.md</code> 與全部 OpenAPI 規格 → 輸出單檔整合網頁 <code>docs/auth-platform-spec-guide.html</code>（含導讀指南／狀態機總覽／OpenAPI 三頁籤、30 組頁內即時切換亮暗雙主題與 Scalar、Redoc、Stoplight Elements、RapiDoc、Swagger UI 5 套 API 檢視器）</li>
 </ul>
+
+        </article>
+      </div>
+    </section>
+
+    <!-- 狀態機總覽 -->
+    <section id="view-states" class="view-panel" hidden>
+      <div class="guide-shell">
+        <aside class="toc-sidebar" id="states-toc-sidebar" aria-label="狀態機目錄">
+          <div class="toc-header">狀態機目錄（含 8 張狀態機圖）</div>
+          <input type="search" class="toc-filter" id="states-toc-filter" placeholder="篩選狀態機或關鍵字…" aria-label="篩選狀態機" />
+          <nav class="toc-nav" id="states-toc-nav">
+            <a class="toc-link toc-depth-2" href="#sm-核心狀態機總覽與實作缺口對照" data-toc-id="sm-核心狀態機總覽與實作缺口對照">核心狀態機總覽與實作缺口對照</a>
+<a class="toc-link toc-depth-2" href="#sm-一會員帳號生命週期與登入防暴力破解鎖定memberstatus-loginlockout" data-toc-id="sm-一會員帳號生命週期與登入防暴力破解鎖定memberstatus-loginlockout">一、會員帳號生命週期與登入防暴力破解鎖定（MemberStatus &amp; LoginLockout）</a>
+<a class="toc-link toc-depth-3" href="#sm-狀態轉換表" data-toc-id="sm-狀態轉換表">狀態轉換表</a>
+<a class="toc-link toc-depth-2" href="#sm-二oauth-client-secret-雙金鑰平滑輪替生命週期client-secret-lifecycle" data-toc-id="sm-二oauth-client-secret-雙金鑰平滑輪替生命週期client-secret-lifecycle">二、OAuth Client Secret 雙金鑰平滑輪替生命週期（Client Secret Lifecycle）</a>
+<a class="toc-link toc-depth-3" href="#sm-狀態轉換表-1" data-toc-id="sm-狀態轉換表-1">狀態轉換表</a>
+<a class="toc-link toc-depth-2" href="#sm-三s2s-api-key-生命週期api-key-lifecycle" data-toc-id="sm-三s2s-api-key-生命週期api-key-lifecycle">三、S2S API Key 生命週期（API Key Lifecycle）</a>
+<a class="toc-link toc-depth-3" href="#sm-狀態轉換表-2" data-toc-id="sm-狀態轉換表-2">狀態轉換表</a>
+<a class="toc-link toc-depth-2" href="#sm-四應用專案與審核申請單生命週期application-review-workflow" data-toc-id="sm-四應用專案與審核申請單生命週期application-review-workflow">四、應用專案與審核申請單生命週期（Application / Review Workflow）</a>
+<a class="toc-link toc-depth-3" href="#sm-狀態轉換表-3" data-toc-id="sm-狀態轉換表-3">狀態轉換表</a>
+<a class="toc-link toc-depth-2" href="#sm-五oauth-token-與-authorization-家族連動生命週期openiddict-rtr" data-toc-id="sm-五oauth-token-與-authorization-家族連動生命週期openiddict-rtr">五、OAuth Token 與 Authorization 家族連動生命週期（OpenIddict RTR）</a>
+<a class="toc-link toc-depth-3" href="#sm-狀態轉換表-4" data-toc-id="sm-狀態轉換表-4">狀態轉換表</a>
+<a class="toc-link toc-depth-2" href="#sm-六一次性驗證憑證生命週期verificationtoken-smsotp" data-toc-id="sm-六一次性驗證憑證生命週期verificationtoken-smsotp">六、一次性驗證憑證生命週期（VerificationToken &amp; SmsOtp）</a>
+<a class="toc-link toc-depth-3" href="#sm-狀態轉換表-5" data-toc-id="sm-狀態轉換表-5">狀態轉換表</a>
+<a class="toc-link toc-depth-2" href="#sm-七transactional-outbox-寄信任務生命週期outboxmessage" data-toc-id="sm-七transactional-outbox-寄信任務生命週期outboxmessage">七、Transactional Outbox 寄信任務生命週期（OutboxMessage）</a>
+<a class="toc-link toc-depth-3" href="#sm-狀態轉換表-6" data-toc-id="sm-狀態轉換表-6">狀態轉換表</a>
+<a class="toc-link toc-depth-2" href="#sm-八consent-ticket-與已連結應用授權生命週期consentticket-membergrant" data-toc-id="sm-八consent-ticket-與已連結應用授權生命週期consentticket-membergrant">八、Consent Ticket 與已連結應用授權生命週期（ConsentTicket &amp; MemberGrant）</a>
+<a class="toc-link toc-depth-3" href="#sm-狀態轉換表-7" data-toc-id="sm-狀態轉換表-7">狀態轉換表</a>
+          </nav>
+        </aside>
+        <article class="guide-content" id="states-content">
+          
+    <header class="masthead" aria-label="狀態機總覽標題與摘要">
+      <div class="masthead-top">
+        <div class="masthead-copy">
+          <div class="masthead-kicker">領域生命週期與安全不變量</div>
+          <div class="masthead-title" role="heading" aria-level="1">Auth Platform 核心狀態機總覽</div>
+          <p class="masthead-summary">本文件彙整 Auth Platform 全平台 8 組核心領域狀態機（涵蓋 12 個實體與憑證生命週期），所有狀態值、轉換條件、HTTP 錯誤碼與資料庫鎖定行為皆以現行 <code>HEAD</code> 程式碼為唯一事實基準。</p>
+        </div>
+        <div class="masthead-actions">
+          <button type="button" class="btn-outline" id="states-go-guide">回到導讀指南</button>
+          <button type="button" class="btn-accent" id="states-go-api">瀏覽 API 規格</button>
+        </div>
+      </div>
+      <div class="tldr-metrics">
+        <div class="metric-cell metric-primary">
+          <div class="metric-val">8</div>
+          <div class="metric-label">離線正交狀態機 SVG（支援亮暗與燈箱）</div>
+        </div>
+        <div class="metric-cell">
+          <div class="metric-val">12</div>
+          <div class="metric-label">涵蓋核心實體與憑證狀態模型</div>
+        </div>
+        <div class="metric-cell">
+          <div class="metric-val">HEAD</div>
+          <div class="metric-label">全數對齊現行程式碼（含 fcaf367 四狀態與缺口註記）</div>
+        </div>
+        <div class="metric-cell">
+          <div class="metric-val">30</div>
+          <div class="metric-label">/to-html 亮暗雙主題即時連動</div>
+        </div>
+      </div>
+    </header>
+  
+          <h2 id="sm-核心狀態機總覽與實作缺口對照"><a class="anchor-link" href="#sm-核心狀態機總覽與實作缺口對照" aria-label="章節連結">#</a>核心狀態機總覽與實作缺口對照</h2>
+<div class="table-wrap">
+<table>
+<thead>
+<tr>
+<th>編號</th>
+<th>狀態機領域</th>
+<th>對應資料表 / 儲存位置</th>
+<th>狀態值 / 衍生模型</th>
+<th>核心安全不變量</th>
+<th>已知實作邊界或差異註記</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>一</strong></td>
+<td>會員帳號與登入鎖定</td>
+<td><code>members</code>（<code>MemberStatus</code> + <code>LoginLockoutPolicy</code>）</td>
+<td><code>Pending</code> / <code>Active</code> / <code>Suspended</code>；<code>Normal</code> / <code>Counting</code> / <code>Locked</code> / <code>LockoutExpired</code></td>
+<td>連續失敗 5 次鎖 15m 並直接回 <code>423</code> 不比對密碼；成功登入即時歸零</td>
+<td><code>Suspended</code> 目前僅於登入時攔截 <code>403</code>，尚無管理端停權 / 復權 API</td>
+</tr>
+<tr>
+<td><strong>二</strong></td>
+<td>OAuth Client Secret 雙金鑰</td>
+<td><code>openiddict_applications.properties[&quot;client_secrets&quot;]</code></td>
+<td><code>Active</code> / <code>Expiring (24h)</code> / <code>Expired</code> / <code>Revoked</code></td>
+<td>未過期且未撤銷金鑰最多 2 把，輪替時新舊並存 24h</td>
+<td>轉為 <code>Public</code> Client 時整批移除 <code>client_secrets</code></td>
+</tr>
+<tr>
+<td><strong>三</strong></td>
+<td>S2S API Key</td>
+<td><code>developer_api_keys</code>（<code>ApiKey</code>）</td>
+<td><code>Active</code> / <code>Expired</code> / <code>Revoked</code></td>
+<td>HMAC 驗簽雙重檢查：Key 與所屬 App 皆須為 <code>Active</code>（<code>±5m</code>）</td>
+<td>撤銷不可逆；管理員緊急斷路會整批寫入 <code>RevokedAt</code></td>
+</tr>
+<tr>
+<td><strong>四</strong></td>
+<td>應用專案與審核申請單</td>
+<td><code>developer_applications</code> + <code>openiddict_applications.properties</code></td>
+<td><code>PendingReview</code> / <code>Active</code> / <code>Rejected</code> / <code>Suspended</code></td>
+<td>僅 <code>Active</code> 可發 Secret / API Key；<code>Suspended</code> 單交易全作廢</td>
+<td>已對齊 <code>fcaf367</code> 四狀態（<code>Rejected</code> 可編輯重送 <code>resubmit</code>）</td>
+</tr>
+<tr>
+<td><strong>五</strong></td>
+<td>OAuth Token &amp; Authorization</td>
+<td><code>openiddict_tokens</code> + <code>openiddict_authorizations</code></td>
+<td>Token: <code>valid</code> / <code>redeemed</code> / <code>expired</code> / <code>revoked</code>；Auth: <code>valid</code> / <code>revoked</code></td>
+<td><code>ReuseLeeway = 0</code>，重用已 <code>redeemed</code> 的 RT 立即家族全撤</td>
+<td>Access Token（15m）為無狀態 RS256 JWT，不寫入資料表</td>
+</tr>
+<tr>
+<td><strong>六</strong></td>
+<td>一次性驗證憑證</td>
+<td><code>verification_tokens</code> + <code>sms_otps</code></td>
+<td>Email: <code>Active</code> / <code>Used</code> / <code>Expired</code>；SMS: <code>Active</code> / <code>Consumed</code> / <code>MaxAttempts</code> / <code>Expired</code></td>
+<td>發新碼先作廢同用途舊碼；60s 冷卻；SMS 錯誤 5 次鎖死</td>
+<td><code>SmsOtpPurpose.Login</code> / <code>PasswordReset</code> 尚未開通驗證端點</td>
+</tr>
+<tr>
+<td><strong>七</strong></td>
+<td>Transactional Outbox 寄信</td>
+<td><code>outbox_messages</code>（<code>OutboxMessage</code>）</td>
+<td><code>Pending</code> / <code>Retrying</code> / <code>Processed</code> / <code>Exhausted</code></td>
+<td>與業務請求同 DB 交易原子寫入；最多 5 次指數退避 <code>2^n</code> 秒</td>
+<td>達 <code>MaxRetries = 5</code> 後 Worker 停止撈取，不自動刪除</td>
+</tr>
+<tr>
+<td><strong>八</strong></td>
+<td>Consent Ticket ＋ 已連結授權</td>
+<td>Data Protection + <code>_consumed</code>；<code>member_grants</code></td>
+<td>Ticket: <code>Issued</code> / <code>Approved</code> / <code>Denied</code> / <code>Expired</code>；Grant: <code>Active</code> / <code>Revoked</code></td>
+<td>Consent Ticket 效期 5 分鐘且 <code>TryConsume</code> 記憶體單次消費</td>
+<td><code>DELETE connected-apps</code> 僅軟刪除 <code>member_grants.revoked_at</code>，尚未連動撤銷 OpenIddict Token</td>
+</tr>
+</tbody></table>
+</div>
+<hr>
+<h2 id="sm-一會員帳號生命週期與登入防暴力破解鎖定memberstatus-loginlockout"><a class="anchor-link" href="#sm-一會員帳號生命週期與登入防暴力破解鎖定memberstatus-loginlockout" aria-label="章節連結">#</a>一、會員帳號生命週期與登入防暴力破解鎖定（MemberStatus &amp; LoginLockout）</h2>
+<p>會員體系由兩個緊密關聯卻獨立儲存的狀態模型構成：</p>
+<ol>
+<li><strong>帳號生命週期（<code>MemberStatus</code>）</strong>：追蹤電子郵件註冊與驗證狀態（<code>Pending = 0</code> → <code>Active = 1</code> → <code>Suspended = 2</code>）。同一未驗證 Email 重複註冊會維持 <code>Pending</code> 並靜默重寄驗證信，避免洩漏帳號存在與否。</li>
+<li><strong>登入防暴力破解鎖定（<code>LoginLockoutPolicy</code>）</strong>：利用 <code>members.failed_login_attempts</code> 與 <code>members.lockout_end_at</code> 搭配資料庫列級鎖定 <code>SELECT ... FOR UPDATE</code> 原子更新，防止併發競爭繞過 5 次失敗限制。</li>
+</ol>
+<blockquote>
+<p><strong>實作缺口註記</strong>：<code>MemberStatus.Suspended</code> 雖已定義於 Enum 與 <code>LoginHandler</code> 攔截檢查（回 <code>403 member-suspended</code>），目前後端<strong>尚無管理員停權／復權會員的 API 端點</strong>，僅在測試資料種子（<code>MemberSeeder</code>）寫入；<code>DemoAdminSeeder</code> 則僅於開發／演示環境直接建立 <code>Active</code> 管理員帳號。</p>
+</blockquote>
+<figure class="diagram-figure" data-diagram-id="sm-1" data-diagram-mode="inline-svg">
+  <div class="diagram-toolbar">
+    <span class="diagram-label">圖 1 · 會員帳號生命週期與登入鎖定狀態機</span>
+    <div class="diagram-actions">
+      <button type="button" class="btn-subtle" data-diagram-zoom="sm-1">放大檢視</button>
+      <button type="button" class="btn-subtle" data-diagram-source="sm-1">檢視 Mermaid</button>
+    </div>
+  </div>
+  <div class="diagram-svg-host" id="diagram-svg-sm-1"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 492" role="img" aria-labelledby="sm01-title sm01-desc" style="min-width:920px;width:100%;height:auto;display:block">
+  <title id="sm01-title">會員帳號生命週期與登入鎖定狀態機</title>
+  <desc id="sm01-desc">上區為 MemberStatus 狀態轉換，下區為 LoginLockoutPolicy 連續 5 次失敗鎖定 15 分鐘之迴圈與自動解鎖邏輯</desc>
+  <defs>
+    <marker id="sm01-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="var(--svg-stroke)"/>
+    </marker>
+    <marker id="sm01-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="var(--svg-accent)"/>
+    </marker>
+    <marker id="sm01-arrow-open" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polyline points="0 0, 8 3, 0 6" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="920" height="492" rx="8" fill="var(--svg-paper)"/>
+  <rect x="24" y="20" width="872" height="200" rx="8" fill="var(--raised)" fill-opacity="0.45" stroke="var(--rule-strong)" stroke-width="1" stroke-dasharray="4,3"/>
+  <rect x="36" y="24" width="258" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="42" y="35" fill="var(--muted)" font-size="10" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="start">會員帳號生命週期 (MemberStatus · members)</text>
+  <rect x="24" y="236" width="872" height="240" rx="8" fill="var(--raised)" fill-opacity="0.45" stroke="var(--rule-strong)" stroke-width="1" stroke-dasharray="4,3"/>
+  <rect x="36" y="240" width="334" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="42" y="251" fill="var(--muted)" font-size="10" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="start">登入暴力破解鎖定 (LoginLockoutPolicy · &gt;=5 次鎖 15 分)</text>
+  <rect x="380" y="174" width="500" height="32" rx="6" fill="var(--raised)" stroke="var(--rule)" stroke-width="1"/>
+  <text x="392" y="195" fill="var(--ink2)" font-size="11" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="start">註：MemberStatus.Suspended 目前僅於登入時攔截 403，尚未實作管理端停權/復權 API</text>
+  <path d="M 54,116 H 176" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm01-arrow)"/>
+  <path d="M 220,90 V 64 Q 220,56 228,56 H 276 Q 284,56 284,64 V 90" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm01-arrow)"/>
+  <path d="M 328,116 H 448" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm01-arrow)"/>
+  <path d="M 48,122 V 162 Q 48,170 56,170 H 352 Q 360,170 360,162 V 142" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#sm01-arrow)"/>
+  <path d="M 604,116 H 724" fill="none" stroke="var(--svg-accent)" stroke-width="1.4" stroke-dasharray="4,3" marker-end="url(#sm01-arrow-accent)"/>
+  <path d="M 232,334 H 376" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm01-arrow)"/>
+  <path d="M 456,308 V 290 Q 456,282 448,282 H 150 Q 142,282 142,290 V 308" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm01-arrow)"/>
+  <path d="M 556,334 H 696" fill="none" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#sm01-arrow-accent)"/>
+  <path d="M 786,360 V 420 Q 786,428 778,428 H 556" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm01-arrow)"/>
+  <path d="M 466,402 V 360" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm01-arrow)"/>
+  <path d="M 376,428 H 150 Q 142,428 142,420 V 360" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm01-arrow)"/>
+  <rect x="67" y="97" width="96" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="115" y="108" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">POST register</text>
+  <rect x="182" y="39" width="140" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="252" y="50" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">同 Email 重寄驗證信</text>
+  <rect x="344" y="97" width="88" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="388" y="108" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">verify-email</text>
+  <rect x="106" y="175" width="196" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="204" y="186" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">DemoAdminSeeder (種子帳號)</text>
+  <rect x="610" y="97" width="108" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="664" y="108" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">僅登入攔截 403</text>
+  <rect x="240" y="315" width="128" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="304" y="326" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">密碼錯誤 (1~4 次)</text>
+  <rect x="231" y="265" width="136" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="299" y="276" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">密碼正確 (立即歸零)</text>
+  <rect x="560" y="315" width="132" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="626" y="326" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">第 5 次失敗 (423)</text>
+  <rect x="602" y="433" width="144" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="674" y="444" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">經過 15 分鐘自動解鎖</text>
+  <rect x="460" y="373" width="132" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="526" y="384" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">再錯 (重置從 1 起)</text>
+  <rect x="185" y="433" width="148" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="259" y="444" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">密碼正確 (先歸零再判)</text>
+  <circle cx="48" cy="116" r="6" fill="var(--ink)"/>
+  
+  <rect x="176" y="90" width="152" height="52" rx="8" fill="var(--svg-paper)"/>
+  <rect x="176" y="90" width="152" height="52" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="252" y="112" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Pending</text>
+  <text x="252" y="128" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Status = 0 · 待驗信</text>
+  <rect x="448" y="90" width="156" height="52" rx="8" fill="var(--svg-paper)"/>
+  <rect x="448" y="90" width="156" height="52" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="526" y="112" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Active</text>
+  <text x="526" y="128" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Status = 1 · 可登入</text>
+  <rect x="724" y="90" width="156" height="52" rx="8" fill="var(--svg-paper)"/>
+  <rect x="724" y="90" width="156" height="52" rx="8" fill="var(--svg-accent-fill)" stroke="var(--svg-accent)" stroke-width="1.6" stroke-dasharray="4,3"/>
+  <text x="802" y="112" fill="var(--svg-accent)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Suspended</text>
+  <text x="802" y="128" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Status = 2 · 無 API</text>
+  <rect x="52" y="308" width="180" height="52" rx="8" fill="var(--svg-paper)"/>
+  <rect x="52" y="308" width="180" height="52" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="142" y="330" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Normal (Cleared)</text>
+  <text x="142" y="346" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Failed=0, Lock=null</text>
+  <rect x="376" y="308" width="180" height="52" rx="8" fill="var(--svg-paper)"/>
+  <rect x="376" y="308" width="180" height="52" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="466" y="330" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Counting</text>
+  <text x="466" y="346" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">1 &lt;= Failed &lt;= 4</text>
+  <rect x="696" y="308" width="180" height="52" rx="8" fill="var(--svg-paper)"/>
+  <rect x="696" y="308" width="180" height="52" rx="8" fill="var(--svg-accent-fill)" stroke="var(--svg-accent)" stroke-width="1.6"/>
+  <text x="786" y="330" fill="var(--svg-accent)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Locked (15m)</text>
+  <text x="786" y="346" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Failed &gt;= 5 · HTTP 423</text>
+  <rect x="376" y="402" width="180" height="52" rx="8" fill="var(--svg-paper)"/>
+  <rect x="376" y="402" width="180" height="52" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="466" y="424" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">LockoutExpired</text>
+  <text x="466" y="440" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">LockoutEndAt &lt;= now</text>
+</svg></div>
+  <pre class="mermaid-src" id="mermaid-src-sm-1" hidden>stateDiagram-v2
+  state &quot;會員帳號生命週期 (MemberStatus)&quot; as Account {
+    [*] --&gt; Pending: POST /api/v1/auth/register
+    Pending --&gt; Pending: 同 Email 重複註冊 (靜默重寄驗證信)
+    Pending --&gt; Active: POST /api/v1/auth/verify-email
+    [*] --&gt; Active: DemoAdminSeeder (僅開發/演示環境)
+    Active --&gt; Suspended: 尚無停權 API (僅 LoginHandler 攔截 403)
+  }
+
+  state &quot;登入暴力破解鎖定 (LoginLockoutPolicy)&quot; as Lockout {
+    [*] --&gt; Normal
+    Normal --&gt; Counting: 密碼錯誤 (1..4 次)
+    Counting --&gt; Counting: 連續密碼錯誤 (&lt;5 次)
+    Counting --&gt; Locked: 第 5 次密碼錯誤 (鎖 15 分鐘, HTTP 423)
+    Counting --&gt; Normal: 密碼驗證通過 (立即歸零)
+    Locked --&gt; LockoutExpired: 時間經過 &gt;= 15 分鐘自動解鎖
+    LockoutExpired --&gt; Counting: 再次密碼錯誤 (計數重置從 1 起算)
+    LockoutExpired --&gt; Normal: 密碼驗證通過 (先歸零再檢查 MemberStatus)
+  }</pre>
+</figure>
+<h3 id="sm-狀態轉換表"><a class="anchor-link" href="#sm-狀態轉換表" aria-label="章節連結">#</a>狀態轉換表</h3>
+<div class="table-wrap">
+<table>
+<thead>
+<tr>
+<th>所屬模型</th>
+<th>起點狀態</th>
+<th>觸發事件 / API 端點</th>
+<th>前置條件 / 錯誤碼</th>
+<th>目標狀態</th>
+<th>副作用（DB 鎖 / 稽核 / 通知）</th>
+<th>程式碼位置</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>MemberStatus</code></td>
+<td><code>[*]</code></td>
+<td><code>POST /api/v1/auth/register</code></td>
+<td>Email 尚未存在（若已為 <code>Active</code>/<code>Suspended</code> 回 <code>409</code>）</td>
+<td><code>Pending</code> (<code>0</code>)</td>
+<td>建立 <code>VerificationToken</code>（24h）＋同交易寫入 <code>OutboxMessage</code></td>
+<td><code>apps/member-api/Handlers/RegisterMemberHandler.cs:31-85</code></td>
+</tr>
+<tr>
+<td><code>MemberStatus</code></td>
+<td><code>Pending</code></td>
+<td><code>POST /api/v1/auth/register</code></td>
+<td>既有帳號仍為 <code>Pending</code></td>
+<td><code>Pending</code> (<code>0</code>)</td>
+<td>舊未使用驗證權杖設 <code>UsedAt=now</code>，產生新權杖並靜默重寄</td>
+<td><code>apps/member-api/Handlers/RegisterMemberHandler.cs:31-75</code></td>
+</tr>
+<tr>
+<td><code>MemberStatus</code></td>
+<td><code>Pending</code></td>
+<td><code>POST /api/v1/auth/verify-email</code></td>
+<td>Token 存在、未使用、未過期（非 <code>Pending</code> 回 <code>409</code>）</td>
+<td><code>Active</code> (<code>1</code>)</td>
+<td>寫入 <code>EmailVerifiedAt = now</code> 並核銷 Token</td>
+<td><code>apps/member-api/Handlers/VerifyEmailHandler.cs:26-34</code></td>
+</tr>
+<tr>
+<td><code>MemberStatus</code></td>
+<td><code>[*]</code></td>
+<td><code>DemoAdminSeeder.SeedAsync</code></td>
+<td>開發 / 演示環境啟動</td>
+<td><code>Active</code> (<code>1</code>)</td>
+<td>直接寫入 <code>Role = &quot;admin&quot;</code> 種子管理員</td>
+<td><code>apps/member-api/Infrastructure/Persistence/DemoAdminSeeder.cs:38</code></td>
+</tr>
+<tr>
+<td><code>MemberStatus</code></td>
+<td><code>Active</code> / <code>Pending</code></td>
+<td>尚無 API 入口</td>
+<td>登入檢核觸發 <code>403 member-suspended</code></td>
+<td><code>Suspended</code> (<code>2</code>)</td>
+<td>無轉換 API；目前僅 <code>LoginHandler</code> 讀取阻擋</td>
+<td><code>apps/member-api/Handlers/LoginHandler.cs:52</code></td>
+</tr>
+<tr>
+<td><code>LoginLockout</code></td>
+<td><code>Normal</code> / <code>Counting</code></td>
+<td><code>POST /api/v1/auth/login</code>（密碼錯誤）</td>
+<td>累計失敗 <code>&lt; 5</code> 次（鎖定中直接回 <code>423</code> 不比對密碼）</td>
+<td><code>Counting</code></td>
+<td><code>MemberRepository</code> 使用 <code>SELECT ... FOR UPDATE</code> 原子遞增 <code>FailedLoginAttempts</code></td>
+<td><code>apps/member-api/Domain/LoginLockoutPolicy.cs:3-30</code>, <code>MemberRepository.cs:63-83</code></td>
+</tr>
+<tr>
+<td><code>LoginLockout</code></td>
+<td><code>Counting</code></td>
+<td><code>POST /api/v1/auth/login</code>（第 5 次錯誤）</td>
+<td><code>FailedLoginAttempts + 1 &gt;= 5</code></td>
+<td><code>Locked</code></td>
+<td>寫入 <code>LockoutEndAt = now + 15m</code>；回傳 <code>423 Locked</code></td>
+<td><code>apps/member-api/Handlers/LoginHandler.cs:24-44</code></td>
+</tr>
+<tr>
+<td><code>LoginLockout</code></td>
+<td><code>Locked</code></td>
+<td>時間經過</td>
+<td><code>now &gt;= LockoutEndAt</code></td>
+<td><code>LockoutExpired</code></td>
+<td>被動時間過期自動解鎖，無需排程器</td>
+<td><code>apps/member-api/Domain/LoginLockoutPolicy.cs:15-24</code></td>
+</tr>
+<tr>
+<td><code>LoginLockout</code></td>
+<td><code>LockoutExpired</code></td>
+<td><code>POST /api/v1/auth/login</code>（密碼錯誤）</td>
+<td>解鎖後再次錯誤</td>
+<td><code>Counting</code> (<code>1</code>)</td>
+<td>重置計數從 <code>1</code> 起算並清空 <code>LockoutEndAt</code></td>
+<td><code>apps/member-api/Entities/Member.cs:48-54</code></td>
+</tr>
+<tr>
+<td><code>LoginLockout</code></td>
+<td><code>Counting</code> / <code>LockoutExpired</code></td>
+<td><code>POST /api/v1/auth/login</code>（密碼正確）</td>
+<td><code>Locked</code> 尚未逾期前不會進此步驟</td>
+<td><code>Normal</code> (<code>0</code>)</td>
+<td>先將失敗次數與鎖定日歸零，再判定 <code>Pending</code>/<code>Suspended</code></td>
+<td><code>apps/member-api/Handlers/LoginHandler.cs:46-56</code></td>
+</tr>
+</tbody></table>
+</div>
+<hr>
+<h2 id="sm-二oauth-client-secret-雙金鑰平滑輪替生命週期client-secret-lifecycle"><a class="anchor-link" href="#sm-二oauth-client-secret-雙金鑰平滑輪替生命週期client-secret-lifecycle" aria-label="章節連結">#</a>二、OAuth Client Secret 雙金鑰平滑輪替生命週期（Client Secret Lifecycle）</h2>
+<p>為支援第三方與內部微服務執行零停機密鑰輪替，Auth Platform 將機密型（<code>Confidential</code>）Client 的密鑰陣列序列化存放於 <code>openiddict_applications.properties[&quot;client_secrets&quot;]</code>（<code>ClientSecretSet</code>），由 <code>MultiSecretApplicationManager</code> 逐一驗證任何有效金鑰：</p>
+<ul>
+<li>每個 OAuth Client 同一時間<strong>最多允許 2 把尚未過期且未撤銷的金鑰</strong>（<code>Active</code> + <code>Expiring</code> 合計 <code>&lt; 2</code> 才允許再開第 2 把）。</li>
+<li>當已存在 <code>Active</code>（無到期日）或到期日晚於寬限期之金鑰，開發者發行第 2 把新 Secret 時，系統會自動替舊金鑰寫入 <code>ExpiresAt = now + gracePeriod</code>（預設 <strong>24 小時</strong>），進入 <code>Expiring</code> 過渡期，讓線上的舊部署與新版部署同時並存驗證。</li>
+</ul>
+<figure class="diagram-figure" data-diagram-id="sm-2" data-diagram-mode="inline-svg">
+  <div class="diagram-toolbar">
+    <span class="diagram-label">圖 2 · OAuth Client Secret 雙金鑰平滑輪替狀態機</span>
+    <div class="diagram-actions">
+      <button type="button" class="btn-subtle" data-diagram-zoom="sm-2">放大檢視</button>
+      <button type="button" class="btn-subtle" data-diagram-source="sm-2">檢視 Mermaid</button>
+    </div>
+  </div>
+  <div class="diagram-svg-host" id="diagram-svg-sm-2"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 324" role="img" aria-labelledby="sm02-title sm02-desc" style="min-width:920px;width:100%;height:auto;display:block">
+  <title id="sm02-title">OAuth Client Secret 雙金鑰平滑輪替狀態機</title>
+  <desc id="sm02-desc">發行新密鑰時舊 Active 自動轉為 Expiring (24 小時寬限期)，可雙軌並存驗證或手動提前撤銷為 Revoked</desc>
+  <defs>
+    <marker id="sm02-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="var(--svg-stroke)"/>
+    </marker>
+    <marker id="sm02-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="var(--svg-accent)"/>
+    </marker>
+    <marker id="sm02-arrow-open" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polyline points="0 0, 8 3, 0 6" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="920" height="324" rx="8" fill="var(--svg-paper)"/>
+  <rect x="36" y="268" width="848" height="36" rx="6" fill="var(--raised)" stroke="var(--rule)" stroke-width="1"/>
+  <text x="48" y="291" fill="var(--ink2)" font-size="11" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="start">前置與清除規則：需 ApplicationStatus == Active、Confidential 且未過期上限 &lt; 2；若轉為 Public 則整批清除 client_secrets</text>
+  <path d="M 42,128 H 212" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm02-arrow)"/>
+  <path d="M 368,128 H 520" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm02-arrow)"/>
+  <path d="M 684,114 H 704 Q 712,114 712,106 V 76 Q 712,68 720,68 H 756" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm02-arrow)"/>
+  <path d="M 684,142 H 704 Q 712,142 712,150 V 180 Q 712,188 720,188 H 756" fill="none" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#sm02-arrow-accent)"/>
+  <path d="M 290,156 V 224 Q 290,232 298,232 H 816 Q 824,232 824,224 V 216" fill="none" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#sm02-arrow-accent)"/>
+  <rect x="47" y="107" width="160" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="127" y="118" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">POST secrets (&lt;2 把)</text>
+  <rect x="374" y="107" width="140" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="444" y="118" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">發行新金鑰 (設 24h)</text>
+  <rect x="648" y="37" width="100" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="698" y="48" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">逾 ExpiresAt</text>
+  <rect x="634" y="195" width="116" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="692" y="206" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">DELETE 主動撤銷</text>
+  <rect x="454" y="237" width="200" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="554" y="248" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">DELETE secrets/{secretId} 立即作廢 (不可逆)</text>
+  <circle cx="36" cy="128" r="6" fill="var(--ink)"/>
+  
+  <rect x="212" y="100" width="156" height="56" rx="8" fill="var(--svg-paper)"/>
+  <rect x="212" y="100" width="156" height="56" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="290" y="124" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Active</text>
+  <text x="290" y="141" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Revoked=null, Exp=null</text>
+  <rect x="520" y="100" width="164" height="56" rx="8" fill="var(--svg-paper)"/>
+  <rect x="520" y="100" width="164" height="56" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="602" y="124" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Expiring (24h)</text>
+  <text x="602" y="141" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">新舊金鑰並存寬限期</text>
+  <rect x="756" y="40" width="136" height="56" rx="8" fill="var(--svg-paper)"/>
+  <rect x="756" y="40" width="136" height="56" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="824" y="64" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Expired</text>
+  <text x="824" y="81" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">ExpiresAt &lt;= now</text>
+  <rect x="756" y="160" width="136" height="56" rx="8" fill="var(--svg-paper)"/>
+  <rect x="756" y="160" width="136" height="56" rx="8" fill="var(--svg-accent-fill)" stroke="var(--svg-accent)" stroke-width="1.6"/>
+  <text x="824" y="184" fill="var(--svg-accent)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Revoked</text>
+  <text x="824" y="201" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">RevokedAt != null</text>
+</svg></div>
+  <pre class="mermaid-src" id="mermaid-src-sm-2" hidden>stateDiagram-v2
+  [*] --&gt; Active: POST /api/v1/applications/{id}/oauth-client/secrets
+  Active --&gt; Expiring: 發行新 Secret 時自動寫入 ExpiresAt (預設 24h 寬限期)
+  Expiring --&gt; Expired: 時間經過 now &gt;= ExpiresAt
+  Active --&gt; Revoked: DELETE .../oauth-client/secrets/{secretId}
+  Expiring --&gt; Revoked: DELETE .../oauth-client/secrets/{secretId}</pre>
+</figure>
+<h3 id="sm-狀態轉換表-1"><a class="anchor-link" href="#sm-狀態轉換表-1" aria-label="章節連結">#</a>狀態轉換表</h3>
+<div class="table-wrap">
+<table>
+<thead>
+<tr>
+<th>起點狀態</th>
+<th>觸發事件 / API 端點</th>
+<th>前置條件 / 錯誤碼</th>
+<th>目標狀態</th>
+<th>副作用（DB 鎖 / 稽核 / 通知）</th>
+<th>程式碼位置</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>[*]</code></td>
+<td><code>POST /api/v1/applications/{id}/oauth-client/secrets</code></td>
+<td>應用須為 <code>Active</code>、<code>ClientType == Confidential</code>、未過期有效金鑰數 <code>&lt; 2</code></td>
+<td><code>Active</code>（<code>RevokedAt=null, ExpiresAt=null</code>）</td>
+<td>產生高熵隨機明文密鑰（僅此回應顯示一次），儲存雜湊進 <code>client_secrets</code></td>
+<td><code>apps/developer-api/Controllers/OAuthClientController.cs:65-115</code></td>
+</tr>
+<tr>
+<td><code>Active</code></td>
+<td>同 Client 再次呼叫 <code>POST .../oauth-client/secrets</code></td>
+<td>既有金鑰 <code>RevokedAt == null</code> 且無 <code>ExpiresAt</code>（或晚於 <code>now + 24h</code>）</td>
+<td><code>Expiring</code></td>
+<td>自動將既有有效金鑰押上 <code>ExpiresAt = now + gracePeriod</code>，新舊雙金鑰同效</td>
+<td><code>apps/auth-shared/ClientSecrets/ClientSecretSet.cs:12-74</code></td>
+</tr>
+<tr>
+<td><code>Expiring</code></td>
+<td>時間推移（無 API 呼叫）</td>
+<td><code>now &gt;= ExpiresAt</code></td>
+<td><code>Expired</code></td>
+<td>API 計算衍生狀態為 <code>&quot;Expired&quot;</code>；<code>MultiSecretApplicationManager</code> 拒絕驗簽</td>
+<td><code>apps/developer-api/Controllers/OAuthClientController.cs:134-136</code>, <code>MultiSecretApplicationManager.cs:40-58</code></td>
+</tr>
+<tr>
+<td><code>Active</code> / <code>Expiring</code></td>
+<td><code>DELETE /api/v1/applications/{id}/oauth-client/secrets/{secretId}</code></td>
+<td>該 Secret 所屬應用歸屬開發者本人（<code>404</code> 若不存在）</td>
+<td><code>Revoked</code></td>
+<td>寫入 <code>RevokedAt = now</code>（不可逆）；即時拒絕所有帶該舊密鑰的換票請求</td>
+<td><code>apps/developer-api/Controllers/OAuthClientController.cs:117-137</code></td>
+</tr>
+<tr>
+<td>整批清除</td>
+<td><code>PUT /api/v1/applications/{id}/oauth-client</code></td>
+<td>將 <code>ClientType</code> 由 <code>Confidential</code> 改為 <code>Public</code>（應用不可為 <code>PendingReview</code>）</td>
+<td>屬性移除</td>
+<td>整個 <code>openiddict_applications.properties[&quot;client_secrets&quot;]</code> 遭到清除</td>
+<td><code>apps/developer-api/Repositories/OAuthClientRepository.cs:110-170</code></td>
+</tr>
+</tbody></table>
+</div>
+<hr>
+<h2 id="sm-三s2s-api-key-生命週期api-key-lifecycle"><a class="anchor-link" href="#sm-三s2s-api-key-生命週期api-key-lifecycle" aria-label="章節連結">#</a>三、S2S API Key 生命週期（API Key Lifecycle）</h2>
+<p>針對無固定來源 IP 的伺服器對伺服器（S2S / M2M）整合，開發者可為已核准的應用申請多把 HMAC-SHA256 API Key（存放於 <code>developer_api_keys</code>）。
+API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Active</code>、<code>Expired</code> 與 <code>Revoked</code>，且於 HMAC 驗簽時除了確認金鑰本身未撤銷、未過期與請求時間戳 <code>X-Timestamp</code> 位於 <code>±5 分鐘</code> 時間窗外，還會<strong>連動檢查所屬 <code>DeveloperApplication.Status == Active</code></strong>。</p>
+<figure class="diagram-figure" data-diagram-id="sm-3" data-diagram-mode="inline-svg">
+  <div class="diagram-toolbar">
+    <span class="diagram-label">圖 3 · S2S API Key 生命週期狀態機</span>
+    <div class="diagram-actions">
+      <button type="button" class="btn-subtle" data-diagram-zoom="sm-3">放大檢視</button>
+      <button type="button" class="btn-subtle" data-diagram-source="sm-3">檢視 Mermaid</button>
+    </div>
+  </div>
+  <div class="diagram-svg-host" id="diagram-svg-sm-3"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 324" role="img" aria-labelledby="sm03-title sm03-desc" style="min-width:920px;width:100%;height:auto;display:block">
+  <title id="sm03-title">S2S API Key 生命週期狀態機</title>
+  <desc id="sm03-desc">API Key 於 Application 為 Active 時發行，可依選填效期自然 Expired，或由開發者單筆刪除／管理員斷路整批 Revoked</desc>
+  <defs>
+    <marker id="sm03-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="var(--svg-stroke)"/>
+    </marker>
+    <marker id="sm03-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="var(--svg-accent)"/>
+    </marker>
+    <marker id="sm03-arrow-open" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polyline points="0 0, 8 3, 0 6" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="920" height="324" rx="8" fill="var(--svg-paper)"/>
+  <rect x="36" y="268" width="848" height="36" rx="6" fill="var(--raised)" stroke="var(--rule)" stroke-width="1"/>
+  <text x="48" y="291" fill="var(--ink2)" font-size="11" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="start">M2M HMAC 驗簽雙重條件：不僅 API Key 須為 Active，所屬 DeveloperApplication.Status 亦須為 Active（X-Timestamp 容許 ±5 分鐘）</text>
+  <path d="M 42,128 H 216" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm03-arrow)"/>
+  <path d="M 384,114 H 440 Q 448,114 448,106 V 78 Q 448,70 456,70 H 644" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm03-arrow)"/>
+  <path d="M 384,142 H 440 Q 448,142 448,150 V 176 Q 448,184 456,184 H 644" fill="none" stroke="var(--svg-accent)" stroke-width="1.4" marker-end="url(#sm03-arrow-accent)"/>
+  <path d="M 300,156 V 224 Q 300,232 308,232 H 732 Q 740,232 740,224 V 214" fill="none" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#sm03-arrow-accent)"/>
+  <rect x="41" y="107" width="176" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="129" y="118" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">POST api-keys (App=Active)</text>
+  <rect x="452" y="47" width="184" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="544" y="58" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">逾 ExpiresAt (可選填效期)</text>
+  <rect x="466" y="163" width="156" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="544" y="174" fill="var(--svg-accent)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">DELETE api-keys/{keyId}</text>
+  <rect x="420" y="237" width="200" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="520" y="248" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">管理員緊急斷路 TripAsync (單交易整批撤銷)</text>
+  <circle cx="36" cy="128" r="6" fill="var(--ink)"/>
+  
+  <rect x="216" y="100" width="168" height="56" rx="8" fill="var(--svg-paper)"/>
+  <rect x="216" y="100" width="168" height="56" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="300" y="124" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Active</text>
+  <text x="300" y="141" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">RevokedAt=null &amp; 未過期</text>
+  <rect x="644" y="42" width="200" height="56" rx="8" fill="var(--svg-paper)"/>
+  <rect x="644" y="42" width="200" height="56" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="744" y="66" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Expired</text>
+  <text x="744" y="83" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">ExpiresAt &lt;= now</text>
+  <rect x="644" y="158" width="200" height="56" rx="8" fill="var(--svg-paper)"/>
+  <rect x="644" y="158" width="200" height="56" rx="8" fill="var(--svg-accent-fill)" stroke="var(--svg-accent)" stroke-width="1.6"/>
+  <text x="744" y="182" fill="var(--svg-accent)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Revoked</text>
+  <text x="744" y="199" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">RevokedAt != null (不可逆)</text>
+</svg></div>
+  <pre class="mermaid-src" id="mermaid-src-sm-3" hidden>stateDiagram-v2
+  [*] --&gt; Active: POST /api/v1/applications/{id}/api-keys
+  Active --&gt; Expired: 時間經過 now &gt;= ExpiresAt (可選填效期)
+  Active --&gt; Revoked: DELETE .../api-keys/{keyId} 或管理員斷路 TripAsync</pre>
+</figure>
+<h3 id="sm-狀態轉換表-2"><a class="anchor-link" href="#sm-狀態轉換表-2" aria-label="章節連結">#</a>狀態轉換表</h3>
+<div class="table-wrap">
+<table>
+<thead>
+<tr>
+<th>起點狀態</th>
+<th>觸發事件 / API 端點</th>
+<th>前置條件 / 錯誤碼</th>
+<th>目標狀態</th>
+<th>副作用（DB 鎖 / 稽核 / 通知）</th>
+<th>程式碼位置</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>[*]</code></td>
+<td><code>POST /api/v1/applications/{id}/api-keys</code></td>
+<td>所屬應用狀態必須為 <code>Active</code>（<code>PendingReview</code>/<code>Rejected</code>/<code>Suspended</code> 皆禁止）</td>
+<td><code>Active</code></td>
+<td>寫入 <code>developer_api_keys</code>（含 Secret Hash 與可選 <code>ExpiresAt</code>），明文 Secret 僅回應一次</td>
+<td><code>apps/developer-api/Controllers/ApiKeysController.cs:39-65</code></td>
+</tr>
+<tr>
+<td><code>Active</code></td>
+<td>時間推移（若有設 <code>ExpiresAt</code>）</td>
+<td><code>RevokedAt == null &amp;&amp; ExpiresAt &lt;= now</code></td>
+<td><code>Expired</code></td>
+<td>API 回應衍生狀態 <code>&quot;Expired&quot;</code>；<code>FindActiveByApiKeyAsync</code> 查詢自動排除</td>
+<td><code>apps/developer-api/Contracts/ApiKeyContracts.cs:18-27</code>, <code>ApiKeyRepository.cs:56-68</code></td>
+</tr>
+<tr>
+<td><code>Active</code></td>
+<td><code>DELETE /api/v1/applications/{id}/api-keys/{keyId}</code></td>
+<td>金鑰尚未撤銷且屬於該開發者應用</td>
+<td><code>Revoked</code></td>
+<td>寫入 <code>RevokedAt = now</code>（不可逆）</td>
+<td><code>apps/developer-api/Controllers/ApiKeysController.cs:67-88</code></td>
+</tr>
+<tr>
+<td><code>Active</code></td>
+<td><code>PUT /api/v1/admin/applications/{id}/status</code>（<code>Suspended</code>）</td>
+<td>管理員觸發緊急斷路器</td>
+<td><code>Revoked</code></td>
+<td><code>ApplicationStatusService.TripAsync</code> 在同一交易批次將該應用所有未撤銷 Key 寫入 <code>RevokedAt</code></td>
+<td><code>apps/admin-api/Services/ApplicationStatusService.cs:177-179</code></td>
+</tr>
+</tbody></table>
+</div>
+<hr>
+<h2 id="sm-四應用專案與審核申請單生命週期application-review-workflow"><a class="anchor-link" href="#sm-四應用專案與審核申請單生命週期application-review-workflow" aria-label="章節連結">#</a>四、應用專案與審核申請單生命週期（Application / Review Workflow）</h2>
+<p>本狀態機已同步對齊最新 <code>fcaf367</code> 合併之申請單審核退件工作流。<code>ApplicationStatus</code> 共有四種狀態，並與 <code>openiddict_applications.properties</code> 的 <code>pending_approval</code>、<code>suspended</code> 雙旗標及 <code>MultiSecretApplicationManager</code> 嚴格連動：</p>
+<ul>
+<li><strong>新建即待審（<code>PendingReview</code>）</strong>：建立應用同時建立 OAuth Client 並寫入 <code>pending_approval = true</code>，開發者端編輯與管理操作全面鎖定（回 <code>409 Conflict</code>），<code>auth-server</code> 亦拒絕所有授權與換票請求。</li>
+<li><strong>退件可修重送（<code>Rejected</code>）</strong>：管理員退件（必填 <code>Reason</code>）維持 <code>pending_approval = true</code> 並寄送退件通知信；開發者收到退件後可編輯應用基本資料與 OAuth 設定，再呼叫 <code>POST .../resubmit</code> 清空前次 <code>ReviewComment</code> 重新送審。</li>
+<li><strong>只有 <code>Active</code> 可發行金鑰</strong>：無論 OAuth Client Secret 或 S2S API Key，皆強制要求 <code>ApplicationStatus.Active</code>。</li>
+<li><strong>緊急斷路不可逆作廢（<code>Suspended</code>）</strong>：從 <code>PendingReview</code> 或 <code>Active</code> 切換為 <code>Suspended</code> 時，<code>TripAsync</code> 以 <code>SELECT ... FOR UPDATE</code> 鎖定應用列，於單一 ACID 交易作廢全部 API Key、OpenIddict Authorizations 與 Tokens；日後即使復原為 <code>Active</code>，已作廢憑證<strong>不會復原</strong>。</li>
+</ul>
+<figure class="diagram-figure" data-diagram-id="sm-4" data-diagram-mode="inline-svg">
+  <div class="diagram-toolbar">
+    <span class="diagram-label">圖 4 · 應用專案與審核申請單四狀態機（對齊 fcaf367）</span>
+    <div class="diagram-actions">
+      <button type="button" class="btn-subtle" data-diagram-zoom="sm-4">放大檢視</button>
+      <button type="button" class="btn-subtle" data-diagram-source="sm-4">檢視 Mermaid</button>
+    </div>
+  </div>
+  <div class="diagram-svg-host" id="diagram-svg-sm-4"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 424" role="img" aria-labelledby="sm04-title sm04-desc" style="min-width:920px;width:100%;height:auto;display:block">
+  <title id="sm04-title">應用專案與審核申請單四狀態機（對齊 fcaf367）</title>
+  <desc id="sm04-desc">開發者建立應用進入 PendingReview，管理員可核准為 Active、退件為 Rejected（待開發者 resubmit）或觸發緊急斷路為 Suspended</desc>
+  <defs>
+    <marker id="sm04-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="var(--svg-stroke)"/>
+    </marker>
+    <marker id="sm04-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="var(--svg-accent)"/>
+    </marker>
+    <marker id="sm04-arrow-open" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polyline points="0 0, 8 3, 0 6" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="920" height="424" rx="8" fill="var(--svg-paper)"/>
+  <rect x="28" y="372" width="864" height="34" rx="6" fill="var(--raised)" stroke="var(--rule)" stroke-width="1"/>
+  <text x="40" y="394" fill="var(--ink2)" font-size="11" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="start">防呆與鎖定規則：PendingReview 鎖定開發者編輯 (409)；管理員不可設回 PendingReview (400) 或直切 Rejected (409)</text>
+  <path d="M 54,180 H 184" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm04-arrow)"/>
+  <path d="M 272,152 V 78 Q 272,70 280,70 H 560" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm04-arrow)"/>
+  <path d="M 224,208 V 296" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm04-arrow)"/>
+  <path d="M 320,296 V 208" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm04-arrow)"/>
+  <path d="M 360,180 H 500 Q 508,180 508,188 V 280 Q 508,288 516,288 H 560" fill="none" stroke="var(--svg-accent)" stroke-width="1.4" marker-end="url(#sm04-arrow-accent)"/>
+  <path d="M 616,260 V 98" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#sm04-arrow)"/>
+  <path d="M 712,98 V 260" fill="none" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#sm04-arrow-accent)"/>
+  <rect x="59" y="159" width="120" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="119" y="170" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">POST applications</text>
+  <rect x="304" y="47" width="200" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="404" y="58" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">核准 application.approve (+寄信)</text>
+  <rect x="24" y="247" width="184" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="116" y="258" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">退件 reject (Reason +信)</text>
+  <rect x="344" y="247" width="96" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="392" y="258" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">POST resubmit</text>
+  <rect x="382" y="159" width="172" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="468" y="170" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">直接停用 suspend (斷路)</text>
+  <rect x="516" y="213" width="200" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="616" y="224" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">恢復 activate (舊憑證不復原)</text>
+  <rect x="716" y="173" width="184" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="808" y="184" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">緊急斷路 suspend (全作廢)</text>
+  <circle cx="48" cy="180" r="6" fill="var(--ink)"/>
+  
+  <rect x="184" y="152" width="176" height="56" rx="8" fill="var(--svg-paper)"/>
+  <rect x="184" y="152" width="176" height="56" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="272" y="176" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">PendingReview</text>
+  <text x="272" y="193" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">pending_approval=true</text>
+  <rect x="560" y="42" width="200" height="56" rx="8" fill="var(--svg-paper)"/>
+  <rect x="560" y="42" width="200" height="56" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="660" y="66" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Active</text>
+  <text x="660" y="83" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">可發 Secret / API Key</text>
+  <rect x="184" y="296" width="176" height="56" rx="8" fill="var(--svg-paper)"/>
+  <rect x="184" y="296" width="176" height="56" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="272" y="320" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Rejected</text>
+  <text x="272" y="337" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">可編輯重送 · 不可發金鑰</text>
+  <rect x="560" y="260" width="212" height="56" rx="8" fill="var(--svg-paper)"/>
+  <rect x="560" y="260" width="212" height="56" rx="8" fill="var(--svg-accent-fill)" stroke="var(--svg-accent)" stroke-width="1.6"/>
+  <text x="666" y="284" fill="var(--svg-accent)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Suspended</text>
+  <text x="666" y="301" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">suspended=true · 憑證全作廢</text>
+</svg></div>
+  <pre class="mermaid-src" id="mermaid-src-sm-4" hidden>stateDiagram-v2
+  [*] --&gt; PendingReview: POST /api/v1/applications (設 pending_approval=true)
+  PendingReview --&gt; Active: PUT status=Active (application.approve + 核准信)
+  PendingReview --&gt; Rejected: PUT status=Rejected (Reason 必填 + 退件信)
+  Rejected --&gt; PendingReview: POST /api/v1/applications/{id}/resubmit (清空 ReviewComment)
+  PendingReview --&gt; Suspended: PUT status=Suspended (Reason 必填 + 觸發斷路)
+  Active --&gt; Suspended: PUT status=Suspended (單交易作廢全憑證)
+  Suspended --&gt; Active: PUT status=Active (application.activate, 舊憑證不復原)</pre>
+</figure>
+<h3 id="sm-狀態轉換表-3"><a class="anchor-link" href="#sm-狀態轉換表-3" aria-label="章節連結">#</a>狀態轉換表</h3>
+<div class="table-wrap">
+<table>
+<thead>
+<tr>
+<th>起點狀態</th>
+<th>觸發事件 / API 端點</th>
+<th>前置條件 / 錯誤碼</th>
+<th>目標狀態</th>
+<th>副作用（DB 鎖 / 稽核 / 通知）</th>
+<th>程式碼位置</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>[*]</code></td>
+<td><code>POST /api/v1/applications</code></td>
+<td>已登入開發者</td>
+<td><code>PendingReview</code> (<code>1</code>)</td>
+<td>同步建 <code>openiddict_applications</code> 並寫入 <code>pending_approval = true</code>；鎖定編輯</td>
+<td><code>apps/developer-api/Controllers/ApplicationsController.cs:41-95</code>, <code>OAuthClientRepository.cs:56-77</code></td>
+</tr>
+<tr>
+<td><code>PendingReview</code></td>
+<td><code>PUT /api/v1/admin/applications/{id}/status</code>（<code>Active</code>）</td>
+<td>管理員（<code>admin_api</code> + <code>role=admin</code>）；非同狀態</td>
+<td><code>Active</code> (<code>0</code>)</td>
+<td>清除 <code>pending_approval</code>/<code>suspended</code>；寫 <code>ReviewComment</code>/<code>ReviewedAt</code>、<code>audit_logs</code>（<code>application.approve</code>）並寄核准信</td>
+<td><code>apps/admin-api/Services/ApplicationStatusService.cs:35-145</code></td>
+</tr>
+<tr>
+<td><code>PendingReview</code></td>
+<td><code>PUT /api/v1/admin/applications/{id}/status</code>（<code>Rejected</code>）</td>
+<td><code>Reason</code> 必填（400）；限 <code>PendingReview</code>（他態轉入回 409）</td>
+<td><code>Rejected</code> (<code>3</code>)</td>
+<td>維持 <code>pending_approval=true</code>；寫 <code>ReviewComment</code>/<code>ReviewedAt</code>、<code>audit_logs</code>（<code>application.reject</code>）並寄退件信</td>
+<td><code>apps/admin-api/Services/ApplicationStatusService.cs:72-145</code>, <code>StatusChangeRequestValidator.cs:9-22</code></td>
+</tr>
+<tr>
+<td><code>Rejected</code></td>
+<td><code>POST /api/v1/applications/{id}/resubmit</code></td>
+<td>僅限 <code>Rejected</code> 狀態且應用歸屬該開發者（他態回 409）</td>
+<td><code>PendingReview</code> (<code>1</code>)</td>
+<td>清空前次 <code>ReviewComment</code>、更新 OAuth Client 設定並維持 <code>pending_approval = true</code></td>
+<td><code>apps/developer-api/Controllers/ApplicationsController.cs:115-149</code></td>
+</tr>
+<tr>
+<td><code>PendingReview</code> / <code>Active</code></td>
+<td><code>PUT /api/v1/admin/applications/{id}/status</code>（<code>Suspended</code>）</td>
+<td><code>Reason</code> 必填（400）</td>
+<td><code>Suspended</code> (<code>2</code>)</td>
+<td><code>SELECT ... FOR UPDATE</code> 鎖列執行 <code>TripAsync</code>：撤銷全 <code>developer_api_keys</code>、<code>openiddict_authorizations</code>、<code>openiddict_tokens</code>，設 <code>suspended=true</code>，寫 <code>application.suspend</code></td>
+<td><code>apps/admin-api/Services/ApplicationStatusService.cs:147-236</code></td>
+</tr>
+<tr>
+<td><code>Suspended</code></td>
+<td><code>PUT /api/v1/admin/applications/{id}/status</code>（<code>Active</code>）</td>
+<td>不可由 <code>Rejected</code> 切出（409）；不可設為 <code>PendingReview</code>（400）</td>
+<td><code>Active</code> (<code>0</code>)</td>
+<td>清除 <code>pending_approval</code> 與 <code>suspended</code>，寫 <code>audit_logs</code>（<code>application.activate</code>）；<strong>舊金鑰與 Token 不復原</strong></td>
+<td><code>apps/admin-api/Services/ApplicationStatusService.cs:55-145</code></td>
+</tr>
+</tbody></table>
+</div>
+<hr>
+<h2 id="sm-五oauth-token-與-authorization-家族連動生命週期openiddict-rtr"><a class="anchor-link" href="#sm-五oauth-token-與-authorization-家族連動生命週期openiddict-rtr" aria-label="章節連結">#</a>五、OAuth Token 與 Authorization 家族連動生命週期（OpenIddict RTR）</h2>
+<p>授權核心採用 OpenIddict 管理兩張關聯生命週期表（Access Token 為 <strong>15 分鐘無狀態 RS256 JWT</strong>，不寫入資料庫）：</p>
+<ol>
+<li><strong><code>openiddict_tokens</code>（Authorization Code 1m / Refresh Token 30d）</strong>：支援 <code>valid</code> → <code>redeemed</code>（一次性消耗或 Refresh Token Rotation 換發新 RT）、<code>expired</code>、<code>revoked</code>。</li>
+<li><strong><code>openiddict_authorizations</code>（<code>AdHoc</code> 第一方隱式 / <code>Permanent</code> 第三方明確授權）</strong>：支援 <code>valid</code> → <code>revoked</code>。</li>
+</ol>
+<p>因為 <code>auth-server</code> 明確設定 <code>ReuseLeeway = TimeSpan.Zero</code>（零寬限期），任何已標記為 <code>redeemed</code> 的歷史 Refresh Token 一旦遭到再次提交，OpenIddict 會立刻觸發安全警報：<strong>不僅拒發新票，還會跨區將同一個 <code>authorization_id</code> 家族底下所有有效 Token 與 Authorization 本體整批轉為 <code>revoked</code></strong>。</p>
+<figure class="diagram-figure" data-diagram-id="sm-5" data-diagram-mode="inline-svg">
+  <div class="diagram-toolbar">
+    <span class="diagram-label">圖 5 · OAuth Token 與 Authorization 家族連動狀態機</span>
+    <div class="diagram-actions">
+      <button type="button" class="btn-subtle" data-diagram-zoom="sm-5">放大檢視</button>
+      <button type="button" class="btn-subtle" data-diagram-source="sm-5">檢視 Mermaid</button>
+    </div>
+  </div>
+  <div class="diagram-svg-host" id="diagram-svg-sm-5"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 436" role="img" aria-labelledby="sm05-title sm05-desc" style="min-width:920px;width:100%;height:auto;display:block">
+  <title id="sm05-title">OAuth Token 與 Authorization 家族連動狀態機</title>
+  <desc id="sm05-desc">OpenIddict Token 與 Authorization 生命週期，呈現 Refresh Token 輪替為 redeemed 後若遭重放將跨區觸發整個授權家族 revoked</desc>
+  <defs>
+    <marker id="sm05-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="var(--svg-stroke)"/>
+    </marker>
+    <marker id="sm05-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="var(--svg-accent)"/>
+    </marker>
+    <marker id="sm05-arrow-open" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polyline points="0 0, 8 3, 0 6" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="920" height="436" rx="8" fill="var(--svg-paper)"/>
+  <rect x="24" y="20" width="872" height="216" rx="8" fill="var(--raised)" fill-opacity="0.45" stroke="var(--rule-strong)" stroke-width="1" stroke-dasharray="4,3"/>
+  <rect x="36" y="24" width="542" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="42" y="35" fill="var(--muted)" font-size="10" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="start">OpenIddict Token (openiddict_tokens · AuthCode 1m / RT 30d · AccessToken 無狀態不寫表)</text>
+  <rect x="24" y="264" width="872" height="152" rx="8" fill="var(--raised)" fill-opacity="0.45" stroke="var(--rule-strong)" stroke-width="1" stroke-dasharray="4,3"/>
+  <rect x="36" y="268" width="514" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="42" y="279" fill="var(--muted)" font-size="10" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="start">OpenIddict Authorization 授權紀錄 (openiddict_authorizations · AdHoc / Permanent)</text>
+  <path d="M 54,129 H 176" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm05-arrow)"/>
+  <path d="M 324,114 H 380 Q 388,114 388,106 V 87 Q 388,79 396,79 H 464" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm05-arrow)"/>
+  <path d="M 324,144 H 380 Q 388,144 388,152 V 181 Q 388,189 396,189 H 464" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm05-arrow)"/>
+  <path d="M 324,129 H 660 Q 668,129 668,137 V 170 Q 668,178 676,178 H 692" fill="none" stroke="var(--svg-accent)" stroke-width="1.4" marker-end="url(#sm05-arrow-accent)"/>
+  <path d="M 624,88 H 772 Q 780,88 780,96 V 164" fill="none" stroke="var(--svg-accent)" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#sm05-arrow-accent)"/>
+  <path d="M 624,72 H 872 Q 880,72 880,80 V 280 Q 880,288 872,288 H 788 Q 780,288 780,296 V 322" fill="none" stroke="var(--svg-accent)" stroke-width="1.6" stroke-dasharray="4,3" marker-end="url(#sm05-arrow-accent)"/>
+  <path d="M 54,349 H 180" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm05-arrow)"/>
+  <path d="M 376,349 H 664" fill="none" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#sm05-arrow-accent)"/>
+  <rect x="59" y="108" width="112" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="115" y="119" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">簽發 Code / RT</text>
+  <rect x="334" y="53" width="116" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="392" y="64" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">換票 / RTR 輪替</text>
+  <rect x="312" y="195" width="144" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="384" y="206" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">逾 expiration_date</text>
+  <rect x="444" y="114" width="160" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="524" y="125" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">主動撤銷 / 改密 / 斷路</text>
+  <rect x="668" y="114" width="128" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="732" y="125" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">同家族 valid 全撤</text>
+  <rect x="648" y="243" width="200" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="748" y="254" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">重用已兌換 RT (ReuseLeeway=0)</text>
+  <rect x="55" y="328" width="124" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="117" y="339" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Implicit / Consent</text>
+  <rect x="438" y="328" width="164" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="520" y="339" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">RTR 家族撤銷 / 緊急斷路</text>
+  <circle cx="48" cy="129" r="6" fill="var(--ink)"/>
+  
+  <rect x="176" y="102" width="148" height="54" rx="8" fill="var(--svg-paper)"/>
+  <rect x="176" y="102" width="148" height="54" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="250" y="125" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">valid</text>
+  <text x="250" y="142" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">status = &quot;valid&quot;</text>
+  <rect x="464" y="54" width="160" height="50" rx="8" fill="var(--svg-paper)"/>
+  <rect x="464" y="54" width="160" height="50" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="544" y="76" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">redeemed</text>
+  <text x="544" y="91" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">已消耗 / 已輪替</text>
+  <rect x="464" y="164" width="160" height="50" rx="8" fill="var(--svg-paper)"/>
+  <rect x="464" y="164" width="160" height="50" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="544" y="186" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">expired</text>
+  <text x="544" y="201" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">自然逾期失效</text>
+  <rect x="692" y="164" width="168" height="54" rx="8" fill="var(--svg-paper)"/>
+  <rect x="692" y="164" width="168" height="54" rx="8" fill="var(--svg-accent-fill)" stroke="var(--svg-accent)" stroke-width="1.6"/>
+  <text x="776" y="187" fill="var(--svg-accent)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">revoked</text>
+  <text x="776" y="204" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">已撤銷作廢</text>
+  <circle cx="48" cy="349" r="6" fill="var(--ink)"/>
+  
+  <rect x="180" y="322" width="196" height="54" rx="8" fill="var(--svg-paper)"/>
+  <rect x="180" y="322" width="196" height="54" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="278" y="345" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">valid (Auth)</text>
+  <text x="278" y="362" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">AdHoc / Permanent</text>
+  <rect x="664" y="322" width="212" height="54" rx="8" fill="var(--svg-paper)"/>
+  <rect x="664" y="322" width="212" height="54" rx="8" fill="var(--svg-accent-fill)" stroke="var(--svg-accent)" stroke-width="1.6"/>
+  <text x="770" y="345" fill="var(--svg-accent)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">revoked (Auth)</text>
+  <text x="770" y="362" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">家族所有 Token 同失效</text>
+</svg></div>
+  <pre class="mermaid-src" id="mermaid-src-sm-5" hidden>stateDiagram-v2
+  state &quot;OpenIddict Token (AuthCode 1m / RefreshToken 30d)&quot; as Token {
+    [*] --&gt; valid: /connect/authorize 或 /connect/token 簽發
+    valid --&gt; redeemed: Code 換票或 RTR 輪替發新 RT
+    valid --&gt; expired: 時間超過 expiration_date
+    valid --&gt; revoked: /connect/revocation、密碼異動或緊急斷路
+    redeemed --&gt; revoked: 重用已兌換 RT (ReuseLeeway=0) → 同家族 valid Token 全撤
+  }
+
+  state &quot;OpenIddict Authorization (AdHoc / Permanent)&quot; as Auth {
+    [*] --&gt; auth_valid: Implicit 授權或 Consent 核准建立
+    auth_valid --&gt; auth_revoked: RTR 重放家族撤銷 或 管理員緊急斷路
+  }</pre>
+</figure>
+<h3 id="sm-狀態轉換表-4"><a class="anchor-link" href="#sm-狀態轉換表-4" aria-label="章節連結">#</a>狀態轉換表</h3>
+<div class="table-wrap">
+<table>
+<thead>
+<tr>
+<th>所屬表</th>
+<th>起點狀態</th>
+<th>觸發事件 / 操作</th>
+<th>前置條件 / 策略</th>
+<th>目標狀態</th>
+<th>副作用（家族連動 / 跨服務SQL）</th>
+<th>程式碼位置</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>openiddict_tokens</code></td>
+<td><code>[*]</code></td>
+<td><code>/connect/authorize</code> 或 <code>/connect/token</code></td>
+<td><code>Member</code> 為 <code>Active</code> 且 <code>Application</code> 未 <code>pending_approval</code>/<code>suspended</code></td>
+<td><code>&quot;valid&quot;</code></td>
+<td>寫入 AuthCode（1m）或 Refresh Token（30d）</td>
+<td><code>apps/auth-server/Program.cs:85-94</code>, <code>AuthorizationController.cs:93-106</code>, <code>TokenController.cs:19-88</code></td>
+</tr>
+<tr>
+<td><code>openiddict_tokens</code></td>
+<td><code>&quot;valid&quot;</code></td>
+<td>AuthCode 換票或 Refresh Token 輪替（RTR）</td>
+<td>原 Token 尚未過期且未撤銷</td>
+<td><code>&quot;redeemed&quot;</code></td>
+<td>寫入 <code>redemption_date</code>；若為 RT 則同時簽發一把新的 <code>&quot;valid&quot;</code> Refresh Token</td>
+<td><code>apps/auth-server/Program.cs:85-94</code>, <code>TokenController.cs:40-88</code></td>
+</tr>
+<tr>
+<td><code>openiddict_tokens</code></td>
+<td><code>&quot;valid&quot;</code></td>
+<td>超過 <code>expiration_date</code></td>
+<td>AuthCode 逾 1m / RT 逾 30d</td>
+<td><code>&quot;expired&quot;</code></td>
+<td>OpenIddict 驗票拒絕並定時清理</td>
+<td><code>apps/auth-server/Program.cs:85-94</code></td>
+</tr>
+<tr>
+<td><code>openiddict_tokens</code></td>
+<td><code>&quot;valid&quot;</code></td>
+<td><code>POST /connect/revocation</code>（RFC 7009）</td>
+<td>提供有效 Client 驗證與 Token</td>
+<td><code>&quot;revoked&quot;</code></td>
+<td>單筆或依規範撤銷對應 Refresh Token</td>
+<td><code>apps/auth-server/Program.cs:75</code></td>
+</tr>
+<tr>
+<td><code>openiddict_tokens</code></td>
+<td><code>&quot;valid&quot;</code></td>
+<td>會員變更 / 重設密碼</td>
+<td><code>ChangePasswordHandler</code> / <code>ResetPasswordHandler</code></td>
+<td><code>&quot;revoked&quot;</code></td>
+<td>呼叫 <code>RevokeAllTokensForMemberAsync</code> 批次 SQL 撤銷該會員全裝置 Token</td>
+<td><code>apps/member-api/Repositories/MemberRepository.cs:90-103</code></td>
+</tr>
+<tr>
+<td><code>openiddict_authorizations</code></td>
+<td><code>[*]</code></td>
+<td>隱式授權或 Consent 核准</td>
+<td>第一方建 <code>AdHoc</code>，第三方建 <code>Permanent</code></td>
+<td><code>&quot;valid&quot;</code></td>
+<td>保存會員對特定 Client 之核准 scopes</td>
+<td><code>apps/auth-server/Infrastructure/AuthorizationManagerExtensions.cs:8-27</code>, <code>ConsentController.cs:81-89</code></td>
+</tr>
+<tr>
+<td>雙表家族連動</td>
+<td><code>&quot;redeemed&quot;</code>（重放）+ <code>&quot;valid&quot;</code></td>
+<td>攻擊者或競態重複送出已輪替 Refresh Token</td>
+<td><code>ReuseLeeway = TimeSpan.Zero</code></td>
+<td>Authorization ＋同家族全 <code>valid</code> Token → <code>&quot;revoked&quot;</code></td>
+<td>家族所有裝置被迫重新登入授權（原已 <code>redeemed</code> 者維持 <code>redeemed</code>）</td>
+<td><code>apps/auth-server/Program.cs:92-93</code></td>
+</tr>
+<tr>
+<td>雙表應用連動</td>
+<td><code>&quot;valid&quot;</code></td>
+<td>管理員觸發緊急斷路 <code>TripAsync</code></td>
+<td>應用切換至 <code>Suspended</code></td>
+<td>該應用全部 Token &amp; Auth → <code>&quot;revoked&quot;</code></td>
+<td>呼叫 <code>RevokeByApplicationIdAsync</code> 單交易清場</td>
+<td><code>apps/admin-api/Services/ApplicationStatusService.cs:187-188</code></td>
+</tr>
+</tbody></table>
+</div>
+<hr>
+<h2 id="sm-六一次性驗證憑證生命週期verificationtoken-smsotp"><a class="anchor-link" href="#sm-六一次性驗證憑證生命週期verificationtoken-smsotp" aria-label="章節連結">#</a>六、一次性驗證憑證生命週期（VerificationToken &amp; SmsOtp）</h2>
+<p>會員驗證包含兩種一次性憑證實體，皆具備**「60 秒冷卻防濫發」<strong>與</strong>「發新碼自動作廢舊碼」**的防重放保護：</p>
+<ol>
+<li><strong>Email 權杖（<code>VerificationToken</code>）</strong>：<code>EmailVerification</code> 效期 <strong>24 小時</strong>、<code>PasswordReset</code> 效期 <strong>15 分鐘</strong>，以 <code>UsedAt</code> 與 <code>ExpiresAt</code> 判斷是否有效（過期核銷回 <code>410 Gone</code>）。</li>
+<li><strong>簡訊驗證碼（<code>SmsOtp</code>）</strong>：效期 <strong>5 分鐘</strong>、單筆最多允許驗證錯誤 <strong>5 次</strong>（滿 5 次即鎖死回 <code>400 sms-otp-max-attempts</code>）。</li>
+</ol>
+<blockquote>
+<p><strong>實作進度註記</strong>：<code>SmsOtpPurpose</code> 雖已定義 <code>PhoneVerification (1)</code>、<code>Login (2)</code> 與 <code>PasswordReset (3)</code>，現行控制器與 Handler <strong>僅開放 <code>PhoneVerification</code></strong>（手機綁定與驗證），<code>Login</code> 與 <code>PasswordReset</code> 簡訊驗證端點尚未實作。</p>
+</blockquote>
+<figure class="diagram-figure" data-diagram-id="sm-6" data-diagram-mode="inline-svg">
+  <div class="diagram-toolbar">
+    <span class="diagram-label">圖 6 · 一次性驗證憑證（Email 權杖與簡訊 OTP）狀態機</span>
+    <div class="diagram-actions">
+      <button type="button" class="btn-subtle" data-diagram-zoom="sm-6">放大檢視</button>
+      <button type="button" class="btn-subtle" data-diagram-source="sm-6">檢視 Mermaid</button>
+    </div>
+  </div>
+  <div class="diagram-svg-host" id="diagram-svg-sm-6"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 460" role="img" aria-labelledby="sm06-title sm06-desc" style="min-width:920px;width:100%;height:auto;display:block">
+  <title id="sm06-title">一次性驗證憑證（Email 權杖與簡訊 OTP）狀態機</title>
+  <desc id="sm06-desc">Email 驗證重設權杖與簡訊 OTP 雙區塊生命週期，含冷卻期、重發取代作廢及 OTP 五次錯誤鎖死防護</desc>
+  <defs>
+    <marker id="sm06-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="var(--svg-stroke)"/>
+    </marker>
+    <marker id="sm06-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="var(--svg-accent)"/>
+    </marker>
+    <marker id="sm06-arrow-open" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polyline points="0 0, 8 3, 0 6" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="920" height="460" rx="8" fill="var(--svg-paper)"/>
+  <rect x="24" y="20" width="872" height="192" rx="8" fill="var(--raised)" fill-opacity="0.45" stroke="var(--rule-strong)" stroke-width="1" stroke-dasharray="4,3"/>
+  <rect x="36" y="24" width="474" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="42" y="35" fill="var(--muted)" font-size="10" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="start">Email 驗證 / 密碼重設權杖 (VerificationToken · 驗證 24h / 重設 15m · 60s 冷卻)</text>
+  <rect x="24" y="228" width="872" height="216" rx="8" fill="var(--raised)" fill-opacity="0.45" stroke="var(--rule-strong)" stroke-width="1" stroke-dasharray="4,3"/>
+  <rect x="36" y="232" width="458" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="42" y="243" fill="var(--muted)" font-size="10" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="start">簡訊驗證碼 (SmsOtp · 效期 5m / 錯誤上限 5 次 · 目前僅開放 PhoneVerification)</text>
+  <path d="M 42,116 H 216" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm06-arrow)"/>
+  <path d="M 376,104 H 428 Q 436,104 436,96 V 80 Q 436,72 444,72 H 644" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm06-arrow)"/>
+  <path d="M 376,128 H 428 Q 436,128 436,136 V 162 Q 436,170 444,170 H 644" fill="none" stroke="var(--svg-accent)" stroke-width="1.4" marker-end="url(#sm06-arrow-accent)"/>
+  <path d="M 42,344 H 216" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm06-arrow)"/>
+  <path d="M 268,316 V 284 Q 268,276 276,276 H 324 Q 332,276 332,284 V 316" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm06-arrow)"/>
+  <path d="M 384,330 H 428 Q 436,330 436,322 V 292 Q 436,284 444,284 H 644" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm06-arrow)"/>
+  <path d="M 384,344 H 644" fill="none" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#sm06-arrow-accent)"/>
+  <path d="M 384,358 H 428 Q 436,358 436,366 V 396 Q 436,404 444,404 H 644" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm06-arrow)"/>
+  <rect x="48" y="97" width="160" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="128" y="108" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">註冊 / 重設 (作廢舊碼)</text>
+  <rect x="428" y="45" width="200" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="528" y="56" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">verify-email / reset / 重發取代</text>
+  <rect x="436" y="175" width="184" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="528" y="186" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">逾 24h / 15m (410 Gone)</text>
+  <rect x="32" y="325" width="180" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="122" y="336" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">send-sms-otp (60s 冷卻)</text>
+  <rect x="202" y="257" width="196" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="300" y="268" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">驗證碼錯誤 Attempts++ (&lt;5)</text>
+  <rect x="428" y="257" width="200" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="528" y="268" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">verify-phone 成功 / 重發取代</text>
+  <rect x="456" y="327" width="144" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="528" y="338" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">錯滿 5 次鎖死 (400)</text>
+  <rect x="468" y="409" width="120" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="528" y="420" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">逾 5 分鐘 (400)</text>
+  <circle cx="36" cy="116" r="6" fill="var(--ink)"/>
+  
+  <rect x="216" y="88" width="160" height="56" rx="8" fill="var(--svg-paper)"/>
+  <rect x="216" y="88" width="160" height="56" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="296" y="112" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Active (Token)</text>
+  <text x="296" y="129" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">UsedAt=null &amp; 未過期</text>
+  <rect x="644" y="46" width="224" height="52" rx="8" fill="var(--svg-paper)"/>
+  <rect x="644" y="46" width="224" height="52" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="756" y="68" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Used / Superseded</text>
+  <text x="756" y="84" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">UsedAt != null (核銷或重發)</text>
+  <rect x="644" y="144" width="224" height="52" rx="8" fill="var(--svg-paper)"/>
+  <rect x="644" y="144" width="224" height="52" rx="8" fill="var(--svg-accent-fill)" stroke="var(--svg-accent)" stroke-width="1.6"/>
+  <text x="756" y="166" fill="var(--svg-accent)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Expired (Token)</text>
+  <text x="756" y="182" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">410 Gone</text>
+  <circle cx="36" cy="344" r="6" fill="var(--ink)"/>
+  
+  <rect x="216" y="316" width="168" height="56" rx="8" fill="var(--svg-paper)"/>
+  <rect x="216" y="316" width="168" height="56" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="300" y="340" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Active (OTP)</text>
+  <text x="300" y="357" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Consumed=null, Att&lt;5</text>
+  <rect x="644" y="260" width="224" height="48" rx="8" fill="var(--svg-paper)"/>
+  <rect x="644" y="260" width="224" height="48" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="756" y="281" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Consumed / Superseded</text>
+  <text x="756" y="296" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">綁定 phone_verified_at</text>
+  <rect x="644" y="320" width="224" height="48" rx="8" fill="var(--svg-paper)"/>
+  <rect x="644" y="320" width="224" height="48" rx="8" fill="var(--svg-accent-fill)" stroke="var(--svg-accent)" stroke-width="1.6"/>
+  <text x="756" y="341" fill="var(--svg-accent)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">MaxAttemptsReached</text>
+  <text x="756" y="356" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Attempts &gt;= 5 (鎖死)</text>
+  <rect x="644" y="380" width="224" height="48" rx="8" fill="var(--svg-paper)"/>
+  <rect x="644" y="380" width="224" height="48" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="756" y="401" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Expired (OTP)</text>
+  <text x="756" y="416" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">逾 5 分鐘效期</text>
+</svg></div>
+  <pre class="mermaid-src" id="mermaid-src-sm-6" hidden>stateDiagram-v2
+  state &quot;Email 驗證 / 重設權杖 (VerificationToken)&quot; as EmailToken {
+    [*] --&gt; VT_Active: 註冊(24h) / 忘記密碼(15m) · 同用途舊碼設 UsedAt
+    VT_Active --&gt; VT_Used: verify-email / reset-password / 重發取代
+    VT_Active --&gt; VT_Expired: 超過 ExpiresAt (驗證回 410 Gone)
+  }
+
+  state &quot;簡訊驗證碼 (SmsOtp · 5m / MaxAttempts=5)&quot; as SmsOtp {
+    [*] --&gt; OTP_Active: POST send-sms-otp (60s 冷卻 · Consume 舊碼)
+    OTP_Active --&gt; OTP_Active: verify-phone 錯誤 (Attempts++, &lt; 5)
+    OTP_Active --&gt; OTP_Consumed: verify-phone 成功 (寫 phone_verified_at) / 重發取代
+    OTP_Active --&gt; OTP_MaxAttempts: 第 5 次錯誤 (Attempts &gt;= 5, 回 400)
+    OTP_Active --&gt; OTP_Expired: 超過 5 分鐘 (回 400)
+  }</pre>
+</figure>
+<h3 id="sm-狀態轉換表-5"><a class="anchor-link" href="#sm-狀態轉換表-5" aria-label="章節連結">#</a>狀態轉換表</h3>
+<div class="table-wrap">
+<table>
+<thead>
+<tr>
+<th>憑證類型</th>
+<th>起點狀態</th>
+<th>觸發事件 / API 端點</th>
+<th>前置條件 / 錯誤碼</th>
+<th>目標狀態</th>
+<th>副作用（冷卻 / 作廢 / 欄位更新）</th>
+<th>程式碼位置</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>VerificationToken</code></td>
+<td><code>[*]</code> / 舊 <code>Active</code></td>
+<td>註冊 / 忘記密碼 <code>POST /auth/forgot-password</code></td>
+<td><code>PasswordReset</code> 受 <strong>60 秒</strong>冷卻限制</td>
+<td><code>Active</code>（舊碼轉 <code>Used / Superseded</code>）</td>
+<td>先將同會員同 <code>Purpose</code> 未用權杖設 <code>UsedAt = now</code>，再發新碼並寫入 Outbox</td>
+<td><code>apps/member-api/Handlers/RegisterMemberHandler.cs:48-75</code>, <code>ForgotPasswordHandler.cs:27-49</code></td>
+</tr>
+<tr>
+<td><code>VerificationToken</code></td>
+<td><code>Active</code></td>
+<td><code>verify-email</code> / <code>POST /auth/reset-password</code></td>
+<td>權杖匹配且未用未過期</td>
+<td><code>Used</code></td>
+<td>寫入 <code>UsedAt = now</code>；若為重設密碼同步刷新 <code>SecurityStamp</code> 與撤銷 Token</td>
+<td><code>apps/member-api/Handlers/VerifyEmailHandler.cs:19-35</code>, <code>ResetPasswordHandler.cs:20-35</code></td>
+</tr>
+<tr>
+<td><code>VerificationToken</code></td>
+<td><code>Active</code></td>
+<td>核銷請求發生於效期後</td>
+<td><code>UsedAt == null &amp;&amp; ExpiresAt &lt; now</code></td>
+<td><code>Expired</code></td>
+<td>拒絕核銷並回傳 <code>410 Gone</code></td>
+<td><code>apps/member-api/Handlers/VerifyEmailHandler.cs:19-35</code>, <code>ResetPasswordHandler.cs:20-35</code></td>
+</tr>
+<tr>
+<td><code>SmsOtp</code></td>
+<td><code>[*]</code> / 舊 <code>Active</code></td>
+<td><code>POST /api/v1/auth/send-sms-otp</code></td>
+<td>同手機號同 <code>Purpose</code> <strong>60 秒</strong>冷卻保護</td>
+<td><code>Active</code>（舊碼轉 <code>Consumed</code>）</td>
+<td>呼叫 <code>Consume(now)</code> 作廢未消耗舊碼，建立 5 分鐘效期新 OTP</td>
+<td><code>apps/member-api/Sms/SmsOtpService.cs:13-96</code>, <code>SendSmsOtpHandler.cs:25-54</code></td>
+</tr>
+<tr>
+<td><code>SmsOtp</code></td>
+<td><code>Active</code></td>
+<td><code>POST /api/v1/auth/verify-phone</code>（驗證碼錯誤）</td>
+<td>尚未過期且 <code>Attempts + 1 &lt; 5</code></td>
+<td><code>Active</code></td>
+<td><code>Attempts++</code>；達第 5 次時轉為 <code>MaxAttemptsReached</code> 並回 <code>400 sms-otp-max-attempts</code></td>
+<td><code>apps/member-api/Entities/SmsOtp.cs:3-43</code>, <code>VerifyPhoneHandler.cs:29-78</code></td>
+</tr>
+<tr>
+<td><code>SmsOtp</code></td>
+<td><code>Active</code></td>
+<td><code>POST /api/v1/auth/verify-phone</code>（驗證碼正確）</td>
+<td>未過期且 <code>Attempts &lt; 5</code></td>
+<td><code>Consumed</code></td>
+<td>呼叫 <code>Consume(now)</code>；若會員已登入則更新 <code>phone_number</code> 與 <code>phone_verified_at</code></td>
+<td><code>apps/member-api/Handlers/VerifyPhoneHandler.cs:29-78</code></td>
+</tr>
+<tr>
+<td><code>SmsOtp</code></td>
+<td><code>Active</code></td>
+<td>核銷發生於 <code>now &gt; ExpiresAt</code></td>
+<td>超過 5 分鐘</td>
+<td><code>Expired</code></td>
+<td>拒絕驗證並回傳 <code>400 sms-otp-expired</code></td>
+<td><code>apps/member-api/Entities/SmsOtp.cs:24-40</code></td>
+</tr>
+</tbody></table>
+</div>
+<hr>
+<h2 id="sm-七transactional-outbox-寄信任務生命週期outboxmessage"><a class="anchor-link" href="#sm-七transactional-outbox-寄信任務生命週期outboxmessage" aria-label="章節連結">#</a>七、Transactional Outbox 寄信任務生命週期（OutboxMessage）</h2>
+<p>為避免「註冊成功寫入 DB 但寄信失敗」或「寄出信件卻 DB 回滾」的雙寫不一致問題（ADR 0003），<code>member-api</code> 將所有驗證信與密碼重設信與業務異動包裝於<strong>同一資料庫交易</strong>寫入 <code>outbox_messages</code>，交由背景 <code>EmailDispatchWorker</code> 每 <strong>5 秒</strong>輪詢非同步派發：</p>
+<ul>
+<li>派發失敗時不會永久丟失，而是將 <code>RetryCount++</code>、記錄 <code>ErrorMessage</code> 與 <code>LastAttemptAt</code>，並套用指數退避 <code>2^RetryCount</code> 秒後重試。</li>
+<li>當 <code>RetryCount</code> 達到上限 <code>MaxRetries = 5</code> 時進入 <code>Exhausted</code> 終態，Worker 查詢條件不再撈取該筆任務。</li>
+</ul>
+<figure class="diagram-figure" data-diagram-id="sm-7" data-diagram-mode="inline-svg">
+  <div class="diagram-toolbar">
+    <span class="diagram-label">圖 7 · Transactional Outbox 寄信任務狀態機</span>
+    <div class="diagram-actions">
+      <button type="button" class="btn-subtle" data-diagram-zoom="sm-7">放大檢視</button>
+      <button type="button" class="btn-subtle" data-diagram-source="sm-7">檢視 Mermaid</button>
+    </div>
+  </div>
+  <div class="diagram-svg-host" id="diagram-svg-sm-7"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 328" role="img" aria-labelledby="sm07-title sm07-desc" style="min-width:920px;width:100%;height:auto;display:block">
+  <title id="sm07-title">Transactional Outbox 寄信任務狀態機</title>
+  <desc id="sm07-desc">寄信任務隨註冊或忘記密碼同交易寫入 outbox_messages，經 EmailDispatchWorker 最多 5 次指數退避重試，成功轉 Processed 或耗盡轉 Exhausted</desc>
+  <defs>
+    <marker id="sm07-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="var(--svg-stroke)"/>
+    </marker>
+    <marker id="sm07-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="var(--svg-accent)"/>
+    </marker>
+    <marker id="sm07-arrow-open" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polyline points="0 0, 8 3, 0 6" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="920" height="328" rx="8" fill="var(--svg-paper)"/>
+  <rect x="24" y="20" width="872" height="288" rx="8" fill="var(--raised)" fill-opacity="0.45" stroke="var(--rule-strong)" stroke-width="1" stroke-dasharray="4,3"/>
+  <rect x="36" y="24" width="550" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="42" y="35" fill="var(--muted)" font-size="10" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="start">EmailDispatchWorker 非同步寄信狀態機 (輪詢週期 5 秒 · MaxRetries = 5 · 指數退避 2^Retry 秒)</text>
+  <path d="M 54,136 H 180" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm07-arrow)"/>
+  <path d="M 352,124 H 460 Q 468,124 468,116 V 92 Q 468,84 476,84 H 684" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm07-arrow)"/>
+  <path d="M 266,164 V 196 Q 266,204 274,204 H 436" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm07-arrow)"/>
+  <path d="M 488,232 V 256 Q 488,264 496,264 H 548 Q 556,264 556,256 V 232" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm07-arrow)"/>
+  <path d="M 522,176 V 136 Q 522,128 530,128 H 768 Q 776,128 776,120 V 112" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm07-arrow)"/>
+  <path d="M 608,204 H 704" fill="none" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#sm07-arrow-accent)"/>
+  <rect x="63" y="115" width="108" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="117" y="126" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">同 DB 交易寫入</text>
+  <rect x="464" y="61" width="200" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="564" y="72" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">首次寄信成功 (寫 ProcessedAt)</text>
+  <rect x="260" y="213" width="160" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="340" y="224" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">寄信失敗 RetryCount=1</text>
+  <rect x="422" y="271" width="200" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="522" y="282" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">再失敗 Retry++ (退避 2^n 秒)</text>
+  <rect x="600" y="135" width="88" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="644" y="146" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">重試寄信成功</text>
+  <rect x="612" y="183" width="88" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="656" y="194" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">達 5 次上限</text>
+  <circle cx="48" cy="136" r="6" fill="var(--ink)"/>
+  
+  <rect x="180" y="108" width="172" height="56" rx="8" fill="var(--svg-paper)"/>
+  <rect x="180" y="108" width="172" height="56" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="266" y="132" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Pending</text>
+  <text x="266" y="149" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Processed=null, Retry=0</text>
+  <rect x="436" y="176" width="172" height="56" rx="8" fill="var(--svg-paper)"/>
+  <rect x="436" y="176" width="172" height="56" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="522" y="200" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Retrying / Backoff</text>
+  <text x="522" y="217" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">0 &lt; Retry &lt; 5</text>
+  <rect x="684" y="56" width="188" height="56" rx="8" fill="var(--svg-paper)"/>
+  <rect x="684" y="56" width="188" height="56" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="778" y="80" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Processed</text>
+  <text x="778" y="97" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">ProcessedAt != null</text>
+  <rect x="704" y="176" width="172" height="56" rx="8" fill="var(--svg-paper)"/>
+  <rect x="704" y="176" width="172" height="56" rx="8" fill="var(--svg-accent-fill)" stroke="var(--svg-accent)" stroke-width="1.6"/>
+  <text x="790" y="200" fill="var(--svg-accent)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Exhausted</text>
+  <text x="790" y="217" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Retry &gt;= 5 (停止撈取)</text>
+</svg></div>
+  <pre class="mermaid-src" id="mermaid-src-sm-7" hidden>stateDiagram-v2
+  [*] --&gt; Pending: 註冊 / 忘記密碼同 DB 交易寫入 (RetryCount=0)
+  Pending --&gt; Processed: EmailDispatchWorker (5s 輪詢) 寄信成功
+  Pending --&gt; Retrying: 寄信失敗 (RetryCount=1, 寫 ErrorMessage)
+  Retrying --&gt; Retrying: 重試失敗且 RetryCount &lt; 5 (指數退避 2^n 秒)
+  Retrying --&gt; Processed: 重試寄信成功 (寫 ProcessedAt, 清空 ErrorMessage)
+  Retrying --&gt; Exhausted: 第 5 次失敗 (RetryCount == MaxRetries=5, 停止撈取)</pre>
+</figure>
+<h3 id="sm-狀態轉換表-6"><a class="anchor-link" href="#sm-狀態轉換表-6" aria-label="章節連結">#</a>狀態轉換表</h3>
+<div class="table-wrap">
+<table>
+<thead>
+<tr>
+<th>起點狀態</th>
+<th>觸發事件 / 背景輪詢</th>
+<th>前置條件 / 退避公式</th>
+<th>目標狀態</th>
+<th>副作用（欄位更新）</th>
+<th>程式碼位置</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>[*]</code></td>
+<td>註冊 / 忘記密碼 Handler Commit</td>
+<td>與會員或權杖建立同一 DB 交易</td>
+<td><code>Pending</code></td>
+<td><code>ProcessedAt=null</code>, <code>RetryCount=0</code>, <code>MaxRetries=5</code></td>
+<td><code>apps/member-api/Entities/OutboxMessage.cs:3-24</code>, <code>RegisterMemberHandler.cs:78-85</code></td>
+</tr>
+<tr>
+<td><code>Pending</code> / <code>Retrying</code></td>
+<td><code>EmailDispatchWorker</code> 寄信成功</td>
+<td>滿足退避時間且 SMTP 成功</td>
+<td><code>Processed</code></td>
+<td>寫入 <code>ProcessedAt = now</code>，清空 <code>ErrorMessage</code></td>
+<td><code>apps/member-api/Workers/EmailDispatchWorker.cs:21-63</code></td>
+</tr>
+<tr>
+<td><code>Pending</code></td>
+<td><code>EmailDispatchWorker</code> 首次寄信拋出例外</td>
+<td><code>RetryCount == 0</code></td>
+<td><code>Retrying / Backoff</code></td>
+<td><code>RetryCount = 1</code>, 寫入 <code>LastAttemptAt</code> 與 <code>ErrorMessage</code></td>
+<td><code>apps/member-api/Workers/EmailDispatchWorker.cs:40-63</code></td>
+</tr>
+<tr>
+<td><code>Retrying / Backoff</code></td>
+<td>下一次輪詢再失敗（<code>&lt; 5</code> 次）</td>
+<td><code>now &gt;= LastAttemptAt + 2^RetryCount 秒</code></td>
+<td><code>Retrying / Backoff</code></td>
+<td><code>RetryCount++</code>, 更新 <code>LastAttemptAt</code> 與 <code>ErrorMessage</code></td>
+<td><code>apps/member-api/Workers/EmailDispatchWorker.cs:21-63</code></td>
+</tr>
+<tr>
+<td><code>Retrying / Backoff</code></td>
+<td>第 5 次嘗試仍然失敗</td>
+<td><code>RetryCount + 1 &gt;= MaxRetries (5)</code></td>
+<td><code>Exhausted</code></td>
+<td>Worker 篩選條件不再撈取，留存於表供維運排查</td>
+<td><code>apps/member-api/Workers/EmailDispatchWorker.cs:25-60</code></td>
+</tr>
+</tbody></table>
+</div>
+<hr>
+<h2 id="sm-八consent-ticket-與已連結應用授權生命週期consentticket-membergrant"><a class="anchor-link" href="#sm-八consent-ticket-與已連結應用授權生命週期consentticket-membergrant" aria-label="章節連結">#</a>八、Consent Ticket 與已連結應用授權生命週期（ConsentTicket &amp; MemberGrant）</h2>
+<p>授權確認與事後撤銷分屬兩個階段與生命週期：</p>
+<ol>
+<li><strong>授權同意票證（<code>ConsentTicket</code>）</strong>：在 OAuth <code>/connect/authorize</code> 需要 Explicit Consent 時產生，透過 ASP.NET Core Data Protection 加密且帶有 <strong>5 分鐘</strong>效期。<code>GET</code> 檢視頁面僅唯讀不消費；<code>POST</code> 提交決策時透過記憶體 <code>ConcurrentDictionary _consumed</code> 執行 <code>TryConsume</code> 原子單次消費，防止重放雙重核准。</li>
+<li><strong>已連結應用授權（<code>MemberGrant</code>）</strong>：記錄於 <code>member_grants</code> 資料表，會員可於會員中心呼叫 <code>DELETE /api/v1/member/connected-apps/{appId}</code> 撤銷授權。</li>
+</ol>
+<blockquote>
+<p><strong>文件與實作重要差異註記</strong>：既有指南曾將「會員中心撤銷已連結應用」描述為會一併吊銷第三方授權與 Refresh Token，但實際檢查 <code>RevokeConnectedAppHandler.cs:15-16</code> 確認：<strong>目前實作僅對 <code>member_grants</code> 寫入 <code>revoked_at</code> 軟刪除</strong>，並未跨服務呼叫撤銷 <code>openiddict_authorizations</code> 與 <code>openiddict_tokens</code>（且 <code>auth-server</code> 端尚無自動寫入 <code>member_grants</code> 之程式碼）。</p>
+</blockquote>
+<figure class="diagram-figure" data-diagram-id="sm-8" data-diagram-mode="inline-svg">
+  <div class="diagram-toolbar">
+    <span class="diagram-label">圖 8 · Consent Ticket 與已連結應用授權狀態機</span>
+    <div class="diagram-actions">
+      <button type="button" class="btn-subtle" data-diagram-zoom="sm-8">放大檢視</button>
+      <button type="button" class="btn-subtle" data-diagram-source="sm-8">檢視 Mermaid</button>
+    </div>
+  </div>
+  <div class="diagram-svg-host" id="diagram-svg-sm-8"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 444" role="img" aria-labelledby="sm08-title sm08-desc" style="min-width:920px;width:100%;height:auto;display:block">
+  <title id="sm08-title">Consent Ticket 與已連結應用授權狀態機</title>
+  <desc id="sm08-desc">Consent Ticket 具有 5 分鐘效期且單次消費，MemberGrant 記錄使用者授權並於撤銷時標記 revoked_at</desc>
+  <defs>
+    <marker id="sm08-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="var(--svg-stroke)"/>
+    </marker>
+    <marker id="sm08-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="var(--svg-accent)"/>
+    </marker>
+    <marker id="sm08-arrow-open" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polyline points="0 0, 8 3, 0 6" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="920" height="444" rx="8" fill="var(--svg-paper)"/>
+  <rect x="24" y="20" width="872" height="222" rx="8" fill="var(--raised)" fill-opacity="0.45" stroke="var(--rule-strong)" stroke-width="1" stroke-dasharray="4,3"/>
+  <rect x="36" y="24" width="510" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="42" y="35" fill="var(--muted)" font-size="10" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="start">授權同意票證 (ConsentTicket · Data Protection 加密 + 記憶體 _consumed · 效期 5 分鐘)</text>
+  <rect x="24" y="260" width="872" height="168" rx="8" fill="var(--raised)" fill-opacity="0.45" stroke="var(--rule-strong)" stroke-width="1" stroke-dasharray="4,3"/>
+  <rect x="36" y="264" width="382" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="42" y="275" fill="var(--muted)" font-size="10" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="start">會員已連結應用授權 (MemberGrant · member_grants · 實作差異對照)</text>
+  <rect x="44" y="382" width="832" height="32" rx="6" fill="var(--raised)" stroke="var(--rule)" stroke-width="1"/>
+  <text x="56" y="403" fill="var(--ink2)" font-size="11" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="start">實作差異：DELETE /member/connected-apps/{id} 目前僅軟刪除 member_grants.revoked_at，尚未連動撤銷 OpenIddict Authorizations/Tokens</text>
+  <path d="M 54,134 H 208" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm08-arrow)"/>
+  <path d="M 264,106 V 76 Q 264,68 272,68 H 320 Q 328,68 328,76 V 106" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm08-arrow)"/>
+  <path d="M 380,118 H 428 Q 436,118 436,110 V 78 Q 436,70 444,70 H 644" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm08-arrow)"/>
+  <path d="M 380,134 H 644" fill="none" stroke="var(--svg-accent)" stroke-width="1.4" marker-end="url(#sm08-arrow-accent)"/>
+  <path d="M 380,150 H 428 Q 436,150 436,158 V 190 Q 436,198 444,198 H 644" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm08-arrow)"/>
+  <path d="M 54,332 H 208" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm08-arrow)"/>
+  <path d="M 380,332 H 604" fill="none" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#sm08-arrow-accent)"/>
+  <rect x="69" y="113" width="124" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="131" y="124" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">/connect/authorize</text>
+  <rect x="242" y="49" width="108" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="296" y="60" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">GET 讀取不消費</text>
+  <rect x="428" y="45" width="200" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="528" y="56" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">POST approve (建 Permanent Auth)</text>
+  <rect x="444" y="117" width="168" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="528" y="128" fill="var(--svg-accent)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">POST deny (access_denied)</text>
+  <rect x="428" y="203" width="200" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="528" y="214" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">逾 5 分鐘 (Read 回 null · 400)</text>
+  <rect x="87" y="311" width="88" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="131" y="322" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">授權建立紀錄</text>
+  <rect x="392" y="311" width="200" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="492" y="322" fill="var(--svg-accent)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">DELETE connected-apps/{id} (Cookie)</text>
+  <circle cx="48" cy="134" r="6" fill="var(--ink)"/>
+  
+  <rect x="208" y="106" width="172" height="56" rx="8" fill="var(--svg-paper)"/>
+  <rect x="208" y="106" width="172" height="56" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="294" y="130" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Issued</text>
+  <text x="294" y="147" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">5 分鐘內有效 · 未消費</text>
+  <rect x="644" y="46" width="224" height="48" rx="8" fill="var(--svg-paper)"/>
+  <rect x="644" y="46" width="224" height="48" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="756" y="67" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Consumed (Approved)</text>
+  <text x="756" y="82" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">TryConsume 單次消費</text>
+  <rect x="644" y="110" width="224" height="48" rx="8" fill="var(--svg-paper)"/>
+  <rect x="644" y="110" width="224" height="48" rx="8" fill="var(--svg-accent-fill)" stroke="var(--svg-accent)" stroke-width="1.6"/>
+  <text x="756" y="131" fill="var(--svg-accent)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Consumed (Denied)</text>
+  <text x="756" y="146" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">redirect ?error=access_denied</text>
+  <rect x="644" y="174" width="224" height="48" rx="8" fill="var(--svg-paper)"/>
+  <rect x="644" y="174" width="224" height="48" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="756" y="195" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Expired (Ticket)</text>
+  <text x="756" y="210" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">逾 5 分鐘失效</text>
+  <circle cx="48" cy="332" r="6" fill="var(--ink)"/>
+  
+  <rect x="208" y="306" width="172" height="52" rx="8" fill="var(--svg-paper)"/>
+  <rect x="208" y="306" width="172" height="52" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="294" y="328" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Active (Grant)</text>
+  <text x="294" y="344" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">RevokedAt == null</text>
+  <rect x="604" y="306" width="236" height="52" rx="8" fill="var(--svg-paper)"/>
+  <rect x="604" y="306" width="236" height="52" rx="8" fill="var(--svg-accent-fill)" stroke="var(--svg-accent)" stroke-width="1.6"/>
+  <text x="722" y="328" fill="var(--svg-accent)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Revoked (Grant)</text>
+  <text x="722" y="344" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">RevokedAt != null (僅軟刪除)</text>
+</svg></div>
+  <pre class="mermaid-src" id="mermaid-src-sm-8" hidden>stateDiagram-v2
+  state &quot;授權同意票證 (ConsentTicket · 5m / 單次消費)&quot; as Consent {
+    [*] --&gt; Issued: /connect/authorize 需要 Explicit Consent 時簽發
+    Issued --&gt; Issued: GET /api/v1/oauth/consent/{consentId} (唯讀不消費)
+    Issued --&gt; Approved: POST decision=approve (TryConsume + 建 Permanent Auth)
+    Issued --&gt; Denied: POST decision=deny (TryConsume + redirect access_denied)
+    Issued --&gt; TicketExpired: 超過 5 分鐘 (Read 回傳 null, HTTP 400)
+  }
+
+  state &quot;已連結應用授權 (MemberGrant · member_grants)&quot; as Grant {
+    [*] --&gt; GrantActive: 寫入授權紀錄 (RevokedAt == null)
+    GrantActive --&gt; GrantRevoked: DELETE /api/v1/member/connected-apps/{appId} (僅軟刪除 revoked_at)
+  }</pre>
+</figure>
+<h3 id="sm-狀態轉換表-7"><a class="anchor-link" href="#sm-狀態轉換表-7" aria-label="章節連結">#</a>狀態轉換表</h3>
+<div class="table-wrap">
+<table>
+<thead>
+<tr>
+<th>所屬模型</th>
+<th>起點狀態</th>
+<th>觸發事件 / API 端點</th>
+<th>前置條件 / 權限限制</th>
+<th>目標狀態</th>
+<th>副作用 / 實作邊界</th>
+<th>程式碼位置</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>ConsentTicket</code></td>
+<td><code>[*]</code></td>
+<td><code>GET/POST /connect/authorize</code></td>
+<td>Explicit Client 且無既有涵蓋授權</td>
+<td><code>Issued</code></td>
+<td>Data Protection 加密 <code>consent_id</code>，內含 5 分鐘過期時間戳</td>
+<td><code>apps/auth-server/Infrastructure/ConsentTicketService.cs:9-60</code>, <code>AuthorizationController.cs:83-88</code></td>
+</tr>
+<tr>
+<td><code>ConsentTicket</code></td>
+<td><code>Issued</code></td>
+<td><code>GET /api/v1/oauth/consent/{consentId}</code></td>
+<td>票證未過期且未消費（否則 400）</td>
+<td><code>Issued</code></td>
+<td>唯讀回傳應用資訊與請求 Scopes，<strong>不消費</strong>票證</td>
+<td><code>apps/auth-server/Controllers/ConsentController.cs:40-65</code></td>
+</tr>
+<tr>
+<td><code>ConsentTicket</code></td>
+<td><code>Issued</code></td>
+<td><code>POST /api/v1/oauth/consent/{consentId}</code>（<code>approve</code>）</td>
+<td><code>TryConsume</code> 首次成功（重送回 400）</td>
+<td><code>Consumed (Approved)</code></td>
+<td>建立 <code>Permanent</code> Authorization 並導回 <code>/connect/authorize</code> 簽發 Code</td>
+<td><code>apps/auth-server/Controllers/ConsentController.cs:67-105</code></td>
+</tr>
+<tr>
+<td><code>ConsentTicket</code></td>
+<td><code>Issued</code></td>
+<td><code>POST /api/v1/oauth/consent/{consentId}</code>（<code>deny</code>）</td>
+<td><code>TryConsume</code> 首次成功</td>
+<td><code>Consumed (Denied)</code></td>
+<td>導回 <code>redirect_uri?error=access_denied</code></td>
+<td><code>apps/auth-server/Controllers/ConsentController.cs:90-117</code></td>
+</tr>
+<tr>
+<td><code>ConsentTicket</code></td>
+<td><code>Issued</code></td>
+<td>超過 5 分鐘效期</td>
+<td><code>Read</code> 驗證時間戳失敗</td>
+<td><code>Expired</code></td>
+<td><code>ConsentTicketService.Read</code> 回傳 <code>null</code>（400）</td>
+<td><code>apps/auth-server/Infrastructure/ConsentTicketService.cs:20-45</code></td>
+</tr>
+<tr>
+<td><code>MemberGrant</code></td>
+<td><code>[*]</code></td>
+<td>授權建立紀錄</td>
+<td>—</td>
+<td><code>Active</code>（<code>RevokedAt == null</code>）</td>
+<td>目前主要由測試 / Repository 寫入（<code>auth-server</code> 尚無自動同步寫入）</td>
+<td><code>apps/member-api/Entities/MemberGrant.cs:5-24</code>, <code>ConnectedAppRepository.cs:9-23</code></td>
+</tr>
+<tr>
+<td><code>MemberGrant</code></td>
+<td><code>Active</code></td>
+<td><code>DELETE /api/v1/member/connected-apps/{appId}</code></td>
+<td>限 <code>FirstPartyCookie</code> 會員本人呼叫</td>
+<td><code>Revoked</code></td>
+<td><strong>僅寫入 <code>member_grants.revoked_at</code></strong>，尚未連動 OpenIddict 撤銷表</td>
+<td><code>apps/member-api/Handlers/RevokeConnectedAppHandler.cs:7-19</code>, <code>MemberController.cs:117-148</code></td>
+</tr>
+</tbody></table>
+</div>
 
         </article>
       </div>
@@ -2640,14 +4139,20 @@ node scripts/build-docs.mjs --theme nord</code></pre>
   }
 
   function setTab(tab) {
-    state.tab = tab === 'api' ? 'api' : 'guide';
+    state.tab = tab === 'api' || tab === 'states' ? tab : 'guide';
     document.querySelectorAll('.tab-btn').forEach(function (btn) {
       var active = btn.dataset.tab === state.tab;
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-selected', active ? 'true' : 'false');
     });
     document.getElementById('view-guide').hidden = state.tab !== 'guide';
+    document.getElementById('view-states').hidden = state.tab !== 'states';
     document.getElementById('view-api').hidden = state.tab !== 'api';
+
+    var mobileTocToggle = document.getElementById('mobile-toc-toggle');
+    if (mobileTocToggle) {
+      mobileTocToggle.hidden = state.tab === 'api';
+    }
 
     if (state.tab === 'api' && apiDirty) {
       renderApiFrame();
@@ -3128,24 +4633,44 @@ node scripts/build-docs.mjs --theme nord</code></pre>
     apiDirty = false;
   }
 
+  function navigateTab(tab, hashValue) {
+    setTab(tab);
+    var targetHash = hashValue || '#' + state.tab;
+    try {
+      if (location.hash !== targetHash) {
+        history.replaceState(null, '', targetHash);
+      }
+    } catch (e) {}
+  }
+
   document.querySelectorAll('.tab-btn').forEach(function (btn) {
     btn.addEventListener('click', function () {
-      setTab(btn.dataset.tab);
-      try {
-        if (location.hash !== '#' + state.tab) {
-          history.replaceState(null, '', '#' + state.tab);
-        }
-      } catch (e) {}
+      navigateTab(btn.dataset.tab);
     });
   });
 
   var tldrGoApi = document.getElementById('tldr-go-api');
   if (tldrGoApi) {
     tldrGoApi.addEventListener('click', function () {
-      setTab('api');
-      try {
-        history.replaceState(null, '', '#api');
-      } catch (e) {}
+      navigateTab('api', '#api');
+    });
+  }
+  var tldrGoStates = document.getElementById('tldr-go-states');
+  if (tldrGoStates) {
+    tldrGoStates.addEventListener('click', function () {
+      navigateTab('states', '#states');
+    });
+  }
+  var statesGoGuide = document.getElementById('states-go-guide');
+  if (statesGoGuide) {
+    statesGoGuide.addEventListener('click', function () {
+      navigateTab('guide', '#guide');
+    });
+  }
+  var statesGoApi = document.getElementById('states-go-api');
+  if (statesGoApi) {
+    statesGoApi.addEventListener('click', function () {
+      navigateTab('api', '#api');
     });
   }
 
@@ -3203,51 +4728,62 @@ node scripts/build-docs.mjs --theme nord</code></pre>
     }, 1000);
   });
 
-  var tocFilter = document.getElementById('toc-filter');
-  tocFilter.addEventListener('input', function () {
-    var q = tocFilter.value.trim().toLowerCase();
-    document.querySelectorAll('#toc-nav .toc-link').forEach(function (link) {
-      var match = !q || link.textContent.toLowerCase().indexOf(q) >= 0;
-      link.hidden = !match;
-    });
-  });
+  function bindDocPanel(sidebarId, filterId, navId, contentId) {
+    var sidebar = document.getElementById(sidebarId);
+    var filter = document.getElementById(filterId);
+    var nav = document.getElementById(navId);
+    var content = document.getElementById(contentId);
+    if (!sidebar || !filter || !nav || !content) return;
 
-  var tocSidebar = document.getElementById('toc-sidebar');
-  document.getElementById('mobile-toc-toggle').addEventListener('click', function () {
-    tocSidebar.classList.toggle('is-open');
-  });
-
-  document.querySelectorAll('#toc-nav .toc-link').forEach(function (link) {
-    link.addEventListener('click', function () {
-      tocSidebar.classList.remove('is-open');
+    filter.addEventListener('input', function () {
+      var q = filter.value.trim().toLowerCase();
+      nav.querySelectorAll('.toc-link').forEach(function (link) {
+        var match = !q || link.textContent.toLowerCase().indexOf(q) >= 0;
+        link.hidden = !match;
+      });
     });
-  });
 
-  var headings = Array.prototype.slice.call(document.querySelectorAll('#guide-content h2[id], #guide-content h3[id]'));
-  if ('IntersectionObserver' in window && headings.length > 0) {
-    var observer = new IntersectionObserver(
-      function (entries) {
-        entries.forEach(function (entry) {
-          if (entry.isIntersecting) {
-            var id = entry.target.id;
-            document.querySelectorAll('#toc-nav .toc-link').forEach(function (l) {
-              l.classList.toggle('is-active', l.dataset.tocId === id);
-            });
-          }
-        });
-      },
-      { rootMargin: '-70px 0px -75% 0px', threshold: 0.01 }
-    );
-    headings.forEach(function (h) {
-      observer.observe(h);
+    nav.querySelectorAll('.toc-link').forEach(function (link) {
+      link.addEventListener('click', function () {
+        sidebar.classList.remove('is-open');
+      });
     });
+
+    var headings = Array.prototype.slice.call(content.querySelectorAll('h2[id], h3[id]'));
+    if ('IntersectionObserver' in window && headings.length > 0) {
+      var observer = new IntersectionObserver(
+        function (entries) {
+          entries.forEach(function (entry) {
+            if (entry.isIntersecting) {
+              var id = entry.target.id;
+              nav.querySelectorAll('.toc-link').forEach(function (l) {
+                l.classList.toggle('is-active', l.dataset.tocId === id);
+              });
+            }
+          });
+        },
+        { rootMargin: '-70px 0px -75% 0px', threshold: 0.01 }
+      );
+      headings.forEach(function (h) {
+        observer.observe(h);
+      });
+    }
   }
+
+  bindDocPanel('toc-sidebar', 'toc-filter', 'toc-nav', 'guide-content');
+  bindDocPanel('states-toc-sidebar', 'states-toc-filter', 'states-toc-nav', 'states-content');
+
+  document.getElementById('mobile-toc-toggle').addEventListener('click', function () {
+    var activeSidebarId = state.tab === 'states' ? 'states-toc-sidebar' : 'toc-sidebar';
+    var activeSidebar = document.getElementById(activeSidebarId);
+    if (activeSidebar) activeSidebar.classList.toggle('is-open');
+  });
 
   var modal = document.getElementById('diagram-modal');
   var modalBody = document.getElementById('modal-body');
   var modalTitle = document.getElementById('modal-title');
 
-  document.getElementById('guide-content').addEventListener('click', function (ev) {
+  document.querySelector('main').addEventListener('click', function (ev) {
     var zoomBtn = ev.target.closest('[data-diagram-zoom]');
     if (zoomBtn) {
       var fig = zoomBtn.closest('.diagram-figure');
@@ -3298,11 +4834,36 @@ node scripts/build-docs.mjs --theme nord</code></pre>
     if (ev.key === 'Escape' && !modal.hidden) modal.hidden = true;
   });
 
-  if (location.hash === '#api') {
-    state.tab = 'api';
+  function syncTabFromHash() {
+    var rawHash = (location.hash || '').slice(1);
+    if (rawHash === 'api') {
+      setTab('api');
+      return;
+    }
+    if (rawHash === 'states' || rawHash.indexOf('sm-') === 0) {
+      setTab('states');
+      if (rawHash.indexOf('sm-') === 0) {
+        requestAnimationFrame(function () {
+          var targetEl = document.getElementById(decodeURIComponent(rawHash));
+          if (targetEl) targetEl.scrollIntoView();
+        });
+      }
+      return;
+    }
+    setTab('guide');
+    if (rawHash && rawHash !== 'guide') {
+      requestAnimationFrame(function () {
+        try {
+          var targetEl2 = document.getElementById(decodeURIComponent(rawHash));
+          if (targetEl2) targetEl2.scrollIntoView();
+        } catch (e) {}
+      });
+    }
   }
+
+  window.addEventListener('hashchange', syncTabFromHash);
   applyTheme(state.themePref);
-  setTab(state.tab);
+  syncTabFromHash();
 })();
   </script>
 </body>

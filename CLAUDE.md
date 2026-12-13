@@ -39,6 +39,7 @@
 - **禁止手動編輯產出檔**：`docs/auth-platform-spec-guide.html` 與 `docs/specs/auth-platform-all-v1.yaml` 為腳本自動產出物，嚴禁直接修改。
 - **維護來源檔**：
   - 平台導讀與使用場景：`docs/auth-platform-guide.md`（沿用 `/to-html` 規範，首行 `# Title` 與 `> **一句話定位**：` 會自動抽離為頁頂 Masthead）。
+  - 核心狀態機總覽：`docs/state-machines.md`（渲染至整合 HTML「狀態機總覽」分頁，對應 `docs/diagrams/sm-*.svg`）。
   - 無陰影正交圖表：`docs/diagrams/*.svg`（於 MD 中以 `<!-- diagram: <id> | <說明> -->` 對應；若新增或調整 `.svg`，須依 `diagram-design` 規範使用 CSS 變數並通過 `verify_geometry.py` 確認 `0 finding(s)`；未對應 `.svg` 的 Mermaid 區塊會自動改由 Mermaid CDN 渲染）。
   - 各服務 OpenAPI 3.0 規格：`docs/specs/member-api-v1.yaml`、`docs/specs/auth-server-v1.yaml`、`docs/specs/developer-api-v1.yaml`、`docs/specs/admin-api-v1.yaml`。
   - 亮／暗雙主題配色庫：`scripts/docs-themes.mjs`（收錄 30 組 `/to-html` 雙主題配色）。

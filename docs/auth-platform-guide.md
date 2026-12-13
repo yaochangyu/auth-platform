@@ -532,27 +532,33 @@ sequenceDiagram
 - **適用角色**：平台管理員（資料庫 `members.role = 'admin'`）
 - **前置條件**：由營運透過資料庫賦予管理員角色（無自助升級管道）；管理員透過 `admin-web` 登入取得含 `admin_api` scope 的 Token（`auth-server` 於換票當下讀取最新 `role` claim，因此若管理員被降級，下次換票立即失去權限）。
 - **狀態轉換與斷路拆解**：
-  1. **應用狀態機**：新應用專案起始為 `PendingReview`；管理員可將其審核核准為 `Active`，或將有濫用疑慮之應用切換為 `Suspended`（停用必填原因）；亦可由 `Suspended` 恢復為 `Active`。注意：**管理員無法將專案改回 `PendingReview`**。
-  2. **一鍵緊急斷路器（Circuit Breaker）**：當呼叫 `PUT /api/v1/admin/applications/{id}/status` 設為 `Suspended` 時，`ApplicationStatusService` 在**單一資料庫交易**內鎖定應用列並整批執行：
-     - 標記 OpenIddict Client 屬性 `Suspended = true`（拒絕所有新授權、新換票與 `client_credentials`）；
+  1. **應用四狀態審核工作流（已對齊 `fcaf367`）**：新應用專案起始為 `PendingReview`（並寫入 OAuth Client 屬性 `pending_approval = true`，開發者編輯與重送全面鎖定回 `409`）；管理員可選擇：
+     - **核准（`Active`）**：清除 `pending_approval` 與 `suspended`，記錄 `application.approve` 稽核日誌並寄發核准通知信（**僅 `Active` 狀態可發行 Client Secret 與 API Key**）；
+     - **退件（`Rejected`）**：必須填寫退件原因（`Reason`），維持 `pending_approval = true`，記錄 `application.reject` 稽核日誌並寄發退件通知信；開發者可於 `Rejected` 狀態修改應用／OAuth 設定後呼叫 `POST /api/v1/applications/{id}/resubmit` 清空前次 `ReviewComment` 回到 `PendingReview`；
+     - **停用／斷路（`Suspended`）**：從 `PendingReview` 或 `Active` 切換為 `Suspended`（必填 `Reason`）時觸發緊急斷路器（`application.suspend`）；從 `Suspended` 恢復為 `Active` 時寫入 `application.activate`。注意：**管理員無法將專案改回 `PendingReview`（`400`），亦不可從 `Rejected` 直接切換為其他狀態（`409`）**。
+  2. **一鍵緊急斷路器（Circuit Breaker）**：當呼叫 `PUT /api/v1/admin/applications/{id}/status` 設為 `Suspended` 時，`ApplicationStatusService` 在**單一資料庫交易**內以 `SELECT ... FOR UPDATE` 鎖定應用列並整批執行：
+     - 標記 OpenIddict Client 屬性 `suspended = true`（拒絕所有新授權、新換票與 `client_credentials`）；
      - 撤銷該應用底下的**所有有效 API Key**；
      - 撤銷所有**既有授權紀錄（Authorizations）與所有已發行 Token（Tokens）**；
      - 回傳實際作廢數量（`revokedApiKeys`、`revokedAuthorizations`、`revokedTokens`）。
   3. **不可逆安全設計**：之後若取消停用恢復 `Active`，僅解除 Client 停用標記，**已作廢的歷史 API Key、授權與 Token 均不會復原**，必須重新申請與授權。
-  4. **不可篡改 Audit Log**：每次核准／停用／恢復成功後，同步寫入 `audit_logs`（含操作人 `actorMemberId`、動作、前後狀態、原因、作廢統計與受信任 Proxy 解析出的真實 IP）。PostgreSQL 觸發器在資料庫層直接阻擋任何 `UPDATE`、`DELETE` 與 `TRUNCATE` 操作，確保稽核軌跡無法被銷毀。
+  4. **不可篡改 Audit Log**：每次核准／退件／停用／恢復成功後，同步寫入 `audit_logs`（含操作人 `actorMemberId`、動作、前後狀態、原因、作廢統計與受信任 Proxy 解析出的真實 IP）。PostgreSQL 觸發器在資料庫層直接阻擋任何 `UPDATE`、`DELETE` 與 `TRUNCATE` 操作，確保稽核軌跡無法被銷毀。
 - **對應 API 端點**：
   - `GET /api/v1/admin/applications`、`GET /api/v1/admin/applications/{applicationId}`
   - `PUT /api/v1/admin/applications/{applicationId}/status`
+  - `POST /api/v1/applications/{applicationId}/resubmit`（退件修正重送）
   - `GET /api/v1/admin/audit-logs`
 
-<!-- diagram: 09-admin-status-state-machine | 管理員應用審核與緊急斷路狀態機 -->
+<!-- diagram: 09-admin-status-state-machine | 管理員應用審核與緊急斷路狀態機（四狀態） -->
 ```mermaid
 stateDiagram-v2
-  [*] --> PendingReview: 開發者建立應用專案
-  PendingReview --> Active: 管理員審核通過 (application.activate)
-  PendingReview --> Suspended: 管理員直接停用 (需填原因 + 觸發斷路)
+  [*] --> PendingReview: 開發者建立應用專案 (pending_approval=true)
+  PendingReview --> Active: 管理員核准 (application.approve + 核准信)
+  PendingReview --> Rejected: 管理員退件 (application.reject + Reason + 退件信)
+  Rejected --> PendingReview: 開發者修正重送 (POST .../resubmit)
+  PendingReview --> Suspended: 管理員直接停用 (application.suspend + 觸發斷路)
   Active --> Suspended: 緊急斷路 (單交易作廢全部 API Key / Authorizations / Tokens)
-  Suspended --> Active: 管理員解除停用 (僅恢復 Client，舊憑證不復原)
+  Suspended --> Active: 管理員解除停用 (application.activate，舊憑證不復原)
 ```
 
 <!-- diagram: 10-admin-circuit-breaker-audit | 一鍵緊急斷路器與不可篡改 Audit Log -->
@@ -614,6 +620,7 @@ sequenceDiagram
 | **OpenAPI（Auth）** | `docs/specs/auth-server-v1.yaml` | OIDC Discovery、JWKS、PKCE `/connect/authorize`、Token、UserInfo、Revocation、Consent |
 | **OpenAPI（Developer）** | `docs/specs/developer-api-v1.yaml` | 開發者應用管理、OAuth Client、雙 Secret、API Key、M2M Echo |
 | **OpenAPI（Admin）** | `docs/specs/admin-api-v1.yaml` | 管理員全域審核、緊急斷路器、不可篡改稽核紀錄 |
+| **核心狀態機總覽** | `docs/state-machines.md` | 8 組核心領域狀態機（12 個實體生命週期）與實作級轉換表 |
 | **詳細功能規格** | `docs/specs/*.md` | 涵蓋會員中心、開發者後台、Phase 3 雙軌鑑權、Mailpit、SMSpit、E2E 套件等 |
 
 ---
@@ -644,8 +651,9 @@ npm run test:e2e
 
 未來只要修改下列任一來源檔案，即可一鍵再生：
 1. 編輯導讀內容、表格或 Mermaid 流程圖：`docs/auth-platform-guide.md`
-2. 編輯任一服務 OpenAPI 規格：`docs/specs/member-api-v1.yaml`、`docs/specs/auth-server-v1.yaml`、`docs/specs/developer-api-v1.yaml`、`docs/specs/admin-api-v1.yaml`
-3. 執行建置指令：
+2. 編輯核心狀態機文件與狀態轉換表：`docs/state-machines.md`
+3. 編輯任一服務 OpenAPI 規格：`docs/specs/member-api-v1.yaml`、`docs/specs/auth-server-v1.yaml`、`docs/specs/developer-api-v1.yaml`、`docs/specs/admin-api-v1.yaml`
+4. 執行建置指令：
 
 ```bash
 # 使用預設配色（#1 通用平衡：暖白紙感 / 深石墨）
@@ -660,4 +668,4 @@ node scripts/build-docs.mjs --theme nord
 
 腳本（`scripts/build-docs.mjs` + `scripts/docs-themes.mjs`）會自動完成：
 - 驗證並合併 4 份 OpenAPI YAML → 輸出 `docs/specs/auth-platform-all-v1.yaml`
-- 編譯 `docs/auth-platform-guide.md` 與全部 OpenAPI 規格 → 輸出單檔整合網頁 `docs/auth-platform-spec-guide.html`（含 30 組頁內即時切換亮暗雙主題與 Scalar、Redoc、Stoplight Elements、RapiDoc、Swagger UI 5 套 API 檢視器）
+- 編譯 `docs/auth-platform-guide.md`、`docs/state-machines.md` 與全部 OpenAPI 規格 → 輸出單檔整合網頁 `docs/auth-platform-spec-guide.html`（含導讀指南／狀態機總覽／OpenAPI 三頁籤、30 組頁內即時切換亮暗雙主題與 Scalar、Redoc、Stoplight Elements、RapiDoc、Swagger UI 5 套 API 檢視器）
