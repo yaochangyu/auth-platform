@@ -14,6 +14,7 @@ builder.Services.Configure<DemoHubOptions>(builder.Configuration.GetSection(Demo
 builder.Services.AddControllers()
     .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddProblemDetails();
+builder.Services.AddDemoHubHealthChecks();
 builder.Services.AddHttpClient();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<SecretProtector>();
@@ -41,7 +42,7 @@ app.UseDefaultFiles();
 app.UseStaticFiles();
 
 app.MapControllers();
-app.MapGet("/health", () => Results.Ok(new { status = "Healthy" }));
+app.MapDemoHubHealthChecks();
 app.MapFallbackToFile("index.html");
 
 using (var scope = app.Services.CreateScope())

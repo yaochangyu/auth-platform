@@ -34,6 +34,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 builder.Services.AddControllers()
     .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddProblemDetails();
+builder.Services.AddPlatformHealthChecks<AdminApiDbContext>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<IValidator<StatusChangeRequest>, StatusChangeRequestValidator>();
 builder.Services.AddScoped<ApplicationStatusService>();
@@ -88,7 +89,7 @@ app.UseStatusCodePages();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
-app.MapGet("/health", () => Results.Ok(new { status = "Healthy" })).AllowAnonymous();
+app.MapPlatformHealthChecks();
 
 using (var scope = app.Services.CreateScope())
 {

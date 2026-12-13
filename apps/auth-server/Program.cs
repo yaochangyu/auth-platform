@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using AuthServer.Infrastructure;
+using AuthShared.Web;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -19,6 +20,7 @@ if (builder.Configuration["Auth:DataProtectionKeyDirectory"] is { Length: > 0 } 
 }
 
 builder.Services.AddControllers();
+builder.Services.AddPlatformHealthChecks<AuthServerDbContext>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<ConsentTicketService>();
 builder.Services.AddScoped<IMemberDirectory, DatabaseMemberDirectory>();
@@ -129,7 +131,7 @@ if (string.IsNullOrEmpty(builder.Configuration["Auth:DataProtectionKeyDirectory"
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
-app.MapGet("/health", () => Results.Ok(new { status = "Healthy" })).AllowAnonymous();
+app.MapPlatformHealthChecks();
 
 app.Run();
 

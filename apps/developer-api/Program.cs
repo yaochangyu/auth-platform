@@ -18,6 +18,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers()
     .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddProblemDetails();
+builder.Services.AddPlatformHealthChecks<DeveloperApiDbContext>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<IValidator<ApplicationRequest>, ApplicationRequestValidator>();
 builder.Services.AddScoped<IValidator<OAuthClientRequest>, OAuthClientRequestValidator>();
@@ -100,7 +101,7 @@ app.UseStatusCodePages();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
-app.MapGet("/health", () => Results.Ok(new { status = "Healthy" })).AllowAnonymous();
+app.MapPlatformHealthChecks();
 
 using (var scope = app.Services.CreateScope())
 {

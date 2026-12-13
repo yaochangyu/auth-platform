@@ -3,6 +3,7 @@ using FluentValidation;
 using MemberApi.Contracts;
 using MemberApi.Entities;
 using MemberApi.Handlers;
+using MemberApi.Health;
 using MemberApi.Infrastructure.Persistence;
 using MemberApi.Repositories;
 using MemberApi.Validators;
@@ -307,8 +308,7 @@ builder.Services.AddDbContext<MemberApiDbContext>(options =>
                       ?? builder.Configuration.GetConnectionString("MemberApiDb"))
         .UseSnakeCaseNamingConvention());
 
-builder.Services.AddScoped<IHealthRepository, HealthRepository>();
-builder.Services.AddScoped<IHealthCheckHandler, HealthCheckHandler>();
+builder.Services.AddMemberHealthChecks();
 builder.Services.AddScoped<IMemberRepository, MemberRepository>();
 builder.Services.AddScoped<IConnectedAppRepository, ConnectedAppRepository>();
 builder.Services.AddScoped<RegisterMemberHandler>();
@@ -377,6 +377,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
+app.MapMemberHealthChecks();
 
 using (var scope = app.Services.CreateScope())
 {
