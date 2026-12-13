@@ -181,7 +181,8 @@ paths:
       summary: 會員登入 (Login)
       description: |
         驗證會員 Email 與認證憑據 (密碼)。
-        - 驗證成功後，於 Response Header 發行作用域為 `.1111.com.tw` 之 HttpOnly Session Cookie。
+        - 驗證成功後，伺服器端建立一筆 Session，並於 Response Header 發行作用域為 `.1111.com.tw` 之 HttpOnly Session Cookie（Cookie 帶有該 Session 的識別碼）。
+        - Session Cookie 為持久 Cookie：滑動有效期 14 天（有活動即延長），自建立起絕對上限 30 天；兩者期限一致。
         - 包含連續憑據錯誤防護：連續失敗 5 次將啟動 15 分鐘的暫時鎖定 (Lockout)。
         - 未完成信箱驗證的待驗證會員 (Pending Member) 將被明確拒絕登入。
         - 支援 `returnUrl` 轉址引導（自動防範開放重定向 Open Redirect 漏洞）。
@@ -249,7 +250,8 @@ paths:
         - Authentication
       summary: 會員登出 (Logout)
       description: |
-        當前瀏覽器會話登出（清除該裝置之 Session Cookie，不影響其他裝置的有效會話）。
+        當前瀏覽器會話登出：撤銷伺服器端對應的 Session 並清除該裝置之 Session Cookie，不影響其他裝置的有效會話。
+        登出後，即使攜帶舊的 Session Cookie，後續請求也會被拒絕（401）。
         與密碼重設或變更時觸發的全域會話註銷（更新安全戳記 Security Stamp）作明確區隔。
       operationId: logoutMember
       security:
@@ -268,7 +270,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/LogoutResponse'
         '401':
-          description: 未提供有效 Session Cookie 或會話已逾期失效
+          description: 未提供有效 Session Cookie，或該 Session 已被撤銷、閒置逾 14 天、或建立已滿 30 天
           content:
             application/problem+json:
               schema:

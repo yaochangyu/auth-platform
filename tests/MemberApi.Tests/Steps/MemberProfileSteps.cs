@@ -66,7 +66,7 @@ public class MemberProfileSteps(PostgreSqlTestBase testBase, ScenarioContext sce
     [Given("使用者已於「裝置 A」成功登入並取得有效的 Session Cookie")]
     public async Task Given使用者已於裝置A成功登入並取得有效的SessionCookie()
     {
-        const string email = "member-profile-multidevice@1111.com.tw";
+        var email = $"member-profile-multidevice-{Guid.NewGuid():N}@1111.com.tw";
         const string password = "P@ssw0rd2026!";
         await MemberSeeder.SeedMemberAsync(testBase.Factory, email, MemberStatus.Active, password);
         var cookie = await this.LoginAndGetCookieAsync(email, password);

@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using FluentValidation;
 using MemberApi.Contracts;
+using MemberApi.Domain;
 using MemberApi.Entities;
 using MemberApi.Handlers;
 using MemberApi.Health;
@@ -148,6 +149,9 @@ builder.Services.AddAuthentication(options =>
     options.Cookie.HttpOnly = true;
     options.Cookie.SecurePolicy = requireHttps ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
     options.Cookie.SameSite = SameSiteMode.Lax;
+    // ADR-0012：期限由伺服器端 Session 判定；Cookie 只在 Session 有活動（節流後）時才重發，到期時間一律為最後活動 + 14 天。
+    options.ExpireTimeSpan = SessionPolicy.IdleTimeout;
+    options.SlidingExpiration = false;
     options.Events.OnRedirectToLogin = async context =>
     {
         context.Response.StatusCode = StatusCodes.Status401Unauthorized;
@@ -211,6 +215,23 @@ builder.Services.AddAuthentication(options =>
         {
             context.RejectPrincipal();
             await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            return;
+        }
+
+        // ADR-0012：Session 是否有效以伺服器端為準。缺少 Session 識別碼的舊格式 Cookie 同樣 fail-closed。
+        var sessionCheck = Guid.TryParse(context.Principal!.FindFirstValue(SessionClaimTypes.ClaimType), out var sessionId)
+            ? await context.HttpContext.RequestServices.GetRequiredService<SessionStore>()
+                .CheckAsync(sessionId, memberId, context.HttpContext.RequestAborted)
+            : SessionCheck.Invalid;
+
+        if (sessionCheck == SessionCheck.Invalid)
+        {
+            context.RejectPrincipal();
+            await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+        }
+        else if (sessionCheck == SessionCheck.Touched)
+        {
+            context.ShouldRenew = true;
         }
     };
 })
@@ -355,6 +376,7 @@ builder.Services.AddTransient<ISmsSender>(sp =>
         : sp.GetRequiredService<MitakeSmsSender>();
 });
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<SessionStore>();
 builder.Services.AddScoped<ISmsOtpService, SmsOtpService>();
 
 var app = builder.Build();

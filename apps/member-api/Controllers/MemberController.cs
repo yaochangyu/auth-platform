@@ -108,8 +108,10 @@ public class MemberController(
 
         // 重新發行「當前」裝置的 Session Cookie，帶入剛刷新的安全戳記，確保操作裝置維持登入；
         // 其他裝置持有的舊 Cookie 因戳記不符，會在下次請求時被 OnValidatePrincipal 拒絕。
-        var principal = MemberClaimsFactory.Build(result.Member!, CookieAuthenticationDefaults.AuthenticationScheme);
-        await this.HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, principal);
+        // 沿用目前的 Session（#66 才會撤銷其他 Session），僅帶入新的安全戳記。
+        _ = Guid.TryParse(this.User.FindFirst(SessionClaimTypes.ClaimType)?.Value, out var sessionId);
+        var principal = MemberClaimsFactory.Build(result.Member!, CookieAuthenticationDefaults.AuthenticationScheme, sessionId);
+        await SessionCookie.SignInAsync(this.HttpContext, principal);
 
         return this.Ok(new ChangePasswordResponse("密碼變更成功，已更新安全戳記並廢止其他歷史登入會話。"));
     }

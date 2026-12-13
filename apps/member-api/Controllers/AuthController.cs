@@ -28,7 +28,8 @@ public class AuthController(
     SendSmsOtpHandler sendSmsOtpHandler,
     VerifyPhoneHandler verifyPhoneHandler,
     IValidator<SendSmsOtpRequest> sendSmsOtpValidator,
-    IValidator<VerifyPhoneRequest> verifyPhoneValidator) : MemberApiControllerBase
+    IValidator<VerifyPhoneRequest> verifyPhoneValidator,
+    SessionStore sessionStore) : MemberApiControllerBase
 {
     private const string ForgotPasswordAcceptedMessage = "若該信箱已在平台註冊，系統將寄出重設密碼說明信件，請於 15 分鐘內完成重設。";
 
@@ -155,8 +156,9 @@ public class AuthController(
                 statusCode: StatusCodes.Status403Forbidden);
         }
 
-        var principal = MemberClaimsFactory.Build(result.Member!, CookieAuthenticationDefaults.AuthenticationScheme);
-        await this.HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, principal);
+        var sessionId = await sessionStore.CreateAsync(result.Member!.Id, cancellationToken);
+        var principal = MemberClaimsFactory.Build(result.Member!, CookieAuthenticationDefaults.AuthenticationScheme, sessionId);
+        await SessionCookie.SignInAsync(this.HttpContext, principal);
 
         return this.Ok(result.Response);
     }
@@ -167,6 +169,11 @@ public class AuthController(
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> Logout(CancellationToken cancellationToken)
     {
+        if (Guid.TryParse(this.User.FindFirst(SessionClaimTypes.ClaimType)?.Value, out var sessionId))
+        {
+            await sessionStore.RevokeAsync(sessionId, cancellationToken);
+        }
+
         await this.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
         return this.Ok(new LogoutResponse("已成功登出並註銷會話。"));
     }

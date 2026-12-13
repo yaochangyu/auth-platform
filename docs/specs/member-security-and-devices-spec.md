@@ -79,8 +79,8 @@
 - **行動端 Session**：第一方原生 App 在換 token 時建立自己的 Session，`sid` 同時放進 Access Token 與 Refresh Token；換 token 與 refresh 時都檢查 Session 未撤銷、未過期，Session 絕對上限 30 天優先於 Refresh Token 效期。第三方應用程式 token 不帶 `sid`，不受單機登出影響，僅受「登出所有裝置」的第三方撤銷影響。
 - **Session 擁有者**：Session 資料由 member-api 擁有；auth-server 的 Cookie 驗證與授權端點透過唯讀接縫查詢 Session，已撤銷即拒絕發授權碼。
 - **第三方 token 撤銷**：撤銷該會員的 OAuth token 與 authorization；已發出的 Access Token 最長仍有效至其自然到期（15 分鐘），視為可接受的視窗。
-- **最後活動時間**：加上節流（距上次更新超過固定間隔才寫入），避免每次請求都寫資料庫。
-- **Cookie 與 Session 期限**：會員 Cookie 與 Session 滑動期限一致（14 天），避免清單出現已失效的幽靈 Session。
+- **最後活動時間**：加上節流（距上次更新達 5 分鐘才寫入），避免每次請求都寫資料庫。
+- **Cookie 與 Session 期限**：會員 Cookie 與 Session 滑動期限一致（14 天），避免清單出現已失效的幽靈 Session。Cookie 到期時間為「最後活動時間 + 14 天」，只在最後活動時間更新時重發；30 天絕對上限只由伺服器端判定，Cookie 不另外截短。
 - **裝置管理入口**：裝置清單、單機登出、登出所有裝置僅限會員中心網頁（第一方 Cookie）操作；清單內容含網頁與行動端 Session。
 - **2FA 模型**：自選啟用；TOTP 與 Email OTP 可並存，預設 TOTP；一次性復原碼；信任裝置 30 天；適用會員登入含 OAuth 授權流程，密碼驗證通過後不發登入狀態，只發短效、單次使用、綁定會員與回跳目標的待驗證票證，第二步通過才建立 Session。2FA 失敗計數以會員為單位，不因重新輸入密碼而歸零；與密碼共用既有鎖定政策與鎖定時間，復原碼輸入錯誤與關閉 2FA 時的第二因子錯誤都計入。
 - **機密儲存**：TOTP 密鑰以 Data Protection 加密；復原碼與 Email 驗證碼只存雜湊，用過即作廢。

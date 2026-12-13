@@ -5,7 +5,7 @@ namespace MemberApi.Security;
 
 public static class MemberClaimsFactory
 {
-    public static ClaimsPrincipal Build(Member member, string authenticationScheme)
+    public static ClaimsPrincipal Build(Member member, string authenticationScheme, Guid sessionId)
     {
         var claims = new List<Claim>
         {
@@ -14,6 +14,7 @@ public static class MemberClaimsFactory
             new(ClaimTypes.Name, member.DisplayName),
             new("status", member.Status.ToString()),
             new(SecurityStampClaimTypes.ClaimType, member.SecurityStamp),
+            new(SessionClaimTypes.ClaimType, sessionId.ToString()),
         };
         var identity = new ClaimsIdentity(claims, authenticationScheme);
         return new ClaimsPrincipal(identity);

@@ -17,6 +17,8 @@ public class MemberApiDbContext(DbContextOptions<MemberApiDbContext> options) : 
 
     public DbSet<SmsOtp> SmsOtps => this.Set<SmsOtp>();
 
+    public DbSet<Session> Sessions => this.Set<Session>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Member>(builder =>
@@ -24,6 +26,11 @@ public class MemberApiDbContext(DbContextOptions<MemberApiDbContext> options) : 
             builder.HasIndex(member => member.Email).IsUnique();
             builder.HasIndex(member => member.PhoneNumber).IsUnique();
             builder.Property(member => member.Role).HasDefaultValue("member");
+        });
+
+        modelBuilder.Entity<Session>(builder =>
+        {
+            builder.HasIndex(session => session.MemberId);
         });
 
         modelBuilder.Entity<SmsOtp>(builder =>
