@@ -1,3 +1,5 @@
+using System.Net;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
@@ -15,11 +17,18 @@ public class MemberApiWebApplicationFactory(string connectionString) : WebApplic
     // 讓 BDD 情境可直接推進時間，驗證 15 分鐘鎖定自動解除等時效邏輯，不需要真的等待。
     public FakeTimeProvider TimeProvider { get; } = new(DateTimeOffset.UtcNow);
 
+    // TestServer 沒有真實的連線來源：預設連線來自受信任的反向代理（Auth:TrustedProxies），
+    // 限流與登入紀錄才會採用 X-Forwarded-For；情境可改成不受信任的來源驗證偽造標頭無效。
+    public const string TrustedProxyIp = "203.0.113.9";
+
+    public IPAddress RemoteIp { get; set; } = IPAddress.Parse(TrustedProxyIp);
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         // ponytail: 停用 appsettings 熱重載監看，測試環境不需要，且可避免大量情境併發啟動時耗盡 inotify watcher 上限
         builder.UseSetting("hostBuilder:reloadConfigOnChange", "false");
 
+        builder.UseSetting("Auth:TrustedProxies:0", TrustedProxyIp);
         builder.ConfigureAppConfiguration((_, configBuilder) =>
         {
             configBuilder.AddInMemoryCollection(new Dictionary<string, string?>
@@ -32,6 +41,7 @@ public class MemberApiWebApplicationFactory(string connectionString) : WebApplic
 
         builder.ConfigureTestServices(services =>
         {
+            services.AddTransient<IStartupFilter>(_ => new FixedClientIpStartupFilter(this));
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(this.TimeProvider);
             services.PostConfigure<Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerOptions>(
@@ -48,5 +58,18 @@ public class MemberApiWebApplicationFactory(string connectionString) : WebApplic
                     options.ConfigurationManager = new Microsoft.IdentityModel.Protocols.StaticConfigurationManager<Microsoft.IdentityModel.Protocols.OpenIdConnect.OpenIdConnectConfiguration>(configuration);
                 });
         });
+    }
+
+    private sealed class FixedClientIpStartupFilter(MemberApiWebApplicationFactory factory) : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use((context, nextMiddleware) =>
+            {
+                context.Connection.RemoteIpAddress = factory.RemoteIp;
+                return nextMiddleware();
+            });
+            next(app);
+        };
     }
 }

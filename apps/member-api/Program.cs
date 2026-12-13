@@ -13,6 +13,8 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -31,6 +33,26 @@ var permitLimit = builder.Configuration.GetValue("RateLimiting:PermitLimit", 5);
 var loginPermitLimit = builder.Configuration.GetValue("RateLimiting:LoginPermitLimit", 15);
 var windowSeconds = builder.Configuration.GetValue("RateLimiting:WindowSeconds", 60);
 var segmentsPerWindow = builder.Configuration.GetValue("RateLimiting:SegmentsPerWindow", 6);
+
+// 限流以解析後的客戶端 IP 分流：只有受信任反向代理（Auth:TrustedProxies / Auth:TrustedNetworks）轉送的 X-Forwarded-For
+// 才會由 UseForwardedHeaders 套用到 Connection.RemoteIpAddress；這裡絕不直接讀轉送標頭（呼叫端可偽造）。
+static string RateLimitPartitionKey(HttpContext httpContext) =>
+    $"{httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown-client"}:{httpContext.Request.Path.Value?.ToLowerInvariant()}";
+
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    foreach (var proxy in builder.Configuration.GetSection("Auth:TrustedProxies").Get<string[]>() ?? [])
+    {
+        options.KnownProxies.Add(System.Net.IPAddress.Parse(proxy));
+    }
+
+    // 容器編排中前端 nginx 的位址不固定，改以網段（CIDR）信任，例如 Docker 預設的 172.16.0.0/12。
+    foreach (var network in builder.Configuration.GetSection("Auth:TrustedNetworks").Get<string[]>() ?? [])
+    {
+        options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network));
+    }
+});
 
 builder.Services.AddRateLimiter(options =>
 {
@@ -60,11 +82,7 @@ builder.Services.AddRateLimiter(options =>
 
     options.AddPolicy(RateLimitingPolicies.PublicAuth, httpContext =>
     {
-        var clientIp = httpContext.Request.Headers["X-Forwarded-For"].FirstOrDefault()?.Split(',')[0].Trim()
-            ?? httpContext.Connection.RemoteIpAddress?.ToString()
-            ?? "unknown-client";
-        var endpointPath = httpContext.Request.Path.Value?.ToLowerInvariant() ?? string.Empty;
-        var partitionKey = $"{clientIp}:{endpointPath}";
+        var partitionKey = RateLimitPartitionKey(httpContext);
 
         return RateLimitPartition.GetSlidingWindowLimiter(partitionKey, _ => new SlidingWindowRateLimiterOptions
         {
@@ -77,11 +95,7 @@ builder.Services.AddRateLimiter(options =>
 
     options.AddPolicy(RateLimitingPolicies.Login, httpContext =>
     {
-        var clientIp = httpContext.Request.Headers["X-Forwarded-For"].FirstOrDefault()?.Split(',')[0].Trim()
-            ?? httpContext.Connection.RemoteIpAddress?.ToString()
-            ?? "unknown-client";
-        var endpointPath = httpContext.Request.Path.Value?.ToLowerInvariant() ?? string.Empty;
-        var partitionKey = $"{clientIp}:{endpointPath}";
+        var partitionKey = RateLimitPartitionKey(httpContext);
 
         return RateLimitPartition.GetSlidingWindowLimiter(partitionKey, _ => new SlidingWindowRateLimiterOptions
         {
@@ -407,6 +421,7 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi();
 }
 
+app.UseForwardedHeaders();
 app.UseExceptionHandler();
 
 if (requireHttps)
