@@ -317,6 +317,39 @@ namespace MemberApi.Infrastructure.Persistence.Migrations
                     b.ToTable("outbox_messages", (string)null);
                 });
 
+            modelBuilder.Entity("MemberApi.Entities.RecoveryCode", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("CodeHash")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("code_hash");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<DateTimeOffset?>("UsedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("used_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_recovery_codes");
+
+                    b.HasIndex("MemberId")
+                        .HasDatabaseName("ix_recovery_codes_member_id");
+
+                    b.ToTable("recovery_codes", (string)null);
+                });
+
             modelBuilder.Entity("MemberApi.Entities.Session", b =>
                 {
                     b.Property<Guid>("Id")
@@ -393,6 +426,39 @@ namespace MemberApi.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_sms_otps_phone_number_purpose");
 
                     b.ToTable("sms_otps", (string)null);
+                });
+
+            modelBuilder.Entity("MemberApi.Entities.TwoFactorCredential", b =>
+                {
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("EnabledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("enabled_at");
+
+                    b.Property<int>("FailedEnableAttempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("failed_enable_attempts");
+
+                    b.Property<long>("LastUsedTimeStep")
+                        .HasColumnType("bigint")
+                        .HasColumnName("last_used_time_step");
+
+                    b.Property<string>("ProtectedSecret")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("protected_secret");
+
+                    b.HasKey("MemberId")
+                        .HasName("pk_two_factor_credentials");
+
+                    b.ToTable("two_factor_credentials", (string)null);
                 });
 
             modelBuilder.Entity("MemberApi.Entities.VerificationToken", b =>
@@ -473,6 +539,26 @@ namespace MemberApi.Infrastructure.Persistence.Migrations
                     b.Navigation("ConnectedApp");
 
                     b.Navigation("Member");
+                });
+
+            modelBuilder.Entity("MemberApi.Entities.RecoveryCode", b =>
+                {
+                    b.HasOne("MemberApi.Entities.Member", null)
+                        .WithMany()
+                        .HasForeignKey("MemberId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_recovery_codes_members_member_id");
+                });
+
+            modelBuilder.Entity("MemberApi.Entities.TwoFactorCredential", b =>
+                {
+                    b.HasOne("MemberApi.Entities.Member", null)
+                        .WithOne()
+                        .HasForeignKey("MemberApi.Entities.TwoFactorCredential", "MemberId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_two_factor_credentials_members_member_id");
                 });
 
             modelBuilder.Entity("MemberApi.Entities.VerificationToken", b =>

@@ -27,6 +27,11 @@ export const router = createRouter({
       meta: { requiresAuth: true },
     },
     {
+      path: '/two-factor',
+      component: () => import('@/views/TwoFactorView.vue'),
+      meta: { requiresAuth: true },
+    },
+    {
       path: '/devices',
       component: () => import('@/views/DevicesView.vue'),
       meta: { requiresAuth: true },

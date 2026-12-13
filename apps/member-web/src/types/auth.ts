@@ -146,3 +146,14 @@ export interface ConfirmEmailChangeResponse {
   email: string
   message: string
 }
+
+export interface TwoFactorStatus {
+  enabled: boolean
+  totpEnabled: boolean
+  recoveryCodesRemaining: number
+}
+
+export interface TotpSetup {
+  secret: string
+  otpauthUri: string
+}

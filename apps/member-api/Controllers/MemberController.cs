@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using FluentValidation;
 using MemberApi.Contracts;
+using MemberApi.Domain;
 using MemberApi.Handlers;
 using MemberApi.Security;
 using Microsoft.AspNetCore.Authentication;
@@ -24,6 +25,10 @@ public class MemberController(
     SessionDevicesHandler sessionDevicesHandler,
     EmailChangeHandler emailChangeHandler,
     ChangePhoneHandler changePhoneHandler,
+    TwoFactorHandler twoFactorHandler,
+    IValidator<TotpSetupRequest> totpSetupValidator,
+    IValidator<TotpCodeRequest> totpCodeValidator,
+    IValidator<SecondFactorRequest> secondFactorValidator,
     IValidator<ChangePhoneRequest> changePhoneValidator,
     IValidator<RequestEmailChangeRequest> requestEmailChangeValidator,
     IValidator<LogoutAllDevicesRequest> logoutAllDevicesValidator,
@@ -127,6 +132,91 @@ public class MemberController(
 
         return this.Ok(new ChangePasswordResponse("密碼變更成功，已更新安全戳記並廢止其他歷史登入會話。"));
     }
+
+    [HttpGet("two-factor")]
+    [Authorize(Policy = "FirstPartyOnly")]
+    [ProducesResponseType(typeof(TwoFactorStatusResponse), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetTwoFactorStatus(CancellationToken cancellationToken) =>
+        this.Ok(await twoFactorHandler.StatusAsync(this.CurrentMemberId(), cancellationToken));
+
+    [HttpPost("two-factor/totp/setup")]
+    [Authorize(Policy = "FirstPartyOnly")]
+    [ProducesResponseType(typeof(TotpSetupResponse), StatusCodes.Status200OK)]
+    public async Task<IActionResult> SetupTotp(TotpSetupRequest request, CancellationToken cancellationToken)
+    {
+        var validation = await totpSetupValidator.ValidateAsync(request, cancellationToken);
+        if (!validation.IsValid)
+        {
+            return this.ToValidationProblem(validation, "請求參數驗證失敗");
+        }
+
+        var result = await twoFactorHandler.SetupAsync(this.CurrentMemberId(), request.CurrentPassword, cancellationToken);
+        return result.Outcome == TwoFactorOutcome.Success ? this.Ok(result.Value) : this.TwoFactorProblem(result.Outcome, result.Lockout);
+    }
+
+    [HttpPost("two-factor/totp/enable")]
+    [Authorize(Policy = "FirstPartyOnly")]
+    [ProducesResponseType(typeof(RecoveryCodesResponse), StatusCodes.Status200OK)]
+    public async Task<IActionResult> EnableTotp(TotpCodeRequest request, CancellationToken cancellationToken)
+    {
+        var validation = await totpCodeValidator.ValidateAsync(request, cancellationToken);
+        if (!validation.IsValid)
+        {
+            return this.ToValidationProblem(validation, "請求參數驗證失敗");
+        }
+
+        var result = await twoFactorHandler.EnableAsync(this.CurrentMemberId(), request.Code, cancellationToken);
+        return result.Outcome == TwoFactorOutcome.Success ? this.Ok(result.Value) : this.TwoFactorProblem(result.Outcome, result.Lockout);
+    }
+
+    [HttpPost("two-factor/recovery-codes")]
+    [Authorize(Policy = "FirstPartyOnly")]
+    [ProducesResponseType(typeof(RecoveryCodesResponse), StatusCodes.Status200OK)]
+    public async Task<IActionResult> RegenerateRecoveryCodes(SecondFactorRequest request, CancellationToken cancellationToken)
+    {
+        var validation = await secondFactorValidator.ValidateAsync(request, cancellationToken);
+        if (!validation.IsValid)
+        {
+            return this.ToValidationProblem(validation, "請求參數驗證失敗");
+        }
+
+        var result = await twoFactorHandler.RegenerateRecoveryCodesAsync(this.CurrentMemberId(), request, cancellationToken);
+        return result.Outcome == TwoFactorOutcome.Success ? this.Ok(result.Value) : this.TwoFactorProblem(result.Outcome, result.Lockout);
+    }
+
+    [HttpPost("two-factor/disable")]
+    [Authorize(Policy = "FirstPartyOnly")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> DisableTwoFactor(SecondFactorRequest request, CancellationToken cancellationToken)
+    {
+        var validation = await secondFactorValidator.ValidateAsync(request, cancellationToken);
+        if (!validation.IsValid)
+        {
+            return this.ToValidationProblem(validation, "請求參數驗證失敗");
+        }
+
+        var result = await twoFactorHandler.DisableAsync(this.CurrentMemberId(), request, cancellationToken);
+        return result.Outcome == TwoFactorOutcome.Success ? this.NoContent() : this.TwoFactorProblem(result.Outcome, result.Lockout);
+    }
+
+    private IActionResult TwoFactorProblem(TwoFactorOutcome outcome, LoginLockoutState? lockout) => outcome switch
+    {
+        TwoFactorOutcome.InvalidPassword => this.Problem(type: "https://auth.1111.com.tw/errors/invalid-credentials", title: "目前密碼不正確", statusCode: StatusCodes.Status401Unauthorized),
+        TwoFactorOutcome.MemberNotActive => this.Problem(type: "https://auth.1111.com.tw/errors/member-not-active", title: "會員狀態非啟用，無法設定二階段驗證", statusCode: StatusCodes.Status409Conflict),
+        TwoFactorOutcome.AlreadyEnabled => this.Problem(type: "https://auth.1111.com.tw/errors/two-factor-already-enabled", title: "已啟用二階段驗證", statusCode: StatusCodes.Status409Conflict),
+        TwoFactorOutcome.NotEnabled => this.Problem(type: "https://auth.1111.com.tw/errors/two-factor-not-enabled", title: "尚未啟用二階段驗證", statusCode: StatusCodes.Status409Conflict),
+        TwoFactorOutcome.SetupNotStarted => this.Problem(type: "https://auth.1111.com.tw/errors/two-factor-setup-not-started", title: "沒有可用的待啟用設定，請重新開始綁定", statusCode: StatusCodes.Status409Conflict),
+        TwoFactorOutcome.InvalidCode => this.Problem(type: "https://auth.1111.com.tw/errors/invalid-two-factor-code", title: "驗證碼不正確", statusCode: StatusCodes.Status400BadRequest),
+        TwoFactorOutcome.Locked => new ObjectResult(new LockoutProblemDetails
+        {
+            Type = "https://auth.1111.com.tw/errors/account-locked",
+            Title = "帳號已因連續驗證失敗遭暫時鎖定",
+            Status = StatusCodes.Status423Locked,
+            FailedLoginAttempts = lockout?.FailedLoginAttempts ?? 0,
+            LockoutEndAt = lockout?.LockoutEndAt,
+        }) { StatusCode = StatusCodes.Status423Locked },
+        _ => throw new InvalidOperationException($"未知的結果: {outcome}"),
+    };
 
     [HttpPut("phone")]
     [Authorize(Policy = "FirstPartyOnly")]

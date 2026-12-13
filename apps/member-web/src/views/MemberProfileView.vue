@@ -44,6 +44,9 @@ onMounted(() => {
         <RouterLink to="/account/edit" class="block text-sm text-muted-foreground hover:underline">
           編輯顯示名稱與登入 Email →
         </RouterLink>
+        <RouterLink to="/two-factor" class="block text-sm text-muted-foreground hover:underline">
+          二階段驗證（Authenticator）→
+        </RouterLink>
         <RouterLink to="/devices" class="block text-sm text-muted-foreground hover:underline">
           管理登入中的裝置 →
         </RouterLink>

@@ -140,6 +140,10 @@ info:
     | 11 | `PUT /api/v1/member/phone` | Member API | `FirstPartyCookie` | 重新輸入密碼並通過新手機簡訊驗證後綁定／變更手機，成功後寄 Email
     通知（手機只顯示末三碼）；`POST /api/v1/auth/verify-phone` 不再寫入會員資料 |
 
+    | 12 | `GET /api/v1/member/two-factor`、`POST …/two-factor/totp/setup`、`…/totp/enable`、`…/recovery-codes`、`…/disable`
+    | Member API | `FirstPartyCookie` | Authenticator（TOTP）綁定：設定需密碼、啟用需先輸入正確驗證碼並一次性取得 10
+    組復原碼；關閉需密碼＋第二因子（錯誤與密碼登入共用鎖定政策）；密鑰加密儲存、復原碼只存雜湊 |
+
 
     ---
 
@@ -404,6 +408,8 @@ tags:
     description: 會員認證與會員生命週期（註冊、信箱驗證、登入、登出、忘記密碼、重設密碼）
   - name: '[Member] Member Profile'
     description: 已登入會員之個人資料管理與密碼變更
+  - name: '[Member] Two-Factor'
+    description: 二階段驗證（Authenticator TOTP 與一次性復原碼）設定與管理，僅限第一方 Cookie
   - name: '[Member] Devices'
     description: 登入中的裝置（Session）清單與單機登出
   - name: '[Member] Login History'
@@ -1103,6 +1109,280 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Member_ProblemDetails'
+    servers:
+      - url: http://member.1111.com.tw:8080
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://member.1111.com.tw
+        description: 正式營運環境 (Production)
+      - url: https://auth-staging.1111.com.tw
+        description: 測試/預發環境 (Staging)
+  /api/v1/member/two-factor:
+    get:
+      tags:
+        - '[Member] Two-Factor'
+      summary: 查詢二階段驗證狀態 (Get Two-Factor Status)
+      description: |
+        回傳是否已啟用、Authenticator 是否已綁定，以及尚未使用的復原碼數量（不回傳任何密鑰或復原碼）。
+      operationId: getTwoFactorStatus
+      security:
+        - Member_SessionCookieAuth: []
+      responses:
+        '200':
+          description: 目前狀態
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member_TwoFactorStatusResponse'
+        '401':
+          description: 未登入（或目前密碼不正確，type 為 `…/errors/invalid-credentials`）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '403':
+          description: 非第一方 Cookie 呼叫
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+    servers:
+      - url: http://member.1111.com.tw:8080
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://member.1111.com.tw
+        description: 正式營運環境 (Production)
+      - url: https://auth-staging.1111.com.tw
+        description: 測試/預發環境 (Staging)
+  /api/v1/member/two-factor/totp/setup:
+    post:
+      tags:
+        - '[Member] Two-Factor'
+      summary: 開始綁定 Authenticator (Setup TOTP)
+      description: |
+        重新輸入目前密碼後，產生一組新的 TOTP 密鑰，回傳密鑰（Base32）與 `otpauth://` 網址供 Authenticator 掃描或手動輸入。
+        - 此時**尚未啟用**；須再呼叫 `totp/enable` 輸入一組正確驗證碼才算啟用。
+        - 重複呼叫會取代尚未啟用的舊密鑰；已啟用時回 409；會員狀態非 Active 回 409（`…/errors/member-not-active`）。
+        - 密鑰以 Data Protection 加密儲存，之後不會再從任何 API 回傳。
+      operationId: setupTotp
+      security:
+        - Member_SessionCookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Member_TotpSetupRequest'
+      responses:
+        '200':
+          description: 已產生待啟用的密鑰
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member_TotpSetupResponse'
+        '400':
+          description: 參數驗證失敗
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ValidationProblemDetails'
+        '401':
+          description: 未登入（或目前密碼不正確，type 為 `…/errors/invalid-credentials`）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '403':
+          description: 非第一方 Cookie 呼叫
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '409':
+          description: 已啟用（`…/errors/two-factor-already-enabled`）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+    servers:
+      - url: http://member.1111.com.tw:8080
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://member.1111.com.tw
+        description: 正式營運環境 (Production)
+      - url: https://auth-staging.1111.com.tw
+        description: 測試/預發環境 (Staging)
+  /api/v1/member/two-factor/totp/enable:
+    post:
+      tags:
+        - '[Member] Two-Factor'
+      summary: 啟用 Authenticator (Enable TOTP)
+      description: >
+        輸入 Authenticator 目前顯示的 6 碼驗證碼；正確才啟用，並**只在此回應**一次性回傳 10 組復原碼。
+
+        - 容許前後各一個 30 秒區間的時間誤差；同一個時間區間的驗證碼不可重複使用。
+
+        - 啟用不撤銷任何既有 Session；成功後寄 Email 通知。
+
+        - 待啟用的密鑰 10 分鐘內有效，且最多容許 5 次錯誤驗證碼，超過即作廢（這類錯誤不計入帳號鎖定）；沒有可用的待啟用密鑰回
+        409（`…/errors/two-factor-setup-not-started`）；已啟用回 409（`…/errors/two-factor-already-enabled`）；驗證碼錯誤回
+        400（`…/errors/invalid-two-factor-code`）。
+      operationId: enableTotp
+      security:
+        - Member_SessionCookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Member_TotpCodeRequest'
+      responses:
+        '200':
+          description: 已啟用，回傳復原碼（只顯示這一次）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member_RecoveryCodesResponse'
+        '400':
+          description: 驗證碼格式錯誤或驗證碼不正確
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ValidationProblemDetails'
+        '401':
+          description: 未登入（或目前密碼不正確，type 為 `…/errors/invalid-credentials`）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '403':
+          description: 非第一方 Cookie 呼叫
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '409':
+          description: 沒有待啟用的密鑰，或已啟用
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+    servers:
+      - url: http://member.1111.com.tw:8080
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://member.1111.com.tw
+        description: 正式營運環境 (Production)
+      - url: https://auth-staging.1111.com.tw
+        description: 測試/預發環境 (Staging)
+  /api/v1/member/two-factor/recovery-codes:
+    post:
+      tags:
+        - '[Member] Two-Factor'
+      summary: 重新產生復原碼 (Regenerate Recovery Codes)
+      description: >
+        已啟用 2FA 的會員須重新輸入目前密碼並通過第二因子（`code` 或 `recoveryCode` 擇一），作廢全部舊復原碼並產生新的 10 組，只在此回應顯示一次；成功後寄 Email 通知。
+
+        判斷順序：鎖定中回 423 → 密碼錯誤回 401 → 未啟用回 409（`…/errors/two-factor-not-enabled`）→ 第二因子錯誤回 400 並計入失敗次數（與關閉
+        2FA、密碼登入共用鎖定政策）。
+
+        復原碼只存雜湊、用過即作廢。
+      operationId: regenerateRecoveryCodes
+      security:
+        - Member_SessionCookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Member_SecondFactorRequest'
+      responses:
+        '200':
+          description: 新的復原碼
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member_RecoveryCodesResponse'
+        '400':
+          description: 參數驗證失敗
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ValidationProblemDetails'
+        '401':
+          description: 未登入（或目前密碼不正確，type 為 `…/errors/invalid-credentials`）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '403':
+          description: 非第一方 Cookie 呼叫
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '409':
+          description: 尚未啟用 2FA
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+    servers:
+      - url: http://member.1111.com.tw:8080
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://member.1111.com.tw
+        description: 正式營運環境 (Production)
+      - url: https://auth-staging.1111.com.tw
+        description: 測試/預發環境 (Staging)
+  /api/v1/member/two-factor/disable:
+    post:
+      tags:
+        - '[Member] Two-Factor'
+      summary: 關閉二階段驗證 (Disable Two-Factor)
+      description: |
+        須重新輸入目前密碼，**並**通過第二因子：`code`（Authenticator 6 碼）或 `recoveryCode`（復原碼）擇一。
+        - 先驗密碼（錯誤回 401，不計第二因子失敗）；第二因子錯誤回 400（`…/errors/invalid-two-factor-code`）並計入失敗次數。
+        - 失敗次數與密碼登入失敗**共用同一組計數與鎖定政策**（連續 5 次鎖定 15 分鐘，鎖定中回 423 且不比對第二因子）；成功後計數歸零。
+        - 成功後刪除密鑰與全部復原碼，回 204，並寄 Email 通知；不撤銷任何 Session。
+        - 同一個時間區間的驗證碼不可重複使用。未啟用回 409（`…/errors/two-factor-not-enabled`）。
+      operationId: disableTwoFactor
+      security:
+        - Member_SessionCookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Member_SecondFactorRequest'
+      responses:
+        '204':
+          description: 已關閉
+        '400':
+          description: 參數驗證失敗（`code` 與 `recoveryCode` 須擇一），或第二因子不正確
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ValidationProblemDetails'
+        '401':
+          description: 未登入（或目前密碼不正確，type 為 `…/errors/invalid-credentials`）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '403':
+          description: 非第一方 Cookie 呼叫
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '409':
+          description: 尚未啟用 2FA
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '423':
+          description: 帳號因連續失敗暫時鎖定
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_LockoutProblemDetails'
     servers:
       - url: http://member.1111.com.tw:8080
         description: 本地 Docker Compose 開發／驗收環境
@@ -3295,6 +3575,78 @@ components:
           type: integer
           description: 建議下次可重新發送之冷卻秒數
           example: 60
+    Member_TwoFactorStatusResponse:
+      type: object
+      required:
+        - enabled
+        - totpEnabled
+        - recoveryCodesRemaining
+      properties:
+        enabled:
+          type: boolean
+        totpEnabled:
+          type: boolean
+        recoveryCodesRemaining:
+          type: integer
+          example: 10
+    Member_PasswordConfirmRequest:
+      type: object
+      required:
+        - currentPassword
+      properties:
+        currentPassword:
+          type: string
+          format: password
+    Member_TotpSetupRequest:
+      allOf:
+        - $ref: '#/components/schemas/Member_PasswordConfirmRequest'
+    Member_TotpSetupResponse:
+      type: object
+      required:
+        - secret
+        - otpauthUri
+      properties:
+        secret:
+          type: string
+          description: Base32 密鑰，供手動輸入 Authenticator
+          example: JBSWY3DPEHPK3PXP
+        otpauthUri:
+          type: string
+          description: otpauth:// 網址（可轉成 QR Code）
+    Member_TotpCodeRequest:
+      type: object
+      required:
+        - code
+      properties:
+        code:
+          type: string
+          pattern: ^[0-9]{6}$
+    Member_RecoveryCodesResponse:
+      type: object
+      required:
+        - recoveryCodes
+      properties:
+        recoveryCodes:
+          type: array
+          items:
+            type: string
+            example: A1B2C-D3E4F
+          description: 10 組一次性復原碼，只回應這一次
+    Member_SecondFactorRequest:
+      type: object
+      required:
+        - currentPassword
+      properties:
+        currentPassword:
+          type: string
+          format: password
+        code:
+          type: string
+          pattern: ^[0-9]{6}$
+          description: Authenticator 驗證碼（與 recoveryCode 擇一）
+        recoveryCode:
+          type: string
+          description: 復原碼（與 code 擇一）
     Member_ChangePhoneRequest:
       type: object
       required:

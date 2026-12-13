@@ -9,6 +9,10 @@ public class MemberApiDbContext(DbContextOptions<MemberApiDbContext> options) : 
 
     public DbSet<VerificationToken> VerificationTokens => this.Set<VerificationToken>();
 
+    public DbSet<TwoFactorCredential> TwoFactorCredentials => this.Set<TwoFactorCredential>();
+
+    public DbSet<RecoveryCode> RecoveryCodes => this.Set<RecoveryCode>();
+
     public DbSet<OutboxMessage> OutboxMessages => this.Set<OutboxMessage>();
 
     public DbSet<ConnectedApp> ConnectedApps => this.Set<ConnectedApp>();
@@ -41,6 +45,18 @@ public class MemberApiDbContext(DbContextOptions<MemberApiDbContext> options) : 
             builder.HasIndex(attempt => attempt.OccurredAt);
             // 帳號刪除時一併清除登入紀錄；SessionId 不設外鍵，Session 清除不影響紀錄。
             builder.HasOne<Member>().WithMany().HasForeignKey(attempt => attempt.MemberId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<TwoFactorCredential>(builder =>
+        {
+            builder.HasKey(credential => credential.MemberId);
+            builder.HasOne<Member>().WithOne().HasForeignKey<TwoFactorCredential>(credential => credential.MemberId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<RecoveryCode>(builder =>
+        {
+            builder.HasIndex(code => code.MemberId);
+            builder.HasOne<Member>().WithMany().HasForeignKey(code => code.MemberId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<SmsOtp>(builder =>

@@ -18,7 +18,7 @@ namespace MemberApi.Tests.Steps;
 // 資料庫由整個測試回合共用，所以 Gherkin 裡寫的 Email 都會加上「每個情境獨有」的後綴（Alias），
 // 避免前一個情境留下的會員、Outbox、權杖影響下一個情境（資料庫是整個測試回合共用）。
 [Binding]
-public class IdentityEditSteps(PostgreSqlTestBase testBase)
+public partial class IdentityEditSteps(PostgreSqlTestBase testBase)
 {
     private const string ConfirmationSubject = "請確認您的新 Email";
     private readonly string _suffix = Guid.NewGuid().ToString("N")[..8];
