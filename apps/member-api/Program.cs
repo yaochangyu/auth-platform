@@ -249,6 +249,25 @@ builder.Services.AddAuthentication(options =>
     }
     options.Events = new JwtBearerEvents
     {
+        // ADR-0012：第一方 Token 帶 sid，每次請求查詢 Session（與 Cookie 同一套規則與節流）；沒有 sid 的第三方 Token 不檢查。
+        // sid 存在但格式不正確、查無資料、屬於其他會員或已失效，一律 fail-closed。
+        OnTokenValidated = async context =>
+        {
+            var principal = context.Principal!;
+            if (principal.FindFirstValue("sid") is not { } sid)
+            {
+                return;
+            }
+
+            var check = Guid.TryParse(sid, out var sessionId) && Guid.TryParse(principal.FindFirstValue("sub"), out var memberId)
+                ? await context.HttpContext.RequestServices.GetRequiredService<SessionStore>()
+                    .CheckAsync(sessionId, memberId, context.HttpContext.RequestAborted)
+                : SessionCheck.Invalid;
+            if (check == SessionCheck.Invalid)
+            {
+                context.Fail("Session 已失效");
+            }
+        },
         OnChallenge = async context =>
         {
             context.HandleResponse();

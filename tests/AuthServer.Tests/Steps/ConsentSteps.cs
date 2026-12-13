@@ -8,7 +8,7 @@ using Reqnroll;
 namespace AuthServer.Tests.Steps;
 
 [Binding]
-public class ConsentSteps(AuthServerTestBase testBase, AuthorizeSteps authorize)
+public class ConsentSteps(AuthServerTestBase testBase, AuthorizeSteps authorize, TokenSteps token)
 {
     private const string ClientId = "demo-third-party-app";
 
@@ -22,6 +22,22 @@ public class ConsentSteps(AuthServerTestBase testBase, AuthorizeSteps authorize)
         await authorize.Given會員已登入();
         await authorize.AuthorizeAsync(ClientId, AuthorizeSteps.Challenge(), "S256", AuthorizeSteps.RedirectUris[ClientId]);
         this._consentId = QueryHelpers.ParseQuery(authorize.Location!.Query)["consent_id"]!;
+    }
+
+    [Given("會員同意第三方 Client 的授權並取得 Authorization Code")]
+    public async Task Given同意並取得Code()
+    {
+        await authorize.Given會員已登入();
+        await authorize.AuthorizeAsync(
+            ClientId, AuthorizeSteps.Challenge(), "S256", AuthorizeSteps.RedirectUris[ClientId], scope: "openid profile email offline_access");
+        this._consentId = QueryHelpers.ParseQuery(authorize.Location!.Query)["consent_id"]!;
+        await this.SubmitAsync(this._consentId, authorize.Cookie, "approve", "openid", "profile", "email", "offline_access");
+        Assert.Equal(302, (int)testBase.LastResponse!.StatusCode);
+        var response = await this.SendAsync(HttpMethod.Get, testBase.LastResponse!.Headers.Location!.ToString(), authorize.Cookie);
+        Assert.Equal(AuthorizeSteps.RedirectUris[ClientId], response.Headers.Location!.GetLeftPart(UriPartial.Path));
+        var code = QueryHelpers.ParseQuery(response.Headers.Location!.Query)["code"]!;
+        Assert.False(string.IsNullOrEmpty(code));
+        token.SetCode(code);
     }
 
     [Given("時間已經過了 (\\d+) 分鐘")]

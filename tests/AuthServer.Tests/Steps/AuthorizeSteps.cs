@@ -32,6 +32,7 @@ public class AuthorizeSteps(AuthServerTestBase testBase)
     public static readonly Dictionary<string, string> RedirectUris = new()
     {
         ["member-web-spa"] = "https://member.1111.com.tw/oauth/callback",
+        ["native-mobile-app"] = "https://app.1111.com.tw/oauth/callback",
         ["demo-third-party-app"] = "https://demo.1111.com.tw/callback",
         ["demo-confidential-app"] = "https://demo-backend.1111.com.tw/callback",
         ["developer-web"] = "https://developer.1111.com.tw/oauth/callback",
@@ -40,6 +41,12 @@ public class AuthorizeSteps(AuthServerTestBase testBase)
 
     private readonly Guid _memberId = Guid.NewGuid();
     private Guid _sessionId;
+
+    private Guid _otherDeviceSessionId;
+    private bool _usingOtherDevice;
+
+    // 目前使用中的裝置（預設第一台）所持有的 Session。
+    public Guid SessionId => this._usingOtherDevice ? this._otherDeviceSessionId : this._sessionId;
     private string? _cookie;
     private string? _otherDeviceCookie;
     private DateTimeOffset _lastSeenBefore;
@@ -163,11 +170,19 @@ public class AuthorizeSteps(AuthServerTestBase testBase)
     [Given("該會員另有一台裝置持有另一組有效的 Session Cookie")]
     public async Task Given另一台裝置()
     {
-        this._otherDeviceCookie = (await this.CreateSessionCookieWithIdAsync(this._memberId)).Cookie;
+        (this._otherDeviceCookie, this._otherDeviceSessionId) = await this.CreateSessionCookieWithIdAsync(this._memberId);
     }
 
     [Given("會員改用另一台裝置的 Session Cookie")]
-    public void Given改用另一台裝置() => this._cookie = this._otherDeviceCookie;
+    public void Given改用另一台裝置()
+    {
+        this._cookie = this._otherDeviceCookie;
+        this._usingOtherDevice = true;
+    }
+
+    [Given("該會員第二台裝置的 Session 已被撤銷")]
+    public Task Given第二台撤銷() =>
+        this.UpdateSessionAsync("revoked_at = @now", this._otherDeviceSessionId, ("now", testBase.Factory.TimeProvider.GetUtcNow()));
 
     [Then("該會員 Session 的最後活動時間應維持不變")]
     public async Task Then最後活動時間不變() => Assert.Equal(this._lastSeenBefore, await this.ReadLastSeenAsync());
@@ -281,11 +296,14 @@ public class AuthorizeSteps(AuthServerTestBase testBase)
     }
 
     // 更新必須剛好命中 1 筆，避免撤銷或調整時間的步驟默默沒有作用而讓「拒絕」類情境假綠。
-    private async Task UpdateSessionAsync(string setClause, params (string Name, object Value)[] parameters)
+    private Task UpdateSessionAsync(string setClause, params (string Name, object Value)[] parameters) =>
+        this.UpdateSessionAsync(setClause, this._sessionId, parameters);
+
+    private async Task UpdateSessionAsync(string setClause, Guid sessionId, params (string Name, object Value)[] parameters)
     {
         var rows = await this.ExecuteAsync(
             $"update sessions set {setClause} where id = @id",
-            [.. parameters, ("id", this._sessionId)]);
+            [.. parameters, ("id", sessionId)]);
         Assert.Equal(1, rows);
     }
 

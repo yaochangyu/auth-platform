@@ -15,8 +15,9 @@
 4. **職責切分**：
    - 登出所有裝置、單一裝置登出 → 撤銷 Session（登出所有裝置保留目前這台）。第三方 OAuth token 在登出所有裝置、改密碼、重設密碼時撤銷，單機登出不撤銷。
    - 改密碼 → 輪替 Security Stamp 並撤銷其他 Session，保留目前這台；重設密碼 → 輪替 Security Stamp 並撤銷全部 Session。
-   - 行動端：第一方 App 換 token 時建立自己的 Session，`sid` 放進 Access 與 Refresh Token；第三方 token 不帶 `sid`。
-   - auth-server 透過唯讀接縫查詢 member-api 擁有的 Session，已撤銷即拒絕授權與換 token。
+   - 第一方 token（網頁與行動 App，免同意 Client）綁定 Session：`sid` **沿用授權當下 Cookie 內的 Session 識別碼**，放進 Access Token，並隨 Authorization Code 與 Refresh Token 內部保存（ID Token 不含）；第三方 token 不帶 `sid`。不採「換 token 時另建 Session」，因為那會讓 auth-server 寫入 member-api 擁有的 Session，破壞唯讀接縫。取捨：App 若與瀏覽器共用 Cookie（非 ephemeral 登入），App 與該瀏覽器是同一個 Session，裝置清單只有一筆，登出其一會連帶影響另一個；建議 App 以 ephemeral 瀏覽器工作階段登入，即各自獨立。
+   - 部署前核發、沒有 `sid` 的 Refresh Token 與第三方 token 無法區分，一律放行（不檢查 Session）；第一方舊 Refresh Token 最長 30 天自然淘汰。UserInfo 端點不檢查 Session，已撤銷 Session 的 Access Token 最長 15 分鐘仍可查 UserInfo（member-api 端則每次請求檢查）。
+   - auth-server 透過唯讀接縫查詢 member-api 擁有的 Session，已撤銷即拒絕授權與換 token；member-api 驗證 Bearer 時，帶 `sid` 的 token 同樣每次查詢 Session。
 5. **GeoIP**：本機 MaxMind GeoLite2 mmdb，不進 Git；檔案缺失時地點顯示「未知」且不影響登入。
 6. **機密儲存**：TOTP 密鑰以 Data Protection 加密，復原碼只存雜湊。
 7. **信任裝置**：存伺服器端（只存雜湊）搭配長效 Cookie，以便在登出所有裝置時清除。

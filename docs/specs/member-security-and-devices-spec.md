@@ -76,9 +76,9 @@
 - **Session（領域概念）**：新增伺服器端 Session，網頁 Cookie 帶 SessionId、行動端 JWT 帶 `sid` claim；每次請求直接查資料庫確認未撤銷，不加快取；滑動 14 天、絕對上限 30 天；記錄最後活動時間。
 - **LoginAttempt（領域概念）**：成功與失敗皆記；內容含時間、結果、登入方式、完整 IP、國家與城市、解析後的裝置與瀏覽器；保留 90 天，由背景作業清除。與 Session 為獨立兩個概念，登入成功時兩邊各寫一筆並關聯。
 - **撤銷職責切分**：單機登出與登出所有裝置只撤銷 Session（登出所有裝置保留目前這台）；改密碼輪替 Security Stamp 並撤銷其他 Session、保留目前這台；重設密碼輪替 Security Stamp 並撤銷全部 Session；其餘流程不動 Security Stamp。改密碼、重設密碼、關閉 2FA、登出所有裝置皆清除信任裝置記錄。
-- **行動端 Session**：第一方原生 App 在換 token 時建立自己的 Session，`sid` 同時放進 Access Token 與 Refresh Token；換 token 與 refresh 時都檢查 Session 未撤銷、未過期，Session 絕對上限 30 天優先於 Refresh Token 效期。第三方應用程式 token 不帶 `sid`，不受單機登出影響，僅受第三方 OAuth token 撤銷影響（見下一條）。
+- **第一方 token 的 Session 綁定**：第一方（免同意）Client 的 `sid` 沿用授權當下 Cookie 內的 Session 識別碼（auth-server 不建立 Session），放進 Access Token 並內部保存於 Authorization Code 與 Refresh Token；換 token、refresh 與 member-api 驗證 Bearer 時都檢查 Session 未撤銷、未過期，Session 絕對上限 30 天優先於 Refresh Token 效期。App 與瀏覽器共用 Cookie 時是同一個 Session（建議 App 用 ephemeral 登入以各自獨立）。部署前核發、無 `sid` 的 Refresh Token 放行；UserInfo 不檢查 Session。第三方應用程式 token 不帶 `sid`，不受單機登出影響，僅受第三方 OAuth token 撤銷影響（見下一條）。
 - **Session 擁有者**：Session 資料由 member-api 擁有；auth-server 的 Cookie 驗證與授權端點透過唯讀接縫查詢 Session，已撤銷即拒絕發授權碼。
-- **auth-server 的 Session 檢查**：Cookie 驗證與授權、同意端點只讀 Session，不更新最後活動時間，因此只用 SSO、不進會員中心的使用者，Session 閒置 14 天後仍會過期；裝置清單的「最後活動」不含 SSO 使用。Web 第一方 Client 的 Refresh Token 與授權碼不帶 Session 識別碼，單機登出後的換 token 限制併入行動端 `sid` 工單（#69）一併處理。
+- **auth-server 的 Session 檢查**：Cookie 驗證與授權、同意端點只讀 Session，不更新最後活動時間，因此只用 SSO、不進會員中心的使用者，Session 閒置 14 天後仍會過期；裝置清單的「最後活動」不含 SSO 使用。第一方 Client 的 Token 綁定 Session 由 #69 處理（見下一條）。
 - **第三方 token 撤銷**：登出所有裝置、改密碼、重設密碼三種情境都會撤銷該會員的 OAuth token（既有行為，沿用）；單機登出不會；已發出的 Access Token 最長仍有效至其自然到期（15 分鐘），視為可接受的視窗。
 - **最後活動時間**：加上節流（距上次更新達 5 分鐘才寫入），避免每次請求都寫資料庫。
 - **Cookie 與 Session 期限**：會員 Cookie 與 Session 滑動期限一致（14 天），避免清單出現已失效的幽靈 Session。Cookie 到期時間為「最後活動時間 + 14 天」，只在最後活動時間更新時重發；30 天絕對上限只由伺服器端判定，Cookie 不另外截短。

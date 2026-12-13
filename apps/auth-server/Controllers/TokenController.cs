@@ -10,7 +10,7 @@ using static OpenIddict.Abstractions.OpenIddictConstants;
 
 namespace AuthServer.Controllers;
 
-public class TokenController(IMemberDirectory members) : Controller
+public class TokenController(IMemberDirectory members, ISessionDirectory sessions) : Controller
 {
     // Code / Refresh Token 的驗證（PKCE、Client 認證、單次使用、輪替與重複使用偵測）皆由 OpenIddict 在到達此處前完成，
     // 這裡只需把已驗證票據內的身分原樣簽發成新的 Token。
@@ -48,6 +48,25 @@ public class TokenController(IMemberDirectory members) : Controller
                     [OpenIddictServerAspNetCoreConstants.Properties.ErrorDescription] = "會員的登入狀態已變更，請重新授權。",
                 }),
                 OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
+        }
+
+        // 第一方 Token 綁定的 Session 已撤銷或過期（含建立滿 30 天的絕對上限）同樣失效；沒有 sid 的第三方與舊 Token 不檢查。
+        if (principal.GetClaim(SessionClaims.TokenSessionClaim) is { } sid
+            && (!Guid.TryParse(sid, out var sessionId) || !await sessions.IsActiveAsync(sessionId, memberId, this.HttpContext.RequestAborted)))
+        {
+            return this.Forbid(
+                new AuthenticationProperties(new Dictionary<string, string?>
+                {
+                    [OpenIddictServerAspNetCoreConstants.Properties.Error] = Errors.InvalidGrant,
+                    [OpenIddictServerAspNetCoreConstants.Properties.ErrorDescription] = "登入的裝置已被登出，請重新授權。",
+                }),
+                OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
+        }
+
+        // 續約時重設 destination，確保新的 Access Token 仍帶 sid。
+        if (principal.GetClaim(SessionClaims.TokenSessionClaim) is not null)
+        {
+            principal.Claims.First(claim => claim.Type == SessionClaims.TokenSessionClaim).SetDestinations(Destinations.AccessToken);
         }
 
         // 管理後台的 Token 附上會員「當下」的平台角色（不沿用授權當時的值，降級的管理員換票時立即失去 admin）。

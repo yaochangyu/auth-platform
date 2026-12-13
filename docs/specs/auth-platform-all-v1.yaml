@@ -1325,6 +1325,12 @@ paths:
 
         3. **`client_credentials`**：Server-to-Server（M2M）換票；必須提供 Confidential Client 憑證（Basic Auth 或 Body），簽發 `sub =
         client_id` 的 Access Token；禁止要求 `openid` 或 `offline_access`。
+
+
+        **Session 綁定（第一方 Client，ADR 0012）**：免同意的第一方 Client（網頁、行動 App）簽發的 Access Token 帶有 `sid` claim，值為授權時 Session
+        Cookie 內的 Session 識別碼；Authorization Code 與 Refresh Token 內部保存同一個 `sid`（ID Token 不含）。換票與續約時會唯讀檢查該
+        Session：已被撤銷、閒置逾 14 天、或建立已滿 30 天者一律回傳 `invalid_grant`，因此 Session 的絕對上限 30 天優先於 Refresh Token 效期。第三方 Client 的
+        Token 不帶 `sid`，不受會員單機登出或登出所有裝置影響（登出所有裝置另行撤銷第三方 Token）。auth-server 不建立、也不更新 Session，Session 由 member-api 擁有。
       operationId: exchangeToken
       security:
         - Auth_ClientBasicAuth: []
@@ -3678,8 +3684,12 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: |
+      description: >
         由授權伺服器簽發之 RS256 JWT Access Token，包含 `sub` 與受保護之 `scope`。
+
+
+        第一方 Client（網頁、行動 App）的 Token 另帶 `sid`（登入 Session 識別碼）：member-api 每次請求都查詢該 Session，已撤銷、閒置逾 14 天、建立已滿 30 天、不屬於
+        `sub` 會員、或查無資料者回應 401，並與 Cookie 驗證一樣節流更新最後活動時間。第三方 Token 不帶 `sid`，不受影響。
     Auth_SessionCookie:
       type: apiKey
       in: cookie

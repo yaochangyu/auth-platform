@@ -743,6 +743,8 @@ components:
       description: |
         由授權伺服器簽發之 RS256 JWT Access Token，包含 `sub` 與受保護之 `scope`。
 
+        第一方 Client（網頁、行動 App）的 Token 另帶 `sid`（登入 Session 識別碼）：member-api 每次請求都查詢該 Session，已撤銷、閒置逾 14 天、建立已滿 30 天、不屬於 `sub` 會員、或查無資料者回應 401，並與 Cookie 驗證一樣節流更新最後活動時間。第三方 Token 不帶 `sid`，不受影響。
+
 
   schemas:
     MemberStatus:

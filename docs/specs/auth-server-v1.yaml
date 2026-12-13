@@ -183,6 +183,8 @@ paths:
         1. **`authorization_code`**：以單次使用授權碼 + PKCE `code_verifier` 交換 Access Token（15 分鐘）、ID Token（若含 `openid`）與 Refresh Token（若含 `offline_access`，30 天滑動效期）。
         2. **`refresh_token`**：執行 **Refresh Token Rotation (RTR)** 並比對會員最新 `SecurityStamp`（與更新後 `role`）。若偵測到已作廢的舊 Refresh Token 被重複使用（`ReuseLeeway=0`），系統會立刻撤銷整個授權家族並回傳 `invalid_grant`。
         3. **`client_credentials`**：Server-to-Server（M2M）換票；必須提供 Confidential Client 憑證（Basic Auth 或 Body），簽發 `sub = client_id` 的 Access Token；禁止要求 `openid` 或 `offline_access`。
+
+        **Session 綁定（第一方 Client，ADR 0012）**：免同意的第一方 Client（網頁、行動 App）簽發的 Access Token 帶有 `sid` claim，值為授權時 Session Cookie 內的 Session 識別碼；Authorization Code 與 Refresh Token 內部保存同一個 `sid`（ID Token 不含）。換票與續約時會唯讀檢查該 Session：已被撤銷、閒置逾 14 天、或建立已滿 30 天者一律回傳 `invalid_grant`，因此 Session 的絕對上限 30 天優先於 Refresh Token 效期。第三方 Client 的 Token 不帶 `sid`，不受會員單機登出或登出所有裝置影響（登出所有裝置另行撤銷第三方 Token）。auth-server 不建立、也不更新 Session，Session 由 member-api 擁有。
       operationId: exchangeToken
       security:
         - ClientBasicAuth: []

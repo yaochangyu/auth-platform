@@ -14,6 +14,8 @@ public class TokenSteps(AuthServerTestBase testBase, AuthorizeSteps authorize)
     private string _code = string.Empty;
     private JsonElement _token;
     private string _refreshToken = string.Empty;
+    // 續約沿用最後一次兌換的 Client。
+    private string _clientId = "member-web-spa";
     private string _rotatedRefreshToken = string.Empty;
 
     [Given("已以 Client \"(.*)\" 取得 Authorization Code")]
@@ -25,6 +27,8 @@ public class TokenSteps(AuthServerTestBase testBase, AuthorizeSteps authorize)
         this._code = QueryHelpers.ParseQuery(authorize.Location!.Query)["code"]!;
         Assert.False(string.IsNullOrEmpty(this._code));
     }
+
+    public void SetCode(string code) => this._code = code;
 
     public bool ResponseHas(string property) => this._token.TryGetProperty(property, out _);
 
@@ -153,6 +157,14 @@ public class TokenSteps(AuthServerTestBase testBase, AuthorizeSteps authorize)
         Assert.Equal(authorize.MemberId.ToString(), idToken.Subject);
     }
 
+    [Then("Access Token 的 sid 應為該會員目前登入的 Session")]
+    public void ThenAccessTokenSid() =>
+        Assert.Equal(authorize.SessionId.ToString(), new JsonWebToken(this._token.GetProperty("access_token").GetString()).GetPayloadValue<string>("sid"));
+
+    [Then("ID Token 不應包含 claim \"(.*)\"")]
+    public void ThenIdToken無Claim(string type) =>
+        Assert.False(new JsonWebToken(this._token.GetProperty("id_token").GetString()).TryGetPayloadValue<object>(type, out _));
+
     [Then("Access Token 不應包含 security_stamp")]
     public void ThenAccessToken無Stamp() =>
         Assert.False(new JsonWebToken(this._token.GetProperty("access_token").GetString()).TryGetPayloadValue<string>("security_stamp", out _));
@@ -167,6 +179,7 @@ public class TokenSteps(AuthServerTestBase testBase, AuthorizeSteps authorize)
         Assert.Contains(scope, token.Claims.Where(claim => claim.Type == "scope").SelectMany(claim => claim.Value.Split(' ')));
     }
 
+    [Given("回應應包含 Refresh Token")]
     [Then("回應應包含 Refresh Token")]
     public void ThenRefreshToken() => Assert.False(string.IsNullOrEmpty(this._token.GetProperty("refresh_token").GetString()));
 
@@ -187,8 +200,10 @@ public class TokenSteps(AuthServerTestBase testBase, AuthorizeSteps authorize)
 
     public Task ExchangeWithSecretAsync(string clientId, string secret) => this.ExchangeAsync(clientId, secret: secret);
 
-    private Task ExchangeAsync(string clientId, string? verifier = AuthorizeSteps.Verifier, string? secret = null, string? redirectUri = null) =>
-        this.PostTokenAsync(new Dictionary<string, string?>
+    private Task ExchangeAsync(string clientId, string? verifier = AuthorizeSteps.Verifier, string? secret = null, string? redirectUri = null)
+    {
+        this._clientId = clientId;
+        return this.PostTokenAsync(new Dictionary<string, string?>
         {
             ["grant_type"] = "authorization_code",
             ["code"] = this._code,
@@ -197,13 +212,14 @@ public class TokenSteps(AuthServerTestBase testBase, AuthorizeSteps authorize)
             ["code_verifier"] = verifier,
             ["client_secret"] = secret,
         });
+    }
 
     private Task RefreshAsync(string refreshToken) =>
         this.PostTokenAsync(new Dictionary<string, string?>
         {
             ["grant_type"] = "refresh_token",
             ["refresh_token"] = refreshToken,
-            ["client_id"] = "member-web-spa",
+            ["client_id"] = this._clientId,
         });
 
     public async Task PostTokenAsync(Dictionary<string, string?> form)

@@ -95,13 +95,23 @@ public class AuthorizationController(
         identity.SetClaim(Claims.Subject, memberId);
         identity.SetClaim(MemberSnapshot.SecurityStampClaim, session.Principal.FindFirstValue(MemberSnapshot.SecurityStampClaim));
 
+        // 第一方 Token 綁定登入 Session（ADR-0012）：沿用 Cookie 內的 Session 識別碼，第三方不帶。
+        if (await applications.GetConsentTypeAsync(application) == ConsentTypes.Implicit
+            && session.Principal.FindFirstValue(SessionClaims.SessionIdClaim) is { } sessionId)
+        {
+            identity.SetClaim(SessionClaims.TokenSessionClaim, sessionId);
+        }
+
         var principal = new ClaimsPrincipal(identity);
         principal.SetScopes(request.GetScopes());
         principal.SetAuthorizationId(authorizationId);
         // Security Stamp 不放任何 JWT，只留在 Authorization Code / Refresh Token 內，換票時用來比對會員密碼是否已變更。
-        principal.SetDestinations(claim => claim.Type == MemberSnapshot.SecurityStampClaim
-            ? []
-            : [Destinations.AccessToken, Destinations.IdentityToken]);
+        principal.SetDestinations(claim => claim.Type switch
+        {
+            MemberSnapshot.SecurityStampClaim => [],
+            SessionClaims.TokenSessionClaim => [Destinations.AccessToken],
+            _ => [Destinations.AccessToken, Destinations.IdentityToken],
+        });
 
         return this.SignIn(principal, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
     }
