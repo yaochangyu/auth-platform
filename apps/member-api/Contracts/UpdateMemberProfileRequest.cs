@@ -1,6 +1,7 @@
 namespace MemberApi.Contracts;
 
 public record UpdateMemberProfileRequest(
+    string? DisplayName = null,
     DateOnly? Birthday = null,
     string? Education = null,
     string? Address = null,

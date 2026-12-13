@@ -18,6 +18,11 @@ public class UpdateMemberProfileHandler(
             return new UpdateMemberProfileResult(UpdateMemberProfileOutcome.NotFound);
         }
 
+        if (request.DisplayName is not null)
+        {
+            member.DisplayName = request.DisplayName.Trim();
+        }
+
         // Write-Once 防弊防護：生日一旦已填寫，不允許覆寫不同值
         if (request.Birthday.HasValue)
         {

@@ -58,6 +58,8 @@
 | 6 | `POST /api/v1/member/sessions/logout-all` | Member API | `FirstPartyCookie` | 重新輸入目前密碼後，撤銷除目前這台外的所有 Session（含行動端）與該會員的第三方 OAuth Token／Authorization，並寄 Email 通知；**不**刷新 `SecurityStamp`，目前這台維持登入 |
 | 7 | `GET /api/v1/member/sessions`、`DELETE /api/v1/member/sessions/{sessionId}` | Member API | `FirstPartyCookie` | 列出登入中的裝置（含地點與裝置、標示目前這台）；單獨登出非目前裝置，該裝置的 Cookie 或行動端 Bearer 下一次請求立即 `401`；登出目前這台回 `400`，不存在或非本人回 `404` |
 | 8 | `GET /api/v1/member/login-attempts` | Member API | `FirstPartyCookie` | 近 90 天登入紀錄（含失敗、完整 IP、地點、裝置），僅本人 |
+| 9 | `PATCH /api/v1/member/profile`（`displayName`）| Member API | 第一方 Cookie 或具寫入範圍的 Bearer | 編輯顯示名稱（1–50 字，去除前後空白後不可為空白） |
+| 10 | `POST /api/v1/member/email-change`、`POST /api/v1/auth/confirm-email-change` | Member API | `FirstPartyCookie`／匿名（權杖） | 重新輸入密碼後對新 Email 寄確認信（60 秒冷卻、24 小時有效、單次）；確認前不生效，確認後換成新 Email 並通知舊 Email；新 Email 已被使用回 `409` |
 
 ---
 

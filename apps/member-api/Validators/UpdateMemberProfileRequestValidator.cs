@@ -7,6 +7,11 @@ public class UpdateMemberProfileRequestValidator : AbstractValidator<UpdateMembe
 {
     public UpdateMemberProfileRequestValidator(TimeProvider timeProvider)
     {
+        this.RuleFor(request => request.DisplayName)
+            .Must(name => name!.Trim().Length is >= 1 and <= 50)
+            .WithMessage("顯示名稱去除前後空白後須為 1 到 50 個字元。")
+            .When(request => request.DisplayName is not null);
+
         this.RuleFor(request => request.Education)
             .MaximumLength(50).WithMessage("最高學歷長度不可超過 50 個字元。")
             .When(request => !string.IsNullOrEmpty(request.Education));

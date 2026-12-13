@@ -140,3 +140,9 @@ export interface ConsentDetailsResponse {
   applicationName: string
   scopes: ConsentScopeDto[]
 }
+
+export interface ConfirmEmailChangeResponse {
+  memberId: string
+  email: string
+  message: string
+}

@@ -14,6 +14,9 @@ public class VerificationToken
 
     public DateTimeOffset ExpiresAt { get; set; }
 
+    // 用途專屬的附帶資料：EmailChange 時為待確認的新 Email。
+    public string? Payload { get; set; }
+
     public DateTimeOffset? UsedAt { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }

@@ -8,6 +8,7 @@ export const router = createRouter({
     { path: '/login', component: () => import('@/views/LoginView.vue') },
     { path: '/register', component: () => import('@/views/RegisterView.vue') },
     { path: '/verify-email', component: () => import('@/views/VerifyEmailView.vue') },
+    { path: '/confirm-email-change', component: () => import('@/views/ConfirmEmailChangeView.vue') },
     { path: '/forgot-password', component: () => import('@/views/ForgotPasswordView.vue') },
     { path: '/reset-password', component: () => import('@/views/ResetPasswordView.vue') },
     {
@@ -18,6 +19,11 @@ export const router = createRouter({
     {
       path: '/oauth/consent',
       component: () => import('@/views/ConsentView.vue'),
+      meta: { requiresAuth: true },
+    },
+    {
+      path: '/account/edit',
+      component: () => import('@/views/AccountEditView.vue'),
       meta: { requiresAuth: true },
     },
     {

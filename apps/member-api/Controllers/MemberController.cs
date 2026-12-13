@@ -22,6 +22,8 @@ public class MemberController(
     LogoutAllDevicesHandler logoutAllDevicesHandler,
     ListLoginAttemptsHandler listLoginAttemptsHandler,
     SessionDevicesHandler sessionDevicesHandler,
+    EmailChangeHandler emailChangeHandler,
+    IValidator<RequestEmailChangeRequest> requestEmailChangeValidator,
     IValidator<LogoutAllDevicesRequest> logoutAllDevicesValidator,
     IValidator<ChangePasswordRequest> changePasswordValidator,
     IValidator<UpdateMemberProfileRequest> updateMemberProfileValidator) : MemberApiControllerBase
@@ -122,6 +124,57 @@ public class MemberController(
         await SessionCookie.SignInAsync(this.HttpContext, principal);
 
         return this.Ok(new ChangePasswordResponse("密碼變更成功，已更新安全戳記並廢止其他歷史登入會話。"));
+    }
+
+    [HttpPost("email-change")]
+    [Authorize(Policy = "FirstPartyOnly")]
+    [ProducesResponseType(typeof(RequestEmailChangeResponse), StatusCodes.Status202Accepted)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+    public async Task<IActionResult> RequestEmailChange(RequestEmailChangeRequest request, CancellationToken cancellationToken)
+    {
+        var validationResult = await requestEmailChangeValidator.ValidateAsync(request, cancellationToken);
+        if (!validationResult.IsValid)
+        {
+            return this.ToValidationProblem(validationResult, "請求參數驗證失敗");
+        }
+
+        var outcome = await emailChangeHandler.RequestAsync(this.CurrentMemberId(), request, cancellationToken);
+        switch (outcome)
+        {
+            case RequestEmailChangeOutcome.Accepted:
+                return this.Accepted(new RequestEmailChangeResponse("已寄出確認信到新 Email，點擊信中連結後才會變更。"));
+            case RequestEmailChangeOutcome.RateLimited:
+                this.Response.Headers.RetryAfter = "60";
+                return this.Problem(
+                    type: "https://auth.1111.com.tw/errors/too-many-requests",
+                    title: "申請過於頻繁，請稍後再試",
+                    statusCode: StatusCodes.Status429TooManyRequests);
+            default:
+                return outcome switch
+                {
+                    RequestEmailChangeOutcome.InvalidPassword => this.Problem(
+                        type: "https://auth.1111.com.tw/errors/invalid-credentials",
+                        title: "目前密碼不正確",
+                        statusCode: StatusCodes.Status401Unauthorized),
+                    RequestEmailChangeOutcome.MemberNotActive => this.Problem(
+                        type: "https://auth.1111.com.tw/errors/member-not-active",
+                        title: "會員狀態非啟用，無法變更 Email",
+                        statusCode: StatusCodes.Status409Conflict),
+                    RequestEmailChangeOutcome.EmailUnchanged => this.Problem(
+                        type: "https://auth.1111.com.tw/errors/email-unchanged",
+                        title: "新 Email 與目前 Email 相同",
+                        statusCode: StatusCodes.Status400BadRequest),
+                    RequestEmailChangeOutcome.EmailInUse => this.Problem(
+                        type: "https://auth.1111.com.tw/errors/email-already-in-use",
+                        title: "此 Email 已被其他會員使用",
+                        statusCode: StatusCodes.Status409Conflict),
+                    _ => throw new InvalidOperationException($"未知的結果: {outcome}"),
+                };
+        }
     }
 
     [HttpPost("sessions/logout-all")]

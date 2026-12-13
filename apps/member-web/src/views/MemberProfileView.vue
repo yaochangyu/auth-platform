@@ -41,6 +41,9 @@ onMounted(() => {
       </div>
 
       <div class="space-y-2 border-t pt-6">
+        <RouterLink to="/account/edit" class="block text-sm text-muted-foreground hover:underline">
+          編輯顯示名稱與登入 Email →
+        </RouterLink>
         <RouterLink to="/devices" class="block text-sm text-muted-foreground hover:underline">
           管理登入中的裝置 →
         </RouterLink>

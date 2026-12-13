@@ -1,0 +1,66 @@
+<script setup lang="ts">
+import { reactive, ref, watchEffect } from 'vue'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { useAccountEdit } from '@/composables/useAccountEdit'
+import { useAuthStore } from '@/stores/auth'
+
+const store = useAuthStore()
+const name = useAccountEdit()
+const mail = useAccountEdit()
+
+const displayName = ref('')
+const emailForm = reactive({ newEmail: '', currentPassword: '' })
+
+if (!store.profile) {
+  store.fetchProfile()
+}
+
+watchEffect(() => {
+  if (store.profile) {
+    displayName.value = store.profile.displayName
+  }
+})
+</script>
+
+<template>
+  <main class="flex min-h-screen items-center justify-center bg-background px-4 py-8">
+    <div class="w-full max-w-md space-y-8 rounded-lg border bg-card p-8 shadow-sm">
+      <h1 class="text-2xl font-semibold text-card-foreground">編輯會員資料</h1>
+
+      <form class="space-y-3" @submit.prevent="name.updateDisplayName(displayName)">
+        <div class="space-y-2">
+          <Label for="displayName">顯示名稱</Label>
+          <Input id="displayName" v-model="displayName" maxlength="50" required />
+        </div>
+        <p v-if="name.error.value" class="text-sm text-destructive">{{ name.error.value.title }}</p>
+        <p v-if="name.message.value" class="text-sm text-muted-foreground">{{ name.message.value }}</p>
+        <Button type="submit" :disabled="name.isSubmitting.value">儲存</Button>
+      </form>
+
+      <form
+        class="space-y-3 border-t pt-6"
+        @submit.prevent="mail.requestEmailChange(emailForm.newEmail, emailForm.currentPassword)"
+      >
+        <h2 class="text-lg font-semibold text-card-foreground">變更登入 Email</h2>
+        <p class="text-sm text-muted-foreground">
+          目前：{{ store.profile?.email }}。確認信會寄到新 Email，點擊信中連結後才會生效。
+        </p>
+        <div class="space-y-2">
+          <Label for="newEmail">新 Email</Label>
+          <Input id="newEmail" v-model="emailForm.newEmail" type="email" maxlength="254" required />
+        </div>
+        <div class="space-y-2">
+          <Label for="currentPassword">目前密碼</Label>
+          <Input id="currentPassword" v-model="emailForm.currentPassword" type="password" required />
+        </div>
+        <p v-if="mail.error.value" class="text-sm text-destructive">{{ mail.error.value.title }}</p>
+        <p v-if="mail.message.value" class="text-sm text-muted-foreground">{{ mail.message.value }}</p>
+        <Button type="submit" :disabled="mail.isSubmitting.value">寄出確認信</Button>
+      </form>
+    </div>
+  </main>
+</template>
+
+<style scoped></style>

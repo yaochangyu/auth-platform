@@ -17,6 +17,7 @@ namespace MemberApi.Controllers;
 public class AuthController(
     RegisterMemberHandler registerMemberHandler,
     VerifyEmailHandler verifyEmailHandler,
+    EmailChangeHandler emailChangeHandler,
     LoginHandler loginHandler,
     ForgotPasswordHandler forgotPasswordHandler,
     ResetPasswordHandler resetPasswordHandler,
@@ -66,6 +67,47 @@ public class AuthController(
         }
 
         return this.StatusCode(StatusCodes.Status201Created, result.Response);
+    }
+
+    [HttpPost("confirm-email-change")]
+    [AllowAnonymous]
+    [EnableRateLimiting(RateLimitingPolicies.PublicAuth)]
+    [ProducesResponseType(typeof(ConfirmEmailChangeResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status410Gone)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+    public async Task<IActionResult> ConfirmEmailChange(VerifyEmailRequest request, CancellationToken cancellationToken)
+    {
+        var validationResult = await verifyEmailValidator.ValidateAsync(request, cancellationToken);
+        if (!validationResult.IsValid)
+        {
+            return this.ToValidationProblem(validationResult, "驗證權杖格式錯誤");
+        }
+
+        var (outcome, response) = await emailChangeHandler.ConfirmAsync(request.VerificationToken, cancellationToken);
+        return outcome switch
+        {
+            ConfirmEmailChangeOutcome.Confirmed => this.Ok(response),
+            ConfirmEmailChangeOutcome.TokenNotFound => this.Problem(
+                type: "https://auth.1111.com.tw/errors/verification-token-not-found",
+                title: "查無此驗證權杖",
+                statusCode: StatusCodes.Status404NotFound),
+            ConfirmEmailChangeOutcome.TokenExpiredOrUsed => this.Problem(
+                type: "https://auth.1111.com.tw/errors/verification-token-expired",
+                title: "驗證權杖已過期或已遭使用",
+                statusCode: StatusCodes.Status410Gone),
+            ConfirmEmailChangeOutcome.MemberNotActive => this.Problem(
+                type: "https://auth.1111.com.tw/errors/member-not-active",
+                title: "會員狀態非啟用，無法變更 Email",
+                statusCode: StatusCodes.Status409Conflict),
+            ConfirmEmailChangeOutcome.EmailInUse => this.Problem(
+                type: "https://auth.1111.com.tw/errors/email-already-in-use",
+                title: "此 Email 已被其他會員使用",
+                statusCode: StatusCodes.Status409Conflict),
+            _ => throw new InvalidOperationException($"未知的結果: {outcome}"),
+        };
     }
 
     [HttpPost("verify-email")]

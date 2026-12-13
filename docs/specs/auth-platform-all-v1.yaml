@@ -130,6 +130,13 @@ info:
 
     | 8 | `GET /api/v1/member/login-attempts` | Member API | `FirstPartyCookie` | 近 90 天登入紀錄（含失敗、完整 IP、地點、裝置），僅本人 |
 
+    | 9 | `PATCH /api/v1/member/profile`（`displayName`）| Member API | 第一方 Cookie 或具寫入範圍的 Bearer | 編輯顯示名稱（1–50
+    字，去除前後空白後不可為空白） |
+
+    | 10 | `POST /api/v1/member/email-change`、`POST /api/v1/auth/confirm-email-change` | Member API |
+    `FirstPartyCookie`／匿名（權杖） | 重新輸入密碼後對新 Email 寄確認信（60 秒冷卻、24 小時有效、單次）；確認前不生效，確認後換成新 Email 並通知舊 Email；新 Email 已被使用回
+    `409` |
+
 
     ---
 
@@ -454,6 +461,75 @@ paths:
                 $ref: '#/components/schemas/Member_ValidationProblemDetails'
         '409':
           description: 此 Email 已完成驗證並處於已啟用 (Active) 狀態，或該手機號碼已被其他會員綁定，無法重複註冊
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '429':
+          description: 請求頻率過高，超出業務層限速上限
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                example: 60
+              description: 建議重試等待時間（秒）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+    servers:
+      - url: http://member.1111.com.tw:8080
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://member.1111.com.tw
+        description: 正式營運環境 (Production)
+      - url: https://auth-staging.1111.com.tw
+        description: 測試/預發環境 (Staging)
+  /api/v1/auth/confirm-email-change:
+    post:
+      tags:
+        - '[Member] Authentication'
+      summary: 確認變更 Email (Confirm Email Change)
+      description: |
+        攜帶寄到「新 Email」的單次有效權杖，完成 Email 變更。權杖即憑證，不需登入狀態（會員可能在另一個瀏覽器開信）。
+        - 新 Email 通過驗證前不生效；成功後會員的登入 Email 換成新 Email，舊 Email 不能再用於登入。
+        - 成功後寄一封通知信到**舊 Email**（經 Outbox），提醒若非本人操作應立即聯絡客服並重設密碼。
+        - 權杖效期 24 小時、單次有效；同一會員重新申請變更時，先前未使用的變更權杖立即作廢。
+        - 確認當下若新 Email 已被其他會員使用，回 409；會員已非 Active 狀態也回 409。
+      operationId: confirmEmailChange
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Member_VerifyEmailRequest'
+      responses:
+        '200':
+          description: Email 已變更
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member_ConfirmEmailChangeResponse'
+        '400':
+          description: 權杖格式錯誤
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ValidationProblemDetails'
+        '404':
+          description: 查無此權杖（或該權杖不是 Email 變更用途）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '409':
+          description: 新 Email 已被其他會員使用（type 為 `…/errors/email-already-in-use`），或會員已非 Active 狀態（`…/errors/member-not-active`）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '410':
+          description: 權杖已過期、已使用或已被新的申請取代
           content:
             application/problem+json:
               schema:
@@ -1025,6 +1101,76 @@ paths:
                 $ref: '#/components/schemas/Member_ProblemDetails'
         '403':
           description: 權限不足，高敏感密碼變更操作僅限第一方瀏覽器會話 (Cookie) 存取
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+    servers:
+      - url: http://member.1111.com.tw:8080
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://member.1111.com.tw
+        description: 正式營運環境 (Production)
+      - url: https://auth-staging.1111.com.tw
+        description: 測試/預發環境 (Staging)
+  /api/v1/member/email-change:
+    post:
+      tags:
+        - '[Member] Member Profile'
+      summary: 申請變更 Email (Request Email Change)
+      description: |
+        重新輸入目前密碼後，對「新 Email」寄出確認信；僅限第一方 Cookie（第三方 Bearer Token 回 403）。
+        - 新 Email 在確認前**不生效**，目前的登入 Email 與所有 Session 都不受影響；實際變更見 `POST /api/v1/auth/confirm-email-change`。
+        - 同一會員 **60 秒**內只能申請一次（回 429）；重新申請時，先前尚未使用的變更權杖立即作廢。
+        - 新 Email 已被任何會員使用（不論狀態）回 409，會明確告知；新 Email 與目前 Email 相同回 400。
+        - 已啟用 2FA 的會員，變更 Email 另須通過第二因子（待 2FA 工單 #78 補上，本契約屆時再擴充）。
+      operationId: requestEmailChange
+      security:
+        - Member_SessionCookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Member_RequestEmailChangeRequest'
+      responses:
+        '202':
+          description: 已寄出確認信到新 Email（尚未變更）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member_RequestEmailChangeResponse'
+        '400':
+          description: 參數驗證失敗，或新 Email 與目前 Email 相同（type 為 `…/errors/email-unchanged`）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ValidationProblemDetails'
+        '401':
+          description: 未登入，或目前密碼不正確（type 為 `…/errors/invalid-credentials`）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '403':
+          description: 非第一方 Cookie 呼叫
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '409':
+          description: 新 Email 已被其他會員使用（type 為 `…/errors/email-already-in-use`）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '429':
+          description: 60 秒內重複申請
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                example: 60
+              description: 建議重試等待時間（秒）
           content:
             application/problem+json:
               schema:
@@ -2735,6 +2881,12 @@ components:
       type: object
       description: 增量補填個人檔案請求參數（所有欄位均為可選）
       properties:
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 50
+          description: 顯示名稱（可隨時修改；前後空白會被去除，去除後不可為空白）
+          example: 王小明
         birthday:
           type: string
           format: date
@@ -2765,6 +2917,46 @@ components:
           format: password
           description: 目前密碼（重新驗證身分）
           example: P@ssw0rd2026!
+    Member_RequestEmailChangeRequest:
+      type: object
+      required:
+        - newEmail
+        - currentPassword
+      properties:
+        newEmail:
+          type: string
+          format: email
+          maxLength: 254
+          example: new-address@example.com
+        currentPassword:
+          type: string
+          format: password
+          description: 目前密碼（重新驗證身分）
+    Member_RequestEmailChangeResponse:
+      type: object
+      required:
+        - message
+      properties:
+        message:
+          type: string
+          example: 已寄出確認信到新 Email，點擊信中連結後才會變更。
+    Member_ConfirmEmailChangeResponse:
+      type: object
+      required:
+        - memberId
+        - email
+        - message
+      properties:
+        memberId:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+          description: 變更後的登入 Email
+        message:
+          type: string
+          example: Email 已變更，請以新 Email 登入。
     Member_LogoutAllDevicesResponse:
       type: object
       required:
