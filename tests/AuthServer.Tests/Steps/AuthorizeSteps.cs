@@ -39,7 +39,10 @@ public class AuthorizeSteps(AuthServerTestBase testBase)
     };
 
     private readonly Guid _memberId = Guid.NewGuid();
+    private Guid _sessionId;
     private string? _cookie;
+    private string? _otherDeviceCookie;
+    private DateTimeOffset _lastSeenBefore;
     private string _requestUrl = string.Empty;
     private Uri? _location;
 
@@ -57,18 +60,50 @@ public class AuthorizeSteps(AuthServerTestBase testBase)
         this._cookie = await this.CreateSessionCookieAsync(this._memberId);
     }
 
+    // 同一會員可建立多台裝置的 Cookie，每次建立一筆新的 Session；sessionId 回傳給需要撤銷或調整該 Session 的步驟。
     public async Task<string> CreateSessionCookieAsync(Guid memberId)
     {
-        await this.SetSecurityStampAsync(memberId, insert: true, "stamp-1");
+        var (cookie, sessionId) = await this.CreateSessionCookieWithIdAsync(memberId);
+        if (memberId == this._memberId)
+        {
+            this._sessionId = sessionId;
+        }
 
-        var identity = new ClaimsIdentity(
-            [
-                new Claim(ClaimTypes.NameIdentifier, memberId.ToString()),
-                new Claim(ClaimTypes.Email, MemberEmail),
-                new Claim(ClaimTypes.Name, MemberDisplayName),
-                new Claim("security_stamp", "stamp-1"),
-            ],
-            CookieAuthenticationDefaults.AuthenticationScheme);
+        return cookie;
+    }
+
+    private async Task<(string Cookie, Guid SessionId)> CreateSessionCookieWithIdAsync(Guid memberId)
+    {
+        await this.SetSecurityStampAsync(memberId, insert: true, "stamp-1");
+        var sessionId = await this.InsertSessionAsync(memberId);
+        return (this.ProtectCookie(memberId, sessionId), sessionId);
+    }
+
+    private async Task<Guid> InsertSessionAsync(Guid memberId)
+    {
+        var now = testBase.Factory.TimeProvider.GetUtcNow();
+        var sessionId = Guid.NewGuid();
+        await this.ExecuteAsync(
+            "insert into sessions (id, member_id, created_at, last_seen_at) values (@id, @member, @now, @now)",
+            ("id", sessionId), ("member", memberId), ("now", now));
+        return sessionId;
+    }
+
+    private string ProtectCookie(Guid memberId, Guid? sessionId)
+    {
+        var claims = new List<Claim>
+        {
+            new(ClaimTypes.NameIdentifier, memberId.ToString()),
+            new(ClaimTypes.Email, MemberEmail),
+            new(ClaimTypes.Name, MemberDisplayName),
+            new("security_stamp", "stamp-1"),
+        };
+        if (sessionId is not null)
+        {
+            claims.Add(new Claim("session_id", sessionId.Value.ToString()));
+        }
+
+        var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
 
         // 以 Auth Server 自己的 Cookie 設定加密，等同 member-api 以共用 Data Protection 金鑰簽發的 Session Cookie。
         var options = testBase.Factory.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
@@ -76,6 +111,66 @@ public class AuthorizeSteps(AuthServerTestBase testBase)
         var ticket = new AuthenticationTicket(new ClaimsPrincipal(identity), CookieAuthenticationDefaults.AuthenticationScheme);
         return $"{options.Cookie.Name}={options.TicketDataFormat.Protect(ticket)}";
     }
+
+    [Given("該會員的 Session 已被撤銷")]
+    [Given("該會員第一台裝置的 Session 已被撤銷")]
+    public Task Given該會員的Session已被撤銷() =>
+        this.UpdateSessionAsync("revoked_at = @now", ("now", testBase.Factory.TimeProvider.GetUtcNow()));
+
+    [Given("該會員的 Session 最後活動時間為 (.+)前")]
+    public async Task Given最後活動時間為(string age)
+    {
+        var lastSeen = testBase.Factory.TimeProvider.GetUtcNow() - ParseAge(age);
+        await this.UpdateSessionAsync("last_seen_at = @lastSeen", ("lastSeen", lastSeen));
+        this._lastSeenBefore = await this.ReadLastSeenAsync();
+    }
+
+    [Given("該會員的 Session 建立於 (.+)前，且最後活動時間為 (.+)前")]
+    public Task Given建立於且最後活動時間為(string createdAge, string lastSeenAge)
+    {
+        var now = testBase.Factory.TimeProvider.GetUtcNow();
+        return this.UpdateSessionAsync(
+            "created_at = @created, last_seen_at = @lastSeen",
+            ("created", now - ParseAge(createdAge)), ("lastSeen", now - ParseAge(lastSeenAge)));
+    }
+
+    [Given("會員持有不含 Session 識別碼、其餘（含目前 Security Stamp）皆有效的舊格式 Session Cookie")]
+    public async Task Given舊格式Cookie()
+    {
+        // 會員與一筆有效 Session 都存在，Cookie 唯一的差異就是缺少 session_id claim。
+        await this.SetSecurityStampAsync(this._memberId, insert: true, "stamp-1");
+        this._sessionId = await this.InsertSessionAsync(this._memberId);
+        this._cookie = this.ProtectCookie(this._memberId, sessionId: null);
+    }
+
+    [Given("會員持有他人 Session 識別碼的 Session Cookie")]
+    public async Task Given他人SessionCookie()
+    {
+        await this.SetSecurityStampAsync(this._memberId, insert: true, "stamp-1");
+        var otherMemberId = Guid.NewGuid();
+        await this.SetSecurityStampAsync(otherMemberId, insert: true, "stamp-1");
+        var othersSessionId = await this.InsertSessionAsync(otherMemberId);
+        this._cookie = this.ProtectCookie(this._memberId, othersSessionId);
+    }
+
+    [Given("會員持有查無對應 Session 的 Session Cookie")]
+    public async Task Given查無Session的Cookie()
+    {
+        await this.SetSecurityStampAsync(this._memberId, insert: true, "stamp-1");
+        this._cookie = this.ProtectCookie(this._memberId, Guid.NewGuid());
+    }
+
+    [Given("該會員另有一台裝置持有另一組有效的 Session Cookie")]
+    public async Task Given另一台裝置()
+    {
+        this._otherDeviceCookie = (await this.CreateSessionCookieWithIdAsync(this._memberId)).Cookie;
+    }
+
+    [Given("會員改用另一台裝置的 Session Cookie")]
+    public void Given改用另一台裝置() => this._cookie = this._otherDeviceCookie;
+
+    [Then("該會員 Session 的最後活動時間應維持不變")]
+    public async Task Then最後活動時間不變() => Assert.Equal(this._lastSeenBefore, await this.ReadLastSeenAsync());
 
     [Given("該會員的 Security Stamp 已被更新")]
     public Task Given該會員的SecurityStamp已被更新() => this.SetSecurityStampAsync(this._memberId, insert: false, "stamp-2");
@@ -167,13 +262,66 @@ public class AuthorizeSteps(AuthServerTestBase testBase)
     public static string Challenge() =>
         WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.ASCII.GetBytes(Verifier)));
 
+    // 例如「14 天又 1 分鐘」、「13 天 23 小時 59 分鐘」。
+    private static TimeSpan ParseAge(string text)
+    {
+        var total = TimeSpan.Zero;
+        foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(text, @"(\d+) ?(天|小時|分鐘)"))
+        {
+            var value = int.Parse(match.Groups[1].Value);
+            total += match.Groups[2].Value switch
+            {
+                "天" => TimeSpan.FromDays(value),
+                "小時" => TimeSpan.FromHours(value),
+                _ => TimeSpan.FromMinutes(value),
+            };
+        }
+
+        return total;
+    }
+
+    // 更新必須剛好命中 1 筆，避免撤銷或調整時間的步驟默默沒有作用而讓「拒絕」類情境假綠。
+    private async Task UpdateSessionAsync(string setClause, params (string Name, object Value)[] parameters)
+    {
+        var rows = await this.ExecuteAsync(
+            $"update sessions set {setClause} where id = @id",
+            [.. parameters, ("id", this._sessionId)]);
+        Assert.Equal(1, rows);
+    }
+
+    private async Task<DateTimeOffset> ReadLastSeenAsync()
+    {
+        await using var connection = new NpgsqlConnection(TestRunHooks.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "select last_seen_at from sessions where id = @id";
+        command.Parameters.AddWithValue("id", this._sessionId);
+        await using var reader = await command.ExecuteReaderAsync();
+        await reader.ReadAsync();
+        return reader.GetFieldValue<DateTimeOffset>(0);
+    }
+
+    private async Task<int> ExecuteAsync(string sql, params (string Name, object Value)[] parameters)
+    {
+        await using var connection = new NpgsqlConnection(TestRunHooks.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        foreach (var (name, value) in parameters)
+        {
+            command.Parameters.AddWithValue(name, value);
+        }
+
+        return await command.ExecuteNonQueryAsync();
+    }
+
     private async Task SetSecurityStampAsync(Guid memberId, bool insert, string stamp)
     {
         await using var connection = new NpgsqlConnection(TestRunHooks.ConnectionString);
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();
         command.CommandText = insert
-            ? "insert into members (id, security_stamp, email, display_name, email_verified_at, created_at) values (@id, @stamp, @email, @name, @verifiedAt, @createdAt)"
+            ? "insert into members (id, security_stamp, email, display_name, email_verified_at, created_at) values (@id, @stamp, @email, @name, @verifiedAt, @createdAt) on conflict (id) do nothing"
             : "update members set security_stamp = @stamp where id = @id";
         command.Parameters.AddWithValue("id", memberId);
         command.Parameters.AddWithValue("stamp", stamp);

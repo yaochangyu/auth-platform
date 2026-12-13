@@ -39,7 +39,10 @@ public static class TestRunHooks
         // 測試只建立這些欄位，不引用 MemberApi 專案（兩者的 Program 類別會衝突）。
         await _container.ExecScriptAsync(
             "create table members (id uuid primary key, security_stamp text not null, email text not null, display_name text not null, "
-            + "email_verified_at timestamptz, updated_at timestamptz, created_at timestamptz not null, role text not null default 'member');");
+            + "email_verified_at timestamptz, updated_at timestamptz, created_at timestamptz not null, role text not null default 'member');"
+            + "create table sessions (id uuid primary key, member_id uuid not null, created_at timestamptz not null, "
+            + "last_seen_at timestamptz not null, revoked_at timestamptz);"
+            + "create index ix_sessions_member_id on sessions (member_id);");
     }
 
     [AfterTestRun]

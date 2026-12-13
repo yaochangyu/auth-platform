@@ -86,7 +86,7 @@ paths:
       summary: OAuth 2.1 / OIDC 授權端點 (Authorization Endpoint)
       description: |
         啟動 Authorization Code + PKCE (S256) 授權流程（瀏覽器 302 重定向互動端點）：
-        1. 驗證主網域 `.1111.com.tw` Session Cookie 與 `SecurityStamp`。
+        1. 驗證主網域 `.1111.com.tw` Session Cookie：`SecurityStamp` 須與資料庫一致，且 Cookie 內的 Session 須仍有效（未撤銷、閒置未滿 14 天、建立未滿 30 天）。缺少 Session 識別碼的舊格式 Cookie 一律視為未登入。auth-server 僅唯讀查詢 member-api 擁有的 Session，不更新其最後活動時間。
         2. 若未登入：當 `prompt=none` 時導回 `redirect_uri?error=login_required`；否則 302 導向會員中心登入頁（附 `returnUrl`）。
         3. 若已登入：
            - 第一方（`ConsentType=Implicit`）建立 Ad-hoc 授權紀錄後直接核發 `code`（效期 1 分鐘）並 302 導回 `redirect_uri`。
@@ -343,7 +343,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '401':
-          description: 未提供有效 Session Cookie 或會話已逾期失效
+          description: 未提供有效 Session Cookie，或該 Session 已被撤銷、閒置逾 14 天、建立已滿 30 天
           content:
             application/problem+json:
               schema:
@@ -394,7 +394,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '401':
-          description: 未提供有效 Session Cookie
+          description: 未提供有效 Session Cookie，或該 Session 已被撤銷或過期
           content:
             application/problem+json:
               schema:
@@ -412,7 +412,7 @@ components:
       type: apiKey
       in: cookie
       name: .AspNetCore.Cookies
-      description: 由 member-api 簽發、主網域 `.1111.com.tw` 共用的 HttpOnly Session Cookie
+      description: 由 member-api 簽發、主網域 `.1111.com.tw` 共用的 HttpOnly Session Cookie。auth-server 驗證 Security Stamp 與 Session 狀態（唯讀），不更新 Session 活動時間。
     BearerAuth:
       type: http
       scheme: bearer

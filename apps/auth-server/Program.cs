@@ -24,10 +24,13 @@ builder.Services.AddPlatformHealthChecks<AuthServerDbContext>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<ConsentTicketService>();
 builder.Services.AddScoped<IMemberDirectory, DatabaseMemberDirectory>();
+builder.Services.AddScoped<ISessionDirectory, DatabaseSessionDirectory>();
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options =>
     {
         options.Cookie.Name = ".AspNetCore.Cookies"; // 須與 member-api 簽發的 Session Cookie 名稱一致
+        // Cookie 的簽發與續期由 member-api 負責，auth-server 只驗證，不自行重發。
+        options.SlidingExpiration = false;
         options.Events.OnValidatePrincipal = async context =>
         {
             // ADR-0002：Security Stamp 與資料庫不符（密碼已變更/重設）即視為未登入；缺少 claim 一律 fail-closed。
@@ -42,6 +45,16 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
             var members = context.HttpContext.RequestServices.GetRequiredService<IMemberDirectory>();
             var member = await members.GetAsync(memberId, context.HttpContext.RequestAborted);
             if (member?.SecurityStamp != stamp)
+            {
+                context.RejectPrincipal();
+                return;
+            }
+
+            // ADR-0012：Session 已被撤銷或過期，同樣視為未登入；缺少 Session 識別碼的舊格式 Cookie 一律 fail-closed。
+            // 這裡只讀不寫，Session 的最後活動時間由 member-api 負責。
+            var sessions = context.HttpContext.RequestServices.GetRequiredService<ISessionDirectory>();
+            if (!Guid.TryParse(context.Principal!.FindFirstValue(SessionClaims.SessionIdClaim), out var sessionId)
+                || !await sessions.IsActiveAsync(sessionId, memberId, context.HttpContext.RequestAborted))
             {
                 context.RejectPrincipal();
             }
