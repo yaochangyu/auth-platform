@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
-import { Copy, ExternalLink, Sparkles, X } from '@lucide/vue'
+import { Copy, ExternalLink, Send, X } from '@lucide/vue'
+import RoleBadge from '@/components/RoleBadge.vue'
 import type {
   CreateSitePayload,
   DemoSite,
@@ -26,7 +27,7 @@ const emit = defineEmits<{
 }>()
 
 const ALL_SCOPES = ['openid', 'profile', 'email', 'offline_access']
-const COLOR_PRESETS = ['#0f766e', '#1d4ed8', '#b45309', '#be123c', '#6d28d9']
+const COLOR_PRESETS = ['#2c5270', '#1f6d4c', '#945d12', '#8f3448', '#564982']
 
 const mode = ref<'provision' | 'manual'>('provision')
 const isSubmitting = ref(false)
@@ -39,7 +40,7 @@ const form = reactive({
   description: '',
   purpose: 'Demo Hub 模擬第三方網站串接平台 SSO 登入演示',
   organizationName: '',
-  accentColor: '#0f766e',
+  accentColor: '#2c5270',
   clientId: '',
   clientSecret: '',
   scopes: ['openid', 'profile', 'email', 'offline_access'] as string[],
@@ -74,7 +75,7 @@ watch(
       form.description = ''
       form.purpose = 'Demo Hub 模擬第三方網站串接平台 SSO 登入演示'
       form.organizationName = ''
-      form.accentColor = '#0f766e'
+      form.accentColor = '#2c5270'
       form.clientId = ''
       form.clientSecret = ''
       form.scopes = ['openid', 'profile', 'email', 'offline_access']
@@ -154,32 +155,53 @@ defineExpose({
 </script>
 
 <template>
-  <div v-if="open" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-    <div class="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-xl bg-white shadow-xl">
-      <div class="flex items-center justify-between border-b border-slate-200 px-6 py-4">
-        <h2 class="text-lg font-semibold text-slate-900">
-          {{ isEdit ? `編輯站台：${editingSite?.name}` : '新增 Demo 站台' }}
-        </h2>
-        <button type="button" class="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600" @click="emit('close')">
-          <X class="size-5" />
+  <div v-if="open" class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4">
+    <div
+      class="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-[16px] border border-[var(--rule-strong)] bg-[var(--surface)] text-[var(--ink)]"
+      style="box-shadow: var(--shadow-float)"
+    >
+      <div class="flex items-center justify-between border-b border-[var(--rule)] px-6 py-4">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <h2 class="text-base font-semibold text-[var(--ink)]">
+            {{ isEdit ? `編輯站台：${editingSite?.name}` : '新增 Demo 站台' }}
+          </h2>
+          <RoleBadge role="developer" label="第三方開發者視角" size="sm" />
+        </div>
+        <button
+          type="button"
+          class="rounded-[6px] p-1 text-[var(--muted)] transition-colors duration-150 hover:bg-[var(--raised)] hover:text-[var(--ink)]"
+          @click="emit('close')"
+        >
+          <X class="size-4" :stroke-width="1.5" />
         </button>
       </div>
 
       <form class="space-y-4 p-6" @submit.prevent="submit">
-        <div v-if="!isEdit" class="grid grid-cols-2 gap-2 rounded-lg bg-slate-100 p-1 text-sm">
+        <div
+          v-if="!isEdit"
+          class="grid grid-cols-2 gap-1 rounded-[10px] border border-[var(--rule)] bg-[var(--bg)] p-1 text-xs"
+        >
           <button
             type="button"
-            class="flex items-center justify-center gap-1.5 rounded-md px-3 py-2 font-medium transition"
-            :class="mode === 'provision' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'"
+            class="flex items-center justify-center gap-1.5 rounded-[7px] border px-3 py-2 font-medium transition-[color,background-color,border-color] duration-150"
+            :class="
+              mode === 'provision'
+                ? 'border-[var(--rule)] bg-[var(--surface)] text-[var(--ink)]'
+                : 'border-transparent text-[var(--muted)] hover:text-[var(--ink)]'
+            "
             @click="mode = 'provision'"
           >
-            <Sparkles class="size-4 text-teal-600" />
-            一鍵向 developer-api 申請
+            <Send class="size-3.5" :stroke-width="1.5" />
+            <span>一鍵向 developer-api 申請</span>
           </button>
           <button
             type="button"
-            class="rounded-md px-3 py-2 font-medium transition"
-            :class="mode === 'manual' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'"
+            class="rounded-[7px] border px-3 py-2 font-medium transition-[color,background-color,border-color] duration-150"
+            :class="
+              mode === 'manual'
+                ? 'border-[var(--rule)] bg-[var(--surface)] text-[var(--ink)]'
+                : 'border-transparent text-[var(--muted)] hover:text-[var(--ink)]'
+            "
             @click="mode = 'manual'"
           >
             手動貼入 Client ID / Secret
@@ -188,107 +210,101 @@ defineExpose({
 
         <div
           v-if="!isEdit && mode === 'provision' && !developerConnected"
-          class="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"
+          class="rounded-[10px] border border-[var(--rule)] border-l-2 bg-[var(--warn-tint)] p-4 text-xs text-[var(--ink)]"
+          style="border-left-color: var(--warn)"
         >
           <p class="font-medium">尚未連結開發者帳號</p>
-          <p class="mt-1 text-amber-800">
-            一鍵申請會用您真實的 SSO 身分（<code class="font-mono">developer_api</code> 權限）自動呼叫 developer-api 建立應用與 Secret。
+          <p class="mt-1 text-[var(--ink-2)]">
+            一鍵申請會用您真實的 SSO 身分（<code class="font-mono">developer_api</code> 權限）呼叫 developer-api 提交應用申請單。
           </p>
-          <button
-            type="button"
-            class="mt-3 rounded-md bg-amber-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-700"
-            @click="emit('linkDeveloper')"
-          >
+          <button type="button" class="ui-btn-primary mt-3" @click="emit('linkDeveloper')">
             前往連結開發者帳號
           </button>
         </div>
 
         <div
           v-else-if="!isEdit && mode === 'provision' && developerConnected"
-          class="rounded-lg border border-teal-200 bg-teal-50 px-4 py-2.5 text-xs text-teal-900"
+          class="rounded-[10px] border border-[var(--rule)] border-l-2 bg-[var(--ok-tint)] px-4 py-2.5 text-xs text-[var(--ink-2)]"
+          style="border-left-color: var(--ok)"
         >
-          將以已連結的開發者帳號 <strong>{{ developerEmail ?? '已登入' }}</strong> 送出完整申請單（狀態為「待審核」）；請於管理後台核准後再回來發行 Client Secret。
+          將以已連結的開發者帳號 <strong class="font-medium text-[var(--ink)]">{{ developerEmail ?? '已登入' }}</strong> 送出完整申請單（狀態為待審核），待管理後台核准後即可發行 Client Secret。
         </div>
 
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
-            <label class="mb-1 block text-sm font-medium text-slate-700">站台代碼 (slug)</label>
+            <label class="mb-1 block text-xs font-medium text-[var(--ink-2)]">站台代碼 (slug)</label>
             <input
               v-model="form.slug"
               type="text"
               required
               :disabled="isEdit"
               placeholder="例如 shop-c"
-              class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100"
+              class="ui-input font-mono text-xs"
             />
           </div>
           <div>
-            <label class="mb-1 block text-sm font-medium text-slate-700">站台名稱</label>
+            <label class="mb-1 block text-xs font-medium text-[var(--ink-2)]">站台名稱</label>
             <input
               v-model="form.name"
               type="text"
               required
               placeholder="例如 C 線上書店"
-              class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+              class="ui-input"
             />
           </div>
         </div>
 
         <div>
-          <label class="mb-1 block text-sm font-medium text-slate-700">站台說明</label>
+          <label class="mb-1 block text-xs font-medium text-[var(--ink-2)]">站台說明</label>
           <input
             v-model="form.description"
             type="text"
             placeholder="簡述此站台用途或要演示的授權情境"
-            class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+            class="ui-input"
           />
         </div>
 
         <template v-if="!isEdit && mode === 'provision'">
           <div>
-            <label class="mb-1 block text-sm font-medium text-slate-700">申請用途／業務說明（送審必填）</label>
+            <label class="mb-1 block text-xs font-medium text-[var(--ink-2)]">申請用途／業務說明（送審必填）</label>
             <textarea
               v-model="form.purpose"
               rows="2"
               required
               maxlength="1000"
-              class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+              class="ui-input"
             />
           </div>
           <div>
-            <label class="mb-1 block text-sm font-medium text-slate-700">所屬團隊／公司名稱（選填）</label>
+            <label class="mb-1 block text-xs font-medium text-[var(--ink-2)]">所屬團隊／公司名稱（選填）</label>
             <input
               v-model="form.organizationName"
               type="text"
               maxlength="100"
               placeholder="例如：Demo 測試團隊"
-              class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+              class="ui-input"
             />
           </div>
         </template>
 
         <div>
-          <label class="mb-1 block text-sm font-medium text-slate-700">自動產生的 Redirect URI</label>
+          <label class="mb-1 block text-xs font-medium text-[var(--ink-2)]">自動產生的 Redirect URI</label>
           <div class="flex items-center gap-2">
-            <code class="flex-1 truncate rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+            <code class="ui-code flex-1 truncate px-3 py-2 text-xs">
               {{ previewRedirectUri }}
             </code>
-            <button
-              type="button"
-              class="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
-              @click="copyRedirectUri"
-            >
-              <Copy class="size-3.5" />
-              {{ copiedUri ? '已複製' : '複製' }}
+            <button type="button" class="ui-btn-secondary" @click="copyRedirectUri">
+              <Copy class="size-3.5 text-[var(--muted)]" :stroke-width="1.5" />
+              <span>{{ copiedUri ? '已複製' : '複製' }}</span>
             </button>
             <a
               :href="developerWebUrl"
               target="_blank"
               rel="noreferrer"
-              class="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              class="ui-btn-secondary"
             >
-              <ExternalLink class="size-3.5" />
-              開發者後台
+              <ExternalLink class="size-3.5 text-[var(--muted)]" :stroke-width="1.5" />
+              <span>開發者後台</span>
             </a>
           </div>
         </div>
@@ -296,16 +312,16 @@ defineExpose({
         <template v-if="isEdit || mode === 'manual'">
           <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label class="mb-1 block text-sm font-medium text-slate-700">Client ID</label>
+              <label class="mb-1 block text-xs font-medium text-[var(--ink-2)]">Client ID</label>
               <input
                 v-model="form.clientId"
                 type="text"
                 required
-                class="w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-xs"
+                class="ui-input font-mono text-xs"
               />
             </div>
             <div>
-              <label class="mb-1 block text-sm font-medium text-slate-700">
+              <label class="mb-1 block text-xs font-medium text-[var(--ink-2)]">
                 Client Secret {{ isEdit ? '（留空代表不變更）' : '' }}
               </label>
               <input
@@ -313,20 +329,24 @@ defineExpose({
                 type="password"
                 :required="!isEdit"
                 placeholder="貼上開發者後台發行的 Secret"
-                class="w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-xs"
+                class="ui-input font-mono text-xs"
               />
             </div>
           </div>
         </template>
 
         <div>
-          <label class="mb-1.5 block text-sm font-medium text-slate-700">預設請求權限範疇 (Scopes)</label>
+          <label class="mb-1.5 block text-xs font-medium text-[var(--ink-2)]">預設請求權限範疇 (Scopes)</label>
           <div class="flex flex-wrap gap-2">
             <label
               v-for="scope in ALL_SCOPES"
               :key="scope"
-              class="inline-flex items-center gap-1.5 rounded-md border border-slate-200 px-2.5 py-1.5 text-xs"
-              :class="scope === 'openid' ? 'bg-slate-100 text-slate-500' : 'cursor-pointer hover:bg-slate-50'"
+              class="inline-flex items-center gap-1.5 rounded-[6px] border px-2.5 py-1.5 text-xs transition-colors duration-150"
+              :class="
+                scope === 'openid'
+                  ? 'border-[var(--rule)] bg-[var(--raised)] text-[var(--muted)]'
+                  : 'cursor-pointer border-[var(--rule-strong)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--raised)]'
+              "
             >
               <input
                 type="checkbox"
@@ -340,36 +360,41 @@ defineExpose({
         </div>
 
         <div>
-          <label class="mb-1.5 block text-sm font-medium text-slate-700">識別色條</label>
-          <div class="flex items-center gap-2">
+          <label class="mb-1.5 block text-xs font-medium text-[var(--ink-2)]">識別色點</label>
+          <div class="flex items-center gap-2.5">
             <button
               v-for="color in COLOR_PRESETS"
               :key="color"
               type="button"
-              class="size-7 rounded-full border-2 transition"
+              class="size-6 rounded-[6px] border transition-[border-color,opacity] duration-150"
               :style="{ backgroundColor: color }"
-              :class="form.accentColor === color ? 'border-slate-900 scale-110' : 'border-transparent'"
+              :class="
+                form.accentColor === color
+                  ? 'border-[var(--ink)] ring-2 ring-[var(--ink)] ring-offset-2 ring-offset-[var(--surface)]'
+                  : 'border-transparent opacity-80 hover:opacity-100'
+              "
               @click="form.accentColor = color"
             />
           </div>
         </div>
 
-        <p v-if="formError" class="rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-700">{{ formError }}</p>
+        <p
+          v-if="formError"
+          class="rounded-[8px] border border-[var(--danger)]/30 bg-[var(--danger-tint)] px-3 py-2 text-xs text-[var(--danger)]"
+        >
+          {{ formError }}
+        </p>
 
-        <div class="flex justify-end gap-2 border-t border-slate-200 pt-4">
-          <button
-            type="button"
-            class="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-            @click="emit('close')"
-          >
+        <div class="flex justify-end gap-2 border-t border-[var(--rule)] pt-4">
+          <button type="button" class="ui-btn-secondary px-4 py-2" @click="emit('close')">
             取消
           </button>
           <button
             type="submit"
             :disabled="isSubmitting || (!isEdit && mode === 'provision' && !developerConnected)"
-            class="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+            class="ui-btn-primary px-4 py-2"
           >
-            {{ isSubmitting ? '處理中...' : isEdit ? '儲存變更' : mode === 'provision' ? '一鍵送出審核申請' : '建立站台' }}
+            {{ isSubmitting ? '處理中' : isEdit ? '儲存變更' : mode === 'provision' ? '送出審核申請' : '建立站台' }}
           </button>
         </div>
       </form>

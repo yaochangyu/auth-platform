@@ -1,9 +1,22 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { ExternalLink, Inbox, KeyRound, Pencil, Plus, RefreshCw, ShieldCheck, Trash2, Unlink } from '@lucide/vue'
+import {
+  ExternalLink,
+  Inbox,
+  KeyRound,
+  Pencil,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  Trash2,
+  Unlink,
+} from '@lucide/vue'
 import InboxDrawer from '@/components/InboxDrawer.vue'
+import RoleBadge from '@/components/RoleBadge.vue'
+import RoleGuidePanel from '@/components/RoleGuidePanel.vue'
 import SiteFormModal from '@/components/SiteFormModal.vue'
+import ThemeToggle from '@/components/ThemeToggle.vue'
 import { useDemoHub } from '@/composables/useDemoHub'
 import type {
   CreateSitePayload,
@@ -17,6 +30,8 @@ const {
   config,
   sites,
   applicationStatuses,
+  siteAuthStates,
+  siteAuthUsers,
   isLoading,
   error,
   refreshAll,
@@ -112,222 +127,367 @@ async function handleDelete(site: DemoSite) {
 </script>
 
 <template>
-  <div class="min-h-screen bg-slate-50">
-    <header class="border-b border-slate-200 bg-white">
-      <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-4">
-        <div>
-          <h1 class="text-xl font-bold text-slate-900">Auth Platform — 第三方 SSO 演示管理中心</h1>
-          <p class="text-xs text-slate-500">管理模擬的外部應用站台、串接開發者申請／管理員審核流程與即時追蹤 OAuth 2.1 / OIDC</p>
+  <div class="min-h-screen bg-[var(--bg)] text-[var(--ink)]">
+    <header class="border-b border-[var(--rule)] bg-[var(--surface)]">
+      <div class="mx-auto flex max-w-[1240px] flex-wrap items-center justify-between gap-4 px-6 py-3.5">
+        <div class="flex flex-wrap items-baseline gap-2">
+          <h1 class="text-[15px] font-semibold text-[var(--ink)]">Auth Platform</h1>
+          <span class="text-xs text-[var(--muted)]" aria-hidden="true">/</span>
+          <span class="text-sm text-[var(--ink-2)]">SSO 演示工作台</span>
         </div>
-        <div class="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            class="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
-            @click="inboxOpen = true"
-          >
-            <Inbox class="size-4 text-teal-600" />
-            驗證信 / OTP 捷徑
+
+        <div class="flex flex-wrap items-center gap-2.5">
+          <ThemeToggle />
+          <button type="button" class="ui-btn-secondary" @click="inboxOpen = true">
+            <Inbox class="size-4 text-[var(--muted)]" :stroke-width="1.5" />
+            <span>驗證信／OTP</span>
           </button>
-          <button
-            type="button"
-            class="inline-flex items-center gap-1.5 rounded-md bg-slate-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-800"
-            @click="openCreateModal"
-          >
-            <Plus class="size-4" />
-            新增 Demo 站台
+          <button type="button" class="ui-btn-primary" @click="openCreateModal">
+            <Plus class="size-4" :stroke-width="1.5" />
+            <span>新增站台</span>
           </button>
         </div>
       </div>
     </header>
 
-    <main class="mx-auto max-w-6xl space-y-6 px-6 py-6">
-      <p v-if="typeof route.query.dev_error === 'string'" class="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+    <main class="mx-auto max-w-[1240px] space-y-7 px-6 py-7">
+      <p
+        v-if="typeof route.query.dev_error === 'string'"
+        class="rounded-[10px] border border-[var(--danger)]/30 bg-[var(--danger-tint)] px-4 py-3 text-sm text-[var(--danger)]"
+      >
         開發者帳號連結失敗：{{ route.query.dev_error }}
       </p>
-      <p v-if="error" class="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+      <p
+        v-if="error"
+        class="rounded-[10px] border border-[var(--danger)]/30 bg-[var(--danger-tint)] px-4 py-3 text-sm text-[var(--danger)]"
+      >
         {{ error }}
       </p>
 
-      <section v-if="config" class="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-2">
-          <div class="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 class="text-sm font-semibold text-slate-900">開發者後台一鍵授權狀態</h2>
-              <p class="mt-0.5 text-xs text-slate-500">
-                連結開發者帳號後，新增站台可直接向 <code class="font-mono">developer-api</code> 送出申請單，待管理後台核准後發行 Secret
-              </p>
-            </div>
-            <div v-if="config.developer.connected" class="flex items-center gap-2">
-              <span class="rounded-full bg-emerald-100 px-3 py-1 text-xs font-medium text-emerald-800">
-                已連結：{{ config.developer.email ?? config.developer.sub }}
-              </span>
-              <button
-                type="button"
-                class="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2.5 py-1.5 text-xs text-slate-700 hover:bg-slate-50"
-                @click="unlinkDeveloperAccount"
-              >
-                <Unlink class="size-3.5" />
-                解除
-              </button>
-            </div>
-            <button
-              v-else
-              type="button"
-              class="inline-flex items-center gap-1.5 rounded-md bg-teal-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-teal-700"
-              @click="linkDeveloperAccount"
-            >
-              <KeyRound class="size-3.5" />
-              連結開發者帳號 (SSO)
-            </button>
+      <RoleGuidePanel
+        :config="config"
+        :sites="sites"
+        :site-auth-states="siteAuthStates"
+        :application-statuses="applicationStatuses"
+        :acting-slug="actingSlug"
+        @open-inbox="inboxOpen = true"
+        @open-create-modal="openCreateModal"
+        @link-developer="linkDeveloperAccount"
+        @check-status="handleCheckStatus"
+        @issue-secret="handleIssueSecret"
+      />
+
+      <section class="space-y-3.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2.5">
+            <h2 class="text-[15px] font-semibold text-[var(--ink)]">模擬外部網站</h2>
+            <span class="font-mono text-xs text-[var(--muted)]">{{ sites.length }}</span>
+            <RoleBadge role="member" label="一般會員體驗" size="sm" />
           </div>
+          <span v-if="isLoading" class="text-xs text-[var(--muted)]">載入中</span>
         </div>
 
-        <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-          <h2 class="text-sm font-semibold text-slate-900">平台服務入口</h2>
-          <div class="mt-2.5 flex flex-wrap gap-2 text-xs">
-            <a :href="config.memberWebPublicBaseUrl" target="_blank" rel="noreferrer" class="inline-flex items-center gap-1 rounded border border-slate-200 px-2.5 py-1 text-slate-700 hover:bg-slate-50">
-              會員中心 <ExternalLink class="size-3" />
-            </a>
-            <a :href="config.developerWebPublicBaseUrl" target="_blank" rel="noreferrer" class="inline-flex items-center gap-1 rounded border border-slate-200 px-2.5 py-1 text-slate-700 hover:bg-slate-50">
-              開發者後台 <ExternalLink class="size-3" />
-            </a>
-            <a :href="config.adminWebPublicBaseUrl" target="_blank" rel="noreferrer" class="inline-flex items-center gap-1 rounded border border-slate-200 px-2.5 py-1 text-slate-700 hover:bg-slate-50">
-              管理後台 <ExternalLink class="size-3" />
-            </a>
-            <a :href="config.mailpitPublicUrl" target="_blank" rel="noreferrer" class="inline-flex items-center gap-1 rounded border border-slate-200 px-2.5 py-1 text-slate-700 hover:bg-slate-50">
-              Mailpit <ExternalLink class="size-3" />
-            </a>
-            <a :href="config.smspitPublicUrl" target="_blank" rel="noreferrer" class="inline-flex items-center gap-1 rounded border border-slate-200 px-2.5 py-1 text-slate-700 hover:bg-slate-50">
-              Smspit <ExternalLink class="size-3" />
-            </a>
-          </div>
-          <p class="mt-2.5 text-[11px] text-slate-500">
-            本機 Demo 管理員：<code class="font-mono">admin@demo.local</code> / <code class="font-mono">AdminDemo123!</code>
-          </p>
-        </div>
-      </section>
-
-      <section class="space-y-3">
-        <div class="flex items-center justify-between">
-          <h2 class="text-base font-semibold text-slate-900">模擬第三方應用程式站台 ({{ sites.length }})</h2>
-          <span v-if="isLoading" class="text-xs text-slate-500">載入中...</span>
-        </div>
-
-        <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div class="grid grid-cols-1 gap-5 md:grid-cols-2">
           <article
             v-for="site in sites"
             :key="site.id"
-            class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs"
+            class="ui-card flex flex-col justify-between gap-4 p-5"
           >
-            <div class="h-1.5" :style="{ backgroundColor: site.accentColor }" />
-            <div class="space-y-3 p-5">
+            <div class="space-y-3.5">
               <div class="flex items-start justify-between gap-3">
-                <div>
-                  <div class="flex items-center gap-2">
-                    <h3 class="text-base font-semibold text-slate-900">{{ site.name }}</h3>
-                    <span class="rounded bg-slate-100 px-2 py-0.5 font-mono text-[11px] text-slate-600">/sites/{{ site.slug }}</span>
+                <div class="min-w-0">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span
+                      class="size-2 shrink-0 rounded-[2px]"
+                      :style="{ backgroundColor: site.accentColor }"
+                      aria-hidden="true"
+                    />
+                    <h3 class="text-[15px] font-semibold text-[var(--ink)]">{{ site.name }}</h3>
+                    <span class="font-mono text-xs text-[var(--muted)]">/sites/{{ site.slug }}</span>
                   </div>
-                  <p class="mt-1 text-xs text-slate-600">{{ site.description || '模擬外部第三方網站串接 SSO' }}</p>
+                  <p class="mt-1 text-xs leading-relaxed text-[var(--ink-2)]">
+                    {{ site.description || '模擬外部第三方網站串接平台 SSO 登入。' }}
+                  </p>
                 </div>
-                <div class="flex items-center gap-1">
-                  <button type="button" class="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" title="編輯設定" @click="openEditModal(site)">
-                    <Pencil class="size-4" />
+
+                <div class="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    class="rounded-[6px] p-1.5 text-[var(--muted)] transition-colors duration-150 hover:bg-[var(--raised)] hover:text-[var(--ink)]"
+                    title="編輯設定（開發者）"
+                    @click="openEditModal(site)"
+                  >
+                    <Pencil class="size-4" :stroke-width="1.5" />
                   </button>
-                  <button type="button" class="rounded p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600" title="刪除站台" @click="handleDelete(site)">
-                    <Trash2 class="size-4" />
+                  <button
+                    type="button"
+                    class="rounded-[6px] p-1.5 text-[var(--muted)] transition-colors duration-150 hover:bg-[var(--danger-tint)] hover:text-[var(--danger)]"
+                    title="刪除站台"
+                    @click="handleDelete(site)"
+                  >
+                    <Trash2 class="size-4" :stroke-width="1.5" />
                   </button>
                 </div>
               </div>
 
-              <div class="space-y-1 rounded-lg bg-slate-50 p-3 font-mono text-[11px] text-slate-600">
-                <p class="truncate"><strong>Client ID:</strong> {{ site.clientId }}</p>
-                <p class="truncate"><strong>Redirect URI:</strong> {{ site.redirectUri }}</p>
-                <p class="truncate"><strong>Scopes:</strong> {{ site.defaultScopes.join(' ') }}</p>
+              <!-- 即時狀態 -->
+              <div class="flex items-center gap-2 text-xs">
+                <template v-if="!site.hasSecret">
+                  <span
+                    class="size-1.5 rounded-full"
+                    :style="{
+                      backgroundColor:
+                        applicationStatuses[site.slug]?.status === 'Rejected'
+                          ? 'var(--danger)'
+                          : applicationStatuses[site.slug]?.status === 'Active'
+                            ? 'var(--ok)'
+                            : 'var(--warn)',
+                    }"
+                  />
+                  <span
+                    class="font-medium"
+                    :style="{
+                      color:
+                        applicationStatuses[site.slug]?.status === 'Rejected'
+                          ? 'var(--danger)'
+                          : applicationStatuses[site.slug]?.status === 'Active'
+                            ? 'var(--ok)'
+                            : 'var(--warn)',
+                    }"
+                  >
+                    <template v-if="applicationStatuses[site.slug]?.status === 'Rejected'">申請單已退件</template>
+                    <template v-else-if="applicationStatuses[site.slug]?.status === 'Active'">已核准待發行 Secret</template>
+                    <template v-else>待管理員審核／未發行 Secret</template>
+                  </span>
+                </template>
+                <template v-else-if="siteAuthStates[site.slug]">
+                  <span class="size-1.5 rounded-full bg-[var(--ok)]" />
+                  <span class="truncate font-medium text-[var(--ok)]" :title="siteAuthUsers[site.slug] ?? '會員已登入'">
+                    已登入 · {{ siteAuthUsers[site.slug] ?? '會員' }}
+                  </span>
+                </template>
+                <template v-else>
+                  <span class="size-1.5 rounded-full bg-[var(--muted)]" />
+                  <span class="text-[var(--muted)]">就緒・尚未登入</span>
+                </template>
+              </div>
+
+              <div class="ui-code space-y-1 px-3.5 py-2.5 font-mono text-[11px]">
+                <p class="truncate">
+                  <span class="text-[var(--muted)]">Client ID:</span>
+                  <span class="ml-1.5 text-[var(--ink)]">{{ site.clientId }}</span>
+                </p>
+                <p class="truncate">
+                  <span class="text-[var(--muted)]">Redirect URI:</span>
+                  <span class="ml-1.5">{{ site.redirectUri }}</span>
+                </p>
+                <p class="truncate">
+                  <span class="text-[var(--muted)]">Scopes:</span>
+                  <span class="ml-1.5">{{ site.defaultScopes.join(' ') }}</span>
+                </p>
               </div>
 
               <div
                 v-if="!site.hasSecret && site.developerApplicationId"
-                class="space-y-2 rounded-lg border p-3 text-xs"
-                :class="
-                  applicationStatuses[site.slug]?.status === 'Rejected'
-                    ? 'border-rose-200 bg-rose-50 text-rose-900'
-                    : applicationStatuses[site.slug]?.status === 'Active'
-                      ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
-                      : 'border-amber-200 bg-amber-50 text-amber-900'
-                "
+                class="space-y-2.5 rounded-[8px] border border-[var(--rule)] border-l-2 px-3.5 py-3 text-xs"
+                :style="{
+                  borderLeftColor:
+                    applicationStatuses[site.slug]?.status === 'Rejected'
+                      ? 'var(--danger)'
+                      : applicationStatuses[site.slug]?.status === 'Active'
+                        ? 'var(--ok)'
+                        : 'var(--warn)',
+                  backgroundColor:
+                    applicationStatuses[site.slug]?.status === 'Rejected'
+                      ? 'var(--danger-tint)'
+                      : applicationStatuses[site.slug]?.status === 'Active'
+                        ? 'var(--ok-tint)'
+                        : 'var(--warn-tint)',
+                }"
               >
-                <p class="font-medium">
+                <p class="font-medium text-[var(--ink)]">
                   <template v-if="applicationStatuses[site.slug]?.status === 'Rejected'">
-                    申請單已被退件：{{ applicationStatuses[site.slug]?.reviewComment ?? '請至開發者後台查看' }}
+                    申請單已退件：{{ applicationStatuses[site.slug]?.reviewComment ?? '請至開發者後台查看' }}
                   </template>
                   <template v-else-if="applicationStatuses[site.slug]?.status === 'Active'">
-                    已核准上線，請點下方「發行 Secret 並啟用」完成設定
+                    已核准上線，請由開發者發行 Secret 並啟用
                   </template>
                   <template v-else>
-                    待管理員審核／尚未發行 Client Secret
+                    等待平台管理員核准，並於核准後發行 Client Secret
                   </template>
                 </p>
-                <div class="flex flex-wrap gap-2">
-                  <a
-                    v-if="config"
-                    :href="`${config.adminWebPublicBaseUrl}/applications/${site.developerApplicationId}`"
-                    target="_blank"
-                    rel="noreferrer"
-                    class="inline-flex items-center gap-1 rounded border border-current/25 bg-white px-2.5 py-1 font-medium text-slate-800 hover:bg-slate-50"
-                  >
-                    <ShieldCheck class="size-3.5" />
-                    前往管理後台審核
-                  </a>
-                  <a
-                    v-if="config && applicationStatuses[site.slug]?.status === 'Rejected'"
-                    :href="`${config.developerWebPublicBaseUrl}/apps/${site.developerApplicationId}`"
-                    target="_blank"
-                    rel="noreferrer"
-                    class="inline-flex items-center gap-1 rounded border border-current/25 bg-white px-2.5 py-1 font-medium text-slate-800 hover:bg-slate-50"
-                  >
-                    開發者後台修改重送
-                    <ExternalLink class="size-3" />
-                  </a>
-                  <button
-                    type="button"
-                    :disabled="actingSlug === site.slug || !config?.developer.connected"
-                    class="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                    @click="handleCheckStatus(site.slug)"
-                  >
-                    <RefreshCw class="size-3" />
-                    檢查審核狀態
-                  </button>
-                  <button
-                    type="button"
-                    :disabled="actingSlug === site.slug || !config?.developer.connected"
-                    class="inline-flex items-center gap-1 rounded bg-teal-600 px-2.5 py-1 font-medium text-white hover:bg-teal-700 disabled:opacity-50"
-                    @click="handleIssueSecret(site.slug)"
-                  >
-                    發行 Secret 並啟用
-                  </button>
+
+                <div class="space-y-2">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <RoleBadge role="admin" />
+                    <a
+                      v-if="config"
+                      :href="`${config.adminWebPublicBaseUrl}/applications/${site.developerApplicationId}`"
+                      target="_blank"
+                      rel="noreferrer"
+                      class="ui-btn-secondary"
+                    >
+                      <ShieldCheck class="size-4 text-[var(--muted)]" :stroke-width="1.5" />
+                      <span>前往管理後台審核</span>
+                    </a>
+                  </div>
+
+                  <div class="flex flex-wrap items-center gap-2">
+                    <RoleBadge role="developer" />
+                    <a
+                      v-if="config && applicationStatuses[site.slug]?.status === 'Rejected'"
+                      :href="`${config.developerWebPublicBaseUrl}/apps/${site.developerApplicationId}`"
+                      target="_blank"
+                      rel="noreferrer"
+                      class="ui-btn-secondary"
+                    >
+                      <span>開發者後台修改重送</span>
+                      <ExternalLink class="size-4 opacity-70" :stroke-width="1.5" />
+                    </a>
+                    <button
+                      type="button"
+                      :disabled="actingSlug === site.slug || !config?.developer.connected"
+                      class="ui-btn-secondary"
+                      @click="handleCheckStatus(site.slug)"
+                    >
+                      <RefreshCw class="size-4 text-[var(--muted)]" :stroke-width="1.5" />
+                      <span>檢查審核狀態</span>
+                    </button>
+                    <button
+                      type="button"
+                      :disabled="actingSlug === site.slug || !config?.developer.connected"
+                      class="ui-btn-primary"
+                      @click="handleIssueSecret(site.slug)"
+                    >
+                      發行 Secret 並啟用
+                    </button>
+                  </div>
                 </div>
               </div>
+            </div>
 
-              <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <RouterLink
-                  :to="`/sites/${site.slug}`"
-                  class="inline-flex items-center gap-1.5 rounded-md px-3.5 py-2 text-xs font-medium text-white"
-                  :style="{ backgroundColor: site.accentColor }"
-                >
-                  進入站台演示
-                </RouterLink>
-                <a
-                  :href="`/sites/${site.slug}`"
-                  target="_blank"
-                  rel="noreferrer"
-                  class="inline-flex items-center gap-1 rounded-md border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                >
-                  開新分頁測試跨站 SSO
-                  <ExternalLink class="size-3.5" />
-                </a>
-              </div>
+            <div class="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--rule)] pt-3.5">
+              <RouterLink :to="`/sites/${site.slug}`" class="ui-btn-primary">
+                {{ site.hasSecret ? '以會員身分進入' : '檢視上架進度' }}
+              </RouterLink>
+              <a
+                :href="`/sites/${site.slug}`"
+                target="_blank"
+                rel="noreferrer"
+                class="ui-btn-secondary"
+              >
+                <span>新分頁測跨站 SSO</span>
+                <ExternalLink class="size-4 opacity-70" :stroke-width="1.5" />
+              </a>
             </div>
           </article>
+        </div>
+      </section>
+
+      <section v-if="config" class="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        <div class="ui-card flex flex-col justify-between gap-4 p-5 lg:col-span-7">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <div class="flex flex-wrap items-center gap-2.5">
+                <h2 class="text-sm font-semibold text-[var(--ink)]">開發者後台一鍵授權</h2>
+                <RoleBadge role="developer" />
+              </div>
+              <p class="mt-1.5 text-xs leading-relaxed text-[var(--ink-2)]">
+                連結開發者帳號後，新增站台可直接向 <code class="font-mono">developer-api</code> 提交申請單，待管理後台核准後發行 Secret。
+              </p>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--rule)] pt-3.5">
+            <template v-if="config.developer.connected">
+              <div class="flex items-center gap-2 text-xs">
+                <span class="size-1.5 rounded-full bg-[var(--ok)]" />
+                <span class="font-medium text-[var(--ink)]">
+                  已連結 · <span class="font-mono">{{ config.developer.email ?? config.developer.sub }}</span>
+                </span>
+              </div>
+              <button type="button" class="ui-btn-secondary" @click="unlinkDeveloperAccount">
+                <Unlink class="size-4 text-[var(--muted)]" :stroke-width="1.5" />
+                <span>解除連結</span>
+              </button>
+            </template>
+            <template v-else>
+              <div class="flex items-center gap-2 text-xs text-[var(--muted)]">
+                <span class="size-1.5 rounded-full bg-[var(--muted)]" />
+                <span>尚未連結開發者帳號</span>
+              </div>
+              <button type="button" class="ui-btn-secondary" @click="linkDeveloperAccount">
+                <KeyRound class="size-4 text-[var(--muted)]" :stroke-width="1.5" />
+                <span>連結開發者帳號</span>
+              </button>
+            </template>
+          </div>
+        </div>
+
+        <div class="ui-card p-5 lg:col-span-5">
+          <h2 class="text-sm font-semibold text-[var(--ink)]">平台服務入口</h2>
+          <div class="mt-2.5 divide-y divide-[var(--rule)] text-xs">
+            <a
+              :href="config.memberWebPublicBaseUrl"
+              target="_blank"
+              rel="noreferrer"
+              class="flex items-center justify-between py-2.5 text-[var(--ink)] transition-colors duration-150 hover:text-[var(--accent)]"
+            >
+              <span class="inline-flex items-center gap-1.5 font-medium">
+                <span>會員中心</span>
+                <ExternalLink class="size-3.5 text-[var(--muted)]" :stroke-width="1.5" />
+              </span>
+              <RoleBadge role="member" label="會員" />
+            </a>
+            <a
+              :href="config.developerWebPublicBaseUrl"
+              target="_blank"
+              rel="noreferrer"
+              class="flex items-center justify-between py-2.5 text-[var(--ink)] transition-colors duration-150 hover:text-[var(--accent)]"
+            >
+              <span class="inline-flex items-center gap-1.5 font-medium">
+                <span>開發者後台</span>
+                <ExternalLink class="size-3.5 text-[var(--muted)]" :stroke-width="1.5" />
+              </span>
+              <RoleBadge role="developer" label="開發者" />
+            </a>
+            <a
+              :href="config.adminWebPublicBaseUrl"
+              target="_blank"
+              rel="noreferrer"
+              class="flex items-center justify-between py-2.5 text-[var(--ink)] transition-colors duration-150 hover:text-[var(--accent)]"
+            >
+              <span class="inline-flex items-center gap-1.5 font-medium">
+                <span>管理後台</span>
+                <ExternalLink class="size-3.5 text-[var(--muted)]" :stroke-width="1.5" />
+              </span>
+              <RoleBadge role="admin" label="管理員" />
+            </a>
+            <div class="flex items-center justify-between pt-2.5">
+              <div class="flex items-center gap-3">
+                <a
+                  :href="config.mailpitPublicUrl"
+                  target="_blank"
+                  rel="noreferrer"
+                  class="inline-flex items-center gap-1 text-[var(--ink-2)] transition-colors duration-150 hover:text-[var(--accent)]"
+                >
+                  <span>Mailpit</span>
+                  <ExternalLink class="size-3.5 text-[var(--muted)]" :stroke-width="1.5" />
+                </a>
+                <span class="text-[var(--rule-strong)]">/</span>
+                <a
+                  :href="config.smspitPublicUrl"
+                  target="_blank"
+                  rel="noreferrer"
+                  class="inline-flex items-center gap-1 text-[var(--ink-2)] transition-colors duration-150 hover:text-[var(--accent)]"
+                >
+                  <span>Smspit</span>
+                  <ExternalLink class="size-3.5 text-[var(--muted)]" :stroke-width="1.5" />
+                </a>
+              </div>
+              <RoleBadge role="tool" label="除錯工具" />
+            </div>
+          </div>
         </div>
       </section>
     </main>

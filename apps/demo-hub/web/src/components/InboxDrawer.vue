@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
 import { ExternalLink, Mail, MessageSquare, RefreshCw, X } from '@lucide/vue'
+import RoleBadge from '@/components/RoleBadge.vue'
 import { useInbox } from '@/composables/useInbox'
 
 const props = defineProps<{
@@ -46,77 +47,106 @@ async function copyOtp(id: string, otp: string) {
 </script>
 
 <template>
-  <div v-if="open" class="fixed inset-0 z-50 flex justify-end bg-slate-900/40">
-    <aside class="flex h-full w-full max-w-lg flex-col bg-white shadow-2xl">
-      <div class="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+  <div v-if="open" class="fixed inset-0 z-50 flex justify-end bg-black/45">
+    <aside
+      class="flex h-full w-full max-w-lg flex-col border-l border-[var(--rule-strong)] bg-[var(--surface)] text-[var(--ink)]"
+      style="box-shadow: var(--shadow-float)"
+    >
+      <div class="flex items-center justify-between border-b border-[var(--rule)] px-5 py-4">
         <div>
-          <h2 class="text-base font-semibold text-slate-900">虛擬驗證信與簡訊 OTP 捷徑</h2>
-          <p class="text-xs text-slate-500">直接讀取本機 Mailpit 與 Smspit，註冊驗證不用切換視窗</p>
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 class="text-base font-semibold text-[var(--ink)]">虛擬驗證信與簡訊 OTP 捷徑</h2>
+            <RoleBadge role="tool" />
+          </div>
+          <p class="mt-0.5 text-xs text-[var(--ink-2)]">
+            攔截本機 Mailpit 與 Smspit，可檢視會員註冊驗證信與開發者審核結果通知信。
+          </p>
         </div>
         <div class="flex items-center gap-2">
           <button
             type="button"
-            class="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            class="ui-btn-secondary"
             :disabled="isLoading"
             @click="fetchInbox"
           >
-            <RefreshCw class="size-3.5" :class="{ 'animate-spin': isLoading }" />
-            重新整理
+            <RefreshCw class="size-3.5 text-[var(--muted)]" :class="{ 'animate-spin': isLoading }" :stroke-width="1.5" />
+            <span>重新整理</span>
           </button>
-          <button type="button" class="rounded p-1 text-slate-400 hover:bg-slate-100" @click="emit('close')">
-            <X class="size-5" />
+          <button
+            type="button"
+            class="rounded-[6px] p-1 text-[var(--muted)] transition-colors duration-150 hover:bg-[var(--raised)] hover:text-[var(--ink)]"
+            @click="emit('close')"
+          >
+            <X class="size-4" :stroke-width="1.5" />
           </button>
         </div>
       </div>
 
-      <div class="flex items-center justify-between border-b border-slate-200 px-5 py-2.5 text-sm">
-        <div class="flex gap-2">
+      <div class="flex items-center justify-between border-b border-[var(--rule)] px-5 py-2.5 text-xs">
+        <div class="inline-flex gap-1 rounded-[8px] border border-[var(--rule)] bg-[var(--bg)] p-0.5">
           <button
             type="button"
-            class="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium"
-            :class="activeTab === 'email' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'"
+            class="inline-flex items-center gap-1.5 rounded-[6px] border px-2.5 py-1 font-medium transition-[color,background-color,border-color] duration-150"
+            :class="
+              activeTab === 'email'
+                ? 'border-[var(--rule)] bg-[var(--surface)] text-[var(--ink)]'
+                : 'border-transparent text-[var(--muted)] hover:text-[var(--ink)]'
+            "
             @click="activeTab = 'email'"
           >
-            <Mail class="size-4" />
-            Mailpit 信件 ({{ emails.length }})
+            <Mail class="size-3.5" :stroke-width="1.5" />
+            <span>Mailpit 信件 ({{ emails.length }})</span>
           </button>
           <button
             type="button"
-            class="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium"
-            :class="activeTab === 'sms' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'"
+            class="inline-flex items-center gap-1.5 rounded-[6px] border px-2.5 py-1 font-medium transition-[color,background-color,border-color] duration-150"
+            :class="
+              activeTab === 'sms'
+                ? 'border-[var(--rule)] bg-[var(--surface)] text-[var(--ink)]'
+                : 'border-transparent text-[var(--muted)] hover:text-[var(--ink)]'
+            "
             @click="activeTab = 'sms'"
           >
-            <MessageSquare class="size-4" />
-            Smspit 簡訊 ({{ smsList.length }})
+            <MessageSquare class="size-3.5" :stroke-width="1.5" />
+            <span>Smspit 簡訊 ({{ smsList.length }})</span>
           </button>
         </div>
         <a
           :href="activeTab === 'email' ? mailpitUrl : smspitUrl"
           target="_blank"
           rel="noreferrer"
-          class="inline-flex items-center gap-1 text-xs text-slate-600 hover:text-slate-900 hover:underline"
+          class="inline-flex items-center gap-1 text-xs text-[var(--ink-2)] transition-colors duration-150 hover:text-[var(--accent)] hover:underline"
         >
-          開啟完整介面
-          <ExternalLink class="size-3" />
+          <span>開啟完整介面</span>
+          <ExternalLink class="size-3.5" :stroke-width="1.5" />
         </a>
       </div>
 
       <div class="flex-1 space-y-3 overflow-y-auto p-5">
-        <p v-if="error" class="rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-700">{{ error }}</p>
+        <p
+          v-if="error"
+          class="rounded-[8px] border border-[var(--danger)]/30 bg-[var(--danger-tint)] px-3 py-2 text-xs text-[var(--danger)]"
+        >
+          {{ error }}
+        </p>
 
         <template v-if="activeTab === 'email'">
-          <p v-if="emails.length === 0" class="py-8 text-center text-sm text-slate-500">目前尚未攔截到任何 Email。</p>
+          <p v-if="emails.length === 0" class="py-8 text-center text-xs text-[var(--muted)]">
+            目前尚未攔截到任何 Email
+          </p>
           <div
             v-for="item in emails"
             :key="item.id"
-            class="rounded-lg border border-slate-200 bg-slate-50/70 p-4 text-sm"
+            class="rounded-[10px] border border-[var(--rule)] bg-[var(--bg)] p-4 text-sm"
           >
             <div class="flex items-start justify-between gap-2">
-              <p class="font-semibold text-slate-900">{{ item.subject || '（無主旨）' }}</p>
-              <span class="shrink-0 text-xs text-slate-400">{{ new Date(item.createdAt).toLocaleTimeString() }}</span>
+              <p class="font-semibold text-[var(--ink)]">{{ item.subject || '（無主旨）' }}</p>
+              <span class="shrink-0 font-mono text-xs text-[var(--muted)]">
+                {{ new Date(item.createdAt).toLocaleTimeString() }}
+              </span>
             </div>
-            <p class="mt-0.5 text-xs text-slate-600">收件者：{{ item.to }}</p>
-            <p class="mt-2 whitespace-pre-wrap text-xs text-slate-700">{{ item.snippet }}</p>
+            <p class="mt-0.5 text-xs text-[var(--ink-2)]">收件者：{{ item.to }}</p>
+            <p class="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-[var(--ink-2)]">{{ item.snippet }}</p>
             <div v-if="item.actionLinks.length > 0" class="mt-3 flex flex-wrap gap-2">
               <a
                 v-for="(link, idx) in item.actionLinks"
@@ -124,31 +154,35 @@ async function copyOtp(id: string, otp: string) {
                 :href="link"
                 target="_blank"
                 rel="noreferrer"
-                class="inline-flex items-center gap-1 rounded-md bg-teal-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-teal-700"
+                class="ui-btn-primary"
               >
-                點擊開啟驗證連結{{ item.actionLinks.length > 1 ? ` #${idx + 1}` : '' }}
-                <ExternalLink class="size-3" />
+                <span>開啟驗證連結{{ item.actionLinks.length > 1 ? ` #${idx + 1}` : '' }}</span>
+                <ExternalLink class="size-3.5" :stroke-width="1.5" />
               </a>
             </div>
           </div>
         </template>
 
         <template v-else>
-          <p v-if="smsList.length === 0" class="py-8 text-center text-sm text-slate-500">目前尚未攔截到任何簡訊。</p>
+          <p v-if="smsList.length === 0" class="py-8 text-center text-xs text-[var(--muted)]">
+            目前尚未攔截到任何簡訊
+          </p>
           <div
             v-for="sms in smsList"
             :key="sms.id"
-            class="rounded-lg border border-slate-200 bg-slate-50/70 p-4 text-sm"
+            class="rounded-[10px] border border-[var(--rule)] bg-[var(--bg)] p-4 text-sm"
           >
             <div class="flex items-center justify-between">
-              <span class="font-mono text-xs font-semibold text-slate-900">{{ sms.to }}</span>
-              <span class="text-xs text-slate-400">{{ new Date(sms.createdAt).toLocaleTimeString() }}</span>
+              <span class="font-mono text-xs font-semibold text-[var(--ink)]">{{ sms.to }}</span>
+              <span class="font-mono text-xs text-[var(--muted)]">
+                {{ new Date(sms.createdAt).toLocaleTimeString() }}
+              </span>
             </div>
-            <p class="mt-1.5 text-xs text-slate-700">{{ sms.message }}</p>
+            <p class="mt-1.5 text-xs text-[var(--ink-2)]">{{ sms.message }}</p>
             <div v-if="sms.otp" class="mt-2.5">
               <button
                 type="button"
-                class="rounded-md bg-slate-900 px-3 py-1 text-xs font-medium text-white hover:bg-slate-800"
+                class="ui-btn-primary font-mono"
                 @click="copyOtp(sms.id, sms.otp)"
               >
                 {{ copiedId === sms.id ? `已複製 OTP：${sms.otp}` : `複製 OTP：${sms.otp}` }}

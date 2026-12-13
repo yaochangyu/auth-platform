@@ -5,8 +5,15 @@ import type {
   DemoSite,
   DeveloperApplicationStatus,
   ProvisionSitePayload,
+  SiteSessionResponse,
   UpdateSitePayload,
 } from '@/types/demo'
+
+function pickUserDisplayLabel(userInfo: Record<string, unknown> | null): string | null {
+  if (!userInfo) return null
+  const candidate = userInfo.email ?? userInfo.nickname ?? userInfo.sub
+  return typeof candidate === 'string' && candidate.trim().length > 0 ? candidate : null
+}
 
 async function extractErrorMessage(response: Response): Promise<string> {
   try {
@@ -29,8 +36,67 @@ export function useDemoHub() {
   const config = ref<DemoHubConfig | null>(null)
   const sites = ref<DemoSite[]>([])
   const applicationStatuses = ref<Record<string, DeveloperApplicationStatus>>({})
+  const siteAuthStates = ref<Record<string, boolean>>({})
+  const siteAuthUsers = ref<Record<string, string | null>>({})
   const isLoading = ref(false)
   const error = ref<string | null>(null)
+
+  async function refreshSiteSessions(targetSites: DemoSite[]): Promise<void> {
+    if (targetSites.length === 0) {
+      siteAuthStates.value = {}
+      siteAuthUsers.value = {}
+      return
+    }
+
+    const entries = await Promise.allSettled(
+      targetSites.map(async (site) => {
+        const res = await fetch(`/api/demo/sites/${encodeURIComponent(site.slug)}/session`, {
+          credentials: 'include',
+        })
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        const data = (await res.json()) as SiteSessionResponse
+        return [site.slug, data] as const
+      }),
+    )
+
+    const nextStates: Record<string, boolean> = {}
+    const nextUsers: Record<string, string | null> = {}
+    for (const entry of entries) {
+      if (entry.status === 'fulfilled') {
+        const [slug, data] = entry.value
+        nextStates[slug] = Boolean(data.authenticated)
+        nextUsers[slug] = data.authenticated ? pickUserDisplayLabel(data.userInfo) : null
+      }
+    }
+    siteAuthStates.value = nextStates
+    siteAuthUsers.value = nextUsers
+  }
+
+  async function refreshPendingApplicationStatusesQuietly(targetSites: DemoSite[]): Promise<void> {
+    if (!config.value?.developer.connected) return
+    const pendingSites = targetSites.filter((site) => site.developerApplicationId && !site.hasSecret)
+    if (pendingSites.length === 0) return
+
+    const results = await Promise.allSettled(
+      pendingSites.map(async (site) => {
+        const res = await fetch(`/api/demo/sites/${encodeURIComponent(site.slug)}/application-status`, {
+          credentials: 'include',
+        })
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        const status = (await res.json()) as DeveloperApplicationStatus
+        return [site.slug, status] as const
+      }),
+    )
+
+    const nextStatuses = { ...applicationStatuses.value }
+    for (const result of results) {
+      if (result.status === 'fulfilled') {
+        const [slug, status] = result.value
+        nextStatuses[slug] = status
+      }
+    }
+    applicationStatuses.value = nextStatuses
+  }
 
   async function refreshAll(): Promise<void> {
     isLoading.value = true
@@ -44,6 +110,11 @@ export function useDemoHub() {
       if (!sitesRes.ok) throw new Error(await extractErrorMessage(sitesRes))
       config.value = (await cfgRes.json()) as DemoHubConfig
       sites.value = (await sitesRes.json()) as DemoSite[]
+
+      await Promise.all([
+        refreshSiteSessions(sites.value),
+        refreshPendingApplicationStatusesQuietly(sites.value),
+      ])
     } catch (err) {
       error.value = err instanceof Error ? err.message : '載入資料失敗。'
     } finally {
@@ -143,6 +214,8 @@ export function useDemoHub() {
     config,
     sites,
     applicationStatuses,
+    siteAuthStates,
+    siteAuthUsers,
     isLoading,
     error,
     refreshAll,
