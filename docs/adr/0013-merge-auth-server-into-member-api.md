@@ -32,3 +32,17 @@ auth-server 與 member-api 目前是兩個服務，卻共用 Cookie（Data Prote
 ## 後續：改名（#95）
 
 已將 `member-api` 改名為 `identity-api`（目錄、專案、命名空間、測試專案、compose 服務、nginx、OpenAPI 檔名 `identity-api-v1.yaml`）。刻意保留不改的：連線字串鍵 `MemberApiDb` 與資料庫名稱 `member_api`（改名會讓既有開發資料與部署設定失效，另案處理）。Docker 開發環境需重新 `docker compose up -d --build --remove-orphans`，舊的 `member-api` 容器會成為孤兒。
+
+## 後續：developer-api／admin-api 的 openiddict 存取評估（#96）
+
+**已知事實**
+- developer-api 以 OpenIddict EF Store（`OpenIddictStoreContext`）加共用函式庫 `auth-shared` 的 `ClientSecretSet` 管理 OAuth Client；admin-api 的 `ApplicationStatusService` 讀寫同一組資料表做停用／核准（斷路器）。兩者都不碰會員資料。
+- 授權端點對 Client 的停用、待核准、多組 Secret 判斷都讀 `openiddict_applications` 的 `properties`，是三個服務共同的資料契約，由 `auth-shared` 封裝。
+
+**選項**
+1. 維持共用資料庫（現況）：零新增介面；代價是三個服務共享 `openiddict_*` 結構，OpenIddict 升版需同步三處。
+2. 改走身分服務的內部管理 API：結構只有一處擁有者；代價是新增服務間驗證（M2M）、失敗模式與一整組 Client 管理端點，且斷路器要即時生效，等於把同步 SQL 換成同步 HTTP。
+
+**決策**：維持選項 1。理由是目前只有「Client 管理」一類資料共享，且已由 `auth-shared` 集中封裝；改 API 的成本與風險大於收益。
+
+**重新評估的觸發條件**：developer-api／admin-api 需部署到不同資料庫或網路區段；OpenIddict 升版造成多服務同步困難；或 Client 管理出現需要身分服務內部規則（例如核准流程）才能保證的不變條件。屆時另開工單。
