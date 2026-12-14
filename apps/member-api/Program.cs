@@ -421,6 +421,10 @@ builder.Services.AddSingleton<IEmailSender>(sp =>
         : sp.GetRequiredService<SmtpEmailSender>();
 });
 builder.Services.AddHostedService<EmailDispatchWorker>();
+if (builder.Configuration.GetValue("Purge:ExpiredRecordsEnabled", true))
+{
+    builder.Services.AddHostedService<ExpiredRecordPurgeWorker>();
+}
 if (builder.Configuration.GetValue("LoginHistory:PurgeEnabled", true))
 {
     builder.Services.AddHostedService<LoginAttemptPurgeWorker>();

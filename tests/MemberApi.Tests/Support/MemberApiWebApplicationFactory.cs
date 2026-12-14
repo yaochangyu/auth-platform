@@ -36,6 +36,7 @@ public class MemberApiWebApplicationFactory(string connectionString) : WebApplic
         builder.UseSetting("Auth:TrustedProxies:0", TrustedProxyIp);
         // 各 Feature 共用資料庫、假時鐘各自推進，清除 Worker 會誤刪別人的資料；清除情境手動啟動 Worker。
         builder.UseSetting("LoginHistory:PurgeEnabled", "false");
+        builder.UseSetting("Purge:ExpiredRecordsEnabled", "false");
         builder.ConfigureAppConfiguration((_, configBuilder) =>
         {
             configBuilder.AddInMemoryCollection(new Dictionary<string, string?>
