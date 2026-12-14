@@ -4,6 +4,8 @@ import { useAuthStore } from '@/stores/auth'
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? ''
 
+export type SecondFactorKind = 'totp' | 'email' | 'recovery'
+
 export function useAccountEdit() {
   const store = useAuthStore()
   const isSubmitting = ref(false)
@@ -38,9 +40,11 @@ export function useAccountEdit() {
     }
   }
 
-  // secondFactor 只有已啟用 2FA 的會員才需要；留空時不送，由後端回 two-factor-required。
-  async function requestEmailChange(newEmail: string, currentPassword: string, secondFactor = '') {
-    const response = await send('/api/v1/member/email-change', 'POST', { newEmail, currentPassword, ...(secondFactor ? { code: secondFactor.trim() } : {}) })
+  // 第二因子只有已啟用 2FA 的會員才需要；留空時不送，由後端回 two-factor-required。
+  // kind 對應 API 的欄位：totp→code、email→emailCode、recovery→recoveryCode。
+  async function requestEmailChange(newEmail: string, currentPassword: string, secondFactor = '', kind: SecondFactorKind = 'totp') {
+    const field = { totp: 'code', email: 'emailCode', recovery: 'recoveryCode' }[kind]
+    const response = await send('/api/v1/member/email-change', 'POST', { newEmail, currentPassword, ...(secondFactor ? { [field]: secondFactor.trim() } : {}) })
     const data = await response.json()
 
     if (response.ok) {
@@ -50,7 +54,18 @@ export function useAccountEdit() {
     }
   }
 
-  return { isSubmitting, error, message, updateDisplayName, requestEmailChange }
+  // 寄 Email 驗證碼到目前信箱，供變更 Email 時當第二因子（purpose=verify，須帶目前密碼）。
+  async function sendEmailOtp(currentPassword: string) {
+    const response = await send('/api/v1/member/two-factor/email-otp/send', 'POST', { currentPassword, purpose: 'verify' })
+
+    if (response.ok) {
+      message.value = '驗證碼已寄到目前的 Email，請於 10 分鐘內輸入。'
+    } else {
+      error.value = (await response.json()) as ProblemDetails
+    }
+  }
+
+  return { isSubmitting, error, message, updateDisplayName, requestEmailChange, sendEmailOtp }
 }
 
 export function useConfirmEmailChange() {

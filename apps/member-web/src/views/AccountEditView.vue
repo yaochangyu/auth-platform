@@ -3,7 +3,7 @@ import { reactive, ref, watchEffect } from 'vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { useAccountEdit } from '@/composables/useAccountEdit'
+import { useAccountEdit, type SecondFactorKind } from '@/composables/useAccountEdit'
 import { useAuthStore } from '@/stores/auth'
 
 const store = useAuthStore()
@@ -11,7 +11,7 @@ const name = useAccountEdit()
 const mail = useAccountEdit()
 
 const displayName = ref('')
-const emailForm = reactive({ newEmail: '', currentPassword: '', secondFactor: '' })
+const emailForm = reactive({ newEmail: '', currentPassword: '', secondFactor: '', kind: 'totp' as SecondFactorKind })
 
 if (!store.profile) {
   store.fetchProfile()
@@ -41,7 +41,7 @@ watchEffect(() => {
 
       <form
         class="space-y-3 border-t pt-6"
-        @submit.prevent="mail.requestEmailChange(emailForm.newEmail, emailForm.currentPassword, emailForm.secondFactor)"
+        @submit.prevent="mail.requestEmailChange(emailForm.newEmail, emailForm.currentPassword, emailForm.secondFactor, emailForm.kind)"
       >
         <h2 class="text-lg font-semibold text-card-foreground">變更登入 Email</h2>
         <p class="text-sm text-muted-foreground">
@@ -56,8 +56,26 @@ watchEffect(() => {
           <Input id="currentPassword" v-model="emailForm.currentPassword" type="password" required />
         </div>
         <div class="space-y-2">
-          <Label for="emailSecondFactor">Authenticator 驗證碼（已啟用二階段驗證時必填）</Label>
-          <Input id="emailSecondFactor" v-model="emailForm.secondFactor" inputmode="numeric" autocomplete="one-time-code" maxlength="6" />
+          <Label for="emailSecondFactorKind">第二因子（已啟用二階段驗證時必填）</Label>
+          <select
+            id="emailSecondFactorKind"
+            v-model="emailForm.kind"
+            class="h-9 w-full rounded-md border bg-transparent px-3 text-sm"
+          >
+            <option value="totp">Authenticator 驗證碼</option>
+            <option value="email">Email 驗證碼</option>
+            <option value="recovery">復原碼</option>
+          </select>
+          <Input id="emailSecondFactor" v-model="emailForm.secondFactor" autocomplete="one-time-code" maxlength="32" />
+          <Button
+            v-if="emailForm.kind === 'email'"
+            type="button"
+            variant="outline"
+            :disabled="mail.isSubmitting.value || !emailForm.currentPassword"
+            @click="mail.sendEmailOtp(emailForm.currentPassword)"
+          >
+            寄出 Email 驗證碼
+          </Button>
         </div>
         <p v-if="mail.error.value" class="text-sm text-destructive">{{ mail.error.value.title }}</p>
         <p v-if="mail.message.value" class="text-sm text-muted-foreground">{{ mail.message.value }}</p>
