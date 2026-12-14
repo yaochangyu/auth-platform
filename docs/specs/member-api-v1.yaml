@@ -946,7 +946,7 @@ paths:
       description: |
         寄 6 碼驗證碼到會員帳號 Email，須重新輸入目前密碼（錯誤回 401）。
         - `purpose=enable`：綁定 Email 驗證碼前使用；已綁定回 409（`…/errors/two-factor-already-enabled`）。
-        - `purpose=verify`：關閉 2FA 或重新產生復原碼時，以 Email 驗證碼當第二因子；Email 驗證碼未綁定回 409（`…/errors/two-factor-not-enabled`）。
+        - `purpose=verify`：關閉 2FA、重新產生復原碼或變更 Email 時，以 Email 驗證碼當第二因子；Email 驗證碼未綁定回 409（`…/errors/two-factor-not-enabled`）。
         - 每位會員每分鐘最多 1 封（超過回 429 與 `Retry-After`）、10 分鐘過期、新碼作廢舊碼（含不同 `purpose` 的舊碼）；驗證碼只存雜湊，信件以 Outbox 寄出。
         - 鎖定中回 423。
       operationId: sendEmailOtp
@@ -1274,7 +1274,10 @@ paths:
         - 新 Email 在確認前**不生效**，目前的登入 Email 與所有 Session 都不受影響；實際變更見 `POST /api/v1/auth/confirm-email-change`。
         - 同一會員 **60 秒**內只能申請一次（回 429）；重新申請時，先前尚未使用的變更權杖立即作廢。
         - 新 Email 已被任何會員使用（不論狀態）回 409，會明確告知；新 Email 與目前 Email 相同回 400。
-        - 已啟用 2FA 的會員，變更 Email 另須通過第二因子（待 2FA 工單 #78 補上，本契約屆時再擴充）。
+        - **已啟用 2FA 的會員**，除密碼外還須帶第二因子（`code`、`recoveryCode`、`emailCode` 擇一）。驗證發生在改信箱之前：Email 驗證碼（先以 `POST /api/v1/member/two-factor/email-otp/send` 取得）寄到**目前**信箱，所以僅憑密碼無法把驗證碼轉到他人信箱。
+          - 缺少第二因子回 400（`…/errors/two-factor-required`），不計入失敗次數；第二因子錯誤回 400（`…/errors/invalid-two-factor-code`），與登入密碼錯誤、關閉 2FA 共用失敗計數與鎖定（密碼輸錯本身不計，連續 5 次鎖 15 分鐘，鎖定中回 423）。
+          - 未啟用 2FA 的流程不變，多帶的第二因子欄位會被忽略。
+          - 確認步驟（權杖寄到新信箱）不再重驗第二因子，但啟用任一種第二因子時，尚未確認的變更權杖立即作廢（回 410）；確認成功時，尚未使用的 Email 二階段驗證碼一併作廢（Email 驗證碼因子本身保留）。
       operationId: requestEmailChange
       security:
         - SessionCookieAuth: []
@@ -1292,7 +1295,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/RequestEmailChangeResponse'
         '400':
-          description: 參數驗證失敗，或新 Email 與目前 Email 相同（type 為 `…/errors/email-unchanged`）
+          description: 參數驗證失敗；新 Email 與目前 Email 相同（`…/errors/email-unchanged`）；已啟用 2FA 卻缺少第二因子（`…/errors/two-factor-required`）；第二因子錯誤（`…/errors/invalid-two-factor-code`）
           content:
             application/problem+json:
               schema:
@@ -1315,6 +1318,12 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '423':
+          description: 帳號因連續驗證失敗暫時鎖定（`…/errors/account-locked`）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/LockoutProblemDetails'
         '429':
           description: 60 秒內重複申請
           headers:
@@ -2075,6 +2084,15 @@ components:
           type: string
           format: password
           description: 目前密碼（重新驗證身分）
+        code:
+          type: string
+          description: Authenticator 的 6 位數驗證碼（已啟用 2FA 時，與 `recoveryCode`、`emailCode` 擇一）
+        recoveryCode:
+          type: string
+          description: 復原碼（已啟用 2FA 時擇一，用過即作廢）
+        emailCode:
+          type: string
+          description: Email 驗證碼（已啟用 2FA 時擇一；寄到目前信箱）
     RequestEmailChangeResponse:
       type: object
       required:

@@ -11,7 +11,7 @@ const name = useAccountEdit()
 const mail = useAccountEdit()
 
 const displayName = ref('')
-const emailForm = reactive({ newEmail: '', currentPassword: '' })
+const emailForm = reactive({ newEmail: '', currentPassword: '', secondFactor: '' })
 
 if (!store.profile) {
   store.fetchProfile()
@@ -41,7 +41,7 @@ watchEffect(() => {
 
       <form
         class="space-y-3 border-t pt-6"
-        @submit.prevent="mail.requestEmailChange(emailForm.newEmail, emailForm.currentPassword)"
+        @submit.prevent="mail.requestEmailChange(emailForm.newEmail, emailForm.currentPassword, emailForm.secondFactor)"
       >
         <h2 class="text-lg font-semibold text-card-foreground">變更登入 Email</h2>
         <p class="text-sm text-muted-foreground">
@@ -54,6 +54,10 @@ watchEffect(() => {
         <div class="space-y-2">
           <Label for="currentPassword">目前密碼</Label>
           <Input id="currentPassword" v-model="emailForm.currentPassword" type="password" required />
+        </div>
+        <div class="space-y-2">
+          <Label for="emailSecondFactor">Authenticator 驗證碼（已啟用二階段驗證時必填）</Label>
+          <Input id="emailSecondFactor" v-model="emailForm.secondFactor" inputmode="numeric" autocomplete="one-time-code" maxlength="6" />
         </div>
         <p v-if="mail.error.value" class="text-sm text-destructive">{{ mail.error.value.title }}</p>
         <p v-if="mail.message.value" class="text-sm text-muted-foreground">{{ mail.message.value }}</p>

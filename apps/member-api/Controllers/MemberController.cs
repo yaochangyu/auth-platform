@@ -341,7 +341,7 @@ public class MemberController(
             return this.ToValidationProblem(validationResult, "請求參數驗證失敗");
         }
 
-        var outcome = await emailChangeHandler.RequestAsync(this.CurrentMemberId(), request, cancellationToken);
+        var (outcome, lockout) = await emailChangeHandler.RequestAsync(this.CurrentMemberId(), request, cancellationToken);
         switch (outcome)
         {
             case RequestEmailChangeOutcome.Accepted:
@@ -359,6 +359,26 @@ public class MemberController(
                         type: "https://auth.1111.com.tw/errors/invalid-credentials",
                         title: "目前密碼不正確",
                         statusCode: StatusCodes.Status401Unauthorized),
+                    RequestEmailChangeOutcome.SecondFactorRequired => this.Problem(
+                        type: "https://auth.1111.com.tw/errors/two-factor-required",
+                        title: "已啟用二階段驗證，變更 Email 需附上第二因子",
+                        statusCode: StatusCodes.Status400BadRequest),
+                    RequestEmailChangeOutcome.InvalidSecondFactor => this.Problem(
+                        type: "https://auth.1111.com.tw/errors/invalid-two-factor-code",
+                        title: "驗證碼不正確",
+                        statusCode: StatusCodes.Status400BadRequest),
+                    RequestEmailChangeOutcome.Locked => new ObjectResult(new LockoutProblemDetails
+                    {
+                        Type = "https://auth.1111.com.tw/errors/account-locked",
+                        Title = "帳號已因連續驗證失敗遭暫時鎖定",
+                        Status = StatusCodes.Status423Locked,
+                        FailedLoginAttempts = lockout?.FailedLoginAttempts ?? 0,
+                        LockoutEndAt = lockout?.LockoutEndAt,
+                    })
+                    {
+                        StatusCode = StatusCodes.Status423Locked,
+                        ContentTypes = { "application/problem+json" },
+                    },
                     RequestEmailChangeOutcome.MemberNotActive => this.Problem(
                         type: "https://auth.1111.com.tw/errors/member-not-active",
                         title: "會員狀態非啟用，無法變更 Email",

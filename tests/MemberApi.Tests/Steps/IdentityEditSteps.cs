@@ -220,6 +220,7 @@ public partial class IdentityEditSteps(PostgreSqlTestBase testBase)
     [When("^使用者以寄到 \"([^\"]*)\" 的確認信中的權杖確認 Email 變更$")]
     public Task When確認(string recipient) => this.ConfirmAsync(this._tokenByRecipient[this.A(recipient)]);
 
+    [Given("^使用者以寄給會員 \"([^\"]*)\" 的權杖確認 Email 變更$")]
     [When("^使用者以寄給會員 \"([^\"]*)\" 的權杖確認 Email 變更$")]
     public Task When以會員權杖確認(string email) => this.ConfirmAsync(this._tokenByMember[email]);
 
@@ -247,6 +248,7 @@ public partial class IdentityEditSteps(PostgreSqlTestBase testBase)
         await db.SaveChangesAsync();
     }
 
+    [Given("^\"([^\"]*)\" 應收到 (\\d+) 封主旨為 \"([^\"]*)\" 的信$")]
     [Then("^\"([^\"]*)\" 應收到 (\\d+) 封主旨為 \"([^\"]*)\" 的信$")]
     public async Task Then收到信(string recipient, int count, string subject)
     {

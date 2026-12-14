@@ -78,6 +78,11 @@ public class EmailOtpHandler(MemberApiDbContext dbContext, IMemberRepository mem
             .ExecuteUpdateAsync(setters => setters.SetProperty(otp => otp.UsedAt, now), cancellationToken) == 1;
     }
 
+    // 作廢該會員目前的驗證碼（Email 變更後，寄到舊信箱的碼不得再使用）。
+    // 只排入刪除，由呼叫端的 SaveChanges 一併提交（Email 變更失敗時不會誤刪）。
+    public async Task StageDiscardAsync(Guid memberId, CancellationToken cancellationToken) =>
+        dbContext.EmailOtps.RemoveRange(await dbContext.EmailOtps.Where(otp => otp.MemberId == memberId).ToListAsync(cancellationToken));
+
     // 輸入錯誤（綁定、登入、管理操作皆同）：累計次數，達上限即作廢該碼，避免並行請求在帳號鎖定生效前無限猜測。
     public async Task RegisterFailedAttemptAsync(Guid memberId, DateTimeOffset now, CancellationToken cancellationToken)
     {

@@ -159,6 +159,8 @@ public class TwoFactorHandler(
 
         // 復原碼屬於整個 2FA：已有其他第二因子（已有復原碼）時不再發新的。
         var codes = await this.StageRecoveryCodesIfFirstFactorAsync(memberId, otherFactorEnabled: await dbContext.EmailOtpFactors.AnyAsync(f => f.MemberId == memberId, cancellationToken), now, cancellationToken);
+        // 啟用 2FA 前申請、尚未確認的 Email 變更權杖作廢，避免繞過變更 Email 的第二因子。
+        await memberRepository.InvalidateAsync(memberId, VerificationTokenPurpose.EmailChange, now, cancellationToken);
         this.StageNotification(member, EnabledSubject, "您的帳號已啟用二階段驗證（Authenticator）。若不是您本人操作，請立即變更密碼並聯絡客服。", now);
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -232,6 +234,7 @@ public class TwoFactorHandler(
 
         dbContext.EmailOtpFactors.Add(new EmailOtpFactor { MemberId = memberId, EnabledAt = now });
         var codes = await this.StageRecoveryCodesIfFirstFactorAsync(memberId, otherFactorEnabled: await dbContext.TwoFactorCredentials.AnyAsync(c => c.MemberId == memberId && c.EnabledAt != null, cancellationToken), now, cancellationToken);
+        await memberRepository.InvalidateAsync(memberId, VerificationTokenPurpose.EmailChange, now, cancellationToken);
         this.StageNotification(member, EmailOtpEnabledSubject, "您的帳號已啟用二階段驗證（Email 驗證碼）。若不是您本人操作，請立即變更密碼並聯絡客服。", now);
         try
         {
@@ -321,7 +324,7 @@ public class TwoFactorHandler(
     }
 
     // 順序：鎖定 → 密碼 → 目標因子已啟用 → 第二因子。第二因子錯誤與密碼登入失敗共用同一組計數與鎖定政策。
-    private async Task<(TwoFactorOutcome Outcome, Member? Member, LoginLockoutState? Lockout)> VerifySecondFactorAsync(
+    public async Task<(TwoFactorOutcome Outcome, Member? Member, LoginLockoutState? Lockout)> VerifySecondFactorAsync(
         Guid memberId, SecondFactorRequest request, SecondFactorTarget target, CancellationToken cancellationToken)
     {
         var member = await memberRepository.FindByIdAsync(memberId, cancellationToken);

@@ -38,8 +38,9 @@ export function useAccountEdit() {
     }
   }
 
-  async function requestEmailChange(newEmail: string, currentPassword: string) {
-    const response = await send('/api/v1/member/email-change', 'POST', { newEmail, currentPassword })
+  // secondFactor 只有已啟用 2FA 的會員才需要；留空時不送，由後端回 two-factor-required。
+  async function requestEmailChange(newEmail: string, currentPassword: string, secondFactor = '') {
+    const response = await send('/api/v1/member/email-change', 'POST', { newEmail, currentPassword, ...(secondFactor ? { code: secondFactor.trim() } : {}) })
     const data = await response.json()
 
     if (response.ok) {
