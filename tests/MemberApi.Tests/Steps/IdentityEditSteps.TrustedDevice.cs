@@ -23,6 +23,10 @@ public partial class IdentityEditSteps
     public Task When帶信任Cookie登入(string email, string password) =>
         this.LoginFirstStepAsync(email, this.A(email), password, null, null, this._trustedCookieByEmail[email]);
 
+    [When("^會員 \"([^\"]*)\" 帶著信任裝置 Cookie 以密碼 \"([^\"]*)\" 並帶回跳目標 \"([^\"]*)\" 登入第一步$")]
+    public Task When帶信任Cookie與回跳登入(string email, string password, string returnUrl) =>
+        this.LoginFirstStepAsync(email, this.A(email), password, returnUrl, null, this._trustedCookieByEmail[email]);
+
     [When("^會員 \"([^\"]*)\" 帶著會員 \"([^\"]*)\" 的信任裝置 Cookie 以密碼 \"([^\"]*)\" 登入第一步$")]
     public Task When帶別人的信任Cookie登入(string email, string owner, string password) =>
         this.LoginFirstStepAsync(email, this.A(email), password, null, null, this._trustedCookieByEmail[owner]);

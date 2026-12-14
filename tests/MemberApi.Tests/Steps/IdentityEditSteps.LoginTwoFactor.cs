@@ -81,6 +81,7 @@ public partial class IdentityEditSteps
     public Task When帶回跳完成登入(string email, string returnUrl) => this.CompleteLoginAsync(this._challengeByEmail[email], this.CodeNow(email), null, returnUrl);
 
     [Given("^會員 \"([^\"]*)\" 以密碼 \"([^\"]*)\" 並帶回跳目標 \"([^\"]*)\" 登入第一步$")]
+    [When("^會員 \"([^\"]*)\" 以密碼 \"([^\"]*)\" 並帶回跳目標 \"([^\"]*)\" 登入第一步$")]
     public Task Given帶回跳登入第一步(string email, string password, string returnUrl) => this.LoginFirstStepAsync(email, this.A(email), password, returnUrl, null);
 
     [Given("^會員 \"([^\"]*)\" 以錯誤密碼連續 (\\d+) 次登入第一步$")]
