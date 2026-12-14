@@ -40,7 +40,8 @@ public class TwoFactorHandler(
     IDataProtectionProvider dataProtectionProvider,
     TimeProvider timeProvider,
     IConfiguration configuration,
-    EmailOtpHandler emailOtpHandler)
+    EmailOtpHandler emailOtpHandler,
+    PasswordReentryGuard passwordGuard)
 {
     public const string SecretPurpose = "MemberApi.TwoFactor.TotpSecret.v1";
     public const string EnabledSubject = "已啟用二階段驗證";
@@ -85,7 +86,7 @@ public class TwoFactorHandler(
     public async Task<TwoFactorResult<TotpSetupResponse>> SetupAsync(Guid memberId, string password, CancellationToken cancellationToken)
     {
         var member = await memberRepository.FindByIdAsync(memberId, cancellationToken);
-        if (member is null || passwordHasher.VerifyHashedPassword(member, member.PasswordHash, password) == PasswordVerificationResult.Failed)
+        if (!await passwordGuard.VerifyAsync(member, password, cancellationToken))
         {
             return new(TwoFactorOutcome.InvalidPassword);
         }
@@ -139,7 +140,7 @@ public class TwoFactorHandler(
         var step = Totp.Validate(this.Protector.Unprotect(credential.ProtectedSecret), code, now, credential.LastUsedTimeStep);
         if (step is null)
         {
-            // 只作廢待啟用的密鑰，不計入帳號鎖定（避免有 Session 的人故意鎖住會員）。
+            // 只作廢待啟用的密鑰，不計入帳號鎖定（驗證碼錯誤只作廢待啟用的設定，不累計失敗次數）。
             credential.FailedEnableAttempts++;
             await dbContext.SaveChangesAsync(cancellationToken);
             return new(TwoFactorOutcome.InvalidCode);
@@ -182,7 +183,7 @@ public class TwoFactorHandler(
             return new(TwoFactorOutcome.Locked, Lockout: member.Lockout);
         }
 
-        if (passwordHasher.VerifyHashedPassword(member, member.PasswordHash, password) == PasswordVerificationResult.Failed)
+        if (!await passwordGuard.VerifyAsync(member, password, cancellationToken))
         {
             return new(TwoFactorOutcome.InvalidPassword);
         }
@@ -227,7 +228,7 @@ public class TwoFactorHandler(
         if (!await emailOtpHandler.TryConsumeAsync(memberId, code, now, cancellationToken))
         {
             await transaction.RollbackAsync(cancellationToken);
-            // 只作廢該碼，不計入帳號鎖定（避免有 Session 的人故意鎖住會員）。
+            // 只作廢該碼，不計入帳號鎖定（驗證碼錯誤只作廢待啟用的設定，不累計失敗次數）。
             await emailOtpHandler.RegisterFailedAttemptAsync(memberId, now, cancellationToken);
             return new(TwoFactorOutcome.InvalidCode);
         }
@@ -339,7 +340,7 @@ public class TwoFactorHandler(
             return (TwoFactorOutcome.Locked, member, member.Lockout);
         }
 
-        if (passwordHasher.VerifyHashedPassword(member, member.PasswordHash, request.CurrentPassword) == PasswordVerificationResult.Failed)
+        if (!await passwordGuard.VerifyAsync(member, request.CurrentPassword, cancellationToken))
         {
             return (TwoFactorOutcome.InvalidPassword, member, null);
         }

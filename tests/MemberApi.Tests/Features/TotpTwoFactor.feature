@@ -205,11 +205,11 @@ Feature: 二階段驗證：Authenticator（TOTP）與復原碼
       | 去掉連字號 |
       | 前後有空白 |
 
-  Scenario: 關閉時密碼錯誤，不計第二因子失敗，仍維持啟用
+  Scenario: 關閉時密碼錯誤，與登入共用失敗計數，仍維持啟用
     Given 會員 "tfa-user@example.com" 已啟用 Authenticator
     When 會員 "tfa-user@example.com" 以密碼 "Wrong-P@ssw0rd!" 與目前的驗證碼關閉二階段驗證
     Then 回應狀態碼應為 401
-    And 會員 "tfa-user@example.com" 的失敗次數應為 0
+    And 會員 "tfa-user@example.com" 的失敗次數應為 1
     And 會員 "tfa-user@example.com" 的二階段驗證狀態應為已啟用且剩餘 10 組復原碼
     When 會員 "tfa-user@example.com" 以密碼 "P@ssw0rd2026!" 與目前的驗證碼關閉二階段驗證
     Then 回應狀態碼應為 204
@@ -286,7 +286,7 @@ Feature: 二階段驗證：Authenticator（TOTP）與復原碼
     Given 會員 "tfa-user@example.com" 已啟用 Authenticator
     When 會員 "tfa-user@example.com" 以密碼 "Wrong-P@ssw0rd!" 與目前的驗證碼重新產生復原碼
     Then 回應狀態碼應為 401
-    And 會員 "tfa-user@example.com" 的失敗次數應為 0
+    And 會員 "tfa-user@example.com" 的失敗次數應為 1
     And "tfa-user@example.com" 應收到 0 封主旨為 "已重新產生復原碼" 的信
 
   Scenario: 重新產生復原碼需要第二因子，錯誤會計入失敗次數，舊復原碼不變

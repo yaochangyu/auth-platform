@@ -6,12 +6,12 @@ using Microsoft.AspNetCore.Identity;
 
 namespace MemberApi.Handlers;
 
-public class ChangePasswordHandler(IMemberRepository memberRepository, IPasswordHasher<Member> passwordHasher, SessionStore sessionStore, TimeProvider timeProvider) : IChangePasswordHandler
+public class ChangePasswordHandler(IMemberRepository memberRepository, IPasswordHasher<Member> passwordHasher, SessionStore sessionStore, TimeProvider timeProvider, PasswordReentryGuard passwordGuard) : IChangePasswordHandler
 {
     public async Task<ChangePasswordResult> HandleAsync(Guid memberId, Guid currentSessionId, ChangePasswordRequest request, CancellationToken cancellationToken)
     {
         var member = await memberRepository.FindByIdAsync(memberId, cancellationToken);
-        if (member is null || passwordHasher.VerifyHashedPassword(member, member.PasswordHash, request.CurrentPassword) == PasswordVerificationResult.Failed)
+        if (!await passwordGuard.VerifyAsync(member, request.CurrentPassword, cancellationToken))
         {
             return new ChangePasswordResult(ChangePasswordOutcome.InvalidCurrentPassword, null);
         }

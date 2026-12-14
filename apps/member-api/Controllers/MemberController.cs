@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace MemberApi.Controllers;
 
@@ -98,6 +99,7 @@ public class MemberController(
     }
 
     [HttpPut("password")]
+    [EnableRateLimiting(RateLimitingPolicies.Login)]
     [Authorize(Policy = "FirstPartyOnly")]
     [ProducesResponseType(typeof(ChangePasswordResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
@@ -142,6 +144,7 @@ public class MemberController(
         this.Ok(await twoFactorHandler.StatusAsync(this.CurrentMemberId(), cancellationToken));
 
     [HttpPost("two-factor/totp/setup")]
+    [EnableRateLimiting(RateLimitingPolicies.Login)]
     [Authorize(Policy = "FirstPartyOnly")]
     [ProducesResponseType(typeof(TotpSetupResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> SetupTotp(TotpSetupRequest request, CancellationToken cancellationToken)
@@ -172,6 +175,7 @@ public class MemberController(
     }
 
     [HttpPost("two-factor/email-otp/send")]
+    [EnableRateLimiting(RateLimitingPolicies.Login)]
     [Authorize(Policy = "FirstPartyOnly")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> SendEmailOtp(EmailOtpSendRequest request, CancellationToken cancellationToken)
@@ -208,6 +212,7 @@ public class MemberController(
     }
 
     [HttpPost("two-factor/email-otp/disable")]
+    [EnableRateLimiting(RateLimitingPolicies.Login)]
     [Authorize(Policy = "FirstPartyOnly")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> DisableEmailOtp(SecondFactorRequest request, CancellationToken cancellationToken)
@@ -223,6 +228,7 @@ public class MemberController(
     }
 
     [HttpPost("two-factor/recovery-codes")]
+    [EnableRateLimiting(RateLimitingPolicies.Login)]
     [Authorize(Policy = "FirstPartyOnly")]
     [ProducesResponseType(typeof(RecoveryCodesResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> RegenerateRecoveryCodes(SecondFactorRequest request, CancellationToken cancellationToken)
@@ -238,6 +244,7 @@ public class MemberController(
     }
 
     [HttpPost("two-factor/disable")]
+    [EnableRateLimiting(RateLimitingPolicies.Login)]
     [Authorize(Policy = "FirstPartyOnly")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> DisableTwoFactor(SecondFactorRequest request, CancellationToken cancellationToken)
@@ -272,6 +279,7 @@ public class MemberController(
     };
 
     [HttpPut("phone")]
+    [EnableRateLimiting(RateLimitingPolicies.Login)]
     [Authorize(Policy = "FirstPartyOnly")]
     [ProducesResponseType(typeof(ChangePhoneResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
@@ -326,6 +334,7 @@ public class MemberController(
     }
 
     [HttpPost("email-change")]
+    [EnableRateLimiting(RateLimitingPolicies.Login)]
     [Authorize(Policy = "FirstPartyOnly")]
     [ProducesResponseType(typeof(RequestEmailChangeResponse), StatusCodes.Status202Accepted)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
@@ -397,6 +406,7 @@ public class MemberController(
     }
 
     [HttpPost("sessions/logout-all")]
+    [EnableRateLimiting(RateLimitingPolicies.Login)]
     [Authorize(Policy = "FirstPartyOnly")]
     [ProducesResponseType(typeof(LogoutAllDevicesResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]

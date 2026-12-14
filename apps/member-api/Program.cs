@@ -108,7 +108,8 @@ builder.Services.AddRateLimiter(options =>
     });
 });
 
-builder.Services.AddControllers()
+builder.Services.AddScoped<MemberApi.Security.PasswordReentryGuard>();
+builder.Services.AddControllers(options => options.Filters.Add<MemberApi.Security.AccountLockedExceptionFilter>())
     .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddOpenApi();
 builder.Services.AddProblemDetails();

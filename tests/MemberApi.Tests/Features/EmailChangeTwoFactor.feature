@@ -65,7 +65,7 @@ Feature: 已啟用二階段驗證時變更 Email 需通過第二因子
     Then 回應狀態碼應為 401
     And 錯誤類型應為 "https://auth.1111.com.tw/errors/invalid-credentials"
     And "tfa-new6@example.com" 應收到 0 封主旨為 "請確認您的新 Email" 的信
-    And 會員 "tfa-mail@example.com" 的失敗次數應為 0
+    And 會員 "tfa-mail@example.com" 的失敗次數應為 1
 
   Scenario: 連續 5 次第二因子錯誤即鎖定，鎖定中連正確的第二因子也被拒絕
     Given 會員 "tfa-mail@example.com" 的第二因子設定為 "只有 Authenticator"

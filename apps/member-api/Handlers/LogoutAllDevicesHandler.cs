@@ -10,7 +10,8 @@ public class LogoutAllDevicesHandler(
     IMemberRepository memberRepository,
     IPasswordHasher<Member> passwordHasher,
     SessionStore sessionStore,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    PasswordReentryGuard passwordGuard)
 {
     public const string NotificationSubject = "您已登出所有其他裝置";
 
@@ -18,7 +19,7 @@ public class LogoutAllDevicesHandler(
     public async Task<bool> HandleAsync(Guid memberId, Guid currentSessionId, LogoutAllDevicesRequest request, CancellationToken cancellationToken)
     {
         var member = await memberRepository.FindByIdAsync(memberId, cancellationToken);
-        if (member is null || passwordHasher.VerifyHashedPassword(member, member.PasswordHash, request.CurrentPassword) == PasswordVerificationResult.Failed)
+        if (!await passwordGuard.VerifyAsync(member, request.CurrentPassword, cancellationToken))
         {
             return false;
         }

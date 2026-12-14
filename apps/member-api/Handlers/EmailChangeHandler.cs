@@ -18,7 +18,8 @@ public class EmailChangeHandler(
     TimeProvider timeProvider,
     IConfiguration configuration,
     TwoFactorHandler twoFactorHandler,
-    EmailOtpHandler emailOtpHandler)
+    EmailOtpHandler emailOtpHandler,
+    PasswordReentryGuard passwordGuard)
 {
     public const string ConfirmationSubject = "請確認您的新 Email";
     public const string ChangedNotificationSubject = "您的登入 Email 已變更";
@@ -64,7 +65,7 @@ public class EmailChangeHandler(
                     return (RequestEmailChangeOutcome.Locked, member.Lockout);
                 }
 
-                return passwordHasher.VerifyHashedPassword(member, member.PasswordHash, request.CurrentPassword) == PasswordVerificationResult.Failed
+                return !await passwordGuard.VerifyAsync(member, request.CurrentPassword, cancellationToken)
                     ? (RequestEmailChangeOutcome.InvalidPassword, null)
                     : (RequestEmailChangeOutcome.SecondFactorRequired, null);
             }
@@ -87,7 +88,7 @@ public class EmailChangeHandler(
                     return (RequestEmailChangeOutcome.InvalidPassword, null);
             }
         }
-        else if (passwordHasher.VerifyHashedPassword(member, member.PasswordHash, request.CurrentPassword) == PasswordVerificationResult.Failed)
+        else if (!await passwordGuard.VerifyAsync(member, request.CurrentPassword, cancellationToken))
         {
             return (RequestEmailChangeOutcome.InvalidPassword, null);
         }

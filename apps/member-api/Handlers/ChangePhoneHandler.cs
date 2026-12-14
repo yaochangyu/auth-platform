@@ -1,6 +1,7 @@
 using MemberApi.Contracts;
 using MemberApi.Entities;
 using MemberApi.Repositories;
+using MemberApi.Security;
 using MemberApi.Sms;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -26,7 +27,8 @@ public class ChangePhoneHandler(
     IMemberRepository memberRepository,
     IPasswordHasher<Member> passwordHasher,
     ISmsOtpService smsOtpService,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    PasswordReentryGuard passwordGuard)
 {
     public const string NotificationSubject = "您的手機號碼已變更";
 
@@ -34,7 +36,7 @@ public class ChangePhoneHandler(
     {
         // 先驗密碼：密碼錯誤不消耗簡訊驗證碼，也不讓人在沒有密碼時試驗證碼。
         var member = await memberRepository.FindByIdAsync(memberId, cancellationToken);
-        if (member is null || passwordHasher.VerifyHashedPassword(member, member.PasswordHash, request.CurrentPassword) == PasswordVerificationResult.Failed)
+        if (!await passwordGuard.VerifyAsync(member, request.CurrentPassword, cancellationToken))
         {
             return new ChangePhoneResult(ChangePhoneOutcome.InvalidPassword);
         }
