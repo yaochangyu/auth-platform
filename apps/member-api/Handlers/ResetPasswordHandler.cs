@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Identity;
 
 namespace MemberApi.Handlers;
 
-public class ResetPasswordHandler(IMemberRepository memberRepository, IPasswordHasher<Member> passwordHasher, TimeProvider timeProvider, SessionStore sessionStore)
+public class ResetPasswordHandler(IMemberRepository memberRepository, IConnectedAppRepository connectedApps, IPasswordHasher<Member> passwordHasher, TimeProvider timeProvider, SessionStore sessionStore)
 {
     public async Task<ResetPasswordOutcome> HandleAsync(ResetPasswordRequest request, CancellationToken cancellationToken)
     {
@@ -35,7 +35,7 @@ public class ResetPasswordHandler(IMemberRepository memberRepository, IPasswordH
         await sessionStore.StageRevokeForMemberAsync(member.Id, exceptSessionId: null, cancellationToken);
         await memberRepository.InvalidateAsync(member.Id, VerificationTokenPurpose.EmailChange, now, cancellationToken);
         await memberRepository.RemoveTrustedDevicesAsync(member.Id, cancellationToken);
-        await memberRepository.RevokeAllTokensForMemberAsync(member.Id, cancellationToken);
+        await connectedApps.RevokeAllTokensAsync(member.Id, cancellationToken);
         await memberRepository.SaveChangesAsync(cancellationToken);
 
         return ResetPasswordOutcome.Success;

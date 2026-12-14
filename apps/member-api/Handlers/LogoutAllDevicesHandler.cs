@@ -8,6 +8,7 @@ namespace MemberApi.Handlers;
 
 public class LogoutAllDevicesHandler(
     IMemberRepository memberRepository,
+    IConnectedAppRepository connectedApps,
     IPasswordHasher<Member> passwordHasher,
     SessionStore sessionStore,
     TimeProvider timeProvider,
@@ -37,7 +38,7 @@ public class LogoutAllDevicesHandler(
             CreatedAt = timeProvider.GetUtcNow(),
         });
         await memberRepository.SaveChangesAsync(cancellationToken);
-        await memberRepository.RevokeAllOAuthGrantsForMemberAsync(member.Id, cancellationToken);
+        await connectedApps.RevokeAllGrantsAsync(member.Id, cancellationToken);
 
         return true;
     }

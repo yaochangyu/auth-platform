@@ -46,10 +46,6 @@ public interface IMemberRepository
 
     Task<LoginLockoutState?> RegisterFailedLoginAsync(Guid memberId, DateTimeOffset now, CancellationToken cancellationToken);
 
-    Task RevokeAllTokensForMemberAsync(Guid memberId, CancellationToken cancellationToken);
-
-    // 登出所有裝置專用：撤銷該會員的 OAuth token 與 authorization（改密碼、重設密碼只撤銷 token，行為不變）。
-    Task RevokeAllOAuthGrantsForMemberAsync(Guid memberId, CancellationToken cancellationToken);
 
     Task SaveChangesAsync(CancellationToken cancellationToken);
 }

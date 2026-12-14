@@ -1,7 +1,7 @@
 namespace MemberApi.Repositories;
 
 // 已連結應用程式 = auth-server（OpenIddict）上該會員同意過的永久授權（type=permanent、status=valid）。
-// 與 auth-server 共用同一個資料庫；資料表尚未建立時視為沒有授權。
+// 授權伺服器已併入同一服務（ADR 0013），經 OpenIddict Manager 存取。
 public record ConnectedAppGrant(Guid Id, string AppName, string AppIdentifier, string[] Scopes, DateTimeOffset AuthorizedAt, DateTimeOffset? LastUsedAt);
 
 public interface IConnectedAppRepository
@@ -14,4 +14,10 @@ public interface IConnectedAppRepository
     /// 讓呼叫端統一回應 404，防止 IDOR（不洩漏其他會員是否持有該筆授權）。
     /// </summary>
     Task<bool> RevokeGrantAsync(Guid grantId, Guid memberId, CancellationToken cancellationToken);
+
+    /// <summary>撤銷該會員全部 Token（改密碼、重設密碼用），冪等。</summary>
+    Task RevokeAllTokensAsync(Guid memberId, CancellationToken cancellationToken);
+
+    /// <summary>撤銷該會員全部授權與其 Token（登出所有裝置用），冪等。</summary>
+    Task RevokeAllGrantsAsync(Guid memberId, CancellationToken cancellationToken);
 }
