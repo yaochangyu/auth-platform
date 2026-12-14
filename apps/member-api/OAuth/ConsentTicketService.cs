@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
 
-namespace AuthServer.Infrastructure;
+namespace MemberApi.OAuth;
 
 /// <summary>授權上下文，以 Data Protection 加密簽章後作為 consent_id，前端無法讀取或竄改。</summary>
 public record ConsentTicket(

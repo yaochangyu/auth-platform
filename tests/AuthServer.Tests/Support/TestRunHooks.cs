@@ -1,4 +1,5 @@
-using AuthServer.Infrastructure;
+using MemberApi.Infrastructure.Persistence;
+using MemberApi.OAuth;
 using Microsoft.EntityFrameworkCore;
 using Reqnroll;
 using Testcontainers.PostgreSql;
@@ -35,14 +36,13 @@ public static class TestRunHooks
             await dbContext.Database.MigrateAsync();
         }
 
-        // 與 member-api 共用資料庫（ADR 0006）；Auth Server 只讀取 members 的 security_stamp 與 UserInfo 所需欄位，
-        // 測試只建立這些欄位，不引用 MemberApi 專案（兩者的 Program 類別會衝突）。
-        await _container.ExecScriptAsync(
-            "create table members (id uuid primary key, security_stamp text not null, email text not null, display_name text not null, "
-            + "email_verified_at timestamptz, updated_at timestamptz, created_at timestamptz not null, role text not null default 'member');"
-            + "create table sessions (id uuid primary key, member_id uuid not null, created_at timestamptz not null, "
-            + "last_seen_at timestamptz not null, revoked_at timestamptz);"
-            + "create index ix_sessions_member_id on sessions (member_id);");
+        // 併入會員中心後（ADR 0013）members、sessions 等表由 member-api 的 migration 建立，不再手建最小資料表。
+        var memberOptions = new DbContextOptionsBuilder<MemberApiDbContext>()
+            .UseNpgsql(ConnectionString)
+            .UseSnakeCaseNamingConvention()
+            .Options;
+        await using var memberDbContext = new MemberApiDbContext(memberOptions);
+        await memberDbContext.Database.MigrateAsync();
     }
 
     [AfterTestRun]

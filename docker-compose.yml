@@ -1,4 +1,4 @@
-# 本機/驗收用的完整編排：Postgres + Member/Auth/Developer/Admin 四組後端與三個前端。
+# 本機/驗收用的完整編排：Postgres + Member（含授權伺服器）/Developer/Admin 三組後端與三個前端。
 # 對外網域以 /etc/hosts 模擬（見 docs/oauth-e2e-verification.md），Session Cookie 的 Domain 為 .1111.com.tw，
 # 各站以不同埠號區分（Cookie 不分埠號，所以共用同一個 SSO Session）：
 #   member.1111.com.tw:8080  會員中心      auth.1111.com.tw:8091  授權伺服器
@@ -38,15 +38,26 @@ services:
 
   member-api:
     build:
-      context: apps/member-api
+      context: .
+      dockerfile: apps/member-api/Dockerfile
     environment:
+      ASPNETCORE_URLS: http://+:8080;http://+:8091
       ConnectionStrings__MemberApiDb: *shared-db
+      # 授權伺服器已併入會員中心（ADR 0013）；對外的 issuer，容器之間也以這個網域（見下方 aliases）取得 Discovery 與 JWKS，Token 內的 iss 才會一致。
+      Auth__Issuer: http://auth.1111.com.tw:8091
+      Auth__MemberLoginUrl: http://member.1111.com.tw:8080/login
+      Auth__MemberConsentUrl: http://member.1111.com.tw:8080/oauth/consent
+      Auth__KeyDirectory: /keys/auth
+      # 種子 Client 在容器環境使用 http 與非標準埠號的回呼網址。
+      Auth__SeedRedirectUris__member-web-spa__0: http://member.1111.com.tw:8080/oauth/callback
+      Auth__SeedRedirectUris__developer-web__0: http://developer.1111.com.tw:8092/oauth/callback
+      Auth__SeedRedirectUris__admin-web__0: http://admin.1111.com.tw:8093/oauth/callback
       Auth__Authority: http://auth.1111.com.tw:8091
       Auth__CookieDomain: ".1111.com.tw"
       # 限流的客戶端 IP：信任前端 nginx（Docker 預設網段）轉送的 X-Forwarded-For，否則所有使用者會被當成同一個 IP。
       Auth__TrustedNetworks__0: 172.16.0.0/12
       Auth__RequireHttps: "false"
-      # 與 auth-server、developer-api 共用 Data Protection 金鑰環，auth-server 才解得開這裡簽發的 Session Cookie。
+      # 與 developer-api 共用 Data Protection 金鑰環。
       Auth__DataProtectionKeyDirectory: /keys/dp
       Email__Provider: "Smtp"
       Smtp__Host: "mailpit"
@@ -55,6 +66,13 @@ services:
       MitakeSms__EndpointUrl: "http://smspit:8026/api/mtk/SmSend"
     volumes:
       - dp-keys:/keys/dp
+      - auth-keys:/keys/auth
+    networks:
+      default:
+        aliases:
+          - auth.1111.com.tw
+    ports:
+      - "8091:8091"
     depends_on:
       postgres:
         condition: service_healthy
@@ -77,42 +95,6 @@ services:
     ports:
       - "8080:80"
 
-  auth-server:
-    build:
-      context: .
-      dockerfile: apps/auth-server/Dockerfile
-    environment:
-      ASPNETCORE_URLS: http://+:8091
-      ConnectionStrings__AuthServerDb: *shared-db
-      Auth__RequireHttps: "false"
-      # 對外的 issuer；容器之間也以這個網域（見下方 aliases）取得 Discovery 與 JWKS，Token 內的 iss 才會一致。
-      Auth__Issuer: http://auth.1111.com.tw:8091
-      Auth__MemberLoginUrl: http://member.1111.com.tw:8080/login
-      Auth__MemberConsentUrl: http://member.1111.com.tw:8080/oauth/consent
-      Auth__KeyDirectory: /keys/auth
-      Auth__DataProtectionKeyDirectory: /keys/dp
-      # 種子 Client 在容器環境使用 http 與非標準埠號的回呼網址。
-      Auth__SeedRedirectUris__member-web-spa__0: http://member.1111.com.tw:8080/oauth/callback
-      Auth__SeedRedirectUris__developer-web__0: http://developer.1111.com.tw:8092/oauth/callback
-      Auth__SeedRedirectUris__admin-web__0: http://admin.1111.com.tw:8093/oauth/callback
-    volumes:
-      - dp-keys:/keys/dp
-      - auth-keys:/keys/auth
-    networks:
-      default:
-        aliases:
-          - auth.1111.com.tw
-    depends_on:
-      member-api:
-        condition: service_healthy
-    ports:
-      - "8091:8091"
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8091/health"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
-
   developer-api:
     build:
       context: .
@@ -126,7 +108,7 @@ services:
     volumes:
       - dp-keys:/keys/dp
     depends_on:
-      auth-server:
+      member-api:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
@@ -156,7 +138,7 @@ services:
       # 稽核紀錄的客戶端 IP：信任前端 nginx（Docker 預設網段）轉送的 X-Forwarded-For。
       Auth__TrustedNetworks__0: 172.16.0.0/12
     depends_on:
-      # 斷路器要動到 developer-api（專案、API Key）與 auth-server（OpenIddict）的資料表，兩者都要先完成 migration。
+      # 斷路器要動到 developer-api（專案、API Key）與身分服務 member-api（OpenIddict）的資料表，兩者都要先完成 migration。
       developer-api:
         condition: service_healthy
     healthcheck:

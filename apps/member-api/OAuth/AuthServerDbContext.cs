@@ -1,7 +1,7 @@
 using AuthShared;
 using Microsoft.EntityFrameworkCore;
 
-namespace AuthServer.Infrastructure;
+namespace MemberApi.OAuth;
 
 public class AuthServerDbContext(DbContextOptions<AuthServerDbContext> options) : OpenIddictStoreDbContext(options)
 {

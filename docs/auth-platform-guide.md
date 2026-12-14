@@ -49,16 +49,16 @@
 | **虛擬郵件截獲** | `mailpit` | SMTP `1025` / Web UI `:8025` | Mailpit | 本機與 E2E 驗收環境取代真實 SMTP，攔截註冊驗證信與密碼重設信供檢視與自動化讀取 |
 | **虛擬簡訊截獲** | `smspit` | HTTP `:8026` | Node.js (tools/smspit) | 模擬台灣三竹簡訊（Mitake SMS）閘道，攔截 6 碼 SMS OTP 供測試撈取 |
 | **會員中心 API** | `member-api` | 經 `member-web` Nginx 代理 | .NET 10 Web API | 自然人註冊、Email/SMS 驗證、登入鎖定、密碼重設、簽發 `.1111.com.tw` Cookie、雙軌鑑權個人檔案 |
-| **會員中心前端** | `member-web` | `http://member.1111.com.tw:8080` | Vue 3 + Tailwind + Nginx | 會員登入／註冊／個人資料／已連結應用程式撤銷；同時將 `/api/v1/oauth/consent/*` 代理至 `auth-server` |
-| **授權中心** | `auth-server` | `http://auth.1111.com.tw:8091` | OpenIddict + .NET 10 | OIDC Discovery、JWKS、`/connect/authorize`、Consent Ticket、`/connect/token`、UserInfo、Revocation |
+| **會員中心前端** | `member-web` | `http://member.1111.com.tw:8080` | Vue 3 + Tailwind + Nginx | 會員登入／註冊／個人資料／已連結應用程式撤銷；同時將 `/api/v1/oauth/consent/*` 代理至 `member-api` |
+| **授權中心** | 併入 `member-api`（ADR 0013） | `http://auth.1111.com.tw:8091` | OpenIddict + .NET 10 | OIDC Discovery、JWKS、`/connect/authorize`、Consent Ticket、`/connect/token`、UserInfo、Revocation |
 | **開發者 API** | `developer-api` | 經 `developer-web` Nginx 代理 | .NET 10 Web API | 開發者應用專案 CRUD、OAuth Client 設定、雙 Secret 輪替、API Key 發行與 M2M HMAC 驗簽 |
-| **開發者後台** | `developer-web` | `http://developer.1111.com.tw:8092` | Vue 3 + shadcn-vue + Nginx | 採 Dogfooding（透過 `auth-server` SSO 登入）管理自己擁有的應用專案與金鑰 |
+| **開發者後台** | `developer-web` | `http://developer.1111.com.tw:8092` | Vue 3 + shadcn-vue + Nginx | 採 Dogfooding（透過授權中心 SSO 登入）管理自己擁有的應用專案與金鑰 |
 | **管理員 API** | `admin-api` | 經 `admin-web` Nginx 代理 | .NET 10 Web API | 限定 `admin_api` scope 且 `role=admin`；全平台應用審核、一鍵緊急斷路器、不可篡改稽核日誌查詢 |
 | **管理員後台** | `admin-web` | `http://admin.1111.com.tw:8093` | Vue 3 + shadcn-vue + Nginx | 管理員審核與斷路作業操作介面 |
 
 ### 2.2 內建種子 OAuth Client（`ClientSeeder.cs`）
 
-`auth-server` 啟動時會自動建立並同步以下種子客戶端（皆強制啟用 PKCE `S256`）：
+`member-api` 啟動時會自動建立並同步以下種子客戶端（皆強制啟用 PKCE `S256`）：
 
 | Client ID | 名稱 | 類型 | Consent 模式 | 授權 Scopes |
 |---|---|---|---|---|
@@ -73,8 +73,8 @@
 
 | 磁碟區 | 掛載服務 | 內容與重要性 |
 |---|---|---|
-| `dp-keys` | `member-api`、`auth-server`、`developer-api`（`/keys/dp`） | ASP.NET Core Data Protection 金鑰環（共用 Application Name `auth-platform`）。遺失將導致 SSO Cookie 無法跨站解密，且已加密的 API Secret 無法驗簽。 |
-| `auth-keys` | `auth-server`（`/keys/auth`） | RSA 非對稱 JWT 簽章私鑰（`auth-signing-key.pem`）與加密金鑰。遺失將導致所有既有 Token 簽章驗證失效。 |
+| `dp-keys` | `member-api`、`developer-api`（`/keys/dp`） | ASP.NET Core Data Protection 金鑰環（共用 Application Name `auth-platform`）。遺失將導致 SSO Cookie 無法跨站解密，且已加密的 API Secret 無法驗簽。 |
+| `auth-keys` | `member-api`（`/keys/auth`） | RSA 非對稱 JWT 簽章私鑰（`auth-signing-key.pem`）與加密金鑰。遺失將導致所有既有 Token 簽章驗證失效。 |
 | `postgres-data` | `postgres` | 全平台持久化業務資料、OpenIddict 授權與不可篡改稽核日誌。 |
 
 ---
@@ -89,7 +89,7 @@
 | **Session Cookie** | 網域 `.1111.com.tw` 的 `HttpOnly`、`SameSite=Lax` 安全 Cookie（`.AspNetCore.Cookies`） | BearerToken, JWT |
 | **Security Stamp** | 會員表上的動態戳記；修改或重設密碼時刷新，使所有舊 Cookie 與歷史授權權杖立即失效 | SessionId, TokenVersion |
 | **Outbox Message** | 與業務寫入在同一資料庫交易產生的通知事件紀錄，由背景服務非同步可靠派發 Email / SMS | MailQueueItem, Job |
-| **Consent Ticket** | `auth-server` 以 Data Protection 加密簽章的 5 分鐘單次性授權上下文憑證（`consent_id`） | ConsentToken, FlowId |
+| **Consent Ticket** | 授權中心以 Data Protection 加密簽章的 5 分鐘單次性授權上下文憑證（`consent_id`） | ConsentToken, FlowId |
 | **Connected App** | 經會員本人授權同意存取特定範疇的第三方應用；會員可於會員中心查看並主動撤銷 | ThirdPartyClient, Integration |
 | **Application Ownership** | 將應用專案綁定建立者 `MemberId` 的資料隔離規則；開發者存取他人專案一律回 `404` | TenantBinding |
 | **Circuit Breaker** | 管理員將應用設為 `Suspended` 時，單一交易鎖定並作廢其所有 API Key、授權紀錄與 Token | Kill Switch, Ban |
@@ -108,7 +108,7 @@
 - **互動與設計解析**：
   1. 瀏覽器分別透過 `8080`（會員中心）、`8091`（授權中心）、`8092`（開發者後台）、`8093`（管理後台）進入各系統。
   2. 三個前端 SPA（`member-web`、`developer-web`、`admin-web`）皆由 Nginx 同源反向代理對應的後端 `/api/`，避免 CORS 複雜度並隔離後端容器埠號。
-  3. `member-web` 特別針對 `/api/v1/oauth/consent/` 代理至 `auth-server:8091`，讓會員在熟悉的 `member.1111.com.tw` 網域呈現同意畫面，同時仍由 `auth-server` 掌控票證核驗與 302 導回。
+  3. `member-web` 特別針對 `/api/v1/oauth/consent/` 代理至 `member-api:8080`，讓會員在熟悉的 `member.1111.com.tw` 網域呈現同意畫面，同時仍由授權中心掌控票證核驗與 302 導回。
   4. `member-api`、`auth-server`、`developer-api` 掛載同一個 `dp-keys` 目錄與 `SetApplicationName("auth-platform")`，確保主網域 Cookie 與加密金鑰跨服務互通。
 
 <!-- diagram: 01-system-topology | 系統全景與 10 容器服務拓撲 -->

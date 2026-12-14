@@ -1,5 +1,5 @@
 using System.Security.Claims;
-using AuthServer.Infrastructure;
+using MemberApi.OAuth;
 using Microsoft.AspNetCore;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -10,7 +10,7 @@ using OpenIddict.Abstractions;
 using OpenIddict.Server.AspNetCore;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
-namespace AuthServer.Controllers;
+namespace MemberApi.OAuth.Controllers;
 
 public class AuthorizationController(
     IOpenIddictApplicationManager applications,

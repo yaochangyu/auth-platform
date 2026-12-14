@@ -6,9 +6,6 @@
   <Folder Name="/apps/auth-shared/">
     <Project Path="apps/auth-shared/AuthShared.csproj" />
   </Folder>
-  <Folder Name="/apps/auth-server/">
-    <Project Path="apps/auth-server/AuthServer.csproj" />
-  </Folder>
   <Folder Name="/apps/demo-hub/">
     <Project Path="apps/demo-hub/DemoHub.csproj" />
   </Folder>

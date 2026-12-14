@@ -1,7 +1,7 @@
 using OpenIddict.Abstractions;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
-namespace AuthServer.Infrastructure;
+namespace MemberApi.OAuth;
 
 public static class AuthorizationManagerExtensions
 {

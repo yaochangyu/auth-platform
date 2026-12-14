@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
-namespace AuthServer.Infrastructure.Migrations
+namespace MemberApi.OAuth.Migrations
 {
     /// <inheritdoc />
     public partial class InitialOpenIddict : Migration

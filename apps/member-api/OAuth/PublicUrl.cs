@@ -1,4 +1,4 @@
-namespace AuthServer.Infrastructure;
+namespace MemberApi.OAuth;
 
 public static class PublicUrl
 {

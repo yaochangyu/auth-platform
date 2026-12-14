@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using Microsoft.IdentityModel.Tokens;
 
-namespace AuthServer.Infrastructure;
+namespace MemberApi.OAuth;
 
 public static class KeyStore
 {

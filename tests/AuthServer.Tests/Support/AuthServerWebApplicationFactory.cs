@@ -14,7 +14,9 @@ public class AuthServerWebApplicationFactory(string connectionString, string key
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting("hostBuilder:reloadConfigOnChange", "false");
-        builder.UseSetting("ConnectionStrings:AuthServerDb", connectionString);
+        builder.UseSetting("ConnectionStrings:MemberApiDb", connectionString);
+        builder.UseSetting("Email:Provider", "Logging");
+        builder.UseSetting("Sms:Provider", "Logging");
         builder.UseSetting("Auth:KeyDirectory", keyDirectory);
         builder.UseSetting("Auth:RequireHttps", "false");
         builder.UseSetting("Auth:DemoClientSecret", "demo-secret-for-tests");

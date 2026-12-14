@@ -5,7 +5,7 @@ using Microsoft.Extensions.Options;
 using OpenIddict.Abstractions;
 using OpenIddict.Core;
 
-namespace AuthServer.Infrastructure;
+namespace MemberApi.OAuth;
 
 /// <summary>
 /// OpenIddict 預設一個 Client 只有一組 Secret。這裡改為：Client 的 Properties 內若有 Secret 集合

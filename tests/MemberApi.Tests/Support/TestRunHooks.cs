@@ -1,4 +1,5 @@
 using MemberApi.Infrastructure.Persistence;
+using MemberApi.OAuth;
 using Microsoft.EntityFrameworkCore;
 using Reqnroll;
 using Testcontainers.PostgreSql;
@@ -31,32 +32,15 @@ public static class TestRunHooks
         await using var dbContext = new MemberApiDbContext(options);
         await dbContext.Database.MigrateAsync();
 
-        // 比照 auth-server 實際結構的最小 OpenIddict 資料表（欄位名稱與型別一致），
-        // 讓登出所有裝置的 OAuth 撤銷契約可以在 member-api 測試中被真實驗證；於整個 Test Run 開始時建立一次，避免並行建表競爭。
-        await dbContext.Database.ExecuteSqlRawAsync("""
-            CREATE TABLE IF NOT EXISTS openiddict_applications (
-                id text PRIMARY KEY,
-                client_id varchar(100),
-                display_name text
-            );
-            CREATE TABLE IF NOT EXISTS openiddict_authorizations (
-                id text PRIMARY KEY,
-                application_id text,
-                creation_date timestamptz,
-                scopes text,
-                subject varchar(400),
-                status varchar(50),
-                type varchar(50)
-            );
-            CREATE TABLE IF NOT EXISTS openiddict_tokens (
-                id text PRIMARY KEY,
-                authorization_id text,
-                creation_date timestamptz,
-                subject varchar(400),
-                status varchar(50),
-                type varchar(150)
-            );
-            """);
+        // 授權伺服器已併入同一個服務（ADR 0013）：openiddict_* 資料表由真正的 migration 建立。
+        // 在此先完成，避免各情境平行啟動伺服器時同時套用。
+        var oauthOptions = new DbContextOptionsBuilder<AuthServerDbContext>()
+            .UseNpgsql(ConnectionString, npgsql => npgsql.MigrationsHistoryTable(AuthServerDbContext.MigrationsHistoryTable))
+            .UseSnakeCaseNamingConvention()
+            .UseOpenIddict()
+            .Options;
+        await using var oauthDbContext = new AuthServerDbContext(oauthOptions);
+        await oauthDbContext.Database.MigrateAsync();
     }
 
     [AfterTestRun]

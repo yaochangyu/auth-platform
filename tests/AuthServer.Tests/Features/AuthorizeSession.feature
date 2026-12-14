@@ -3,11 +3,10 @@ Feature: 授權端點依伺服器端 Session 判斷登入狀態
   我希望被撤銷或過期的瀏覽器登入狀態不能再取得 OAuth 授權碼
   以便單機登出或「登出所有裝置」對 SSO 授權流程同樣立即生效
 
-  # Session 由 member-api 擁有，auth-server 只讀。
-  # 測試只建立 sessions 表的必要欄位（id、member_id、created_at、last_seen_at、revoked_at），欄位名稱比照 member-api。
+  # 授權端點已併入會員中心同一個服務（ADR 0013），Session 驗證沿用會員中心的 Cookie 方案。
   # 有效條件：未撤銷、最後活動未滿 14 天、建立未滿 30 天（與 member-api 的 SessionPolicy 一致，邊界情境是兩邊漂移的防線）。
   # 時間一律相對測試時鐘計算；每個「拒絕」情境的 Cookie 與 Security Stamp 本身都是正確的，唯一的差異是 Session 狀態。
-  # auth-server 只讀 Session、不更新最後活動時間，因此只用 SSO、不進會員中心的使用者，Session 閒置 14 天後仍會過期。
+  # 授權請求視為 Session 活動：最後活動時間超過 5 分鐘（SessionPolicy.TouchInterval）才更新，之後閒置期限重新計算。
 
   Background:
     Given 初始化 Auth Server 測試伺服器
@@ -94,9 +93,9 @@ Feature: 授權端點依伺服器端 Session 判斷登入狀態
     Then 回應狀態碼應為 401
     And 授權紀錄不應包含範疇 "openid"
 
-  Scenario: 授權請求只讀取 Session，不更新最後活動時間
+  Scenario: 授權請求視為 Session 活動，最後活動時間超過 5 分鐘時會更新
     Given 會員已登入且持有有效的主網域 Session Cookie
     And 該會員的 Session 最後活動時間為 10 分鐘前
     When 以 Client "member-web-spa" 及合法的 PKCE 參數發起授權請求
     Then 重定向網址應帶有 Authorization Code 與原始 state
-    And 該會員 Session 的最後活動時間應維持不變
+    And 該會員 Session 的最後活動時間應已更新

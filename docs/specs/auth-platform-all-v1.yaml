@@ -2052,7 +2052,7 @@ paths:
         - **有效**：未被撤銷、最後活動未滿 14 天、建立未滿 30 天（與 Cookie 驗證同一套規則）；已撤銷或過期者不列出。
         - **排序**：最後活動時間由新到舊，相同時依建立時間由新到舊；不分頁（有效 Session 最長存活 30 天，數量有限）。
         - **地點與裝置**：取自該 Session 最早一筆成功登入紀錄（國家、城市、裝置、作業系統、瀏覽器）；沒有對應登入紀錄時為 null 或 `unknown`。不含 IP（完整 IP 請見登入紀錄）。
-        - **最後活動時間**：Cookie 與 Bearer 請求皆會更新，更新有 5 分鐘節流，因此最多落後 5 分鐘；auth-server 的 SSO 授權不更新。
+        - **最後活動時間**：Cookie 與 Bearer 請求皆會更新，更新有 5 分鐘節流，因此最多落後 5 分鐘；SSO 授權請求同樣視為活動（授權中心已併入同一個服務）。
         - 僅限第一方瀏覽器會話 (Cookie)，僅本人。
       operationId: listSessions
       security:
@@ -2397,7 +2397,7 @@ paths:
         啟動 Authorization Code + PKCE (S256) 授權流程（瀏覽器 302 重定向互動端點）：
 
         1. 驗證主網域 `.1111.com.tw` Session Cookie：`SecurityStamp` 須與資料庫一致，且 Cookie 內的 Session 須仍有效（未撤銷、閒置未滿 14 天、建立未滿 30
-        天）。缺少 Session 識別碼的舊格式 Cookie 一律視為未登入。auth-server 僅唯讀查詢 member-api 擁有的 Session，不更新其最後活動時間。
+        天）。缺少 Session 識別碼的舊格式 Cookie 一律視為未登入。授權請求視為 Session 活動，最後活動時間超過 5 分鐘才更新（與會員中心相同的節流）。
 
         2. 若未登入：當 `prompt=none` 時導回 `redirect_uri?error=login_required`；否則 302 導向會員中心登入頁（附 `returnUrl`）。
 
@@ -2514,9 +2514,9 @@ paths:
 
 
         **Session 綁定（第一方 Client，ADR 0012）**：免同意的第一方 Client（網頁、行動 App）簽發的 Access Token 帶有 `sid` claim，值為授權時 Session
-        Cookie 內的 Session 識別碼；Authorization Code 與 Refresh Token 內部保存同一個 `sid`（ID Token 不含）。換票與續約時會唯讀檢查該
-        Session：已被撤銷、閒置逾 14 天、或建立已滿 30 天者一律回傳 `invalid_grant`，因此 Session 的絕對上限 30 天優先於 Refresh Token 效期。第三方 Client 的
-        Token 不帶 `sid`，不受會員單機登出或登出所有裝置影響（登出所有裝置另行撤銷第三方 Token）。auth-server 不建立、也不更新 Session，Session 由 member-api 擁有。
+        Cookie 內的 Session 識別碼；Authorization Code 與 Refresh Token 內部保存同一個 `sid`（ID Token 不含）。換票與續約時會檢查該 Session：已被撤銷、閒置逾
+        14 天、或建立已滿 30 天者一律回傳 `invalid_grant`，因此 Session 的絕對上限 30 天優先於 Refresh Token 效期。第三方 Client 的 Token 不帶
+        `sid`，不受會員單機登出或登出所有裝置影響（登出所有裝置另行撤銷第三方 Token）。授權端點不建立 Session，Session 由會員中心登入流程建立。
       operationId: exchangeToken
       security:
         - Auth_ClientBasicAuth: []
@@ -5296,9 +5296,7 @@ components:
       type: apiKey
       in: cookie
       name: .AspNetCore.Cookies
-      description: >-
-        由 member-api 簽發、主網域 `.1111.com.tw` 共用的 HttpOnly Session Cookie。auth-server 驗證 Security Stamp 與 Session
-        狀態（唯讀），不更新 Session 活動時間。
+      description: 由 member-api 簽發、主網域 `.1111.com.tw` 共用的 HttpOnly Session Cookie。驗證 Security Stamp 與 Session 狀態；授權請求視為 Session 活動。
     Auth_BearerAuth:
       type: http
       scheme: bearer

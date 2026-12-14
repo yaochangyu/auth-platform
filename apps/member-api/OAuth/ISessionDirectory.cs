@@ -1,4 +1,4 @@
-namespace AuthServer.Infrastructure;
+namespace MemberApi.OAuth;
 
 public static class SessionClaims
 {
@@ -9,7 +9,7 @@ public static class SessionClaims
     public const string TokenSessionClaim = "sid";
 }
 
-// auth-server 讀取 member-api 所擁有 Session 的唯一 Seam（唯讀）。
+// 授權流程讀取 Session 的唯一 Seam（唯讀）。
 public interface ISessionDirectory
 {
     Task<bool> IsActiveAsync(Guid sessionId, Guid memberId, CancellationToken ct = default);

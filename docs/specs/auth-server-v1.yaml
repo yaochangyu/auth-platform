@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: Auth Server API (OAuth 2.1 / OIDC 授權伺服器)
   description: |
-    統一身分與授權平台之核心授權伺服器（`apps/auth-server`），基於 **OpenIddict** 與 .NET 10 建構，實作 **OAuth 2.1** 與 **OpenID Connect (OIDC)** 規範。
+    統一身分與授權平台之核心授權伺服器（自 ADR 0013 起併入 `apps/member-api` 同一個服務，對外仍使用 `auth.1111.com.tw` 網域與 8091 埠），基於 **OpenIddict** 與 .NET 10 建構，實作 **OAuth 2.1** 與 **OpenID Connect (OIDC)** 規範。
 
     ### 核心安全規範
     - **強制 PKCE (`S256`)**：所有授權碼流程皆須提供 `code_challenge` 與 `code_challenge_method=S256`；全面廢除 Implicit 與 ROPC（密碼）模式。
@@ -86,7 +86,7 @@ paths:
       summary: OAuth 2.1 / OIDC 授權端點 (Authorization Endpoint)
       description: |
         啟動 Authorization Code + PKCE (S256) 授權流程（瀏覽器 302 重定向互動端點）：
-        1. 驗證主網域 `.1111.com.tw` Session Cookie：`SecurityStamp` 須與資料庫一致，且 Cookie 內的 Session 須仍有效（未撤銷、閒置未滿 14 天、建立未滿 30 天）。缺少 Session 識別碼的舊格式 Cookie 一律視為未登入。auth-server 僅唯讀查詢 member-api 擁有的 Session，不更新其最後活動時間。
+        1. 驗證主網域 `.1111.com.tw` Session Cookie：`SecurityStamp` 須與資料庫一致，且 Cookie 內的 Session 須仍有效（未撤銷、閒置未滿 14 天、建立未滿 30 天）。缺少 Session 識別碼的舊格式 Cookie 一律視為未登入。授權請求視為 Session 活動，最後活動時間超過 5 分鐘才更新（與會員中心相同的節流）。
         2. 若未登入：當 `prompt=none` 時導回 `redirect_uri?error=login_required`；否則 302 導向會員中心登入頁（附 `returnUrl`）。
         3. 若已登入：
            - 第一方（`ConsentType=Implicit`）建立 Ad-hoc 授權紀錄後直接核發 `code`（效期 1 分鐘）並 302 導回 `redirect_uri`。
@@ -184,7 +184,7 @@ paths:
         2. **`refresh_token`**：執行 **Refresh Token Rotation (RTR)** 並比對會員最新 `SecurityStamp`（與更新後 `role`）。若偵測到已作廢的舊 Refresh Token 被重複使用（`ReuseLeeway=0`），系統會立刻撤銷整個授權家族並回傳 `invalid_grant`。
         3. **`client_credentials`**：Server-to-Server（M2M）換票；必須提供 Confidential Client 憑證（Basic Auth 或 Body），簽發 `sub = client_id` 的 Access Token；禁止要求 `openid` 或 `offline_access`。
 
-        **Session 綁定（第一方 Client，ADR 0012）**：免同意的第一方 Client（網頁、行動 App）簽發的 Access Token 帶有 `sid` claim，值為授權時 Session Cookie 內的 Session 識別碼；Authorization Code 與 Refresh Token 內部保存同一個 `sid`（ID Token 不含）。換票與續約時會唯讀檢查該 Session：已被撤銷、閒置逾 14 天、或建立已滿 30 天者一律回傳 `invalid_grant`，因此 Session 的絕對上限 30 天優先於 Refresh Token 效期。第三方 Client 的 Token 不帶 `sid`，不受會員單機登出或登出所有裝置影響（登出所有裝置另行撤銷第三方 Token）。auth-server 不建立、也不更新 Session，Session 由 member-api 擁有。
+        **Session 綁定（第一方 Client，ADR 0012）**：免同意的第一方 Client（網頁、行動 App）簽發的 Access Token 帶有 `sid` claim，值為授權時 Session Cookie 內的 Session 識別碼；Authorization Code 與 Refresh Token 內部保存同一個 `sid`（ID Token 不含）。換票與續約時會檢查該 Session：已被撤銷、閒置逾 14 天、或建立已滿 30 天者一律回傳 `invalid_grant`，因此 Session 的絕對上限 30 天優先於 Refresh Token 效期。第三方 Client 的 Token 不帶 `sid`，不受會員單機登出或登出所有裝置影響（登出所有裝置另行撤銷第三方 Token）。授權端點不建立 Session，Session 由會員中心登入流程建立。
       operationId: exchangeToken
       security:
         - ClientBasicAuth: []
@@ -414,7 +414,7 @@ components:
       type: apiKey
       in: cookie
       name: .AspNetCore.Cookies
-      description: 由 member-api 簽發、主網域 `.1111.com.tw` 共用的 HttpOnly Session Cookie。auth-server 驗證 Security Stamp 與 Session 狀態（唯讀），不更新 Session 活動時間。
+      description: 由 member-api 簽發、主網域 `.1111.com.tw` 共用的 HttpOnly Session Cookie。驗證 Security Stamp 與 Session 狀態；授權請求視為 Session 活動。
     BearerAuth:
       type: http
       scheme: bearer

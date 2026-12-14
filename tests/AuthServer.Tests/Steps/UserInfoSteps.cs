@@ -54,7 +54,7 @@ public class UserInfoSteps(AuthServerTestBase testBase, AuthorizeSteps authorize
     public void ThenSub() => Assert.Equal(authorize.MemberId.ToString(), this._claims.GetProperty("sub").GetString());
 
     [Then("回應的 email 應為會員的 Email")]
-    public void ThenEmail() => Assert.Equal(AuthorizeSteps.MemberEmail, this._claims.GetProperty("email").GetString());
+    public void ThenEmail() => Assert.Equal(AuthorizeSteps.MemberEmailOf(authorize.MemberId), this._claims.GetProperty("email").GetString());
 
     [Then("回應的 email_verified 應為 true")]
     public void ThenEmailVerified() => Assert.True(this._claims.GetProperty("email_verified").GetBoolean());

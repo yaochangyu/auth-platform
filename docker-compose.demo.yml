@@ -15,14 +15,11 @@ services:
   member-api:
     environment:
       Auth__Authority: http://localhost:8091
-      Auth__InternalAuthority: http://auth-server:8091
+      Auth__InternalAuthority: http://member-api:8091
       Auth__CookieDomain: ""
       Auth__PublicBaseUrl: http://localhost:8080
       Auth__SeedAdminEmail: admin@demo.local
       Auth__SeedAdminPassword: AdminDemo123!
-
-  auth-server:
-    environment:
       Auth__Issuer: http://localhost:8091
       Auth__MemberLoginUrl: http://localhost:8080/login
       Auth__MemberConsentUrl: http://localhost:8080/oauth/consent
@@ -38,7 +35,7 @@ services:
   developer-api:
     environment:
       Auth__Authority: http://localhost:8091
-      Auth__InternalAuthority: http://auth-server:8091
+      Auth__InternalAuthority: http://member-api:8091
 
   developer-web:
     build:
@@ -48,7 +45,7 @@ services:
   admin-api:
     environment:
       Auth__Authority: http://localhost:8091
-      Auth__InternalAuthority: http://auth-server:8091
+      Auth__InternalAuthority: http://member-api:8091
       Email__Provider: "Smtp"
       Smtp__Host: "mailpit"
       Smtp__Port: "1025"
@@ -73,7 +70,7 @@ services:
       Auth__DataProtectionKeyDirectory: /keys/dp
       DemoHub__PublicBaseUrl: http://127.0.0.1:8094
       DemoHub__AuthPublicBaseUrl: http://localhost:8091
-      DemoHub__AuthInternalBaseUrl: http://auth-server:8091
+      DemoHub__AuthInternalBaseUrl: http://member-api:8091
       DemoHub__MemberWebPublicBaseUrl: http://localhost:8080
       DemoHub__DeveloperWebPublicBaseUrl: http://localhost:8092
       DemoHub__AdminWebPublicBaseUrl: http://localhost:8093
@@ -90,7 +87,7 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      auth-server:
+      member-api:
         condition: service_healthy
       developer-api:
         condition: service_healthy

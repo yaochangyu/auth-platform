@@ -15,7 +15,8 @@ namespace AuthServer.Tests.Steps;
 [Binding]
 public class AuthorizeSteps(AuthServerTestBase testBase)
 {
-    public const string MemberEmail = "member@example.com";
+    // members 有 Email 唯一索引（真實 schema），各會員用自己的 Id 組出不同信箱。
+    public static string MemberEmailOf(Guid memberId) => $"{memberId:N}@member.example.com";
     public const string MemberDisplayName = "測試會員";
 
     // 測試會員：建立於 2026-01-01，Email 驗證於 2026-01-02 03:04:05；updated_at 取兩者較晚者。
@@ -101,7 +102,7 @@ public class AuthorizeSteps(AuthServerTestBase testBase)
         var claims = new List<Claim>
         {
             new(ClaimTypes.NameIdentifier, memberId.ToString()),
-            new(ClaimTypes.Email, MemberEmail),
+            new(ClaimTypes.Email, MemberEmailOf(memberId)),
             new(ClaimTypes.Name, MemberDisplayName),
             new("security_stamp", "stamp-1"),
         };
@@ -186,6 +187,9 @@ public class AuthorizeSteps(AuthServerTestBase testBase)
 
     [Then("該會員 Session 的最後活動時間應維持不變")]
     public async Task Then最後活動時間不變() => Assert.Equal(this._lastSeenBefore, await this.ReadLastSeenAsync());
+
+    [Then("該會員 Session 的最後活動時間應已更新")]
+    public async Task Then最後活動時間已更新() => Assert.True(await this.ReadLastSeenAsync() > this._lastSeenBefore);
 
     [Given("該會員的 Security Stamp 已被更新")]
     public Task Given該會員的SecurityStamp已被更新() => this.SetSecurityStampAsync(this._memberId, insert: false, "stamp-2");
@@ -339,13 +343,13 @@ public class AuthorizeSteps(AuthServerTestBase testBase)
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();
         command.CommandText = insert
-            ? "insert into members (id, security_stamp, email, display_name, email_verified_at, created_at) values (@id, @stamp, @email, @name, @verifiedAt, @createdAt) on conflict (id) do nothing"
+            ? "insert into members (id, security_stamp, email, display_name, email_verified_at, created_at, password_hash, status, failed_login_attempts) values (@id, @stamp, @email, @name, @verifiedAt, @createdAt, 'x', 1, 0) on conflict (id) do nothing"
             : "update members set security_stamp = @stamp where id = @id";
         command.Parameters.AddWithValue("id", memberId);
         command.Parameters.AddWithValue("stamp", stamp);
         if (insert)
         {
-            command.Parameters.AddWithValue("email", MemberEmail);
+            command.Parameters.AddWithValue("email", MemberEmailOf(memberId));
             command.Parameters.AddWithValue("name", MemberDisplayName);
             command.Parameters.AddWithValue("verifiedAt", MemberUpdatedAt);
             command.Parameters.AddWithValue("createdAt", MemberCreatedAt);

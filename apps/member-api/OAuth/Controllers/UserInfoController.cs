@@ -1,4 +1,4 @@
-using AuthServer.Infrastructure;
+using MemberApi.OAuth;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -6,7 +6,7 @@ using OpenIddict.Abstractions;
 using OpenIddict.Validation.AspNetCore;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
-namespace AuthServer.Controllers;
+namespace MemberApi.OAuth.Controllers;
 
 public class UserInfoController(IMemberDirectory members) : Controller
 {

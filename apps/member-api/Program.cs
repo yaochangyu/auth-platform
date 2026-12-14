@@ -23,6 +23,7 @@ using Microsoft.EntityFrameworkCore;
 using MemberApi.Email;
 using MemberApi.Sms;
 using Microsoft.Extensions.Options;
+using MemberApi.OAuth;
 using MemberApi.Security;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
@@ -450,6 +451,7 @@ builder.Services.AddTransient<ISmsSender>(sp =>
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<SessionStore>();
 builder.Services.AddScoped<ISmsOtpService, SmsOtpService>();
+builder.Services.AddOAuthServer(builder.Configuration, requireHttps);
 
 var app = builder.Build();
 
@@ -477,6 +479,7 @@ app.MapMemberHealthChecks();
 using (var scope = app.Services.CreateScope())
 {
     await scope.ServiceProvider.GetRequiredService<MemberApiDbContext>().Database.MigrateAsync();
+    await scope.ServiceProvider.MigrateAndSeedOAuthAsync(builder.Configuration);
     await DemoAdminSeeder.SeedAsync(scope.ServiceProvider);
 }
 
