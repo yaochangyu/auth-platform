@@ -404,7 +404,7 @@ public class AuthController(
             return this.ToValidationProblem(validationResult, "請求參數驗證失敗");
         }
 
-        var result = await sendSmsOtpHandler.HandleAsync(request, cancellationToken);
+        var result = await sendSmsOtpHandler.HandleAsync(request, this.HttpContext.Connection.RemoteIpAddress is { } ip ? (ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip).ToString() : null, cancellationToken);
         if (result.Outcome == SendSmsOtpOutcome.RateLimited)
         {
             this.Response.Headers.RetryAfter = result.RetryAfterSeconds.ToString();

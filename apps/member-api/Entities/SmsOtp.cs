@@ -27,6 +27,9 @@ public class SmsOtp
 
     public DateTimeOffset CreatedAt { get; set; }
 
+    // 發送請求的來源 IP（防簡訊轟炸的每 IP 每日額度用）。
+    public string? RequestIp { get; set; }
+
     public bool IsExpired(DateTimeOffset now) => now > ExpiresAt;
 
     public bool HasReachedMaxAttempts() => Attempts >= MaxAttemptsAllowed;

@@ -587,6 +587,7 @@ paths:
         發送 6 碼動態簡訊驗證碼至指定手機號碼。
         - **冷卻時間 (Cooldown)**：同一手機號碼 60 秒內不得重複發送，超限回傳 429 與 Retry-After 標頭。
         - **安全有效性**：驗證碼有效期限為 5 分鐘，重新發送將自動註銷先前的未消耗驗證碼。
+        - **簡訊轟炸防護（發送額度）**：除了上述冷卻，另有三道額度，超過一律回 429（`…/errors/too-many-requests`）並帶 `Retry-After`（距離最早一筆額度釋出的秒數）：每支手機（不分用途）**每小時 3 則、每日 10 則**；每個來源 IP **每日 20 則**。額度以「已發送的紀錄」計，簡訊供應商失敗的也算。額度可由設定 `Sms:HourlyLimitPerPhone`、`Sms:DailyLimitPerPhone`、`Sms:DailyLimitPerIp` 調整。
       operationId: sendSmsOtp
       security: []
       requestBody:

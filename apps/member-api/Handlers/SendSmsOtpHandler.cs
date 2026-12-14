@@ -18,11 +18,12 @@ public class SendSmsOtpHandler(
     ISmsOtpService smsOtpService,
     ISmsSender smsSender,
     MemberApiDbContext dbContext,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    IConfiguration configuration)
 {
     private static readonly TimeSpan CooldownDuration = TimeSpan.FromSeconds(60);
 
-    public async Task<SendSmsOtpResult> HandleAsync(SendSmsOtpRequest request, CancellationToken cancellationToken)
+    public async Task<SendSmsOtpResult> HandleAsync(SendSmsOtpRequest request, string? requestIp, CancellationToken cancellationToken)
     {
         var now = timeProvider.GetUtcNow();
 
@@ -38,7 +39,16 @@ public class SendSmsOtpHandler(
             return new SendSmsOtpResult(SendSmsOtpOutcome.RateLimited, RetryAfterSeconds: Math.Max(1, remainingSeconds));
         }
 
-        var otpResult = await smsOtpService.GenerateOtpAsync(request.PhoneNumber, request.Purpose, cancellationToken);
+        // 簡訊轟炸防護：每支手機每小時／每日、每個來源 IP 每日的發送額度（失敗的也算，因為紀錄在送出前已建立）。
+        var phoneQuota = await this.QuotaExceededAsync(x => x.PhoneNumber == request.PhoneNumber, TimeSpan.FromHours(1), configuration.GetValue("Sms:HourlyLimitPerPhone", 3), now, cancellationToken)
+            ?? await this.QuotaExceededAsync(x => x.PhoneNumber == request.PhoneNumber, TimeSpan.FromDays(1), configuration.GetValue("Sms:DailyLimitPerPhone", 10), now, cancellationToken)
+            ?? (requestIp is null ? null : await this.QuotaExceededAsync(x => x.RequestIp == requestIp, TimeSpan.FromDays(1), configuration.GetValue("Sms:DailyLimitPerIp", 20), now, cancellationToken));
+        if (phoneQuota is { } retryAfter)
+        {
+            return new SendSmsOtpResult(SendSmsOtpOutcome.RateLimited, RetryAfterSeconds: retryAfter);
+        }
+
+        var otpResult = await smsOtpService.GenerateOtpAsync(request.PhoneNumber, request.Purpose, cancellationToken, requestIp);
 
         var smsMessage = $"【1111平台】您的驗證碼為 {otpResult.Code}，有效時間 5 分鐘，請勿提供他人。";
         try
@@ -51,5 +61,21 @@ public class SendSmsOtpHandler(
         }
 
         return new SendSmsOtpResult(SendSmsOtpOutcome.Success, "驗證碼已發送至指定手機號碼，請於 5 分鐘內完成驗證。", (int)CooldownDuration.TotalSeconds);
+    }
+
+    // 回傳 null 表示未超額；超額則回傳最早一筆額度釋出前要等的秒數。
+    private async Task<int?> QuotaExceededAsync(System.Linq.Expressions.Expression<Func<Entities.SmsOtp, bool>> scope, TimeSpan window, int limit, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var since = now - window;
+        var recent = await dbContext.SmsOtps.Where(scope).Where(x => x.CreatedAt > since)
+            .OrderBy(x => x.CreatedAt).Select(x => x.CreatedAt).ToListAsync(cancellationToken);
+        if (recent.Count < limit)
+        {
+            return null;
+        }
+
+        // 第 (count - limit + 1) 早的那筆離開視窗時，才會再有名額。
+        var releasesAt = recent[recent.Count - limit] + window;
+        return Math.Max(1, (int)Math.Ceiling((releasesAt - now).TotalSeconds));
     }
 }

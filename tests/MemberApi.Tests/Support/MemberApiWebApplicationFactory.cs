@@ -25,6 +25,9 @@ public class MemberApiWebApplicationFactory(string connectionString) : WebApplic
 
     public IPAddress RemoteIp { get; set; } = IPAddress.Parse(TrustedProxyIp);
 
+    // 各情境共用資料庫與同一個假來源 IP，預設把每 IP 每日簡訊額度放寬；額度情境才調低。
+    public int SmsDailyLimitPerIp { get; set; } = 100000;
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         // ponytail: 停用 appsettings 熱重載監看，測試環境不需要，且可避免大量情境併發啟動時耗盡 inotify watcher 上限
@@ -40,6 +43,7 @@ public class MemberApiWebApplicationFactory(string connectionString) : WebApplic
                 ["ConnectionStrings:MemberApiDb"] = connectionString,
                 ["Email:Provider"] = "Logging",
                 ["Sms:Provider"] = "Logging",
+                ["Sms:DailyLimitPerIp"] = this.SmsDailyLimitPerIp.ToString(),
             });
         });
 

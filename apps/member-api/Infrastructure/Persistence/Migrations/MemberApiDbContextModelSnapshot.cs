@@ -468,11 +468,22 @@ namespace MemberApi.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("purpose");
 
+                    b.Property<string>("RequestIp")
+                        .HasMaxLength(45)
+                        .HasColumnType("character varying(45)")
+                        .HasColumnName("request_ip");
+
                     b.HasKey("Id")
                         .HasName("pk_sms_otps");
 
+                    b.HasIndex("PhoneNumber", "CreatedAt")
+                        .HasDatabaseName("ix_sms_otps_phone_number_created_at");
+
                     b.HasIndex("PhoneNumber", "Purpose")
                         .HasDatabaseName("ix_sms_otps_phone_number_purpose");
+
+                    b.HasIndex("RequestIp", "CreatedAt")
+                        .HasDatabaseName("ix_sms_otps_request_ip_created_at");
 
                     b.ToTable("sms_otps", (string)null);
                 });

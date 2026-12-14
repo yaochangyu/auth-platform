@@ -71,6 +71,7 @@ public class SmsOtpSteps(PostgreSqlTestBase testBase, ScenarioContext scenarioCo
         var otpService = scope.ServiceProvider.GetRequiredService<ISmsOtpService>();
         var generated = await otpService.GenerateOtpAsync(phoneNumber, SmsOtpPurpose.PhoneVerification);
         scenarioContext[$"otp_{phoneNumber}"] = generated.Code;
+        scenarioContext["lastOtpPhone"] = phoneNumber;
     }
 
     [When("使用正確的驗證碼驗證手機 \"([^\"]*)\"")]
@@ -151,7 +152,9 @@ public class SmsOtpSteps(PostgreSqlTestBase testBase, ScenarioContext scenarioCo
     {
         using var scope = testBase.Factory.Services.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<MemberApiDbContext>();
-        var latest = await dbContext.SmsOtps.OrderByDescending(x => x.CreatedAt).FirstAsync();
+        // 各情境共用資料庫，只動這個情境發送的那支手機的最新驗證碼（不能取全表最新，其他情境可能用過未來時間的假時鐘）。
+        var phone = scenarioContext.Get<string>("lastOtpPhone");
+        var latest = await dbContext.SmsOtps.Where(x => x.PhoneNumber == phone).OrderByDescending(x => x.CreatedAt).FirstAsync();
         latest.ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-1);
         await dbContext.SaveChangesAsync();
     }

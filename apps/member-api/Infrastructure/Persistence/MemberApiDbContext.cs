@@ -87,6 +87,9 @@ public class MemberApiDbContext(DbContextOptions<MemberApiDbContext> options) : 
         modelBuilder.Entity<SmsOtp>(builder =>
         {
             builder.HasIndex(otp => new { otp.PhoneNumber, otp.Purpose });
+            builder.HasIndex(otp => new { otp.PhoneNumber, otp.CreatedAt });
+            builder.HasIndex(otp => new { otp.RequestIp, otp.CreatedAt });
+            builder.Property(otp => otp.RequestIp).HasMaxLength(45);
         });
 
         modelBuilder.Entity<VerificationToken>(builder =>
