@@ -474,8 +474,15 @@ namespace MemberApi.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(45)")
                         .HasColumnName("request_ip");
 
+                    b.Property<Guid?>("RequestMemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("request_member_id");
+
                     b.HasKey("Id")
                         .HasName("pk_sms_otps");
+
+                    b.HasIndex("CreatedAt")
+                        .HasDatabaseName("ix_sms_otps_created_at");
 
                     b.HasIndex("PhoneNumber", "CreatedAt")
                         .HasDatabaseName("ix_sms_otps_phone_number_created_at");
@@ -485,6 +492,9 @@ namespace MemberApi.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("RequestIp", "CreatedAt")
                         .HasDatabaseName("ix_sms_otps_request_ip_created_at");
+
+                    b.HasIndex("RequestMemberId", "CreatedAt")
+                        .HasDatabaseName("ix_sms_otps_request_member_id_created_at");
 
                     b.ToTable("sms_otps", (string)null);
                 });

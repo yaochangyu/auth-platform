@@ -9,6 +9,7 @@ public enum SendSmsOtpOutcome
 {
     Success,
     RateLimited,
+    CapacityExceeded,
     Failed,
 }
 
@@ -19,11 +20,12 @@ public class SendSmsOtpHandler(
     ISmsSender smsSender,
     MemberApiDbContext dbContext,
     TimeProvider timeProvider,
-    IConfiguration configuration)
+    IConfiguration configuration,
+    ILogger<SendSmsOtpHandler> logger)
 {
     private static readonly TimeSpan CooldownDuration = TimeSpan.FromSeconds(60);
 
-    public async Task<SendSmsOtpResult> HandleAsync(SendSmsOtpRequest request, string? requestIp, CancellationToken cancellationToken)
+    public async Task<SendSmsOtpResult> HandleAsync(SendSmsOtpRequest request, string? requestIp, Guid? memberId, CancellationToken cancellationToken)
     {
         var now = timeProvider.GetUtcNow();
 
@@ -43,12 +45,23 @@ public class SendSmsOtpHandler(
         var phoneQuota = await this.QuotaExceededAsync(x => x.PhoneNumber == request.PhoneNumber, TimeSpan.FromHours(1), configuration.GetValue("Sms:HourlyLimitPerPhone", 3), now, cancellationToken)
             ?? await this.QuotaExceededAsync(x => x.PhoneNumber == request.PhoneNumber, TimeSpan.FromDays(1), configuration.GetValue("Sms:DailyLimitPerPhone", 10), now, cancellationToken)
             ?? (requestIp is null ? null : await this.QuotaExceededAsync(x => x.RequestIp == requestIp, TimeSpan.FromDays(1), configuration.GetValue("Sms:DailyLimitPerIp", 20), now, cancellationToken));
+        phoneQuota ??= memberId is null ? null : await this.QuotaExceededAsync(x => x.RequestMemberId == memberId, TimeSpan.FromDays(1), configuration.GetValue("Sms:DailyLimitPerMember", 10), now, cancellationToken);
         if (phoneQuota is { } retryAfter)
         {
             return new SendSmsOtpResult(SendSmsOtpOutcome.RateLimited, RetryAfterSeconds: retryAfter);
         }
 
-        var otpResult = await smsOtpService.GenerateOtpAsync(request.PhoneNumber, request.Purpose, cancellationToken, requestIp);
+        // 全域每日上限：擋分散來源（殭屍網路）造成的簡訊費用暴衝。回 503 並留警告日誌，供維運察覺。
+        var globalLimit = configuration.GetValue("Sms:GlobalDailyLimit", 5000);
+        var sinceGlobal = now - TimeSpan.FromDays(1);
+        var globalRecent = await dbContext.SmsOtps.Where(x => x.CreatedAt > sinceGlobal).OrderBy(x => x.CreatedAt).Select(x => x.CreatedAt).Take(globalLimit).ToListAsync(cancellationToken);
+        if (globalRecent.Count >= globalLimit)
+        {
+            logger.LogWarning("簡訊全域每日發送上限 {Limit} 已達，暫停發送", globalLimit);
+            return new SendSmsOtpResult(SendSmsOtpOutcome.CapacityExceeded, RetryAfterSeconds: Math.Max(1, (int)Math.Ceiling((globalRecent[0] + TimeSpan.FromDays(1) - now).TotalSeconds)));
+        }
+
+        var otpResult = await smsOtpService.GenerateOtpAsync(request.PhoneNumber, request.Purpose, cancellationToken, requestIp, memberId);
 
         var smsMessage = $"【1111平台】您的驗證碼為 {otpResult.Code}，有效時間 5 分鐘，請勿提供他人。";
         try

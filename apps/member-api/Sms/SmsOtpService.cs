@@ -10,7 +10,7 @@ public class SmsOtpService(MemberApiDbContext dbContext, TimeProvider timeProvid
 {
     private static readonly TimeSpan DefaultTtl = TimeSpan.FromMinutes(5);
 
-    public async Task<GenerateOtpResult> GenerateOtpAsync(string phoneNumber, SmsOtpPurpose purpose, CancellationToken cancellationToken = default, string? requestIp = null)
+    public async Task<GenerateOtpResult> GenerateOtpAsync(string phoneNumber, SmsOtpPurpose purpose, CancellationToken cancellationToken = default, string? requestIp = null, Guid? requestMemberId = null)
     {
         var now = timeProvider.GetUtcNow();
 
@@ -40,6 +40,7 @@ public class SmsOtpService(MemberApiDbContext dbContext, TimeProvider timeProvid
             ConsumedAt = null,
             CreatedAt = now,
             RequestIp = requestIp,
+            RequestMemberId = requestMemberId,
         };
 
         dbContext.SmsOtps.Add(smsOtp);

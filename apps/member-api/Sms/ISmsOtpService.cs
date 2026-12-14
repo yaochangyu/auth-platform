@@ -8,7 +8,7 @@ public record VerifyOtpResult(bool Success, string? ErrorMessage, bool IsExpired
 
 public interface ISmsOtpService
 {
-    Task<GenerateOtpResult> GenerateOtpAsync(string phoneNumber, SmsOtpPurpose purpose, CancellationToken cancellationToken = default, string? requestIp = null);
+    Task<GenerateOtpResult> GenerateOtpAsync(string phoneNumber, SmsOtpPurpose purpose, CancellationToken cancellationToken = default, string? requestIp = null, Guid? requestMemberId = null);
 
     Task<VerifyOtpResult> VerifyOtpAsync(string phoneNumber, string code, SmsOtpPurpose purpose, CancellationToken cancellationToken = default);
 }

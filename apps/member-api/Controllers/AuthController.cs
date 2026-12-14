@@ -388,6 +388,7 @@ public class AuthController(
     [ProducesResponseType(typeof(SendSmsOtpResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> SendSmsOtp(SendSmsOtpRequest request, CancellationToken cancellationToken)
     {
         var validationResult = await sendSmsOtpValidator.ValidateAsync(request, cancellationToken);
@@ -396,7 +397,7 @@ public class AuthController(
             return this.ToValidationProblem(validationResult, "請求參數驗證失敗");
         }
 
-        var result = await sendSmsOtpHandler.HandleAsync(request, this.HttpContext.Connection.RemoteIpAddress is { } ip ? (ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip).ToString() : null, cancellationToken);
+        var result = await sendSmsOtpHandler.HandleAsync(request, this.HttpContext.Connection.RemoteIpAddress is { } ip ? (ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip).ToString() : null, this.User.Identity?.IsAuthenticated == true && Guid.TryParse(this.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var callerId) ? callerId : null, cancellationToken);
         if (result.Outcome == SendSmsOtpOutcome.RateLimited)
         {
             this.Response.Headers.RetryAfter = result.RetryAfterSeconds.ToString();
@@ -404,6 +405,15 @@ public class AuthController(
                 type: "https://auth.1111.com.tw/errors/too-many-requests",
                 title: "請求頻率過高，請稍候再試",
                 statusCode: StatusCodes.Status429TooManyRequests);
+        }
+
+        if (result.Outcome == SendSmsOtpOutcome.CapacityExceeded)
+        {
+            this.Response.Headers.RetryAfter = result.RetryAfterSeconds.ToString();
+            return this.Problem(
+                type: "https://auth.1111.com.tw/errors/sms-capacity-exceeded",
+                title: "簡訊發送量已達上限，請稍後再試",
+                statusCode: StatusCodes.Status503ServiceUnavailable);
         }
 
         if (result.Outcome == SendSmsOtpOutcome.Failed)

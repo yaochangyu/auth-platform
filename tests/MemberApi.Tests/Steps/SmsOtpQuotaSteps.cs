@@ -20,14 +20,14 @@ public class SmsOtpQuotaSteps
 
     private static IPAddress NewIp() => IPAddress.Parse($"198.51.100.{Random.Shared.Next(1, 250)}");
 
-    private void EnsureFactory(int dailyLimitPerIp = 100000)
+    private void EnsureFactory(int dailyLimitPerIp = 100000, int dailyLimitPerMember = 100000, int globalDailyLimit = 100000)
     {
         if (this._factory is not null)
         {
             return;
         }
 
-        this._factory = new MemberApiWebApplicationFactory(TestRunHooks.ConnectionString) { SmsDailyLimitPerIp = dailyLimitPerIp, RemoteIp = NewIp() };
+        this._factory = new MemberApiWebApplicationFactory(TestRunHooks.ConnectionString) { SmsDailyLimitPerIp = dailyLimitPerIp, SmsDailyLimitPerMember = dailyLimitPerMember, SmsGlobalDailyLimit = globalDailyLimit, RemoteIp = NewIp() };
         this._client = this._factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
     }
 
@@ -55,6 +55,67 @@ public class SmsOtpQuotaSteps
 
     [Given("^每個來源 IP 每日額度為 (\\d+)$")]
     public void Given每IP額度(int limit) => this.EnsureFactory(limit);
+
+    private string? _sessionCookie;
+
+    [Given("^全站每日簡訊上限為 (\\d+)，且時間已推進到各情境資料之外$")]
+    public void Given全域上限(int limit)
+    {
+        this.EnsureFactory(globalDailyLimit: limit);
+        // 全域額度是全站計數，資料庫又由各情境共用：把假時鐘推進 30 天，視窗內就只有本情境自己發的簡訊。
+        this._factory!.TimeProvider.Advance(TimeSpan.FromDays(30));
+    }
+
+    [Given("^每個會員每日簡訊額度為 (\\d+)，且有一位已登入的會員$")]
+    public async Task Given會員額度(int limit)
+    {
+        this.EnsureFactory(dailyLimitPerMember: limit);
+        var email = $"sms-quota-{Guid.NewGuid():N}@example.com";
+        await MemberSeeder.SeedMemberAsync(this._factory!, email, MemberApi.Entities.MemberStatus.Active, "P@ssw0rd2026!");
+        using var login = await this._client!.PostAsJsonAsync("/api/v1/auth/login", new { email, password = "P@ssw0rd2026!" });
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        this._sessionCookie = login.Headers.GetValues("Set-Cookie").First(header => header.StartsWith(".AspNetCore.Cookies=")).Split(';')[0];
+    }
+
+    [When("^這位會員連續對 (\\d+) 支不同的全新手機各發送一則簡訊$")]
+    public async Task When會員連續發送(int count)
+    {
+        for (var i = 0; i < count; i++)
+        {
+            await this.SendMemberAsync();
+            Assert.Equal(HttpStatusCode.OK, this._last!.StatusCode);
+        }
+    }
+
+    [When("^這位會員再對另一支全新手機發送簡訊$")]
+    public Task When會員再發送() => this.SendMemberAsync();
+
+    [When("^匿名使用者對全新手機發送簡訊$")]
+    public Task When匿名發送() => this.SendFromFreshIpAsync(NewPhone(), "PhoneVerification");
+
+    [When("^全站再對一支全新手機發送簡訊$")]
+    public Task When全站再發送() => this.SendFromFreshIpAsync(NewPhone(), "PhoneVerification");
+
+    [When("^全站對 (\\d+) 支全新手機各發送一則簡訊$")]
+    public async Task When全站發送(int count)
+    {
+        for (var i = 0; i < count; i++)
+        {
+            await this.SendFromFreshIpAsync(NewPhone(), "PhoneVerification");
+            Assert.Equal(HttpStatusCode.OK, this._last!.StatusCode);
+        }
+    }
+
+    private async Task SendMemberAsync()
+    {
+        this._factory!.RemoteIp = IPAddress.Parse($"198.51.100.{200 + (++this._ipCounter % 50)}");
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/send-sms-otp")
+        {
+            Content = JsonContent.Create(new { phoneNumber = NewPhone(), purpose = "PhoneVerification" }),
+        };
+        request.Headers.Add("Cookie", this._sessionCookie);
+        this._last = await this._client!.SendAsync(request);
+    }
 
     [When("^該手機依序發送 \"([^\"]*)\"、\"([^\"]*)\"、\"([^\"]*)\" 用途的簡訊，每次間隔 61 秒$")]
     public async Task When依序發送(string p1, string p2, string p3)

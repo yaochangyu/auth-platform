@@ -30,6 +30,9 @@ public class SmsOtp
     // 發送請求的來源 IP（防簡訊轟炸的每 IP 每日額度用）。
     public string? RequestIp { get; set; }
 
+    // 發送當下已登入的會員（每會員每日額度用）；匿名呼叫為 null。
+    public Guid? RequestMemberId { get; set; }
+
     public bool IsExpired(DateTimeOffset now) => now > ExpiresAt;
 
     public bool HasReachedMaxAttempts() => Attempts >= MaxAttemptsAllowed;

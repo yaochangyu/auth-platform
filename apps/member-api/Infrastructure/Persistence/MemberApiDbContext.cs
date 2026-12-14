@@ -90,6 +90,8 @@ public class MemberApiDbContext(DbContextOptions<MemberApiDbContext> options) : 
             builder.HasIndex(otp => new { otp.PhoneNumber, otp.Purpose });
             builder.HasIndex(otp => new { otp.PhoneNumber, otp.CreatedAt });
             builder.HasIndex(otp => new { otp.RequestIp, otp.CreatedAt });
+            builder.HasIndex(otp => new { otp.RequestMemberId, otp.CreatedAt });
+            builder.HasIndex(otp => otp.CreatedAt);
             builder.Property(otp => otp.RequestIp).HasMaxLength(45);
         });
 
