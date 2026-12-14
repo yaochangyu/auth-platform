@@ -15,7 +15,20 @@ public class MemberRepository(MemberApiDbContext dbContext) : IMemberRepository
 
     public Task<Member?> FindByPhoneAsync(string phoneNumber, CancellationToken cancellationToken)
     {
-        return dbContext.Members.SingleOrDefaultAsync(member => member.PhoneNumber == phoneNumber, cancellationToken);
+        // 只認「已驗證」的手機：未驗證的號碼（註冊時填寫）不代表擁有者，不能拿來登入，也不獨占號碼。
+        return dbContext.Members.SingleOrDefaultAsync(member => member.PhoneNumber == phoneNumber && member.PhoneVerifiedAt != null, cancellationToken);
+    }
+
+    public async Task ClearUnverifiedPhoneHoldersAsync(string phoneNumber, Guid exceptMemberId, CancellationToken cancellationToken)
+    {
+        // 某會員驗證並綁定該號碼後，其他會員上未驗證的同號碼失效（只改追蹤中的實體，由呼叫端的 SaveChanges 一併提交）。
+        var holders = await dbContext.Members
+            .Where(member => member.PhoneNumber == phoneNumber && member.PhoneVerifiedAt == null && member.Id != exceptMemberId)
+            .ToListAsync(cancellationToken);
+        foreach (var holder in holders)
+        {
+            holder.PhoneNumber = null;
+        }
     }
 
     public Task<Member?> FindByIdAsync(Guid id, CancellationToken cancellationToken)

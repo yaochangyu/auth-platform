@@ -87,3 +87,14 @@ Feature: 會員註冊與 Email 驗證啟用
     And 資料庫中該會員的手機號碼應為 "0977889922"
     And 資料庫中 Email 為 "pending-keep@1111.com.tw" 的會員暱稱仍為 "原本的人"
     And 資料庫中應有 2 封寄給 "pending-keep@1111.com.tw" 的驗證信
+
+  Scenario: 他人註冊時填寫、尚未驗證的手機不會擋住真正的擁有者註冊並填寫同一支號碼
+    Given 使用者填寫 Email "squatter@1111.com.tw" 密碼 "P@ssw0rd2026!" 確認密碼 "P@ssw0rd2026!" 暱稱 "搶號者" 手機 "0977889944" 呼叫註冊 API
+    When 使用者填寫 Email "owner@1111.com.tw" 密碼 "P@ssw0rd2026!" 確認密碼 "P@ssw0rd2026!" 暱稱 "擁有者" 手機 "0977889944" 呼叫註冊 API
+    Then 回應狀態碼應為 201
+    And 資料庫中該會員的手機號碼應為 "0977889944"
+
+  Scenario: 未驗證的手機不能拿來登入
+    Given 使用者填寫 Email "unverified-login@1111.com.tw" 密碼 "P@ssw0rd2026!" 確認密碼 "P@ssw0rd2026!" 暱稱 "未驗證" 手機 "0977889955" 呼叫註冊 API
+    When 使用者以 Email "0977889955" 密碼 "P@ssw0rd2026!" 呼叫登入 API
+    Then 回應狀態碼應為 401

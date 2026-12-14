@@ -62,6 +62,7 @@ public class NewLocationSteps(PostgreSqlTestBase testBase)
         var db = scope.ServiceProvider.GetRequiredService<MemberApiDbContext>();
         var member = await db.Members.SingleAsync(candidate => candidate.Email == email);
         member.PhoneNumber = phone;
+        member.PhoneVerifiedAt = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync();
     }
 

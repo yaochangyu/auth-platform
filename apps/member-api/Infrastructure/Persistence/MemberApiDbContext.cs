@@ -36,7 +36,8 @@ public class MemberApiDbContext(DbContextOptions<MemberApiDbContext> options) : 
         modelBuilder.Entity<Member>(builder =>
         {
             builder.HasIndex(member => member.Email).IsUnique();
-            builder.HasIndex(member => member.PhoneNumber).IsUnique();
+            // 只有「已驗證」的手機才獨占：註冊時填寫但未驗證的號碼不得擋住真正的擁有者（#86）。
+            builder.HasIndex(member => member.PhoneNumber).IsUnique().HasFilter("phone_verified_at IS NOT NULL");
             builder.Property(member => member.Role).HasDefaultValue("member");
         });
 

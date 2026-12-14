@@ -67,6 +67,7 @@ public class ChangePhoneHandler(
         }
 
         var now = timeProvider.GetUtcNow();
+        await memberRepository.ClearUnverifiedPhoneHoldersAsync(request.PhoneNumber, member.Id, cancellationToken);
         member.PhoneNumber = request.PhoneNumber;
         member.PhoneVerifiedAt = now;
         member.UpdatedAt = now;

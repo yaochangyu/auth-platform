@@ -265,7 +265,8 @@ namespace MemberApi.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("PhoneNumber")
                         .IsUnique()
-                        .HasDatabaseName("ix_members_phone_number");
+                        .HasDatabaseName("ix_members_phone_number")
+                        .HasFilter("phone_verified_at IS NOT NULL");
 
                     b.ToTable("members", (string)null);
                 });

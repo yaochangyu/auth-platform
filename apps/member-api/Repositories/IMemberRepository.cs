@@ -7,7 +7,10 @@ public interface IMemberRepository
 {
     Task<Member?> FindByEmailAsync(string email, CancellationToken cancellationToken);
 
+    // 只回傳「已驗證」該手機的會員。
     Task<Member?> FindByPhoneAsync(string phoneNumber, CancellationToken cancellationToken);
+
+    Task ClearUnverifiedPhoneHoldersAsync(string phoneNumber, Guid exceptMemberId, CancellationToken cancellationToken);
 
     Task<Member?> FindByIdAsync(Guid id, CancellationToken cancellationToken);
 

@@ -11,7 +11,8 @@ Feature: 綁定與變更手機號碼
   # 只接受 09 開頭 10 碼（不收國際格式，避免 0912… 與 +886912… 分別被兩個會員綁定）。
   # 目前手機若「尚未驗證」（註冊時填寫、從未驗證過），允許用 PUT 對同一支號碼補驗證；已驗證才回 phone-unchanged。
   # 通知只寄 Email（手機遮罩為前面全星號＋末三碼），不通知舊手機。
-  # 已知不處理（另開工單）：註冊端點可匿名枚舉手機是否已綁定，且 Pending 會員重新註冊可不驗密碼覆寫手機；verify-phone 仍會消耗驗證碼。
+  # 手機只有「已驗證」才獨占（資料庫為過濾唯一索引）；註冊時填寫但未驗證的號碼不擋人，驗證綁定後其他會員的同號碼未驗證值失效（#86）。
+  # 已知不處理（另開工單）：verify-phone 仍會消耗驗證碼。
   # 已知不處理（另開工單）：輸錯密碼不計入鎖定也不限流（與改密碼、登出所有裝置一致）。
 
   Background:
@@ -166,3 +167,19 @@ Feature: 綁定與變更手機號碼
       | 範疇    |
       | profile |
       | openid  |
+
+  Scenario: 別人註冊時填了、但從未驗證的手機，不會擋住真正的擁有者綁定；擁有者驗證後對方的未驗證號碼失效
+    Given 系統有一名狀態為 "Active" 的會員 "phone-squatter@example.com"，密碼為 "P@ssw0rd2026!"
+    And 會員 "phone-squatter@example.com" 填寫過但未驗證的手機 "0912000060"
+    And 已為手機 "0912000060" 發送驗證碼
+    When 會員 "phone-user@example.com" 以密碼 "P@ssw0rd2026!" 與手機 "0912000060" 的驗證碼變更手機為 "0912000060"
+    Then 回應狀態碼應為 200
+    And 會員 "phone-user@example.com" 的手機應為 "0912000060"
+    And 會員 "phone-squatter@example.com" 的手機應為空
+
+  Scenario: 已驗證的手機仍然獨占，後綁者回 409
+    Given 系統有一名狀態為 "Active" 的會員 "phone-holder@example.com"，密碼為 "P@ssw0rd2026!"
+    And 會員 "phone-holder@example.com" 已綁定手機 "0912000061"
+    And 已為手機 "0912000061" 發送驗證碼
+    When 會員 "phone-user@example.com" 以密碼 "P@ssw0rd2026!" 與手機 "0912000061" 的驗證碼變更手機為 "0912000061"
+    Then 回應狀態碼應為 409

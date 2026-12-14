@@ -57,6 +57,7 @@ public class LoginAttemptSteps(PostgreSqlTestBase testBase)
         var db = scope.ServiceProvider.GetRequiredService<MemberApiDbContext>();
         var member = await db.Members.SingleAsync(candidate => candidate.Email == this._currentEmail);
         member.PhoneNumber = phone;
+        member.PhoneVerifiedAt = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync();
     }
 
