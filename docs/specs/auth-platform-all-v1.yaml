@@ -144,6 +144,10 @@ info:
     | Member API | `FirstPartyCookie` | Authenticator（TOTP）綁定：設定需密碼、啟用需先輸入正確驗證碼並一次性取得 10
     組復原碼；關閉需密碼＋第二因子（錯誤與密碼登入共用鎖定政策）；密鑰加密儲存、復原碼只存雜湊 |
 
+    | 13 | `POST /api/v1/auth/login`（已啟用 2FA 回 `202`）、`POST /api/v1/auth/login/two-factor` | Member API | 匿名 | 密碼通過後只發 5
+    分鐘、單次、綁定會員與回跳目標的待驗證票證，不建 Session；第二因子（TOTP 或復原碼）正確才建立 Session；失敗計數以會員為單位，與密碼失敗共用，重新輸入密碼不歸零，連 5 次鎖 15 分鐘；登入紀錄方式為
+    `two-factor` |
+
 
     ---
 
@@ -562,6 +566,73 @@ paths:
         description: 正式營運環境 (Production)
       - url: https://auth-staging.1111.com.tw
         description: 測試/預發環境 (Staging)
+  /api/v1/auth/login/two-factor:
+    post:
+      tags:
+        - '[Member] Authentication'
+      summary: 登入第二步：提交二階段驗證 (Login Two-Factor)
+      description: >
+        以登入第一步取得的待驗證票證與第二因子（`code`：Authenticator 6 碼，或 `recoveryCode`：復原碼，擇一）完成登入。
+
+        - 成功：建立 Session 並發行 Session Cookie，回應內容與 `POST /api/v1/auth/login` 成功時相同（含當初的 `returnUrl`）；票證作廢；登入紀錄的登入方式為
+        `two-factor`（新位置通知也在此時才判斷）；失敗計數歸零。復原碼用過即作廢，且用復原碼登入成功時另寄「已使用復原碼登入」通知信（含剩餘組數，不含復原碼）。請求中的 `returnUrl`
+        不採用，沿用第一步綁定的值。
+
+        - 票證不存在、已逾時（5 分鐘）、已使用、不是登入票證，或該會員已不再啟用 2FA／已非 Active：回 `401`（`…/errors/two-factor-challenge-invalid`），須重新輸入密碼。
+
+        - 第二因子錯誤：回 `400`（`…/errors/invalid-two-factor-code`），票證仍可再試；失敗計數**以會員為單位**，與密碼登入失敗共用（重新輸入密碼不會歸零），連續 5 次鎖定 15
+        分鐘，鎖定中回 `423`（不比對第二因子）。
+
+        - 同一個時間區間的 Authenticator 驗證碼不可重複使用。
+
+        - 紀錄：第 5 次第二因子錯誤本身記 `invalid-second-factor`，之後被鎖定擋下的請求記 `account-locked`（登入方式皆為 `two-factor`）。關閉 2FA
+        時，該會員尚未使用的登入票證一併作廢。
+      operationId: loginTwoFactor
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Member_TwoFactorLoginRequest'
+      responses:
+        '200':
+          description: 登入成功，已發放 HttpOnly Session Cookie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member_LoginResponse'
+        '400':
+          description: 參數驗證失敗（`challengeToken` 必填，`code` 與 `recoveryCode` 須擇一），或第二因子不正確
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ValidationProblemDetails'
+        '401':
+          description: 票證無效或已逾時，須重新輸入密碼
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '423':
+          description: 帳號因連續失敗暫時鎖定
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_LockoutProblemDetails'
+        '429':
+          description: 請求頻率過高，超出業務層限速上限
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+    servers:
+      - url: http://member.1111.com.tw:8080
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://member.1111.com.tw
+        description: 正式營運環境 (Production)
+      - url: https://auth-staging.1111.com.tw
+        description: 測試/預發環境 (Staging)
   /api/v1/auth/verify-email:
     post:
       tags:
@@ -639,6 +710,10 @@ paths:
         - 登入成功時若判斷為「新位置」（本次國家，或裝置的類型與作業系統，未曾出現在該會員近 90 天的成功登入紀錄中），另寄一封「新位置登入通知」Email（經 Outbox，寄至會員帳號 Email，不論以 Email
         或手機登入；內容含台北時間、地點、裝置、IP 與建議處理方式；並行的新位置登入可能各寄一封）。沒有比對基準（第一次登入、近 90 天無成功登入）、地點為未知、或登入失敗時不通知；瀏覽器種類與版本不列入比對。
 
+        - **已啟用二階段驗證（2FA）的會員**：密碼正確時**不建立 Session、不發 Cookie**，回 `202` 與一張待驗證票證（`challengeToken`：5
+        分鐘有效、成功使用一次後作廢、綁定該會員與本次的 `returnUrl`），再呼叫 `POST /api/v1/auth/login/two-factor` 提交第二因子才會建立
+        Session。此時失敗計數**不歸零**（與第二因子失敗共用同一組計數與鎖定政策）；也不寫成功的登入紀錄。
+
         - 驗證成功後，伺服器端建立一筆 Session，並於 Response Header 發行作用域為 `.1111.com.tw` 之 HttpOnly Session Cookie（Cookie 帶有該 Session
         的識別碼）。
 
@@ -670,6 +745,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Member_LoginResponse'
+        '202':
+          description: 密碼正確但該會員已啟用 2FA：尚未登入，請以 `challengeToken` 呼叫 `POST /api/v1/auth/login/two-factor`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member_TwoFactorChallengeResponse'
         '400':
           description: 請求格式錯誤或提供了非法的開放重定向目標 (Invalid Return URL)
           content:
@@ -3067,6 +3148,44 @@ components:
           nullable: true
           description: 登入完成後目標導向網址（需為合法的平台內部位址以防範 Open Redirect）
           example: https://profile.1111.com.tw/dashboard
+    Member_TwoFactorChallengeResponse:
+      type: object
+      required:
+        - twoFactorRequired
+        - challengeToken
+        - expiresInSeconds
+        - methods
+      properties:
+        twoFactorRequired:
+          type: boolean
+          example: true
+        challengeToken:
+          type: string
+          description: 待驗證票證（5 分鐘有效、成功使用一次後作廢）
+        expiresInSeconds:
+          type: integer
+          example: 300
+        methods:
+          type: array
+          items:
+            type: string
+            enum:
+              - totp
+              - recovery-code
+    Member_TwoFactorLoginRequest:
+      type: object
+      required:
+        - challengeToken
+      properties:
+        challengeToken:
+          type: string
+        code:
+          type: string
+          pattern: ^[0-9]{6}$
+          description: Authenticator 驗證碼（與 recoveryCode 擇一）
+        recoveryCode:
+          type: string
+          description: 復原碼（與 code 擇一）
     Member_LoginResponse:
       type: object
       required:
@@ -3485,13 +3604,15 @@ components:
             - account-locked
             - member-not-active
             - member-suspended
+            - invalid-second-factor
             - null
-          description: 失敗原因（成功時為 null）；日後可能新增值，client 應容忍未知值
+          description: 失敗原因（成功時為 null）；含 `invalid-second-factor`（2FA 第二步失敗）；日後可能新增值，client 應容忍未知值
         method:
           type: string
           enum:
             - password
-          description: 登入方式（目前僅密碼；之後的 2FA、OAuth 登入沿用此欄位擴充，client 應容忍未知值）
+            - two-factor
+          description: 登入方式（`two-factor` 為密碼加第二因子；之後的 OAuth 登入沿用此欄位擴充，client 應容忍未知值）
         ipAddress:
           type: string
           description: 完整客戶端 IP

@@ -87,6 +87,7 @@ public partial class IdentityEditSteps
         Assert.Equal(HttpStatusCode.OK, testBase.LastResponse!.StatusCode);
     }
 
+    [Given("^會員 \"([^\"]*)\" 以密碼 \"([^\"]*)\" 與目前的驗證碼關閉二階段驗證$")]
     [When("^會員 \"([^\"]*)\" 以密碼 \"([^\"]*)\" 與目前的驗證碼關閉二階段驗證$")]
     public Task When以目前驗證碼關閉(string email, string password) => this.DisableAsync(email, password, this.CodeNow(email), null);
 

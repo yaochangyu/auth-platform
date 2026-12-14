@@ -10,6 +10,7 @@ public enum LoginOutcome
     MemberPending,
     MemberSuspended,
     AccountLocked,
+    TwoFactorRequired,
 }
 
 public record LoginResult(
@@ -17,4 +18,5 @@ public record LoginResult(
     LoginResponse? Response,
     Member? Member,
     int? FailedLoginAttempts = null,
-    DateTimeOffset? LockoutEndAt = null);
+    DateTimeOffset? LockoutEndAt = null,
+    TwoFactorChallengeResponse? Challenge = null);

@@ -19,6 +19,8 @@ public class AuthController(
     VerifyEmailHandler verifyEmailHandler,
     EmailChangeHandler emailChangeHandler,
     LoginHandler loginHandler,
+    LoginTwoFactorHandler loginTwoFactorHandler,
+    IValidator<TwoFactorLoginRequest> twoFactorLoginValidator,
     ForgotPasswordHandler forgotPasswordHandler,
     ResetPasswordHandler resetPasswordHandler,
     IValidator<RegisterRequest> registerValidator,
@@ -148,6 +150,7 @@ public class AuthController(
     [HttpPost("login")]
     [EnableRateLimiting(RateLimitingPolicies.Login)]
     [ProducesResponseType(typeof(LoginResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(TwoFactorChallengeResponse), StatusCodes.Status202Accepted)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
@@ -199,10 +202,63 @@ public class AuthController(
                 statusCode: StatusCodes.Status403Forbidden);
         }
 
+        if (result.Outcome == LoginOutcome.TwoFactorRequired)
+        {
+            return new ObjectResult(result.Challenge) { StatusCode = StatusCodes.Status202Accepted };
+        }
+
         var sessionId = await sessionStore.CreateAsync(result.Member!.Id, cancellationToken);
         var principal = MemberClaimsFactory.Build(result.Member!, CookieAuthenticationDefaults.AuthenticationScheme, sessionId);
         await SessionCookie.SignInAsync(this.HttpContext, principal);
         await loginAttemptRecorder.RecordAsync(result.Member!.Id, null, sessionId, cancellationToken);
+
+        return this.Ok(result.Response);
+    }
+
+    [HttpPost("login/two-factor")]
+    [EnableRateLimiting(RateLimitingPolicies.Login)]
+    [ProducesResponseType(typeof(LoginResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(LockoutProblemDetails), StatusCodes.Status423Locked)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+    public async Task<IActionResult> LoginTwoFactor(TwoFactorLoginRequest request, CancellationToken cancellationToken)
+    {
+        var validationResult = await twoFactorLoginValidator.ValidateAsync(request, cancellationToken);
+        if (!validationResult.IsValid)
+        {
+            return this.ToValidationProblem(validationResult, "請求參數驗證失敗");
+        }
+
+        var result = await loginTwoFactorHandler.CompleteAsync(request, cancellationToken);
+        switch (result.Outcome)
+        {
+            case LoginTwoFactorOutcome.InvalidChallenge:
+                return this.Problem(
+                    type: "https://auth.1111.com.tw/errors/two-factor-challenge-invalid",
+                    title: "登入票證無效或已逾時，請重新輸入密碼",
+                    statusCode: StatusCodes.Status401Unauthorized);
+            case LoginTwoFactorOutcome.InvalidCode:
+                return this.Problem(
+                    type: "https://auth.1111.com.tw/errors/invalid-two-factor-code",
+                    title: "驗證碼或復原碼不正確",
+                    statusCode: StatusCodes.Status400BadRequest);
+            case LoginTwoFactorOutcome.Locked:
+                var lockoutProblem = new LockoutProblemDetails
+                {
+                    Type = "https://auth.1111.com.tw/errors/account-locked",
+                    Title = "帳號已因連續登入失敗遭暫時鎖定",
+                    Status = StatusCodes.Status423Locked,
+                    FailedLoginAttempts = result.Lockout!.FailedLoginAttempts,
+                    LockoutEndAt = result.Lockout.LockoutEndAt,
+                };
+                return new ObjectResult(lockoutProblem) { StatusCode = StatusCodes.Status423Locked };
+        }
+
+        var sessionId = await sessionStore.CreateAsync(result.Member!.Id, cancellationToken);
+        var principal = MemberClaimsFactory.Build(result.Member!, CookieAuthenticationDefaults.AuthenticationScheme, sessionId);
+        await SessionCookie.SignInAsync(this.HttpContext, principal);
+        await loginAttemptRecorder.RecordAsync(result.Member!.Id, null, sessionId, cancellationToken, LoginTwoFactorHandler.MethodName);
 
         return this.Ok(result.Response);
     }

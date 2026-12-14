@@ -13,6 +13,7 @@ public static class LoginFailureReasons
     public const string AccountLocked = "account-locked";
     public const string MemberNotActive = "member-not-active";
     public const string MemberSuspended = "member-suspended";
+    public const string InvalidSecondFactor = "invalid-second-factor";
 }
 
 // 寫入登入紀錄：IP 取受信任反向代理解析後的連線來源（#62），完整 IP 屬個資，不寫入日誌。
@@ -24,7 +25,7 @@ public class LoginAttemptRecorder(
 {
     public const string NewLocationSubject = "新位置登入通知";
 
-    public async Task RecordAsync(Guid memberId, string? failureReason, Guid? sessionId, CancellationToken cancellationToken)
+    public async Task RecordAsync(Guid memberId, string? failureReason, Guid? sessionId, CancellationToken cancellationToken, string method = "password")
     {
         var httpContext = httpContextAccessor.HttpContext;
         var address = httpContext?.Connection.RemoteIpAddress;
@@ -51,7 +52,7 @@ public class LoginAttemptRecorder(
             OccurredAt = now,
             Succeeded = failureReason is null,
             FailureReason = failureReason,
-            Method = "password",
+            Method = method,
             IpAddress = address?.ToString() ?? "unknown",
             CountryCode = location?.CountryCode,
             City = location?.City,

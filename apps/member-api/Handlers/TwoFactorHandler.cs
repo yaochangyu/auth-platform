@@ -43,6 +43,16 @@ public class TwoFactorHandler(
 
     private IDataProtector Protector => dataProtectionProvider.CreateProtector(SecretPurpose);
 
+    public Task<bool> IsEnabledAsync(Guid memberId, CancellationToken cancellationToken) =>
+        dbContext.TwoFactorCredentials.AnyAsync(c => c.MemberId == memberId && c.EnabledAt != null, cancellationToken);
+
+    // 登入第二步使用：驗證並消耗一個第二因子（TOTP 區間或復原碼），不處理失敗計數。
+    public async Task<bool?> ConsumeForLoginAsync(Guid memberId, string? code, string? recoveryCode, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var credential = await dbContext.TwoFactorCredentials.AsNoTracking().SingleOrDefaultAsync(c => c.MemberId == memberId && c.EnabledAt != null, cancellationToken);
+        return credential is null ? null : await this.ConsumeSecondFactorAsync(memberId, credential, code, recoveryCode, now, cancellationToken);
+    }
+
     public async Task<TwoFactorStatusResponse> StatusAsync(Guid memberId, CancellationToken cancellationToken)
     {
         var enabled = await dbContext.TwoFactorCredentials.AnyAsync(c => c.MemberId == memberId && c.EnabledAt != null, cancellationToken);
@@ -164,6 +174,8 @@ public class TwoFactorHandler(
         var now = timeProvider.GetUtcNow();
         dbContext.RecoveryCodes.RemoveRange(await dbContext.RecoveryCodes.Where(c => c.MemberId == memberId).ToListAsync(cancellationToken));
         dbContext.TwoFactorCredentials.Remove(await dbContext.TwoFactorCredentials.SingleAsync(c => c.MemberId == memberId, cancellationToken));
+        // 關閉後之前發出的登入票證一併作廢，之後重新啟用也不會復活。
+        await memberRepository.InvalidateAsync(memberId, VerificationTokenPurpose.TwoFactorChallenge, now, cancellationToken);
         this.StageNotification(member!, DisabledSubject, "您的帳號已關閉二階段驗證。若不是您本人操作，請立即變更密碼並聯絡客服。", now);
         member!.ApplyLockout(LoginLockoutPolicy.Cleared);
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -198,7 +210,7 @@ public class TwoFactorHandler(
             return (TwoFactorOutcome.NotEnabled, member, null);
         }
 
-        if (await this.ConsumeSecondFactorAsync(memberId, credential, request, now, cancellationToken))
+        if (await this.ConsumeSecondFactorAsync(memberId, credential, request.Code, request.RecoveryCode, now, cancellationToken))
         {
             return (TwoFactorOutcome.Success, member, null);
         }
@@ -210,11 +222,11 @@ public class TwoFactorHandler(
             : (TwoFactorOutcome.InvalidCode, member, null);
     }
 
-    private async Task<bool> ConsumeSecondFactorAsync(Guid memberId, TwoFactorCredential credential, SecondFactorRequest request, DateTimeOffset now, CancellationToken cancellationToken)
+    private async Task<bool> ConsumeSecondFactorAsync(Guid memberId, TwoFactorCredential credential, string? code, string? recoveryCode, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        if (!string.IsNullOrEmpty(request.Code))
+        if (!string.IsNullOrEmpty(code))
         {
-            var step = Totp.Validate(this.Protector.Unprotect(credential.ProtectedSecret), request.Code, now, credential.LastUsedTimeStep);
+            var step = Totp.Validate(this.Protector.Unprotect(credential.ProtectedSecret), code, now, credential.LastUsedTimeStep);
             if (step is null)
             {
                 return false;
@@ -226,7 +238,7 @@ public class TwoFactorHandler(
                 .ExecuteUpdateAsync(setters => setters.SetProperty(c => c.LastUsedTimeStep, step.Value), cancellationToken) == 1;
         }
 
-        var hash = RecoveryCodeGenerator.Hash(memberId, request.RecoveryCode!);
+        var hash = RecoveryCodeGenerator.Hash(memberId, recoveryCode!);
         return await dbContext.RecoveryCodes
             .Where(c => c.MemberId == memberId && c.CodeHash == hash && c.UsedAt == null)
             .ExecuteUpdateAsync(setters => setters.SetProperty(c => c.UsedAt, now), cancellationToken) == 1;

@@ -7,6 +7,7 @@ import type {
   ProblemDetails,
   RegisterRequest,
   RegisterResponse,
+  TwoFactorChallengeResponse,
 } from '@/types/auth'
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? ''
@@ -20,6 +21,8 @@ export const useAuthStore = defineStore('auth', {
     error: null as ProblemDetails | null,
     registerResult: null as RegisterResponse | null,
     loginResult: null as LoginResponse | null,
+    // 已啟用 2FA 的會員密碼通過後只拿到待驗證票證（5 分鐘有效），尚未登入。
+    twoFactorChallengeToken: null as string | null,
   }),
 
   getters: {
@@ -85,6 +88,11 @@ export const useAuthStore = defineStore('auth', {
         })
         const data = await response.json()
 
+        if (response.status === 202) {
+          this.twoFactorChallengeToken = (data as TwoFactorChallengeResponse).challengeToken
+          return false
+        }
+
         if (response.ok) {
           this.loginResult = data as LoginResponse
         } else {
@@ -106,6 +114,37 @@ export const useAuthStore = defineStore('auth', {
         window.location.assign(this.loginResult?.returnUrl ?? '/member')
       }
       return ok
+    },
+
+    // 登入第二步：票證加上 Authenticator 驗證碼或復原碼；票證逾時（401）須回到輸入密碼。
+    async completeTwoFactor(secondFactor: { code?: string; recoveryCode?: string }): Promise<boolean> {
+      this.isSubmitting = true
+      this.error = null
+
+      try {
+        const response = await fetch(`${API_BASE}/api/v1/auth/login/two-factor`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ challengeToken: this.twoFactorChallengeToken, ...secondFactor }),
+        })
+        const data = await response.json()
+
+        if (response.ok) {
+          this.loginResult = data as LoginResponse
+          this.twoFactorChallengeToken = null
+          window.location.assign(this.loginResult.returnUrl ?? '/member')
+        } else {
+          this.error = data as ProblemDetails
+          if (response.status === 401) {
+            this.twoFactorChallengeToken = null
+          }
+        }
+
+        return response.ok
+      } finally {
+        this.isSubmitting = false
+      }
     },
 
     // 無論後端回應成功、失敗或網路中斷，前端狀態都無條件清空。

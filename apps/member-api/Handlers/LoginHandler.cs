@@ -11,7 +11,8 @@ public class LoginHandler(
     IMemberRepository memberRepository,
     IPasswordHasher<Member> passwordHasher,
     TimeProvider timeProvider,
-    LoginAttemptRecorder loginAttemptRecorder)
+    LoginAttemptRecorder loginAttemptRecorder,
+    TwoFactorHandler twoFactorHandler)
 {
     public async Task<LoginResult> LoginAsync(LoginRequest request, CancellationToken cancellationToken)
     {
@@ -47,8 +48,12 @@ public class LoginHandler(
             return new LoginResult(LoginOutcome.InvalidCredentials, null, null);
         }
 
-        // 密碼正確：重設失敗計數與鎖定狀態
-        member.ApplyLockout(LoginLockoutPolicy.Cleared);
+        // 已啟用 2FA 時，密碼正確不能歸零失敗計數（否則可用正確密碼反覆重置，無限猜第二因子）；改在第二步成功後歸零。
+        var hasTwoFactor = await twoFactorHandler.IsEnabledAsync(member.Id, cancellationToken);
+        if (!hasTwoFactor)
+        {
+            member.ApplyLockout(LoginLockoutPolicy.Cleared);
+        }
 
         if (member.Status == MemberStatus.Pending)
         {
@@ -62,6 +67,27 @@ public class LoginHandler(
             await memberRepository.SaveChangesAsync(cancellationToken);
             await loginAttemptRecorder.RecordAsync(member.Id, LoginFailureReasons.MemberSuspended, null, cancellationToken);
             return new LoginResult(LoginOutcome.MemberSuspended, null, member);
+        }
+
+        if (hasTwoFactor)
+        {
+            // 同一會員同時只有一張有效票證；票證只存雜湊，綁定會員與回跳目標（Payload）。
+            await memberRepository.InvalidateAsync(member.Id, VerificationTokenPurpose.TwoFactorChallenge, now, cancellationToken);
+            var rawToken = VerificationTokenGenerator.Generate();
+            memberRepository.AddVerificationToken(new VerificationToken
+            {
+                Id = Guid.NewGuid(),
+                MemberId = member.Id,
+                TokenHash = VerificationTokenHasher.Hash(rawToken),
+                Purpose = VerificationTokenPurpose.TwoFactorChallenge,
+                Payload = request.ReturnUrl,
+                ExpiresAt = now + LoginTwoFactorHandler.ChallengeLifetime,
+                CreatedAt = now,
+            });
+            await memberRepository.SaveChangesAsync(cancellationToken);
+
+            var challenge = new TwoFactorChallengeResponse(true, rawToken, (int)LoginTwoFactorHandler.ChallengeLifetime.TotalSeconds, ["totp", "recovery-code"]);
+            return new LoginResult(LoginOutcome.TwoFactorRequired, null, member, Challenge: challenge);
         }
 
         await memberRepository.SaveChangesAsync(cancellationToken);

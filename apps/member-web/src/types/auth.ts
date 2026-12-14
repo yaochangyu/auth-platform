@@ -157,3 +157,10 @@ export interface TotpSetup {
   secret: string
   otpauthUri: string
 }
+
+export interface TwoFactorChallengeResponse {
+  twoFactorRequired: boolean
+  challengeToken: string
+  expiresInSeconds: number
+  methods: string[]
+}

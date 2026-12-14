@@ -62,6 +62,7 @@
 | 10 | `POST /api/v1/member/email-change`、`POST /api/v1/auth/confirm-email-change` | Member API | `FirstPartyCookie`／匿名（權杖） | 重新輸入密碼後對新 Email 寄確認信（60 秒冷卻、24 小時有效、單次）；確認前不生效，確認後換成新 Email 並通知舊 Email；新 Email 已被使用回 `409` |
 | 11 | `PUT /api/v1/member/phone` | Member API | `FirstPartyCookie` | 重新輸入密碼並通過新手機簡訊驗證後綁定／變更手機，成功後寄 Email 通知（手機只顯示末三碼）；`POST /api/v1/auth/verify-phone` 不再寫入會員資料 |
 | 12 | `GET /api/v1/member/two-factor`、`POST …/two-factor/totp/setup`、`…/totp/enable`、`…/recovery-codes`、`…/disable` | Member API | `FirstPartyCookie` | Authenticator（TOTP）綁定：設定需密碼、啟用需先輸入正確驗證碼並一次性取得 10 組復原碼；關閉需密碼＋第二因子（錯誤與密碼登入共用鎖定政策）；密鑰加密儲存、復原碼只存雜湊 |
+| 13 | `POST /api/v1/auth/login`（已啟用 2FA 回 `202`）、`POST /api/v1/auth/login/two-factor` | Member API | 匿名 | 密碼通過後只發 5 分鐘、單次、綁定會員與回跳目標的待驗證票證，不建 Session；第二因子（TOTP 或復原碼）正確才建立 Session；失敗計數以會員為單位，與密碼失敗共用，重新輸入密碼不歸零，連 5 次鎖 15 分鐘；登入紀錄方式為 `two-factor` |
 
 ---
 
