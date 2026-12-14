@@ -195,6 +195,7 @@ paths:
         - 票證不存在、已逾時（5 分鐘）、已使用、不是登入票證，或該會員已不再啟用 2FA／已非 Active：回 `401`（`…/errors/two-factor-challenge-invalid`），須重新輸入密碼。
         - 第二因子錯誤：回 `400`（`…/errors/invalid-two-factor-code`），票證仍可再試；失敗計數**以會員為單位**，與密碼登入失敗共用（重新輸入密碼不會歸零），連續 5 次鎖定 15 分鐘，鎖定中回 `423`（不比對第二因子）。
         - 同一個時間區間的 Authenticator 驗證碼不可重複使用。
+        - **信任此裝置**：`trustDevice` 為 `true` 且驗證成功時，另在伺服器端建立一筆信任記錄（只存雜湊），並發行獨立的 `trusted_device` Cookie（HttpOnly、SameSite=Lax、Path=`/api/v1/auth`、不設 Domain＝只送回發出它的主機、效期 30 天，不續期）；以信任 Cookie 登入時登入紀錄的登入方式為 `trusted-device`。30 天內以該 Cookie 登入第一步不必再輸入第二因子；改密碼、重設密碼、登出所有裝置、最後一種第二因子解除（2FA 完全關閉）時，該會員全部信任記錄一併清除。只解除其中一種、另一種仍在時不清除。
         - 紀錄：第 5 次第二因子錯誤本身記 `invalid-second-factor`，之後被鎖定擋下的請求記 `account-locked`（登入方式皆為 `two-factor`）。關閉 2FA 時，該會員尚未使用的登入票證一併作廢。
       operationId: loginTwoFactor
       security: []
@@ -206,7 +207,12 @@ paths:
               $ref: '#/components/schemas/TwoFactorLoginRequest'
       responses:
         '200':
-          description: 登入成功，已發放 HttpOnly Session Cookie
+          description: 登入成功，已發放 HttpOnly Session Cookie（`trustDevice` 為 `true` 時另發 `trusted_device` Cookie）
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+              description: Session Cookie；`trustDevice` 為 `true` 時另有 `trusted_device`（HttpOnly、SameSite=Lax、Path=/api/v1/auth、30 天）
           content:
             application/json:
               schema:
@@ -361,6 +367,7 @@ paths:
         驗證會員 Email 與認證憑據 (密碼)。
         - 登入成功時若判斷為「新位置」（本次國家，或裝置的類型與作業系統，未曾出現在該會員近 90 天的成功登入紀錄中），另寄一封「新位置登入通知」Email（經 Outbox，寄至會員帳號 Email，不論以 Email 或手機登入；內容含台北時間、地點、裝置、IP 與建議處理方式；並行的新位置登入可能各寄一封）。沒有比對基準（第一次登入、近 90 天無成功登入）、地點為未知、或登入失敗時不通知；瀏覽器種類與版本不列入比對。
         - **已啟用二階段驗證（2FA）的會員**：密碼正確時**不建立 Session、不發 Cookie**，回 `202` 與一張待驗證票證（`challengeToken`：5 分鐘有效、成功使用一次後作廢、綁定該會員與本次的 `returnUrl`），再呼叫 `POST /api/v1/auth/login/two-factor` 提交第二因子才會建立 Session。此時失敗計數**不歸零**（與第二因子失敗共用同一組計數與鎖定政策）；也不寫成功的登入紀錄。
+        - **信任此裝置**：請求若帶有有效的 `trusted_device` Cookie（見 `POST /api/v1/auth/login/two-factor`，屬於該會員、未過期、未被清除），密碼正確時視同沒有啟用 2FA，直接登入（不發待驗證票證）；失敗計數同一般登入歸零。Cookie 無效、過期、已被清除或屬於別的會員時一律忽略，照常走 2FA 挑戰。密碼錯誤、鎖定、停權的處理與有無 Cookie 無關。
         - 驗證成功後，伺服器端建立一筆 Session，並於 Response Header 發行作用域為 `.1111.com.tw` 之 HttpOnly Session Cookie（Cookie 帶有該 Session 的識別碼）。
         - Session Cookie 為持久 Cookie：滑動有效期 14 天（有活動即延長），自建立起絕對上限 30 天；兩者期限一致。
         - 包含連續憑據錯誤防護：連續失敗 5 次將啟動 15 分鐘的暫時鎖定 (Lockout)。
@@ -368,6 +375,13 @@ paths:
         - 支援 `returnUrl` 轉址引導（自動防範開放重定向 Open Redirect 漏洞）。
       operationId: loginMember
       security: []
+      parameters:
+        - in: cookie
+          name: trusted_device
+          required: false
+          schema:
+            type: string
+          description: 信任此裝置 Cookie（由 `POST /api/v1/auth/login/two-factor` 發行）；有效時略過第二因子
       requestBody:
         required: true
         content:
@@ -1844,6 +1858,10 @@ components:
           type: string
           pattern: '^[0-9]{6}$'
           description: Email 驗證碼（與 code、recoveryCode 擇一）
+        trustDevice:
+          type: boolean
+          default: false
+          description: 驗證成功後信任此裝置 30 天（發行 `trusted_device` Cookie）
     LoginResponse:
       type: object
       required:
@@ -2263,7 +2281,8 @@ components:
           enum:
             - password
             - two-factor
-          description: 登入方式（`two-factor` 為密碼加第二因子；之後的 OAuth 登入沿用此欄位擴充，client 應容忍未知值）
+            - trusted-device
+          description: 登入方式（`two-factor` 為密碼加第二因子；`trusted-device` 為密碼加信任裝置 Cookie、略過第二因子；之後的 OAuth 登入沿用此欄位擴充，client 應容忍未知值）
         ipAddress:
           type: string
           description: 完整客戶端 IP

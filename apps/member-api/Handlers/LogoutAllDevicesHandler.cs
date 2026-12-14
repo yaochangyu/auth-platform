@@ -26,6 +26,7 @@ public class LogoutAllDevicesHandler(
         // Session 撤銷與通知信（Outbox）同一次 SaveChanges 提交；OAuth 撤銷是獨立 SQL，放在最後，冪等、失敗可由會員重試。
         await sessionStore.StageRevokeForMemberAsync(member.Id, currentSessionId, cancellationToken);
         await memberRepository.InvalidateAsync(member.Id, VerificationTokenPurpose.EmailChange, timeProvider.GetUtcNow(), cancellationToken);
+        await memberRepository.RemoveTrustedDevicesAsync(member.Id, cancellationToken);
         memberRepository.AddOutboxMessage(new OutboxMessage
         {
             Id = Guid.NewGuid(),

@@ -309,6 +309,7 @@ public class TwoFactorHandler(
             // 最後一種第二因子解除：復原碼一併刪除，之前發出的登入票證也作廢，之後重新啟用不會復活。
             dbContext.RecoveryCodes.RemoveRange(await dbContext.RecoveryCodes.Where(c => c.MemberId == memberId).ToListAsync(cancellationToken));
             await memberRepository.InvalidateAsync(memberId, VerificationTokenPurpose.TwoFactorChallenge, now, cancellationToken);
+            await memberRepository.RemoveTrustedDevicesAsync(memberId, cancellationToken);
             subject = DisabledSubject;
         }
 

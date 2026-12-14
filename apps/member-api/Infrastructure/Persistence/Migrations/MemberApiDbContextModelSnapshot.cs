@@ -477,6 +477,43 @@ namespace MemberApi.Infrastructure.Persistence.Migrations
                     b.ToTable("sms_otps", (string)null);
                 });
 
+            modelBuilder.Entity("MemberApi.Entities.TrustedDevice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("token_hash");
+
+                    b.HasKey("Id")
+                        .HasName("pk_trusted_devices");
+
+                    b.HasIndex("MemberId")
+                        .HasDatabaseName("ix_trusted_devices_member_id");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_trusted_devices_token_hash");
+
+                    b.ToTable("trusted_devices", (string)null);
+                });
+
             modelBuilder.Entity("MemberApi.Entities.TwoFactorCredential", b =>
                 {
                     b.Property<Guid>("MemberId")
@@ -618,6 +655,16 @@ namespace MemberApi.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_recovery_codes_members_member_id");
+                });
+
+            modelBuilder.Entity("MemberApi.Entities.TrustedDevice", b =>
+                {
+                    b.HasOne("MemberApi.Entities.Member", null)
+                        .WithMany()
+                        .HasForeignKey("MemberId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_trusted_devices_members_member_id");
                 });
 
             modelBuilder.Entity("MemberApi.Entities.TwoFactorCredential", b =>

@@ -23,6 +23,13 @@ public interface IMemberRepository
 
     void AddOutboxMessage(OutboxMessage outboxMessage);
 
+    void AddTrustedDevice(TrustedDevice trustedDevice);
+
+    Task<bool> IsTrustedDeviceAsync(Guid memberId, string tokenHash, DateTimeOffset now, CancellationToken cancellationToken);
+
+    // 清除該會員全部信任記錄（只改追蹤中的實體，由呼叫端的 SaveChanges 一併提交）。
+    Task RemoveTrustedDevicesAsync(Guid memberId, CancellationToken cancellationToken);
+
     /// <summary>
     /// 鎖定列後以 LoginLockoutPolicy 計算並寫回登入失敗狀態（列鎖需要交易），回傳新狀態；會員不存在回傳 null。
     /// 並行的密碼錯誤因列鎖而序列化，計數不會 Lost Update。

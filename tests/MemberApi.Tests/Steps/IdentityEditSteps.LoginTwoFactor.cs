@@ -17,6 +17,7 @@ public partial class IdentityEditSteps
     private string? _loginSetCookie;
     private int _notedSessions;
     private int _notedAttempts;
+    private string? _lastTrustedSetCookie;
 
     [Given("^記下會員 \"([^\"]*)\" 目前的 Session 數量與登入紀錄數量$")]
     public async Task Given記下數量(string email)
@@ -178,12 +179,17 @@ public partial class IdentityEditSteps
 
     // ---- 內部 ----
 
-    private async Task LoginFirstStepAsync(string email, string identifier, string password, string? returnUrl, string? ip)
+    private async Task LoginFirstStepAsync(string email, string identifier, string password, string? returnUrl, string? ip, string? trustedCookie = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/login")
         {
             Content = JsonContent.Create(new LoginRequest(identifier, password, returnUrl)),
         };
+        if (trustedCookie is not null)
+        {
+            request.Headers.Add("Cookie", trustedCookie);
+        }
+
         if (ip is not null)
         {
             request.Headers.Add("X-Forwarded-For", ip);
@@ -196,11 +202,11 @@ public partial class IdentityEditSteps
         }
     }
 
-    private async Task CompleteLoginAsync(string token, string? code, string? recovery, string? returnUrl = null, string? ip = null, string? emailCode = null)
+    private async Task CompleteLoginAsync(string token, string? code, string? recovery, string? returnUrl = null, string? ip = null, string? emailCode = null, bool trustDevice = false)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/login/two-factor")
         {
-            Content = JsonContent.Create(new { challengeToken = token, code, recoveryCode = recovery, emailCode, returnUrl }),
+            Content = JsonContent.Create(new { challengeToken = token, code, recoveryCode = recovery, emailCode, trustDevice, returnUrl }),
         };
         if (ip is not null)
         {
@@ -213,9 +219,9 @@ public partial class IdentityEditSteps
     private async Task SendAndCaptureCookieAsync(HttpRequestMessage request)
     {
         await this.SendAsync(request, null, null);
-        this._loginSetCookie = testBase.LastResponse!.Headers.TryGetValues("Set-Cookie", out var values)
-            ? string.Join("; ", values).Split(';')[0].Trim()
-            : null;
+        var setCookies = testBase.LastResponse!.Headers.TryGetValues("Set-Cookie", out var values) ? values.ToList() : [];
+        this._loginSetCookie = setCookies.FirstOrDefault(value => value.StartsWith(".AspNetCore.Cookies=", StringComparison.Ordinal))?.Split(';')[0].Trim();
+        this._lastTrustedSetCookie = setCookies.FirstOrDefault(value => value.StartsWith("trusted_device=", StringComparison.Ordinal));
     }
 
     private async Task<int> SessionCountAsync(string email)

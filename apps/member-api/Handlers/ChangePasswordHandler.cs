@@ -25,6 +25,7 @@ public class ChangePasswordHandler(IMemberRepository memberRepository, IPassword
         // ADR-0012：撤銷其他 Session，目前這台沿用原 Session；與上面的密碼、戳記變更同一次 SaveChanges 提交。
         await sessionStore.StageRevokeForMemberAsync(member.Id, currentSessionId, cancellationToken);
         await memberRepository.InvalidateAsync(member.Id, VerificationTokenPurpose.EmailChange, timeProvider.GetUtcNow(), cancellationToken);
+        await memberRepository.RemoveTrustedDevicesAsync(member.Id, cancellationToken);
         await memberRepository.RevokeAllTokensForMemberAsync(member.Id, cancellationToken);
         await memberRepository.SaveChangesAsync(cancellationToken);
 

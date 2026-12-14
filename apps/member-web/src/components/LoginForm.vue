@@ -14,7 +14,7 @@ const form = reactive({
 
 const route = useRoute()
 const { isSubmitting, error, loginAndRedirect, twoFactorChallengeToken, twoFactorMethods, twoFactorDefaultMethod, sendLoginEmailOtp, completeTwoFactor } = useAuth()
-const secondFactor = reactive({ code: '', emailCode: '', recoveryCode: '', method: '' as '' | 'totp' | 'email-otp' | 'recovery-code' })
+const secondFactor = reactive({ code: '', emailCode: '', recoveryCode: '', trustDevice: false, method: '' as '' | 'totp' | 'email-otp' | 'recovery-code' })
 
 // 預設用後端指定的方式；Email 驗證碼要先寄碼。
 watch(twoFactorChallengeToken, (token) => {
@@ -52,13 +52,14 @@ watch(countdown.isRunning, (running) => {
 
 function onSubmit() {
   if (twoFactorChallengeToken.value) {
-    completeTwoFactor(
-      secondFactor.method === 'recovery-code'
+    completeTwoFactor({
+      ...(secondFactor.method === 'recovery-code'
         ? { recoveryCode: secondFactor.recoveryCode }
         : secondFactor.method === 'email-otp'
           ? { emailCode: secondFactor.emailCode }
-          : { code: secondFactor.code },
-    )
+          : { code: secondFactor.code }),
+      trustDevice: secondFactor.trustDevice,
+    })
     return
   }
 
@@ -87,6 +88,10 @@ function onSubmit() {
       <Input v-if="secondFactor.method === 'recovery-code'" id="secondFactor" v-model="secondFactor.recoveryCode" required />
       <Input v-else-if="secondFactor.method === 'email-otp'" id="secondFactor" v-model="secondFactor.emailCode" inputmode="numeric" maxlength="6" required />
       <Input v-else id="secondFactor" v-model="secondFactor.code" inputmode="numeric" maxlength="6" required />
+      <label class="flex items-center gap-2 text-sm text-muted-foreground">
+        <input v-model="secondFactor.trustDevice" type="checkbox" />
+        信任此裝置 30 天（公用電腦請勿勾選）
+      </label>
       <div class="flex flex-wrap gap-3 text-sm text-muted-foreground">
         <button v-if="twoFactorMethods.includes('totp') && secondFactor.method !== 'totp'" type="button" class="hover:underline" @click="chooseMethod('totp')">改用 Authenticator</button>
         <button v-if="twoFactorMethods.includes('email-otp')" type="button" class="hover:underline" @click="chooseMethod('email-otp')">

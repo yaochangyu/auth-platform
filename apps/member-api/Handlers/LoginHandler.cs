@@ -14,7 +14,7 @@ public class LoginHandler(
     LoginAttemptRecorder loginAttemptRecorder,
     TwoFactorHandler twoFactorHandler)
 {
-    public async Task<LoginResult> LoginAsync(LoginRequest request, CancellationToken cancellationToken)
+    public async Task<LoginResult> LoginAsync(LoginRequest request, string? trustedDeviceToken, CancellationToken cancellationToken)
     {
         var member = request.Email.Contains('@')
             ? await memberRepository.FindByEmailAsync(request.Email, cancellationToken)
@@ -50,7 +50,10 @@ public class LoginHandler(
 
         // 已啟用 2FA 時，密碼正確不能歸零失敗計數（否則可用正確密碼反覆重置，無限猜第二因子）；改在第二步成功後歸零。
         var (hasTotp, hasEmailOtp) = await twoFactorHandler.EnabledMethodsAsync(member.Id, cancellationToken);
-        var hasTwoFactor = hasTotp || hasEmailOtp;
+        // 帶著有效的信任裝置 Cookie（屬於這位會員、未過期、未被清除）視同沒有啟用 2FA。
+        var trusted = (hasTotp || hasEmailOtp) && !string.IsNullOrEmpty(trustedDeviceToken)
+            && await memberRepository.IsTrustedDeviceAsync(member.Id, VerificationTokenHasher.Hash(trustedDeviceToken), now, cancellationToken);
+        var hasTwoFactor = (hasTotp || hasEmailOtp) && !trusted;
         if (!hasTwoFactor)
         {
             member.ApplyLockout(LoginLockoutPolicy.Cleared);
@@ -95,6 +98,6 @@ public class LoginHandler(
         await memberRepository.SaveChangesAsync(cancellationToken);
 
         var response = new LoginResponse(member.Id, member.Email, member.DisplayName, member.Status, request.ReturnUrl);
-        return new LoginResult(LoginOutcome.Success, response, member);
+        return new LoginResult(LoginOutcome.Success, response, member, ViaTrustedDevice: trusted);
     }
 }

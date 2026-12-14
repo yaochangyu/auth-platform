@@ -19,4 +19,5 @@ public record LoginResult(
     Member? Member,
     int? FailedLoginAttempts = null,
     DateTimeOffset? LockoutEndAt = null,
-    TwoFactorChallengeResponse? Challenge = null);
+    TwoFactorChallengeResponse? Challenge = null,
+    bool ViaTrustedDevice = false);

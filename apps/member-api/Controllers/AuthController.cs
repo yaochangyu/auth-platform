@@ -34,7 +34,8 @@ public class AuthController(
     IValidator<SendSmsOtpRequest> sendSmsOtpValidator,
     IValidator<VerifyPhoneRequest> verifyPhoneValidator,
     SessionStore sessionStore,
-    LoginAttemptRecorder loginAttemptRecorder) : MemberApiControllerBase
+    LoginAttemptRecorder loginAttemptRecorder,
+    TimeProvider timeProvider) : MemberApiControllerBase
 {
     private const string ForgotPasswordAcceptedMessage = "若該信箱已在平台註冊，系統將寄出重設密碼說明信件，請於 15 分鐘內完成重設。";
 
@@ -165,7 +166,7 @@ public class AuthController(
             return this.ToValidationProblem(validationResult, "請求參數驗證失敗");
         }
 
-        var result = await loginHandler.LoginAsync(request, cancellationToken);
+        var result = await loginHandler.LoginAsync(request, this.Request.Cookies[TrustedDeviceCookie.Name], cancellationToken);
         if (result.Outcome == LoginOutcome.InvalidCredentials)
         {
             return this.Problem(
@@ -211,7 +212,7 @@ public class AuthController(
         var sessionId = await sessionStore.CreateAsync(result.Member!.Id, cancellationToken);
         var principal = MemberClaimsFactory.Build(result.Member!, CookieAuthenticationDefaults.AuthenticationScheme, sessionId);
         await SessionCookie.SignInAsync(this.HttpContext, principal);
-        await loginAttemptRecorder.RecordAsync(result.Member!.Id, null, sessionId, cancellationToken);
+        await loginAttemptRecorder.RecordAsync(result.Member!.Id, null, sessionId, cancellationToken, result.ViaTrustedDevice ? "trusted-device" : "password");
 
         return this.Ok(result.Response);
     }
@@ -310,6 +311,10 @@ public class AuthController(
         var principal = MemberClaimsFactory.Build(result.Member!, CookieAuthenticationDefaults.AuthenticationScheme, sessionId);
         await SessionCookie.SignInAsync(this.HttpContext, principal);
         await loginAttemptRecorder.RecordAsync(result.Member!.Id, null, sessionId, cancellationToken, LoginTwoFactorHandler.MethodName);
+        if (result.TrustedDeviceToken is not null)
+        {
+            TrustedDeviceCookie.Append(this.HttpContext, result.TrustedDeviceToken, timeProvider.GetUtcNow() + TrustedDeviceCookie.Lifetime);
+        }
 
         return this.Ok(result.Response);
     }

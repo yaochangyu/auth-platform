@@ -64,6 +64,7 @@
 | 12 | `GET /api/v1/member/two-factor`、`POST …/two-factor/totp/setup`、`…/totp/enable`、`…/recovery-codes`、`…/disable` | Member API | `FirstPartyCookie` | Authenticator（TOTP）綁定：設定需密碼、啟用需先輸入正確驗證碼並一次性取得 10 組復原碼；關閉需密碼＋第二因子（錯誤與密碼登入共用鎖定政策）；密鑰加密儲存、復原碼只存雜湊 |
 | 13 | `POST /api/v1/auth/login`（已啟用 2FA 回 `202`）、`POST /api/v1/auth/login/two-factor` | Member API | 匿名 | 密碼通過後只發 5 分鐘、單次、綁定會員與回跳目標的待驗證票證，不建 Session；第二因子（TOTP 或復原碼）正確才建立 Session；失敗計數以會員為單位，與密碼失敗共用，重新輸入密碼不歸零，連 5 次鎖 15 分鐘；登入紀錄方式為 `two-factor` |
 | 14 | `POST /api/v1/member/two-factor/email-otp/send`、`…/email-otp/enable`、`…/email-otp/disable`、`POST /api/v1/auth/login/two-factor/email-otp` | Member API | Session Cookie／票證 | 綁定與解除 Email 驗證碼，可與 Authenticator 並存；登入預設 Authenticator，可切換為 Email 驗證碼；每分鐘最多 1 封、10 分鐘過期、新碼作廢舊碼、只存雜湊；錯誤與其他第二因子共用失敗計數與鎖定；只綁 Email 驗證碼時介面須揭露信箱被盜風險 |
+| 15 | `POST /api/v1/auth/login/two-factor`（`trustDevice`）、`POST /api/v1/auth/login`（帶 `trusted_device` Cookie） | Member API | 匿名＋信任裝置 Cookie | 通過 2FA 後勾選信任此裝置，30 天內免再驗證；信任記錄只存雜湊並搭配獨立長效 Cookie；改密碼、重設密碼、登出所有裝置、2FA 完全關閉時清除所有信任記錄 |
 
 ---
 

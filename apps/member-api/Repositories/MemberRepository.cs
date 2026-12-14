@@ -55,6 +55,17 @@ public class MemberRepository(MemberApiDbContext dbContext) : IMemberRepository
         dbContext.VerificationTokens.Add(verificationToken);
     }
 
+    public void AddTrustedDevice(TrustedDevice trustedDevice)
+    {
+        dbContext.TrustedDevices.Add(trustedDevice);
+    }
+
+    public Task<bool> IsTrustedDeviceAsync(Guid memberId, string tokenHash, DateTimeOffset now, CancellationToken cancellationToken) =>
+        dbContext.TrustedDevices.AnyAsync(device => device.MemberId == memberId && device.TokenHash == tokenHash && device.ExpiresAt > now, cancellationToken);
+
+    public async Task RemoveTrustedDevicesAsync(Guid memberId, CancellationToken cancellationToken) =>
+        dbContext.TrustedDevices.RemoveRange(await dbContext.TrustedDevices.Where(device => device.MemberId == memberId).ToListAsync(cancellationToken));
+
     public void AddOutboxMessage(OutboxMessage outboxMessage)
     {
         dbContext.OutboxMessages.Add(outboxMessage);

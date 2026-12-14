@@ -18,7 +18,7 @@ public enum LoginTwoFactorOutcome
     RateLimited,
 }
 
-public record LoginTwoFactorResult(LoginTwoFactorOutcome Outcome, Member? Member = null, LoginResponse? Response = null, LoginLockoutState? Lockout = null, int? RetryAfterSeconds = null);
+public record LoginTwoFactorResult(LoginTwoFactorOutcome Outcome, Member? Member = null, LoginResponse? Response = null, LoginLockoutState? Lockout = null, int? RetryAfterSeconds = null, string? TrustedDeviceToken = null);
 
 // ADR-0012：登入第二步。票證有效才比對第二因子；失敗計數以會員為單位，與密碼登入共用。
 public class LoginTwoFactorHandler(
@@ -108,9 +108,23 @@ public class LoginTwoFactorHandler(
             });
         }
 
+        string? trustedDeviceToken = null;
+        if (request.TrustDevice)
+        {
+            trustedDeviceToken = VerificationTokenGenerator.Generate();
+            memberRepository.AddTrustedDevice(new TrustedDevice
+            {
+                Id = Guid.NewGuid(),
+                MemberId = member.Id,
+                TokenHash = VerificationTokenHasher.Hash(trustedDeviceToken),
+                CreatedAt = now,
+                ExpiresAt = now + TrustedDeviceCookie.Lifetime,
+            });
+        }
+
         await memberRepository.SaveChangesAsync(cancellationToken);
 
-        return new(LoginTwoFactorOutcome.Success, member, new LoginResponse(member.Id, member.Email, member.DisplayName, member.Status, token.Payload));
+        return new(LoginTwoFactorOutcome.Success, member, new LoginResponse(member.Id, member.Email, member.DisplayName, member.Status, token.Payload), TrustedDeviceToken: trustedDeviceToken);
     }
 
     // 票證有效（存在、登入用途、未用、未逾時）且會員仍是 Active 並仍啟用 2FA，才回傳票證與會員。

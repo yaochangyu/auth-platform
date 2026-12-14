@@ -34,6 +34,7 @@ public class ResetPasswordHandler(IMemberRepository memberRepository, IPasswordH
         // ADR-0012：重設密碼撤銷該會員全部 Session（含行動端），與密碼、戳記變更同一次 SaveChanges 提交。
         await sessionStore.StageRevokeForMemberAsync(member.Id, exceptSessionId: null, cancellationToken);
         await memberRepository.InvalidateAsync(member.Id, VerificationTokenPurpose.EmailChange, now, cancellationToken);
+        await memberRepository.RemoveTrustedDevicesAsync(member.Id, cancellationToken);
         await memberRepository.RevokeAllTokensForMemberAsync(member.Id, cancellationToken);
         await memberRepository.SaveChangesAsync(cancellationToken);
 

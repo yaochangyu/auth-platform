@@ -142,7 +142,7 @@ export const useAuthStore = defineStore('auth', {
       return response.ok
     },
 
-    async completeTwoFactor(secondFactor: { code?: string; recoveryCode?: string; emailCode?: string }): Promise<boolean> {
+    async completeTwoFactor(secondFactor: { code?: string; recoveryCode?: string; emailCode?: string; trustDevice?: boolean }): Promise<boolean> {
       this.isSubmitting = true
       this.error = null
 

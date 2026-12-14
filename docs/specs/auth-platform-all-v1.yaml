@@ -152,6 +152,9 @@ info:
     /api/v1/auth/login/two-factor/email-otp` | Member API | Session Cookie／票證 | 綁定與解除 Email 驗證碼，可與 Authenticator 並存；登入預設
     Authenticator，可切換為 Email 驗證碼；每分鐘最多 1 封、10 分鐘過期、新碼作廢舊碼、只存雜湊；錯誤與其他第二因子共用失敗計數與鎖定；只綁 Email 驗證碼時介面須揭露信箱被盜風險 |
 
+    | 15 | `POST /api/v1/auth/login/two-factor`（`trustDevice`）、`POST /api/v1/auth/login`（帶 `trusted_device` Cookie） |
+    Member API | 匿名＋信任裝置 Cookie | 通過 2FA 後勾選信任此裝置，30 天內免再驗證；信任記錄只存雜湊並搭配獨立長效 Cookie；改密碼、重設密碼、登出所有裝置、2FA 完全關閉時清除所有信任記錄 |
+
 
     ---
 
@@ -590,6 +593,11 @@ paths:
 
         - 同一個時間區間的 Authenticator 驗證碼不可重複使用。
 
+        - **信任此裝置**：`trustDevice` 為 `true` 且驗證成功時，另在伺服器端建立一筆信任記錄（只存雜湊），並發行獨立的 `trusted_device`
+        Cookie（HttpOnly、SameSite=Lax、Path=`/api/v1/auth`、不設 Domain＝只送回發出它的主機、效期 30 天，不續期）；以信任 Cookie 登入時登入紀錄的登入方式為
+        `trusted-device`。30 天內以該 Cookie 登入第一步不必再輸入第二因子；改密碼、重設密碼、登出所有裝置、最後一種第二因子解除（2FA
+        完全關閉）時，該會員全部信任記錄一併清除。只解除其中一種、另一種仍在時不清除。
+
         - 紀錄：第 5 次第二因子錯誤本身記 `invalid-second-factor`，之後被鎖定擋下的請求記 `account-locked`（登入方式皆為 `two-factor`）。關閉 2FA
         時，該會員尚未使用的登入票證一併作廢。
       operationId: loginTwoFactor
@@ -602,7 +610,12 @@ paths:
               $ref: '#/components/schemas/Member_TwoFactorLoginRequest'
       responses:
         '200':
-          description: 登入成功，已發放 HttpOnly Session Cookie
+          description: 登入成功，已發放 HttpOnly Session Cookie（`trustDevice` 為 `true` 時另發 `trusted_device` Cookie）
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+              description: Session Cookie；`trustDevice` 為 `true` 時另有 `trusted_device`（HttpOnly、SameSite=Lax、Path=/api/v1/auth、30 天）
           content:
             application/json:
               schema:
@@ -781,6 +794,9 @@ paths:
         分鐘有效、成功使用一次後作廢、綁定該會員與本次的 `returnUrl`），再呼叫 `POST /api/v1/auth/login/two-factor` 提交第二因子才會建立
         Session。此時失敗計數**不歸零**（與第二因子失敗共用同一組計數與鎖定政策）；也不寫成功的登入紀錄。
 
+        - **信任此裝置**：請求若帶有有效的 `trusted_device` Cookie（見 `POST /api/v1/auth/login/two-factor`，屬於該會員、未過期、未被清除），密碼正確時視同沒有啟用
+        2FA，直接登入（不發待驗證票證）；失敗計數同一般登入歸零。Cookie 無效、過期、已被清除或屬於別的會員時一律忽略，照常走 2FA 挑戰。密碼錯誤、鎖定、停權的處理與有無 Cookie 無關。
+
         - 驗證成功後，伺服器端建立一筆 Session，並於 Response Header 發行作用域為 `.1111.com.tw` 之 HttpOnly Session Cookie（Cookie 帶有該 Session
         的識別碼）。
 
@@ -793,6 +809,13 @@ paths:
         - 支援 `returnUrl` 轉址引導（自動防範開放重定向 Open Redirect 漏洞）。
       operationId: loginMember
       security: []
+      parameters:
+        - in: cookie
+          name: trusted_device
+          required: false
+          schema:
+            type: string
+          description: 信任此裝置 Cookie（由 `POST /api/v1/auth/login/two-factor` 發行）；有效時略過第二因子
       requestBody:
         required: true
         content:
@@ -1500,8 +1523,8 @@ paths:
 
         - 這是會員的**第一種**第二因子時，**只在此回應**一次性回傳 10 組復原碼；已有其他第二因子（已有復原碼）時 `recoveryCodes` 為空陣列。
 
-        - 驗證碼 10 分鐘有效，最多容許 5 次錯誤（超過即作廢，須重新寄送；這類錯誤不計入帳號鎖定）；驗證碼錯誤、過期或不存在回 400（`…/errors/invalid-two-factor-code`）；已綁定回
-        409。
+        - 驗證碼 10 分鐘有效，單一驗證碼最多容許 5 次錯誤輸入（超過即作廢，須重新寄送；綁定時的錯誤不計入帳號鎖定，登入與管理操作的錯誤另計入帳號鎖定）；驗證碼錯誤、過期或不存在回
+        400（`…/errors/invalid-two-factor-code`）；已綁定回 409。
 
         - 成功後寄 Email 通知；不撤銷任何 Session。
       operationId: enableEmailOtp
@@ -3466,6 +3489,10 @@ components:
           type: string
           pattern: ^[0-9]{6}$
           description: Email 驗證碼（與 code、recoveryCode 擇一）
+        trustDevice:
+          type: boolean
+          default: false
+          description: 驗證成功後信任此裝置 30 天（發行 `trusted_device` Cookie）
     Member_LoginResponse:
       type: object
       required:
@@ -3892,7 +3919,8 @@ components:
           enum:
             - password
             - two-factor
-          description: 登入方式（`two-factor` 為密碼加第二因子；之後的 OAuth 登入沿用此欄位擴充，client 應容忍未知值）
+            - trusted-device
+          description: 登入方式（`two-factor` 為密碼加第二因子；`trusted-device` 為密碼加信任裝置 Cookie、略過第二因子；之後的 OAuth 登入沿用此欄位擴充，client 應容忍未知值）
         ipAddress:
           type: string
           description: 完整客戶端 IP
@@ -4060,8 +4088,8 @@ components:
           type: string
           pattern: ^[0-9]{6}$
           description: >-
-            Email 驗證碼（與 code、recoveryCode 擇一；須先呼叫 `POST /api/v1/member/two-factor/email-otp/send` 且 `purpose` 為
-            `verify`）
+            Email 驗證碼（與 code、recoveryCode 擇一；須先呼叫 `POST /api/v1/member/two-factor/email-otp/send` 且 `purpose` 為 `verify`
+            寄出目前有效的驗證碼；每位會員同時只有一個有效驗證碼，後寄的取代先寄的）
     Member_EmailOtpSendRequest:
       type: object
       required:
