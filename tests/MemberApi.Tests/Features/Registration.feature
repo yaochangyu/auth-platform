@@ -71,9 +71,19 @@ Feature: 會員註冊與 Email 驗證啟用
     Then 回應狀態碼應為 201
     And 資料庫中該會員的手機號碼應為 "0977889900"
 
-  Scenario: 註冊時填寫已被佔用的手機號碼回傳 409
+  Scenario: 註冊時填寫已被佔用的手機號碼：回應與一般成功相同，不洩漏號碼是否已註冊，也不佔用該手機
     Given 系統已存在一筆狀態為 Active 的會員，Email 為 "existing-phone@1111.com.tw"，密碼為 "P@ssw0rd2026!"
     And 該會員已綁定手機號碼 "0977889911"
     When 使用者填寫 Email "conflict-phone@1111.com.tw" 密碼 "P@ssw0rd2026!" 確認密碼 "P@ssw0rd2026!" 暱稱 "衝突會員" 手機 "0977889911" 呼叫註冊 API
-    Then 回應狀態碼應為 409
-    And 回應內容應為符合 RFC 7807 的 Problem Details 錯誤
+    Then 回應狀態碼應為 201
+    And 回應內容的會員狀態應為 "Pending"
+    And 資料庫中該會員的手機號碼應為空
+    And 資料庫中 Email 為 "existing-phone@1111.com.tw" 的會員手機號碼仍為 "0977889911"
+
+  Scenario: Pending 會員被他人以同一 Email 重新註冊時，手機與暱稱都不會被覆寫
+    Given 使用者填寫 Email "pending-keep@1111.com.tw" 密碼 "P@ssw0rd2026!" 確認密碼 "P@ssw0rd2026!" 暱稱 "原本的人" 手機 "0977889922" 呼叫註冊 API
+    When 使用者填寫 Email "pending-keep@1111.com.tw" 密碼 "Other-P@ssw0rd2026!" 確認密碼 "Other-P@ssw0rd2026!" 暱稱 "攻擊者" 手機 "0977889933" 呼叫註冊 API
+    Then 回應狀態碼應為 201
+    And 資料庫中該會員的手機號碼應為 "0977889922"
+    And 資料庫中 Email 為 "pending-keep@1111.com.tw" 的會員暱稱仍為 "原本的人"
+    And 資料庫中應有 2 封寄給 "pending-keep@1111.com.tw" 的驗證信

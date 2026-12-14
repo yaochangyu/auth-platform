@@ -457,7 +457,8 @@ paths:
         提交 Email、密碼與暱稱以建立新會員身分。
         - 建立成功後，會員進入「待驗證 (Pending)」狀態。
         - 系統同步在交易中建立驗證權杖 (Verification Token) 並寫入發信交易任務 (Outbox Message) 發送信箱啟用信。
-        - 若送出之 Email 過去已註冊但處於 Pending 狀態，系統將靜默重新寄送啟用信且不更動原憑據，並回傳一致的成功回應，防範會員狀態探測與惡意竄改。
+        - 若送出之 Email 過去已註冊但處於 Pending 狀態，系統將靜默重新寄送啟用信且不更動原憑據（密碼、暱稱、**手機**都維持原值，請求中的新值一律忽略），並回傳一致的成功回應，防範會員狀態探測與惡意竄改。
+        - **手機號碼防探測**：請求帶的手機已被其他會員使用時**不回 409**，照常建立會員但不填手機（回應與一般成功相同）；會員之後在個人設定綁定手機時，仍須通過簡訊驗證碼。
       operationId: registerMember
       security: []
       requestBody:
@@ -480,7 +481,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Member_ValidationProblemDetails'
         '409':
-          description: 此 Email 已完成驗證並處於已啟用 (Active) 狀態，或該手機號碼已被其他會員綁定，無法重複註冊
+          description: 此 Email 已完成驗證並處於已啟用 (Active) 狀態，無法重複註冊
           content:
             application/problem+json:
               schema:

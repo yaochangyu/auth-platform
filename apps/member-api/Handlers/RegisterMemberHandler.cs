@@ -20,6 +20,7 @@ public class RegisterMemberHandler(
         var existingMember = await memberRepository.FindByEmailAsync(request.Email, cancellationToken);
 
         Member member;
+        var isNewMember = existingMember is null;
         if (existingMember is null)
         {
             member = new Member
@@ -52,14 +53,11 @@ public class RegisterMemberHandler(
             }
         }
 
-        if (!string.IsNullOrWhiteSpace(request.PhoneNumber))
+        // 手機只在「新建會員」時寫入：Pending 會員被他人以同一 Email 重新註冊時，不得改寫既有資料（否則可把驗證用手機換成自己的）。
+        // 手機已被其他會員使用時不回 409（否則註冊端點可探測手機號碼是否已註冊）：靜默不填，會員之後綁定手機時仍須通過簡訊驗證。
+        if (isNewMember && !string.IsNullOrWhiteSpace(request.PhoneNumber)
+            && await memberRepository.FindByPhoneAsync(request.PhoneNumber, cancellationToken) is null)
         {
-            var phoneConflict = await memberRepository.FindByPhoneAsync(request.PhoneNumber, cancellationToken);
-            if (phoneConflict is not null && phoneConflict.Id != member.Id)
-            {
-                return new RegisterResult(RegisterOutcome.PhoneAlreadyBound, null);
-            }
-
             member.PhoneNumber = request.PhoneNumber;
         }
 

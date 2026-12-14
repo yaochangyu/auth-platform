@@ -36,6 +36,7 @@ public class RegistrationSteps(PostgreSqlTestBase testBase, ScenarioContext scen
         await this.PostRegisterAsync(row["email"], row["password"], row["confirmPassword"], row["displayName"]);
     }
 
+    [Given("使用者填寫 Email \"([^\"]*)\" 密碼 \"([^\"]*)\" 確認密碼 \"([^\"]*)\" 暱稱 \"([^\"]*)\" 手機 \"([^\"]*)\" 呼叫註冊 API")]
     [When("使用者填寫 Email \"([^\"]*)\" 密碼 \"([^\"]*)\" 確認密碼 \"([^\"]*)\" 暱稱 \"([^\"]*)\" 手機 \"([^\"]*)\" 呼叫註冊 API")]
     public async Task When使用者填寫Email密碼確認密碼暱稱手機呼叫註冊Api(string email, string password, string confirmPassword, string displayName, string phoneNumber)
     {
@@ -62,6 +63,39 @@ public class RegistrationSteps(PostgreSqlTestBase testBase, ScenarioContext scen
         var dbContext = scope.ServiceProvider.GetRequiredService<MemberApiDbContext>();
         var member = await dbContext.Members.SingleAsync(m => m.Email == email);
         Assert.Equal(phoneNumber, member.PhoneNumber);
+    }
+
+    [Then("資料庫中該會員的手機號碼應為空")]
+    public async Task Then手機號碼應為空()
+    {
+        var email = scenarioContext.Get<string>("email");
+        using var scope = testBase.Factory.Services.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<MemberApiDbContext>();
+        Assert.Null((await dbContext.Members.SingleAsync(m => m.Email == email)).PhoneNumber);
+    }
+
+    [Then("資料庫中 Email 為 \"([^\"]*)\" 的會員手機號碼仍為 \"([^\"]*)\"")]
+    public async Task Then某會員手機號碼仍為(string email, string phoneNumber)
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<MemberApiDbContext>();
+        Assert.Equal(phoneNumber, (await dbContext.Members.SingleAsync(m => m.Email == email)).PhoneNumber);
+    }
+
+    [Then("資料庫中應有 (\\d+) 封寄給 \"([^\"]*)\" 的驗證信")]
+    public async Task Then驗證信封數(int count, string email)
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<MemberApiDbContext>();
+        Assert.Equal(count, await dbContext.OutboxMessages.CountAsync(m => m.ToEmail == email && m.Subject == "請驗證您的會員信箱"));
+    }
+
+    [Then("資料庫中 Email 為 \"([^\"]*)\" 的會員暱稱仍為 \"([^\"]*)\"")]
+    public async Task Then某會員暱稱仍為(string email, string displayName)
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<MemberApiDbContext>();
+        Assert.Equal(displayName, (await dbContext.Members.SingleAsync(m => m.Email == email)).DisplayName);
     }
 
     [Given("系統已存在一筆 Email 為 \"([^\"]*)\" 且狀態為 Pending 的會員")]
