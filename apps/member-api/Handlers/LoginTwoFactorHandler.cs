@@ -74,14 +74,23 @@ public class LoginTwoFactorHandler(
             return new(LoginTwoFactorOutcome.Locked, member, Lockout: member.Lockout);
         }
 
-        var consumed = await twoFactorHandler.ConsumeForLoginAsync(member.Id, request.Code, request.RecoveryCode, request.EmailCode, now, cancellationToken);
-        if (consumed != true)
+        // 鎖定判斷、驗證、計數在同一把列鎖內完成：並行猜測不會超過鎖定門檻（#89）。
+        var attempt = await memberRepository.AttemptSecondFactorAsync(
+            member.Id,
+            async () => await twoFactorHandler.ConsumeForLoginAsync(member.Id, request.Code, request.RecoveryCode, request.EmailCode, now, cancellationToken) == true,
+            now,
+            cancellationToken);
+        if (attempt.Outcome != PasswordAttemptOutcome.Verified)
         {
-            var lockout = (await memberRepository.RegisterFailedLoginAsync(member.Id, now, cancellationToken))!;
-            member.ApplyLockout(lockout);
-            await loginAttemptRecorder.RecordAsync(member.Id, LoginFailureReasons.InvalidSecondFactor, null, cancellationToken, MethodName);
-            return LoginLockoutPolicy.IsLocked(lockout, now)
-                ? new(LoginTwoFactorOutcome.Locked, member, Lockout: lockout)
+            member.ApplyLockout(attempt.Lockout);
+            await loginAttemptRecorder.RecordAsync(
+                member.Id,
+                attempt.Outcome == PasswordAttemptOutcome.Locked ? LoginFailureReasons.AccountLocked : LoginFailureReasons.InvalidSecondFactor,
+                null,
+                cancellationToken,
+                MethodName);
+            return LoginLockoutPolicy.IsLocked(attempt.Lockout, now)
+                ? new(LoginTwoFactorOutcome.Locked, member, Lockout: attempt.Lockout)
                 : new(LoginTwoFactorOutcome.InvalidCode, member);
         }
 

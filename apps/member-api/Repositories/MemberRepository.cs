@@ -115,6 +115,39 @@ public class MemberRepository(MemberApiDbContext dbContext) : IMemberRepository
         return new PasswordAttemptResult(PasswordAttemptOutcome.Failed, next);
     }
 
+    public async Task<PasswordAttemptResult> AttemptSecondFactorAsync(Guid memberId, Func<Task<bool>> verifySecondFactor, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        // 驗證中的資料庫寫入（消耗 TOTP 步進／驗證碼／復原碼）與計數在同一個交易，成功時一併提交。
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+
+        var current = await dbContext.Database
+            .SqlQuery<LoginLockoutState>($"select failed_login_attempts, lockout_end_at from members where id = {memberId} for update")
+            .Cast<LoginLockoutState?>()
+            .SingleOrDefaultAsync(cancellationToken);
+        if (current is null)
+        {
+            return new PasswordAttemptResult(PasswordAttemptOutcome.Failed, LoginLockoutPolicy.Cleared);
+        }
+
+        if (LoginLockoutPolicy.IsLocked(current, now))
+        {
+            return new PasswordAttemptResult(PasswordAttemptOutcome.Locked, current);
+        }
+
+        if (await verifySecondFactor())
+        {
+            await transaction.CommitAsync(cancellationToken);
+            return new PasswordAttemptResult(PasswordAttemptOutcome.Verified, current);
+        }
+
+        var next = LoginLockoutPolicy.RegisterFailure(current, now);
+        await dbContext.Database.ExecuteSqlAsync(
+            $"update members set failed_login_attempts = {next.FailedLoginAttempts}, lockout_end_at = {next.LockoutEndAt} where id = {memberId}",
+            cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return new PasswordAttemptResult(PasswordAttemptOutcome.Failed, next);
+    }
+
     public async Task<LoginLockoutState?> RegisterFailedLoginAsync(Guid memberId, DateTimeOffset now, CancellationToken cancellationToken)
     {
         // FOR UPDATE 列鎖只在交易內有效：鎖定→讀取→政策計算→寫回須原子完成，防止並行失敗計數 Lost Update。

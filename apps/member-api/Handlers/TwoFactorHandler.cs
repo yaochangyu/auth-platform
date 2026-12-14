@@ -357,15 +357,20 @@ public class TwoFactorHandler(
             return (TwoFactorOutcome.NotEnabled, member, null);
         }
 
-        if (await this.ConsumeSecondFactorAsync(memberId, totp, emailOtp, request.Code, request.RecoveryCode, request.EmailCode, now, cancellationToken))
+        // 鎖定判斷、驗證、計數在同一把列鎖內完成（#89）。
+        var attempt = await memberRepository.AttemptSecondFactorAsync(
+            memberId,
+            () => this.ConsumeSecondFactorAsync(memberId, totp, emailOtp, request.Code, request.RecoveryCode, request.EmailCode, now, cancellationToken),
+            now,
+            cancellationToken);
+        if (attempt.Outcome == PasswordAttemptOutcome.Verified)
         {
             return (TwoFactorOutcome.Success, member, null);
         }
 
-        var failed = (await memberRepository.RegisterFailedLoginAsync(memberId, now, cancellationToken))!;
-        member.ApplyLockout(failed);
-        return LoginLockoutPolicy.IsLocked(failed, now)
-            ? (TwoFactorOutcome.Locked, member, failed)
+        member.ApplyLockout(attempt.Lockout);
+        return LoginLockoutPolicy.IsLocked(attempt.Lockout, now)
+            ? (TwoFactorOutcome.Locked, member, attempt.Lockout)
             : (TwoFactorOutcome.InvalidCode, member, null);
     }
 

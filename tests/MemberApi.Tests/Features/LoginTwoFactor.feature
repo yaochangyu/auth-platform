@@ -265,3 +265,10 @@ Feature: 登入時的二階段驗證挑戰
     When 使用者以票證 "" 與驗證碼 "123456" 完成登入
     Then 回應狀態碼應為 400
     And 回應內容應包含欄位驗證錯誤
+
+  Scenario: 並行送出 10 次錯誤的第二因子，只會比對 5 次，其餘直接被鎖定拒絕
+    Given 會員 "login-tfa@example.com" 以密碼 "P@ssw0rd2026!" 登入第一步
+    When 會員 "login-tfa@example.com" 以同一張票證並行送出 10 次錯誤的驗證碼完成登入
+    Then 並行的回應中狀態碼 400 應有 4 次
+    And 並行的回應中狀態碼 423 應有 6 次
+    And 會員 "login-tfa@example.com" 的失敗次數應為 5

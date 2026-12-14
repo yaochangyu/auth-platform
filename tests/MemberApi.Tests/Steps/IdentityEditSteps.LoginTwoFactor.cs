@@ -203,6 +203,23 @@ public partial class IdentityEditSteps
         }
     }
 
+    [When("^會員 \"([^\"]*)\" 以同一張票證並行送出 10 次錯誤的驗證碼完成登入$")]
+    public async Task When並行錯誤第二因子(string email)
+    {
+        var token = this._challengeByEmail[email];
+        var statuses = await Task.WhenAll(Enumerable.Range(0, 10).Select(async _ =>
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/login/two-factor")
+            {
+                Content = JsonContent.Create(new { challengeToken = token, code = "000000" }),
+            };
+            using var response = await testBase.Client.SendAsync(request);
+            return (int)response.StatusCode;
+        }));
+        this._reentryConcurrentStatuses.Clear();
+        this._reentryConcurrentStatuses.AddRange(statuses);
+    }
+
     private async Task CompleteLoginAsync(string token, string? code, string? recovery, string? returnUrl = null, string? ip = null, string? emailCode = null, bool trustDevice = false)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/login/two-factor")

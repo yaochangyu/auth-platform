@@ -41,6 +41,9 @@ public interface IMemberRepository
     // 讀到鎖定就不比對密碼，失敗當場計數，所以並行請求也不可能超過鎖定門檻的猜測次數。
     Task<PasswordAttemptResult> AttemptPasswordAsync(Guid memberId, Func<bool> verifyPassword, DateTimeOffset now, CancellationToken cancellationToken);
 
+    // 第二因子版本：同一把列鎖內完成「鎖定判斷→驗證（含消耗驗證碼）→計數」，並行猜測不會超過鎖定門檻。
+    Task<PasswordAttemptResult> AttemptSecondFactorAsync(Guid memberId, Func<Task<bool>> verifySecondFactor, DateTimeOffset now, CancellationToken cancellationToken);
+
     Task<LoginLockoutState?> RegisterFailedLoginAsync(Guid memberId, DateTimeOffset now, CancellationToken cancellationToken);
 
     Task RevokeAllTokensForMemberAsync(Guid memberId, CancellationToken cancellationToken);
