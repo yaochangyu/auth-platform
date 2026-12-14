@@ -24,12 +24,20 @@ public class PasswordReentryGuard(IMemberRepository memberRepository, IPasswordH
         }
 
         var now = timeProvider.GetUtcNow();
-        if (LoginLockoutPolicy.IsLocked(member.Lockout, now))
+
+        // 鎖定判斷、比對密碼、失敗計數在同一個列鎖內完成，並行請求不可能超過鎖定門檻的猜測次數。
+        var attempt = await memberRepository.AttemptPasswordAsync(
+            member.Id,
+            () => passwordHasher.VerifyHashedPassword(member, member.PasswordHash, password) != PasswordVerificationResult.Failed,
+            now,
+            cancellationToken);
+        member.ApplyLockout(attempt.Lockout);
+        if (attempt.Outcome == PasswordAttemptOutcome.Locked || (attempt.Outcome == PasswordAttemptOutcome.Failed && LoginLockoutPolicy.IsLocked(attempt.Lockout, now)))
         {
-            throw new AccountLockedException(member.Lockout);
+            throw new AccountLockedException(attempt.Lockout);
         }
 
-        if (passwordHasher.VerifyHashedPassword(member, member.PasswordHash, password) != PasswordVerificationResult.Failed)
+        if (attempt.Outcome == PasswordAttemptOutcome.Verified)
         {
             // 與登入一致：沒有啟用 2FA 時密碼正確即歸零；已啟用 2FA 則不歸零（否則可用正確密碼反覆重置，無限猜第二因子）。
             if (member.FailedLoginAttempts > 0
@@ -42,18 +50,6 @@ public class PasswordReentryGuard(IMemberRepository memberRepository, IPasswordH
             }
 
             return true;
-        }
-
-        var failed = await memberRepository.RegisterFailedLoginAsync(member.Id, now, cancellationToken);
-        if (failed is null)
-        {
-            return false;
-        }
-
-        member.ApplyLockout(failed);
-        if (LoginLockoutPolicy.IsLocked(failed, now))
-        {
-            throw new AccountLockedException(failed);
         }
 
         return false;

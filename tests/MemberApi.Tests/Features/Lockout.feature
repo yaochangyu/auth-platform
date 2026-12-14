@@ -60,11 +60,13 @@ Feature: 登入防爆破與帳號漸進式暫時鎖定
     And 回應內容不應包含 failedLoginAttempts 或 lockoutEndAt 欄位
     And 回應不應包含 Set-Cookie 標頭
 
-  Scenario: 並行送出 10 次錯誤密碼
+  Scenario: 並行送出 10 次錯誤密碼，只會比對 5 次密碼，其餘直接被鎖定拒絕
     Given 系統已存在一筆狀態為 Active 的會員，Email 為 "lockout-concurrent@1111.com.tw"，密碼為 "P@ssw0rd2026!"
     When 使用者並行送出 10 次錯誤密碼呼叫登入 API
-    Then 該會員的 failedLoginAttempts 應為 10
+    Then 該會員的 failedLoginAttempts 應為 5
     And 該會員應處於鎖定狀態
+    And 這些回應中狀態碼 401 應有 4 次
+    And 這些回應中狀態碼 423 應有 6 次
 
   Scenario: 鎖定時效過期後輸入錯誤密碼
     Given 系統已存在一筆狀態為 Active 且鎖定時效已過期的會員，Email 為 "lockout-expired-wrongpassword@1111.com.tw"，密碼為 "P@ssw0rd2026!"
@@ -73,8 +75,10 @@ Feature: 登入防爆破與帳號漸進式暫時鎖定
     And 該會員的 failedLoginAttempts 應為 1
     And 該會員的 lockoutEndAt 應為空
 
-  Scenario: 鎖定已過期的會員被並行送出 10 次錯誤密碼
+  Scenario: 鎖定已過期的會員被並行送出 10 次錯誤密碼，同樣只比對 5 次
     Given 系統已存在一筆狀態為 Active 且鎖定時效已過期的會員，Email 為 "lockout-expired-concurrent@1111.com.tw"，密碼為 "P@ssw0rd2026!"
     When 使用者並行送出 10 次錯誤密碼呼叫登入 API
-    Then 該會員的 failedLoginAttempts 應為 10
+    Then 該會員的 failedLoginAttempts 應為 5
     And 該會員應處於鎖定狀態
+    And 這些回應中狀態碼 401 應有 4 次
+    And 這些回應中狀態碼 423 應有 6 次

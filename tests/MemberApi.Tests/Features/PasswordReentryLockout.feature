@@ -98,3 +98,9 @@ Feature: 重新輸入密碼的敏感操作，輸錯密碼計入鎖定並限流
       | 申請變更 Email   |
       | 綁定 Authenticator |
       | 寄出 Email 驗證碼 |
+
+  Scenario: 並行送出 10 次錯誤密碼，只會比對 5 次，其餘直接被鎖定拒絕
+    When 會員 "reentry@example.com" 並行以錯誤密碼呼叫 "登出所有裝置" 10 次
+    Then 並行的回應中狀態碼 401 應有 4 次
+    And 並行的回應中狀態碼 423 應有 6 次
+    And 會員 "reentry@example.com" 的失敗次數應為 5

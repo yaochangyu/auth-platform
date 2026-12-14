@@ -27,22 +27,26 @@ public class LoginHandler(
 
         var now = timeProvider.GetUtcNow();
 
-        if (LoginLockoutPolicy.IsLocked(member.Lockout, now))
+        // 鎖定判斷、比對密碼、失敗計數在同一個列鎖內完成：並行的大量嘗試不可能超過鎖定門檻的猜測次數。
+        var attempt = await memberRepository.AttemptPasswordAsync(
+            member.Id,
+            () => passwordHasher.VerifyHashedPassword(member, member.PasswordHash, request.Password) != PasswordVerificationResult.Failed,
+            now,
+            cancellationToken);
+        member.ApplyLockout(attempt.Lockout);
+        if (attempt.Outcome == PasswordAttemptOutcome.Locked)
         {
             await loginAttemptRecorder.RecordAsync(member.Id, LoginFailureReasons.AccountLocked, null, cancellationToken);
-            return new LoginResult(LoginOutcome.AccountLocked, null, member, member.FailedLoginAttempts, member.LockoutEndAt);
+            return new LoginResult(LoginOutcome.AccountLocked, null, member, attempt.Lockout.FailedLoginAttempts, attempt.Lockout.LockoutEndAt);
         }
 
-        var passwordVerified = passwordHasher.VerifyHashedPassword(member, member.PasswordHash, request.Password) != PasswordVerificationResult.Failed;
-        if (!passwordVerified)
+        if (attempt.Outcome == PasswordAttemptOutcome.Failed)
         {
-            var lockout = (await memberRepository.RegisterFailedLoginAsync(member.Id, now, cancellationToken))!;
-            member.ApplyLockout(lockout);
             await loginAttemptRecorder.RecordAsync(member.Id, LoginFailureReasons.InvalidPassword, null, cancellationToken);
 
-            if (LoginLockoutPolicy.IsLocked(lockout, now))
+            if (LoginLockoutPolicy.IsLocked(attempt.Lockout, now))
             {
-                return new LoginResult(LoginOutcome.AccountLocked, null, member, lockout.FailedLoginAttempts, lockout.LockoutEndAt);
+                return new LoginResult(LoginOutcome.AccountLocked, null, member, attempt.Lockout.FailedLoginAttempts, attempt.Lockout.LockoutEndAt);
             }
 
             return new LoginResult(LoginOutcome.InvalidCredentials, null, null);

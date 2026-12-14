@@ -34,6 +34,10 @@ public interface IMemberRepository
     /// 鎖定列後以 LoginLockoutPolicy 計算並寫回登入失敗狀態（列鎖需要交易），回傳新狀態；會員不存在回傳 null。
     /// 並行的密碼錯誤因列鎖而序列化，計數不會 Lost Update。
     /// </summary>
+    // 原子的「鎖定判斷＋比對密碼＋計數」：以列鎖（FOR UPDATE）把同一會員的並行嘗試排隊，
+    // 讀到鎖定就不比對密碼，失敗當場計數，所以並行請求也不可能超過鎖定門檻的猜測次數。
+    Task<PasswordAttemptResult> AttemptPasswordAsync(Guid memberId, Func<bool> verifyPassword, DateTimeOffset now, CancellationToken cancellationToken);
+
     Task<LoginLockoutState?> RegisterFailedLoginAsync(Guid memberId, DateTimeOffset now, CancellationToken cancellationToken);
 
     Task RevokeAllTokensForMemberAsync(Guid memberId, CancellationToken cancellationToken);
@@ -43,3 +47,7 @@ public interface IMemberRepository
 
     Task SaveChangesAsync(CancellationToken cancellationToken);
 }
+
+public enum PasswordAttemptOutcome { Locked, Failed, Verified }
+
+public record PasswordAttemptResult(PasswordAttemptOutcome Outcome, LoginLockoutState Lockout);

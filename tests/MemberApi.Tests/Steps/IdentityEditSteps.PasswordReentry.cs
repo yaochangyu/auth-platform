@@ -32,6 +32,30 @@ public partial class IdentityEditSteps
         }
     }
 
+    private readonly List<int> _reentryConcurrentStatuses = new();
+
+    [When("^會員 \"([^\"]*)\" 並行以錯誤密碼呼叫 \"登出所有裝置\" 10 次$")]
+    public async Task When並行錯誤密碼(string email)
+    {
+        var cookie = this._cookieByEmail[email];
+        var statuses = await Task.WhenAll(Enumerable.Range(0, 10).Select(async _ =>
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/member/sessions/logout-all")
+            {
+                Content = JsonContent.Create(new { currentPassword = "Wrong-P@ssw0rd!" }),
+            };
+            request.Headers.Add("Cookie", cookie);
+            using var response = await testBase.Client.SendAsync(request);
+            return (int)response.StatusCode;
+        }));
+        this._reentryConcurrentStatuses.Clear();
+        this._reentryConcurrentStatuses.AddRange(statuses);
+    }
+
+    [Then("^並行的回應中狀態碼 (\\d+) 應有 (\\d+) 次$")]
+    public void Then並行狀態碼次數(int status, int count) =>
+        Assert.Equal(count, this._reentryConcurrentStatuses.Count(code => code == status));
+
     private Task CallReentryAsync(string email, string operation, string password)
     {
         var cookie = this._cookieByEmail[email];

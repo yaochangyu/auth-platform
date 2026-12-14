@@ -92,8 +92,13 @@ public class LockoutSteps(PostgreSqlTestBase testBase, ScenarioContext scenarioC
 
         // 併發呼叫僅需驗證最終落庫狀態，各請求各自送出、互不共用可變欄位，避免資料競爭。
         var tasks = Enumerable.Range(0, 10).Select(_ => PostLoginConcurrentAsync(email, WrongPassword));
-        await Task.WhenAll(tasks);
+        this._attemptStatusCodes.Clear();
+        this._attemptStatusCodes.AddRange(await Task.WhenAll(tasks));
     }
+
+    [Then("這些回應中狀態碼 (\\d+) 應有 (\\d+) 次")]
+    public void Then這些回應中狀態碼次數(int status, int count) =>
+        Assert.Equal(count, this._attemptStatusCodes.Count(code => (int)code == status));
 
     [Then("每次回應狀態碼皆為 (\\d+)")]
     public void Then每次回應狀態碼皆為(int expectedStatusCode)
@@ -156,10 +161,11 @@ public class LockoutSteps(PostgreSqlTestBase testBase, ScenarioContext scenarioC
         Assert.Null(testBase.LastProblemDetails.LockoutEndAt);
     }
 
-    private async Task PostLoginConcurrentAsync(string email, string password)
+    private async Task<HttpStatusCode> PostLoginConcurrentAsync(string email, string password)
     {
         var request = new LoginRequest(email, password, null);
         using var response = await testBase.Client.PostAsJsonAsync("/api/v1/auth/login", request);
+        return response.StatusCode;
     }
 
     private async Task PostLoginAsync(string email, string password)
