@@ -21,10 +21,6 @@ public class MemberApiDbContext(DbContextOptions<MemberApiDbContext> options) : 
 
     public DbSet<OutboxMessage> OutboxMessages => this.Set<OutboxMessage>();
 
-    public DbSet<ConnectedApp> ConnectedApps => this.Set<ConnectedApp>();
-
-    public DbSet<MemberGrant> MemberGrants => this.Set<MemberGrant>();
-
     public DbSet<SmsOtp> SmsOtps => this.Set<SmsOtp>();
 
     public DbSet<Session> Sessions => this.Set<Session>();
@@ -103,19 +99,5 @@ public class MemberApiDbContext(DbContextOptions<MemberApiDbContext> options) : 
                 .HasForeignKey(token => token.MemberId);
         });
 
-        modelBuilder.Entity<ConnectedApp>(builder =>
-        {
-            builder.HasIndex(app => app.Identifier).IsUnique();
-        });
-
-        modelBuilder.Entity<MemberGrant>(builder =>
-        {
-            builder.HasOne(grant => grant.Member)
-                .WithMany()
-                .HasForeignKey(grant => grant.MemberId);
-            builder.HasOne(grant => grant.ConnectedApp)
-                .WithMany()
-                .HasForeignKey(grant => grant.ConnectedAppId);
-        });
     }
 }

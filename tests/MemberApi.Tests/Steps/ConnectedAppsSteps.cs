@@ -110,8 +110,49 @@ public class ConnectedAppsSteps(PostgreSqlTestBase testBase, ScenarioContext sce
         var grantId = scenarioContext.Get<Guid>("grantId");
         using var scope = testBase.Factory.Services.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<MemberApiDbContext>();
-        var grant = await dbContext.MemberGrants.SingleAsync(g => g.Id == grantId);
-        Assert.NotNull(grant.RevokedAt);
+        var id = grantId.ToString();
+        var status = await dbContext.Database.SqlQuery<string>($"select status as \"Value\" from openiddict_authorizations where id = {id}").SingleAsync();
+        Assert.Equal("revoked", status);
+    }
+
+    [Then("^該授權底下的 Token 應全部失效$")]
+    public async Task Then授權底下的Token失效()
+    {
+        var id = scenarioContext.Get<Guid>("grantId").ToString();
+        using var scope = testBase.Factory.Services.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<MemberApiDbContext>();
+        var valid = await dbContext.Database.SqlQuery<int>($"select count(*)::int as \"Value\" from openiddict_tokens where authorization_id = {id} and status = 'valid'").SingleAsync();
+        Assert.Equal(0, valid);
+    }
+
+    [Then("^應用程式「([^」]*)」授權底下的 Token 應仍然有效$")]
+    public async Task Then授權底下的Token仍有效(string appName)
+    {
+        var id = scenarioContext.Get<Guid>($"grant:{appName}").ToString();
+        using var scope = testBase.Factory.Services.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<MemberApiDbContext>();
+        var valid = await dbContext.Database.SqlQuery<int>($"select count(*)::int as \"Value\" from openiddict_tokens where authorization_id = {id} and status = 'valid'").SingleAsync();
+        Assert.Equal(1, valid);
+    }
+
+    [Given("^該會員另有第一方自動建立的 ad-hoc 授權「([^」]*)」與已撤銷的授權「([^」]*)」$")]
+    public async Task Given其他類型授權(string adHocApp, string revokedApp)
+    {
+        var memberId = await this.GetMemberIdAsync(scenarioContext.Get<string>("email"));
+        await ConnectedAppSeeder.SeedGrantAsync(testBase.Factory, memberId, adHocApp, type: "ad-hoc");
+        await ConnectedAppSeeder.SeedGrantAsync(testBase.Factory, memberId, revokedApp, status: "revoked");
+    }
+
+    [Then("^回應內容不應包含應用程式「([^」]*)」$")]
+    public void Then回應不含應用程式(string appName)
+    {
+        Assert.DoesNotContain(this._listResponse!.Items, item => item.AppName == appName);
+    }
+
+    [Then("^回應內容的應用程式「([^」]*)」授權範疇應為 \"([^\"]*)\"$")]
+    public void Then回應範疇(string appName, string scopes)
+    {
+        Assert.Equal(scopes.Split(',', StringSplitOptions.TrimEntries), this._listResponse!.Items.Single(item => item.AppName == appName).Scopes);
     }
 
     private async Task GetListAsync(string? cookie)

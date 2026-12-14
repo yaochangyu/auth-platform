@@ -14,6 +14,16 @@ Feature: 第三方授權應用程式清單與權限撤銷
     And 回應內容應包含一筆應用程式「履歷快易通」的授權紀錄
     And 回應內容的 totalCount 應為 1
 
+  Scenario: 清單只列出會員同意過、仍有效的永久授權，並帶出授權範疇
+    Given 使用者已成功登入並取得有效的 Session Cookie
+    And 該會員已授權應用程式「履歷快易通」
+    And 該會員另有第一方自動建立的 ad-hoc 授權「第一方」與已撤銷的授權「已撤銷的應用程式」
+    When 使用者攜帶該 Session Cookie 呼叫取得已連結應用程式清單 API
+    Then 回應內容的 totalCount 應為 1
+    And 回應內容的應用程式「履歷快易通」授權範疇應為 "openid,profile"
+    And 回應內容不應包含應用程式「第一方」
+    And 回應內容不應包含應用程式「已撤銷的應用程式」
+
   Scenario: 尚未授權任何應用程式時清單為空
     Given 使用者已成功登入並取得有效的 Session Cookie
     When 使用者攜帶該 Session Cookie 呼叫取得已連結應用程式清單 API
@@ -32,6 +42,7 @@ Feature: 第三方授權應用程式清單與權限撤銷
     Then 回應狀態碼應為 204
     And 再次查詢已連結應用程式清單應不再包含「履歷快易通」
     And 該筆授權紀錄應被標記為已撤銷
+    And 該授權底下的 Token 應全部失效
 
   Scenario: 未登入時撤銷已連結應用程式授權失敗
     When 使用者未攜帶 Session Cookie 撤銷編號為隨機 UUID 的應用程式授權
@@ -50,3 +61,4 @@ Feature: 第三方授權應用程式清單與權限撤銷
     When 使用者攜帶該 Session Cookie 撤銷「其他人的應用程式」的授權
     Then 回應狀態碼應為 404
     And 回應內容應為符合 RFC 7807 的 Problem Details 錯誤
+    And 應用程式「其他人的應用程式」授權底下的 Token 應仍然有效

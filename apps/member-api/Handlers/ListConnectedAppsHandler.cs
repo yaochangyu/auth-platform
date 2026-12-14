@@ -12,9 +12,9 @@ public class ListConnectedAppsHandler(IConnectedAppRepository connectedAppReposi
         var items = grants
             .Select(grant => new ConnectedAppDto(
                 grant.Id,
-                grant.ConnectedApp!.Name,
-                grant.ConnectedApp.Identifier,
-                grant.ConnectedApp.LogoUrl,
+                grant.AppName,
+                grant.AppIdentifier,
+                null,
                 grant.Scopes,
                 grant.AuthorizedAt,
                 grant.LastUsedAt))

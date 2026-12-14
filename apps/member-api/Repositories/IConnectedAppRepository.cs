@@ -1,16 +1,17 @@
-using MemberApi.Entities;
-
 namespace MemberApi.Repositories;
+
+// 已連結應用程式 = auth-server（OpenIddict）上該會員同意過的永久授權（type=permanent、status=valid）。
+// 與 auth-server 共用同一個資料庫；資料表尚未建立時視為沒有授權。
+public record ConnectedAppGrant(Guid Id, string AppName, string AppIdentifier, string[] Scopes, DateTimeOffset AuthorizedAt, DateTimeOffset? LastUsedAt);
 
 public interface IConnectedAppRepository
 {
-    Task<List<MemberGrant>> FindActiveGrantsAsync(Guid memberId, CancellationToken cancellationToken);
+    Task<List<ConnectedAppGrant>> FindActiveGrantsAsync(Guid memberId, CancellationToken cancellationToken);
 
     /// <summary>
-    /// 同時以 Grant Id 與擁有者 MemberId 查詢，查無或非本人持有一律回傳 null，
+    /// 撤銷該會員的某筆授權，並讓掛在其下的所有 Token（含 Refresh Token）失效。
+    /// 同時以授權 Id 與擁有者 MemberId 比對，查無、已撤銷或非本人持有一律回傳 false，
     /// 讓呼叫端統一回應 404，防止 IDOR（不洩漏其他會員是否持有該筆授權）。
     /// </summary>
-    Task<MemberGrant?> FindActiveGrantAsync(Guid grantId, Guid memberId, CancellationToken cancellationToken);
-
-    Task SaveChangesAsync(CancellationToken cancellationToken);
+    Task<bool> RevokeGrantAsync(Guid grantId, Guid memberId, CancellationToken cancellationToken);
 }

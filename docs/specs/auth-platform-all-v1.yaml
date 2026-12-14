@@ -2261,7 +2261,13 @@ paths:
       tags:
         - '[Member] Connected Apps'
       summary: 查詢已連結的應用程式清單 (List Connected Apps)
-      description: 取得經由會員本人明確同意授權之所有第三方「已連結應用程式 (Connected Apps)」清單及其授權範疇。
+      description: >
+        取得經由會員本人明確同意授權之所有第三方「已連結應用程式 (Connected Apps)」清單及其授權範疇。
+
+        - 資料來源為 auth-server（OpenIddict）上該會員的永久授權（`permanent`、狀態有效）；第一方應用程式免同意自動建立的授權（`ad-hoc`）與已撤銷的授權不列出。`appId`
+        即授權編號，`logoUrl` 目前恆為空。
+
+        - 最後使用時間取自該授權底下最近一次 Token 的建立時間。
       operationId: listConnectedApps
       security:
         - Member_SessionCookieAuth: []
@@ -2296,7 +2302,9 @@ paths:
       tags:
         - '[Member] Connected Apps'
       summary: 撤銷已連結應用程式授權 (Revoke Connected App)
-      description: 會員主動解除/撤銷特定第三方應用程式的存取授權，防止該應用程式繼續代表會員存取資源。
+      description: |
+        會員主動解除/撤銷特定第三方應用程式的存取授權，防止該應用程式繼續代表會員存取資源。
+        - 同時將該授權與掛在其下的所有 Token（含 Refresh Token）標記為已撤銷；查無、已撤銷或非本人持有一律回 404。
       operationId: revokeConnectedApp
       security:
         - Member_SessionCookieAuth: []

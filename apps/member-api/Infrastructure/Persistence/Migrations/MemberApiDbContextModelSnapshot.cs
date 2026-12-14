@@ -22,37 +22,6 @@ namespace MemberApi.Infrastructure.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
-            modelBuilder.Entity("MemberApi.Entities.ConnectedApp", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid")
-                        .HasColumnName("id");
-
-                    b.Property<string>("Identifier")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("identifier");
-
-                    b.Property<string>("LogoUrl")
-                        .HasColumnType("text")
-                        .HasColumnName("logo_url");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("name");
-
-                    b.HasKey("Id")
-                        .HasName("pk_connected_apps");
-
-                    b.HasIndex("Identifier")
-                        .IsUnique()
-                        .HasDatabaseName("ix_connected_apps_identifier");
-
-                    b.ToTable("connected_apps", (string)null);
-                });
-
             modelBuilder.Entity("MemberApi.Entities.EmailOtp", b =>
                 {
                     b.Property<Guid>("MemberId")
@@ -269,50 +238,6 @@ namespace MemberApi.Infrastructure.Persistence.Migrations
                         .HasFilter("phone_verified_at IS NOT NULL");
 
                     b.ToTable("members", (string)null);
-                });
-
-            modelBuilder.Entity("MemberApi.Entities.MemberGrant", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid")
-                        .HasColumnName("id");
-
-                    b.Property<DateTimeOffset>("AuthorizedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("authorized_at");
-
-                    b.Property<Guid>("ConnectedAppId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("connected_app_id");
-
-                    b.Property<DateTimeOffset?>("LastUsedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("last_used_at");
-
-                    b.Property<Guid>("MemberId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("member_id");
-
-                    b.Property<DateTimeOffset?>("RevokedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("revoked_at");
-
-                    b.PrimitiveCollection<string[]>("Scopes")
-                        .IsRequired()
-                        .HasColumnType("text[]")
-                        .HasColumnName("scopes");
-
-                    b.HasKey("Id")
-                        .HasName("pk_member_grants");
-
-                    b.HasIndex("ConnectedAppId")
-                        .HasDatabaseName("ix_member_grants_connected_app_id");
-
-                    b.HasIndex("MemberId")
-                        .HasDatabaseName("ix_member_grants_member_id");
-
-                    b.ToTable("member_grants", (string)null);
                 });
 
             modelBuilder.Entity("MemberApi.Entities.OutboxMessage", b =>
@@ -646,27 +571,6 @@ namespace MemberApi.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_login_attempts_members_member_id");
-                });
-
-            modelBuilder.Entity("MemberApi.Entities.MemberGrant", b =>
-                {
-                    b.HasOne("MemberApi.Entities.ConnectedApp", "ConnectedApp")
-                        .WithMany()
-                        .HasForeignKey("ConnectedAppId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired()
-                        .HasConstraintName("fk_member_grants_connected_apps_connected_app_id");
-
-                    b.HasOne("MemberApi.Entities.Member", "Member")
-                        .WithMany()
-                        .HasForeignKey("MemberId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired()
-                        .HasConstraintName("fk_member_grants_members_member_id");
-
-                    b.Navigation("ConnectedApp");
-
-                    b.Navigation("Member");
                 });
 
             modelBuilder.Entity("MemberApi.Entities.RecoveryCode", b =>
