@@ -25,6 +25,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\apps\member-api\MemberApi.csproj" />
+    <ProjectReference Include="..\..\apps\auth-shared\AuthShared.csproj" />
   </ItemGroup>
 
 </Project>

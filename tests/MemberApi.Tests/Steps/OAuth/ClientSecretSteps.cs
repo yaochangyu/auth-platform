@@ -1,9 +1,9 @@
-using AuthServer.Tests.Support;
+using MemberApi.Tests.Support;
 using AuthShared.ClientSecrets;
 using Reqnroll;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
-namespace AuthServer.Tests.Steps;
+namespace MemberApi.Tests.Steps.OAuth;
 
 // 以與 developer-api 相同的 ClientSecretSet 操作（Issue / Revoke）建立 Secret 集合狀態，驗證 auth-server 的換票行為。
 [Binding]

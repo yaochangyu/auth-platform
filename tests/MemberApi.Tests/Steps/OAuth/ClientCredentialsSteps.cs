@@ -1,9 +1,9 @@
-using AuthServer.Tests.Support;
+using MemberApi.Tests.Support;
 using AuthShared.ClientSecrets;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Reqnroll;
 
-namespace AuthServer.Tests.Steps;
+namespace MemberApi.Tests.Steps.OAuth;
 
 [Binding]
 public class ClientCredentialsSteps(AuthServerTestBase testBase, TokenSteps token)

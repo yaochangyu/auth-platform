@@ -8,7 +8,7 @@ using Reqnroll;
 namespace MemberApi.Tests.Steps;
 
 [Binding]
-public class CommonSteps(PostgreSqlTestBase testBase, ScenarioContext scenarioContext)
+public class CommonSteps(PostgreSqlTestBase testBase, AuthServerTestBase oauthTestBase, ScenarioContext scenarioContext)
 {
     [Given("初始化測試伺服器")]
     public Task Given初始化測試伺服器()
@@ -25,8 +25,10 @@ public class CommonSteps(PostgreSqlTestBase testBase, ScenarioContext scenarioCo
     [Then("回應狀態碼應為 (\\d+)")]
     public void Then回應狀態碼應為(int expectedStatusCode)
     {
-        Assert.NotNull(testBase.LastResponse);
-        Assert.Equal(expectedStatusCode, (int)testBase.LastResponse!.StatusCode);
+        // 會員中心與授權端點的情境各用自己的測試伺服器（ADR 0013），狀態碼取有回應的那一個。
+        var response = testBase.LastResponse ?? oauthTestBase.LastResponse;
+        Assert.NotNull(response);
+        Assert.Equal(expectedStatusCode, (int)response!.StatusCode);
     }
 
     [Then("回應內容應為符合 RFC 7807 的驗證錯誤 Problem Details")]

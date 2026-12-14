@@ -17,7 +17,6 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/AdminApi.Tests/AdminApi.Tests.csproj" />
-    <Project Path="tests/AuthServer.Tests/AuthServer.Tests.csproj" />
     <Project Path="tests/DeveloperApi.Tests/DeveloperApi.Tests.csproj" />
     <Project Path="tests/MemberApi.Tests/MemberApi.Tests.csproj" />
   </Folder>

@@ -1,12 +1,12 @@
 using System.Net.Http.Json;
 using System.Text.Json;
-using AuthServer.Tests.Support;
+using MemberApi.Tests.Support;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using Reqnroll;
 
-namespace AuthServer.Tests.Steps;
+namespace MemberApi.Tests.Steps.OAuth;
 
 [Binding]
 public class TokenSteps(AuthServerTestBase testBase, AuthorizeSteps authorize)

@@ -5,7 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using OpenIddict.Abstractions;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
-namespace AuthServer.Tests.Support;
+namespace MemberApi.Tests.Support;
 
 // 測試用的 Client 種子：以與 developer-api 相同的 ClientSecretSet 寫入 Confidential Client。
 // OpenIddict 要求 Confidential Client 必須有 client_secret，這裡放不會被使用的佔位值；實際驗證只看 Secret 集合。

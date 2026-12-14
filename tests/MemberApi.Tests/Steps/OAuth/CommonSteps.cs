@@ -1,7 +1,7 @@
-using AuthServer.Tests.Support;
+using MemberApi.Tests.Support;
 using Reqnroll;
 
-namespace AuthServer.Tests.Steps;
+namespace MemberApi.Tests.Steps.OAuth;
 
 [Binding]
 public class CommonSteps(AuthServerTestBase testBase)
@@ -15,7 +15,4 @@ public class CommonSteps(AuthServerTestBase testBase)
         await testBase.StopAsync();
         testBase.DeleteKeyDirectory();
     }
-
-    [Then("回應狀態碼應為 (\\d+)")]
-    public void Then回應狀態碼應為(int expected) => Assert.Equal(expected, (int)testBase.LastResponse!.StatusCode);
 }

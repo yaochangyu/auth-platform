@@ -1,13 +1,13 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using MemberApi.OAuth;
-using AuthServer.Tests.Support;
+using MemberApi.Tests.Support;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Reqnroll;
 
-namespace AuthServer.Tests.Steps;
+namespace MemberApi.Tests.Steps.OAuth;
 
 [Binding]
 public class TokenRevocationSteps(AuthServerTestBase testBase, AuthorizeSteps authorize, TokenSteps token)

@@ -1,6 +1,6 @@
 using Microsoft.AspNetCore.Mvc.Testing;
 
-namespace AuthServer.Tests.Support;
+namespace MemberApi.Tests.Support;
 
 public class AuthServerTestBase
 {

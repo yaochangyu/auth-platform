@@ -1,7 +1,7 @@
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
-using AuthServer.Tests.Support;
+using MemberApi.Tests.Support;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.WebUtilities;
@@ -10,7 +10,7 @@ using Microsoft.Extensions.Options;
 using Npgsql;
 using Reqnroll;
 
-namespace AuthServer.Tests.Steps;
+namespace MemberApi.Tests.Steps.OAuth;
 
 [Binding]
 public class AuthorizeSteps(AuthServerTestBase testBase)

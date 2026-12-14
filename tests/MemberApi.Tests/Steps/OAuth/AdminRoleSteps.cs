@@ -1,8 +1,8 @@
-using AuthServer.Tests.Support;
+using MemberApi.Tests.Support;
 using Npgsql;
 using Reqnroll;
 
-namespace AuthServer.Tests.Steps;
+namespace MemberApi.Tests.Steps.OAuth;
 
 [Binding]
 public class AdminRoleSteps(AuthorizeSteps authorize)

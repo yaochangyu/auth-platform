@@ -4,7 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Time.Testing;
 
-namespace AuthServer.Tests.Support;
+namespace MemberApi.Tests.Support;
 
 public class AuthServerWebApplicationFactory(string connectionString, string keyDirectory) : WebApplicationFactory<Program>
 {
