@@ -35,3 +35,8 @@ Feature: 清除過期的信任裝置與 Email 驗證碼
     Given 會員 "purge-a@example.com" 有一筆已使用且已過期 1 天的 Email 驗證碼
     When 過期資料清除作業的排程時間到來
     Then 會員 "purge-a@example.com" 應剩 0 筆 Email 驗證碼
+
+  Scenario: 簡訊驗證碼保留 2 天（供每日額度計算），超過才清除
+    Given 有一筆 3 天前建立的簡訊驗證碼與一筆 1 天前建立的簡訊驗證碼，手機為 "0912000070"
+    When 過期資料清除作業的排程時間到來
+    Then 手機 "0912000070" 應剩 1 筆簡訊驗證碼

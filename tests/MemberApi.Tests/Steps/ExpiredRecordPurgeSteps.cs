@@ -62,6 +62,29 @@ public partial class IdentityEditSteps
     [Given("^會員 \"([^\"]*)\" 有一筆已使用但還有 10 天才過期的 Email 驗證碼$")]
     public Task PurgeGiven已使用有效驗證碼(string email) => this.PurgeAddOtpAsync(email, 10, true);
 
+    [Given("^有一筆 3 天前建立的簡訊驗證碼與一筆 1 天前建立的簡訊驗證碼，手機為 \"([^\"]*)\"$")]
+    public async Task PurgeGiven簡訊驗證碼(string phone)
+    {
+        var now = this.PurgeClock.GetUtcNow();
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MemberApiDbContext>();
+        foreach (var days in new[] { 3, 1 })
+        {
+            db.SmsOtps.Add(new SmsOtp { Id = Guid.NewGuid(), PhoneNumber = this.P(phone), CodeHash = "x", Purpose = SmsOtpPurpose.PhoneVerification, ExpiresAt = now.AddDays(-days).AddMinutes(5), CreatedAt = now.AddDays(-days) });
+        }
+
+        await db.SaveChangesAsync();
+    }
+
+    [Then("^手機 \"([^\"]*)\" 應剩 (\\d+) 筆簡訊驗證碼$")]
+    public async Task PurgeThen簡訊驗證碼筆數(string phone, int count)
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MemberApiDbContext>();
+        var number = this.P(phone);
+        Assert.Equal(count, await db.SmsOtps.CountAsync(otp => otp.PhoneNumber == number));
+    }
+
     [When("^過期資料清除作業的排程時間到來$")]
     public async Task PurgeWhen排程到來()
     {
@@ -79,7 +102,7 @@ public partial class IdentityEditSteps
             {
                 this.PurgeClock.Advance(ExpiredRecordPurgeWorker.Interval + TimeSpan.FromMinutes(1));
                 await Task.Delay(100);
-                if (await this.PurgeExpiredRowsRemainAsync() == 0)
+                if (await this.PurgeExpiredRowsRemainAsync() == 0 && await this.PurgeOldSmsRemainAsync() == 0)
                 {
                     break;
                 }
@@ -89,6 +112,14 @@ public partial class IdentityEditSteps
         {
             await worker.StopAsync(CancellationToken.None);
         }
+    }
+
+    private async Task<int> PurgeOldSmsRemainAsync()
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MemberApiDbContext>();
+        var cutoff = this.PurgeClock.GetUtcNow() - ExpiredRecordPurgeWorker.SmsOtpRetention;
+        return await db.SmsOtps.CountAsync(otp => otp.CreatedAt < cutoff);
     }
 
     private async Task<int> PurgeExpiredRowsRemainAsync()
