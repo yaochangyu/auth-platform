@@ -104,3 +104,13 @@ Feature: 重新輸入密碼的敏感操作，輸錯密碼計入鎖定並限流
     Then 並行的回應中狀態碼 401 應有 4 次
     And 並行的回應中狀態碼 423 應有 6 次
     And 會員 "reentry@example.com" 的失敗次數應為 5
+
+  Scenario: 重新輸入密碼的失敗與鎖定中被拒，都寫入登入紀錄（登入方式 reentry）
+    When 會員 "reentry@example.com" 以錯誤密碼呼叫 "登出所有裝置" 5 次
+    Then 會員 "reentry@example.com" 的登入紀錄中應有 5 筆失敗且原因為 "invalid-password" 登入方式為 "reentry" 的紀錄
+    When 會員 "reentry@example.com" 以正確密碼呼叫 "登出所有裝置"
+    Then 會員 "reentry@example.com" 的登入紀錄中應有 1 筆失敗且原因為 "account-locked" 登入方式為 "reentry" 的紀錄
+
+  Scenario: 重新輸入密碼成功不寫登入紀錄
+    When 會員 "reentry@example.com" 以正確密碼呼叫 "登出所有裝置"
+    Then 會員 "reentry@example.com" 的登入紀錄中應有 0 筆成功且登入方式為 "reentry" 的紀錄

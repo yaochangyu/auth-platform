@@ -4084,7 +4084,10 @@ components:
             - password
             - two-factor
             - trusted-device
-          description: 登入方式（`two-factor` 為密碼加第二因子；`trusted-device` 為密碼加信任裝置 Cookie、略過第二因子；之後的 OAuth 登入沿用此欄位擴充，client 應容忍未知值）
+            - reentry
+          description: >-
+            登入方式（`two-factor` 為密碼加第二因子；`trusted-device` 為密碼加信任裝置 Cookie、略過第二因子；`reentry`
+            為已登入會員在敏感操作重新輸入密碼的失敗紀錄（只記失敗與鎖定中被拒）；之後的 OAuth 登入沿用此欄位擴充，client 應容忍未知值）
         ipAddress:
           type: string
           description: 完整客戶端 IP

@@ -14,8 +14,10 @@ public class AccountLockedException(LoginLockoutState lockout) : Exception("帳�
 
 // 已登入會員的「重新輸入密碼」：與登入共用同一組失敗計數與鎖定政策，避免握有 Session 的人無限次猜密碼。
 // 鎖定中丟 AccountLockedException（由全域 Filter 轉成 423），不比對密碼；密碼錯誤累計失敗，第 5 次起即鎖定。
-public class PasswordReentryGuard(IMemberRepository memberRepository, IPasswordHasher<Member> passwordHasher, TimeProvider timeProvider, MemberApiDbContext dbContext)
+public class PasswordReentryGuard(IMemberRepository memberRepository, IPasswordHasher<Member> passwordHasher, TimeProvider timeProvider, MemberApiDbContext dbContext, LoginAttemptRecorder loginAttemptRecorder)
 {
+    public const string ReentryMethod = "reentry";
+
     public async Task<bool> VerifyAsync([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] Member? member, string password, CancellationToken cancellationToken)
     {
         if (member is null)
@@ -32,6 +34,17 @@ public class PasswordReentryGuard(IMemberRepository memberRepository, IPasswordH
             now,
             cancellationToken);
         member.ApplyLockout(attempt.Lockout);
+
+        // 失敗（含鎖定中被拒）寫入登入紀錄，登入方式為 reentry，會員才看得出是哪個操作在猜密碼、為何被鎖。
+        if (attempt.Outcome == PasswordAttemptOutcome.Locked)
+        {
+            await loginAttemptRecorder.RecordAsync(member.Id, LoginFailureReasons.AccountLocked, null, cancellationToken, ReentryMethod);
+        }
+        else if (attempt.Outcome == PasswordAttemptOutcome.Failed)
+        {
+            await loginAttemptRecorder.RecordAsync(member.Id, LoginFailureReasons.InvalidPassword, null, cancellationToken, ReentryMethod);
+        }
+
         if (attempt.Outcome == PasswordAttemptOutcome.Locked || (attempt.Outcome == PasswordAttemptOutcome.Failed && LoginLockoutPolicy.IsLocked(attempt.Lockout, now)))
         {
             throw new AccountLockedException(attempt.Lockout);
