@@ -150,6 +150,9 @@ export interface ConfirmEmailChangeResponse {
 export interface TwoFactorStatus {
   enabled: boolean
   totpEnabled: boolean
+  emailOtpEnabled: boolean
+  // 只綁 Email 驗證碼時，信箱被盜可同時通過密碼重設與第二因子，介面須揭露。
+  emailOtpOnly: boolean
   recoveryCodesRemaining: number
 }
 
@@ -163,4 +166,5 @@ export interface TwoFactorChallengeResponse {
   challengeToken: string
   expiresInSeconds: number
   methods: string[]
+  defaultMethod: 'totp' | 'email-otp'
 }

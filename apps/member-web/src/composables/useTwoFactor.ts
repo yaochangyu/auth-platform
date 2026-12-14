@@ -61,8 +61,15 @@ export function useTwoFactor() {
     }
   }
 
-  async function regenerate(currentPassword: string, code: string) {
-    const { ok, data } = await post('/recovery-codes', { currentPassword, code })
+  // purpose=enable：綁定 Email 驗證碼；verify：關閉或重新產生復原碼時以 Email 驗證碼當第二因子。
+  async function sendEmailCode(currentPassword: string, purpose: 'enable' | 'verify') {
+    const { ok } = await post('/email-otp/send', { currentPassword, purpose })
+
+    return ok
+  }
+
+  async function enableEmailOtp(code: string) {
+    const { ok, data } = await post('/email-otp/enable', { code })
 
     if (ok) {
       recoveryCodes.value = (data as { recoveryCodes: string[] }).recoveryCodes
@@ -70,8 +77,25 @@ export function useTwoFactor() {
     }
   }
 
-  async function disable(currentPassword: string, code: string) {
-    const { ok } = await post('/disable', { currentPassword, code })
+  async function disableEmailOtp(currentPassword: string, secondFactor: { code?: string; emailCode?: string }) {
+    const { ok } = await post('/email-otp/disable', { currentPassword, ...secondFactor })
+
+    if (ok) {
+      await fetchStatus()
+    }
+  }
+
+  async function regenerate(currentPassword: string, secondFactor: { code?: string; emailCode?: string }) {
+    const { ok, data } = await post('/recovery-codes', { currentPassword, ...secondFactor })
+
+    if (ok) {
+      recoveryCodes.value = (data as { recoveryCodes: string[] }).recoveryCodes
+      await fetchStatus()
+    }
+  }
+
+  async function disable(currentPassword: string, secondFactor: { code?: string; emailCode?: string }) {
+    const { ok } = await post('/disable', { currentPassword, ...secondFactor })
 
     if (ok) {
       recoveryCodes.value = []
@@ -79,5 +103,19 @@ export function useTwoFactor() {
     }
   }
 
-  return { isLoading, error, status, setup, recoveryCodes, fetchStatus, startSetup, enable, regenerate, disable }
+  return {
+    isLoading,
+    error,
+    status,
+    setup,
+    recoveryCodes,
+    fetchStatus,
+    startSetup,
+    enable,
+    sendEmailCode,
+    enableEmailOtp,
+    disableEmailOtp,
+    regenerate,
+    disable,
+  }
 }

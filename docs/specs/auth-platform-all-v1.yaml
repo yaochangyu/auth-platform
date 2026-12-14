@@ -148,6 +148,10 @@ info:
     分鐘、單次、綁定會員與回跳目標的待驗證票證，不建 Session；第二因子（TOTP 或復原碼）正確才建立 Session；失敗計數以會員為單位，與密碼失敗共用，重新輸入密碼不歸零，連 5 次鎖 15 分鐘；登入紀錄方式為
     `two-factor` |
 
+    | 14 | `POST /api/v1/member/two-factor/email-otp/send`、`…/email-otp/enable`、`…/email-otp/disable`、`POST
+    /api/v1/auth/login/two-factor/email-otp` | Member API | Session Cookie／票證 | 綁定與解除 Email 驗證碼，可與 Authenticator 並存；登入預設
+    Authenticator，可切換為 Email 驗證碼；每分鐘最多 1 封、10 分鐘過期、新碼作廢舊碼、只存雜湊；錯誤與其他第二因子共用失敗計數與鎖定；只綁 Email 驗證碼時介面須揭露信箱被盜風險 |
+
 
     ---
 
@@ -572,7 +576,8 @@ paths:
         - '[Member] Authentication'
       summary: 登入第二步：提交二階段驗證 (Login Two-Factor)
       description: >
-        以登入第一步取得的待驗證票證與第二因子（`code`：Authenticator 6 碼，或 `recoveryCode`：復原碼，擇一）完成登入。
+        以登入第一步取得的待驗證票證與第二因子（`code`：Authenticator 6 碼、`emailCode`：Email 驗證碼，或 `recoveryCode`：復原碼，擇一；`emailCode` 須先呼叫
+        `POST /api/v1/auth/login/two-factor/email-otp` 寄碼）完成登入。
 
         - 成功：建立 Session 並發行 Session Cookie，回應內容與 `POST /api/v1/auth/login` 成功時相同（含當初的 `returnUrl`）；票證作廢；登入紀錄的登入方式為
         `two-factor`（新位置通知也在此時才判斷）；失敗計數歸零。復原碼用過即作廢，且用復原碼登入成功時另寄「已使用復原碼登入」通知信（含剩餘組數，不含復原碼）。請求中的 `returnUrl`
@@ -603,7 +608,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Member_LoginResponse'
         '400':
-          description: 參數驗證失敗（`challengeToken` 必填，`code` 與 `recoveryCode` 須擇一），或第二因子不正確
+          description: 參數驗證失敗（`challengeToken` 必填，`code`、`recoveryCode`、`emailCode` 須擇一），或第二因子不正確
           content:
             application/problem+json:
               schema:
@@ -622,6 +627,68 @@ paths:
                 $ref: '#/components/schemas/Member_LockoutProblemDetails'
         '429':
           description: 請求頻率過高，超出業務層限速上限
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+    servers:
+      - url: http://member.1111.com.tw:8080
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://member.1111.com.tw
+        description: 正式營運環境 (Production)
+      - url: https://auth-staging.1111.com.tw
+        description: 測試/預發環境 (Staging)
+  /api/v1/auth/login/two-factor/email-otp:
+    post:
+      tags:
+        - '[Member] Authentication'
+      summary: 登入第二步：寄出 Email 驗證碼 (Send Login Email OTP)
+      description: |
+        已綁定 Email 驗證碼的會員，以登入票證要求寄 6 碼驗證碼到帳號 Email，之後以 `emailCode` 呼叫 `POST /api/v1/auth/login/two-factor`。
+        - 票證無效（同 `login/two-factor` 的條件）回 401；Email 驗證碼未綁定回 409（`…/errors/two-factor-not-enabled`）；鎖定中回 423。
+        - 每位會員每分鐘最多 1 封（429 與 `Retry-After`）、10 分鐘過期、新碼作廢舊碼，只存雜湊；寄信不消耗票證，也不計失敗次數。
+        - 驗證碼錯誤的後果與其他第二因子相同：計入同一組失敗次數與鎖定。
+      operationId: sendLoginEmailOtp
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Member_EmailOtpLoginSendRequest'
+      responses:
+        '204':
+          description: 已寄出
+        '400':
+          description: challengeToken 必填
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ValidationProblemDetails'
+        '401':
+          description: 票證無效或已逾時，須重新輸入密碼
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '409':
+          description: Email 驗證碼尚未綁定
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '423':
+          description: 帳號因連續失敗暫時鎖定
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_LockoutProblemDetails'
+        '429':
+          description: 一分鐘內已寄過（`…/errors/email-otp-rate-limited`）
+          headers:
+            Retry-After:
+              schema:
+                type: integer
           content:
             application/problem+json:
               schema:
@@ -1202,8 +1269,9 @@ paths:
       tags:
         - '[Member] Two-Factor'
       summary: 查詢二階段驗證狀態 (Get Two-Factor Status)
-      description: |
-        回傳是否已啟用、Authenticator 是否已綁定，以及尚未使用的復原碼數量（不回傳任何密鑰或復原碼）。
+      description: >
+        回傳是否已啟用（任一種第二因子）、Authenticator 與 Email 驗證碼各自是否已綁定，以及尚未使用的復原碼數量（不回傳任何密鑰或復原碼）。`emailOtpOnly` 為真時（只綁 Email
+        驗證碼），介面須揭露風險：信箱被盜時，攻擊者可同時通過密碼重設與第二因子。
       operationId: getTwoFactorStatus
       security:
         - Member_SessionCookieAuth: []
@@ -1352,6 +1420,198 @@ paths:
         description: 正式營運環境 (Production)
       - url: https://auth-staging.1111.com.tw
         description: 測試/預發環境 (Staging)
+  /api/v1/member/two-factor/email-otp/send:
+    post:
+      tags:
+        - '[Member] Two-Factor'
+      summary: 寄出 Email 驗證碼 (Send Email OTP)
+      description: |
+        寄 6 碼驗證碼到會員帳號 Email，須重新輸入目前密碼（錯誤回 401）。
+        - `purpose=enable`：綁定 Email 驗證碼前使用；已綁定回 409（`…/errors/two-factor-already-enabled`）。
+        - `purpose=verify`：關閉 2FA 或重新產生復原碼時，以 Email 驗證碼當第二因子；Email 驗證碼未綁定回 409（`…/errors/two-factor-not-enabled`）。
+        - 每位會員每分鐘最多 1 封（超過回 429 與 `Retry-After`）、10 分鐘過期、新碼作廢舊碼（含不同 `purpose` 的舊碼）；驗證碼只存雜湊，信件以 Outbox 寄出。
+        - 鎖定中回 423。
+      operationId: sendEmailOtp
+      security:
+        - Member_SessionCookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Member_EmailOtpSendRequest'
+      responses:
+        '204':
+          description: 已寄出
+        '400':
+          description: 參數驗證失敗
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ValidationProblemDetails'
+        '401':
+          description: 未登入（或目前密碼不正確，type 為 `…/errors/invalid-credentials`）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '403':
+          description: 非第一方 Cookie 呼叫
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '409':
+          description: purpose 與目前狀態不符（已綁定／未綁定）或會員非 Active
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '423':
+          description: 帳號因連續失敗暫時鎖定
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_LockoutProblemDetails'
+        '429':
+          description: 一分鐘內已寄過（`…/errors/email-otp-rate-limited`）
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+    servers:
+      - url: http://member.1111.com.tw:8080
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://member.1111.com.tw
+        description: 正式營運環境 (Production)
+      - url: https://auth-staging.1111.com.tw
+        description: 測試/預發環境 (Staging)
+  /api/v1/member/two-factor/email-otp/enable:
+    post:
+      tags:
+        - '[Member] Two-Factor'
+      summary: 綁定 Email 驗證碼 (Enable Email OTP)
+      description: >
+        輸入 `…/email-otp/send`（`purpose=enable`）寄到帳號 Email 的 6 碼；正確才啟用。
+
+        - 這是會員的**第一種**第二因子時，**只在此回應**一次性回傳 10 組復原碼；已有其他第二因子（已有復原碼）時 `recoveryCodes` 為空陣列。
+
+        - 驗證碼 10 分鐘有效，最多容許 5 次錯誤（超過即作廢，須重新寄送；這類錯誤不計入帳號鎖定）；驗證碼錯誤、過期或不存在回 400（`…/errors/invalid-two-factor-code`）；已綁定回
+        409。
+
+        - 成功後寄 Email 通知；不撤銷任何 Session。
+      operationId: enableEmailOtp
+      security:
+        - Member_SessionCookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Member_EmailOtpCodeRequest'
+      responses:
+        '200':
+          description: 已綁定
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member_RecoveryCodesResponse'
+        '400':
+          description: 驗證碼格式錯誤、不正確、已過期或已作廢
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ValidationProblemDetails'
+        '401':
+          description: 未登入
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '403':
+          description: 非第一方 Cookie 呼叫
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '409':
+          description: 已綁定，或會員非 Active
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+    servers:
+      - url: http://member.1111.com.tw:8080
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://member.1111.com.tw
+        description: 正式營運環境 (Production)
+      - url: https://auth-staging.1111.com.tw
+        description: 測試/預發環境 (Staging)
+  /api/v1/member/two-factor/email-otp/disable:
+    post:
+      tags:
+        - '[Member] Two-Factor'
+      summary: 解除綁定 Email 驗證碼 (Disable Email OTP)
+      description: >
+        須重新輸入目前密碼並通過第二因子（`code`／`recoveryCode`／`emailCode` 擇一，任何已啟用的皆可），規則與 `POST /api/v1/member/two-factor/disable`
+        相同（共用失敗計數與鎖定）。
+
+        - 成功後只解除 Email 驗證碼；若這是最後一種第二因子，同時刪除全部復原碼並作廢登入票證（2FA 完全關閉）。回 204，寄 Email 通知。
+
+        - Email 驗證碼未綁定回 409（`…/errors/two-factor-not-enabled`）。
+      operationId: disableEmailOtp
+      security:
+        - Member_SessionCookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Member_SecondFactorRequest'
+      responses:
+        '204':
+          description: 已解除
+        '400':
+          description: 參數驗證失敗，或第二因子不正確
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ValidationProblemDetails'
+        '401':
+          description: 未登入（或目前密碼不正確）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '403':
+          description: 非第一方 Cookie 呼叫
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '409':
+          description: Email 驗證碼尚未綁定
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '423':
+          description: 帳號因連續失敗暫時鎖定
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_LockoutProblemDetails'
+    servers:
+      - url: http://member.1111.com.tw:8080
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://member.1111.com.tw
+        description: 正式營運環境 (Production)
+      - url: https://auth-staging.1111.com.tw
+        description: 測試/預發環境 (Staging)
   /api/v1/member/two-factor/recovery-codes:
     post:
       tags:
@@ -1416,12 +1676,17 @@ paths:
       tags:
         - '[Member] Two-Factor'
       summary: 關閉二階段驗證 (Disable Two-Factor)
-      description: |
-        須重新輸入目前密碼，**並**通過第二因子：`code`（Authenticator 6 碼）或 `recoveryCode`（復原碼）擇一。
+      description: >
+        解除 Authenticator 綁定。須重新輸入目前密碼，**並**通過第二因子：`code`（Authenticator 6 碼）、`recoveryCode`（復原碼）或 `emailCode`（Email
+        驗證碼）擇一，任何已啟用的皆可。
+
         - 先驗密碼（錯誤回 401，不計第二因子失敗）；第二因子錯誤回 400（`…/errors/invalid-two-factor-code`）並計入失敗次數。
+
         - 失敗次數與密碼登入失敗**共用同一組計數與鎖定政策**（連續 5 次鎖定 15 分鐘，鎖定中回 423 且不比對第二因子）；成功後計數歸零。
-        - 成功後刪除密鑰與全部復原碼，回 204，並寄 Email 通知；不撤銷任何 Session。
-        - 同一個時間區間的驗證碼不可重複使用。未啟用回 409（`…/errors/two-factor-not-enabled`）。
+
+        - 成功後刪除密鑰，回 204，並寄 Email 通知；不撤銷任何 Session。若 Email 驗證碼仍綁定，復原碼保留；若這是最後一種第二因子，同時刪除全部復原碼並作廢登入票證。
+
+        - 同一個時間區間的驗證碼不可重複使用。Authenticator 未綁定回 409（`…/errors/two-factor-not-enabled`）。
       operationId: disableTwoFactor
       security:
         - Member_SessionCookieAuth: []
@@ -3155,6 +3420,7 @@ components:
         - challengeToken
         - expiresInSeconds
         - methods
+        - defaultMethod
       properties:
         twoFactorRequired:
           type: boolean
@@ -3167,11 +3433,21 @@ components:
           example: 300
         methods:
           type: array
+          description: 這位會員可用的第二因子（`recovery-code` 一定包含）
           items:
             type: string
             enum:
               - totp
+              - email-otp
               - recovery-code
+        defaultMethod:
+          type: string
+          enum:
+            - totp
+            - email-otp
+          description: >-
+            預設的第二因子：Authenticator 已綁定時為 `totp`，否則為 `email-otp`；`email-otp` 須先呼叫 `POST
+            /api/v1/auth/login/two-factor/email-otp` 寄碼
     Member_TwoFactorLoginRequest:
       type: object
       required:
@@ -3182,10 +3458,14 @@ components:
         code:
           type: string
           pattern: ^[0-9]{6}$
-          description: Authenticator 驗證碼（與 recoveryCode 擇一）
+          description: Authenticator 驗證碼（與 recoveryCode、emailCode 擇一）
         recoveryCode:
           type: string
-          description: 復原碼（與 code 擇一）
+          description: 復原碼（與 code、emailCode 擇一）
+        emailCode:
+          type: string
+          pattern: ^[0-9]{6}$
+          description: Email 驗證碼（與 code、recoveryCode 擇一）
     Member_LoginResponse:
       type: object
       required:
@@ -3701,12 +3981,20 @@ components:
       required:
         - enabled
         - totpEnabled
+        - emailOtpEnabled
+        - emailOtpOnly
         - recoveryCodesRemaining
       properties:
         enabled:
           type: boolean
+          description: 任一種第二因子已啟用
         totpEnabled:
           type: boolean
+        emailOtpEnabled:
+          type: boolean
+        emailOtpOnly:
+          type: boolean
+          description: 只綁 Email 驗證碼（沒有 Authenticator）；介面須揭露信箱被盜的風險
         recoveryCodesRemaining:
           type: integer
           example: 10
@@ -3764,10 +4052,46 @@ components:
         code:
           type: string
           pattern: ^[0-9]{6}$
-          description: Authenticator 驗證碼（與 recoveryCode 擇一）
+          description: Authenticator 驗證碼（與 recoveryCode、emailCode 擇一）
         recoveryCode:
           type: string
-          description: 復原碼（與 code 擇一）
+          description: 復原碼（與 code、emailCode 擇一）
+        emailCode:
+          type: string
+          pattern: ^[0-9]{6}$
+          description: >-
+            Email 驗證碼（與 code、recoveryCode 擇一；須先呼叫 `POST /api/v1/member/two-factor/email-otp/send` 且 `purpose` 為
+            `verify`）
+    Member_EmailOtpSendRequest:
+      type: object
+      required:
+        - currentPassword
+        - purpose
+      properties:
+        currentPassword:
+          type: string
+          format: password
+        purpose:
+          type: string
+          enum:
+            - enable
+            - verify
+          description: '`enable` 為綁定 Email 驗證碼；`verify` 為關閉或重新產生復原碼時以 Email 驗證碼當第二因子'
+    Member_EmailOtpCodeRequest:
+      type: object
+      required:
+        - code
+      properties:
+        code:
+          type: string
+          pattern: ^[0-9]{6}$
+    Member_EmailOtpLoginSendRequest:
+      type: object
+      required:
+        - challengeToken
+      properties:
+        challengeToken:
+          type: string
     Member_ChangePhoneRequest:
       type: object
       required:

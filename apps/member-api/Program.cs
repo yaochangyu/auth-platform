@@ -119,6 +119,9 @@ builder.Services.AddScoped<IValidator<ChangePhoneRequest>, ChangePhoneRequestVal
 builder.Services.AddScoped<IValidator<TotpSetupRequest>, TotpSetupRequestValidator>();
 builder.Services.AddScoped<IValidator<TotpCodeRequest>, TotpCodeRequestValidator>();
 builder.Services.AddScoped<IValidator<SecondFactorRequest>, SecondFactorRequestValidator>();
+builder.Services.AddScoped<IValidator<EmailOtpSendRequest>, EmailOtpSendRequestValidator>();
+builder.Services.AddScoped<IValidator<EmailOtpCodeRequest>, EmailOtpCodeRequestValidator>();
+builder.Services.AddScoped<IValidator<EmailOtpLoginSendRequest>, EmailOtpLoginSendRequestValidator>();
 builder.Services.AddScoped<IValidator<LoginRequest>, LoginRequestValidator>();
 builder.Services.AddScoped<IValidator<TwoFactorLoginRequest>, TwoFactorLoginRequestValidator>();
 builder.Services.AddScoped<IValidator<ForgotPasswordRequest>, ForgotPasswordRequestValidator>();
@@ -386,6 +389,7 @@ builder.Services.AddScoped<ListLoginAttemptsHandler>();
 builder.Services.AddScoped<SessionDevicesHandler>();
 builder.Services.AddScoped<EmailChangeHandler>();
 builder.Services.AddScoped<ChangePhoneHandler>();
+builder.Services.AddScoped<EmailOtpHandler>();
 builder.Services.AddScoped<TwoFactorHandler>();
 builder.Services.AddScoped<LoginTwoFactorHandler>();
 builder.Services.AddScoped<LoginAttemptRecorder>();

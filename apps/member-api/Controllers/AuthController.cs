@@ -21,6 +21,7 @@ public class AuthController(
     LoginHandler loginHandler,
     LoginTwoFactorHandler loginTwoFactorHandler,
     IValidator<TwoFactorLoginRequest> twoFactorLoginValidator,
+    IValidator<EmailOtpLoginSendRequest> emailOtpLoginSendValidator,
     ForgotPasswordHandler forgotPasswordHandler,
     ResetPasswordHandler resetPasswordHandler,
     IValidator<RegisterRequest> registerValidator,
@@ -213,6 +214,56 @@ public class AuthController(
         await loginAttemptRecorder.RecordAsync(result.Member!.Id, null, sessionId, cancellationToken);
 
         return this.Ok(result.Response);
+    }
+
+    [HttpPost("login/two-factor/email-otp")]
+    [EnableRateLimiting(RateLimitingPolicies.Login)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(LockoutProblemDetails), StatusCodes.Status423Locked)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+    public async Task<IActionResult> SendLoginEmailOtp(EmailOtpLoginSendRequest request, CancellationToken cancellationToken)
+    {
+        var validationResult = await emailOtpLoginSendValidator.ValidateAsync(request, cancellationToken);
+        if (!validationResult.IsValid)
+        {
+            return this.ToValidationProblem(validationResult, "請求參數驗證失敗");
+        }
+
+        var result = await loginTwoFactorHandler.SendEmailOtpAsync(request.ChallengeToken, cancellationToken);
+        switch (result.Outcome)
+        {
+            case LoginTwoFactorOutcome.Success:
+                return this.NoContent();
+            case LoginTwoFactorOutcome.InvalidChallenge:
+                return this.Problem(
+                    type: "https://auth.1111.com.tw/errors/two-factor-challenge-invalid",
+                    title: "登入票證無效或已逾時，請重新輸入密碼",
+                    statusCode: StatusCodes.Status401Unauthorized);
+            case LoginTwoFactorOutcome.EmailOtpNotEnabled:
+                return this.Problem(
+                    type: "https://auth.1111.com.tw/errors/two-factor-not-enabled",
+                    title: "尚未綁定 Email 驗證碼",
+                    statusCode: StatusCodes.Status409Conflict);
+            case LoginTwoFactorOutcome.RateLimited:
+                this.Response.Headers.RetryAfter = result.RetryAfterSeconds.ToString();
+                return this.Problem(
+                    type: "https://auth.1111.com.tw/errors/email-otp-rate-limited",
+                    title: "Email 驗證碼每分鐘最多寄送 1 封，請稍後再試",
+                    statusCode: StatusCodes.Status429TooManyRequests);
+            default:
+                var lockoutProblem = new LockoutProblemDetails
+                {
+                    Type = "https://auth.1111.com.tw/errors/account-locked",
+                    Title = "帳號已因連續登入失敗遭暫時鎖定",
+                    Status = StatusCodes.Status423Locked,
+                    FailedLoginAttempts = result.Lockout!.FailedLoginAttempts,
+                    LockoutEndAt = result.Lockout.LockoutEndAt,
+                };
+                return new ObjectResult(lockoutProblem) { StatusCode = StatusCodes.Status423Locked };
+        }
     }
 
     [HttpPost("login/two-factor")]

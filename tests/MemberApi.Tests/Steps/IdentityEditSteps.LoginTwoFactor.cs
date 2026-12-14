@@ -105,6 +105,7 @@ public partial class IdentityEditSteps
     [When("^會員 \"([^\"]*)\" 以舊票證與目前的驗證碼完成登入$")]
     public Task When以舊票證(string email) => this.CompleteLoginAsync(this._oldChallengeByEmail[email], this.CodeNow(email), null);
 
+    [Given("^會員 \"([^\"]*)\" 以票證與驗證碼 \"([^\"]*)\" 完成登入$")]
     [When("^會員 \"([^\"]*)\" 以票證與驗證碼 \"([^\"]*)\" 完成登入$")]
     public Task When以指定驗證碼完成登入(string email, string code) => this.CompleteLoginAsync(this._challengeByEmail[email], code, null);
 
@@ -195,11 +196,11 @@ public partial class IdentityEditSteps
         }
     }
 
-    private async Task CompleteLoginAsync(string token, string? code, string? recovery, string? returnUrl = null, string? ip = null)
+    private async Task CompleteLoginAsync(string token, string? code, string? recovery, string? returnUrl = null, string? ip = null, string? emailCode = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/login/two-factor")
         {
-            Content = JsonContent.Create(new { challengeToken = token, code, recoveryCode = recovery, returnUrl }),
+            Content = JsonContent.Create(new { challengeToken = token, code, recoveryCode = recovery, emailCode, returnUrl }),
         };
         if (ip is not null)
         {

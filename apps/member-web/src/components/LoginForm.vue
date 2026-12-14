@@ -13,8 +13,25 @@ const form = reactive({
 })
 
 const route = useRoute()
-const { isSubmitting, error, loginAndRedirect, twoFactorChallengeToken, completeTwoFactor } = useAuth()
-const secondFactor = reactive({ code: '', recoveryCode: '', useRecovery: false })
+const { isSubmitting, error, loginAndRedirect, twoFactorChallengeToken, twoFactorMethods, twoFactorDefaultMethod, sendLoginEmailOtp, completeTwoFactor } = useAuth()
+const secondFactor = reactive({ code: '', emailCode: '', recoveryCode: '', method: '' as '' | 'totp' | 'email-otp' | 'recovery-code' })
+
+// 預設用後端指定的方式；Email 驗證碼要先寄碼。
+watch(twoFactorChallengeToken, (token) => {
+  if (token) {
+    secondFactor.method = (twoFactorDefaultMethod.value as 'totp' | 'email-otp') ?? 'totp'
+    if (secondFactor.method === 'email-otp') {
+      sendLoginEmailOtp()
+    }
+  }
+})
+
+function chooseMethod(method: 'totp' | 'email-otp' | 'recovery-code') {
+  secondFactor.method = method
+  if (method === 'email-otp') {
+    sendLoginEmailOtp()
+  }
+}
 const countdown = useCountdown()
 // 模板只會自動解包頂層的 ref；直接寫 countdown.isRunning 會拿到 ComputedRef 物件（恆為真值），登入按鈕會永遠停用。
 const { isRunning, label } = countdown
@@ -35,7 +52,13 @@ watch(countdown.isRunning, (running) => {
 
 function onSubmit() {
   if (twoFactorChallengeToken.value) {
-    completeTwoFactor(secondFactor.useRecovery ? { recoveryCode: secondFactor.recoveryCode } : { code: secondFactor.code })
+    completeTwoFactor(
+      secondFactor.method === 'recovery-code'
+        ? { recoveryCode: secondFactor.recoveryCode }
+        : secondFactor.method === 'email-otp'
+          ? { emailCode: secondFactor.emailCode }
+          : { code: secondFactor.code },
+    )
     return
   }
 
@@ -58,14 +81,19 @@ function onSubmit() {
     </template>
 
     <div v-else class="space-y-2">
-      <Label :for="secondFactor.useRecovery ? 'recoveryCode' : 'code'">
-        {{ secondFactor.useRecovery ? '復原碼' : 'Authenticator 的 6 碼驗證碼' }}
+      <Label for="secondFactor">
+        {{ secondFactor.method === 'recovery-code' ? '復原碼' : secondFactor.method === 'email-otp' ? '信箱收到的 6 碼驗證碼' : 'Authenticator 的 6 碼驗證碼' }}
       </Label>
-      <Input v-if="secondFactor.useRecovery" id="recoveryCode" v-model="secondFactor.recoveryCode" required />
-      <Input v-else id="code" v-model="secondFactor.code" inputmode="numeric" maxlength="6" required />
-      <button type="button" class="text-sm text-muted-foreground hover:underline" @click="secondFactor.useRecovery = !secondFactor.useRecovery">
-        {{ secondFactor.useRecovery ? '改用 Authenticator 驗證碼' : '改用復原碼' }}
-      </button>
+      <Input v-if="secondFactor.method === 'recovery-code'" id="secondFactor" v-model="secondFactor.recoveryCode" required />
+      <Input v-else-if="secondFactor.method === 'email-otp'" id="secondFactor" v-model="secondFactor.emailCode" inputmode="numeric" maxlength="6" required />
+      <Input v-else id="secondFactor" v-model="secondFactor.code" inputmode="numeric" maxlength="6" required />
+      <div class="flex flex-wrap gap-3 text-sm text-muted-foreground">
+        <button v-if="twoFactorMethods.includes('totp') && secondFactor.method !== 'totp'" type="button" class="hover:underline" @click="chooseMethod('totp')">改用 Authenticator</button>
+        <button v-if="twoFactorMethods.includes('email-otp')" type="button" class="hover:underline" @click="chooseMethod('email-otp')">
+          {{ secondFactor.method === 'email-otp' ? '重新寄送 Email 驗證碼' : '改用 Email 驗證碼' }}
+        </button>
+        <button v-if="secondFactor.method !== 'recovery-code'" type="button" class="hover:underline" @click="chooseMethod('recovery-code')">改用復原碼</button>
+      </div>
     </div>
 
     <div v-if="error?.status === 423" class="text-sm text-destructive">

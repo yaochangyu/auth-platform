@@ -53,6 +53,55 @@ namespace MemberApi.Infrastructure.Persistence.Migrations
                     b.ToTable("connected_apps", (string)null);
                 });
 
+            modelBuilder.Entity("MemberApi.Entities.EmailOtp", b =>
+                {
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<string>("CodeHash")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("code_hash");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<int>("FailedAttempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("failed_attempts");
+
+                    b.Property<DateTimeOffset>("SentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sent_at");
+
+                    b.Property<DateTimeOffset?>("UsedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("used_at");
+
+                    b.HasKey("MemberId")
+                        .HasName("pk_email_otps");
+
+                    b.ToTable("email_otps", (string)null);
+                });
+
+            modelBuilder.Entity("MemberApi.Entities.EmailOtpFactor", b =>
+                {
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<DateTimeOffset>("EnabledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("enabled_at");
+
+                    b.HasKey("MemberId")
+                        .HasName("pk_email_otp_factors");
+
+                    b.ToTable("email_otp_factors", (string)null);
+                });
+
             modelBuilder.Entity("MemberApi.Entities.LoginAttempt", b =>
                 {
                     b.Property<Guid>("Id")
@@ -508,6 +557,26 @@ namespace MemberApi.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_verification_tokens_token_hash");
 
                     b.ToTable("verification_tokens", (string)null);
+                });
+
+            modelBuilder.Entity("MemberApi.Entities.EmailOtp", b =>
+                {
+                    b.HasOne("MemberApi.Entities.Member", null)
+                        .WithOne()
+                        .HasForeignKey("MemberApi.Entities.EmailOtp", "MemberId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_email_otps_members_member_id");
+                });
+
+            modelBuilder.Entity("MemberApi.Entities.EmailOtpFactor", b =>
+                {
+                    b.HasOne("MemberApi.Entities.Member", null)
+                        .WithOne()
+                        .HasForeignKey("MemberApi.Entities.EmailOtpFactor", "MemberId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_email_otp_factors_members_member_id");
                 });
 
             modelBuilder.Entity("MemberApi.Entities.LoginAttempt", b =>

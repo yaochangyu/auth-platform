@@ -23,6 +23,8 @@ export const useAuthStore = defineStore('auth', {
     loginResult: null as LoginResponse | null,
     // 已啟用 2FA 的會員密碼通過後只拿到待驗證票證（5 分鐘有效），尚未登入。
     twoFactorChallengeToken: null as string | null,
+    twoFactorMethods: [] as string[],
+    twoFactorDefaultMethod: null as string | null,
   }),
 
   getters: {
@@ -89,7 +91,10 @@ export const useAuthStore = defineStore('auth', {
         const data = await response.json()
 
         if (response.status === 202) {
-          this.twoFactorChallengeToken = (data as TwoFactorChallengeResponse).challengeToken
+          const challenge = data as TwoFactorChallengeResponse
+          this.twoFactorChallengeToken = challenge.challengeToken
+          this.twoFactorMethods = challenge.methods
+          this.twoFactorDefaultMethod = challenge.defaultMethod
           return false
         }
 
@@ -117,7 +122,27 @@ export const useAuthStore = defineStore('auth', {
     },
 
     // 登入第二步：票證加上 Authenticator 驗證碼或復原碼；票證逾時（401）須回到輸入密碼。
-    async completeTwoFactor(secondFactor: { code?: string; recoveryCode?: string }): Promise<boolean> {
+    // email-otp 須先寄碼（寄碼不消耗票證，每分鐘最多 1 封）。
+    async sendLoginEmailOtp(): Promise<boolean> {
+      this.error = null
+      const response = await fetch(`${API_BASE}/api/v1/auth/login/two-factor/email-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ challengeToken: this.twoFactorChallengeToken }),
+      })
+
+      if (!response.ok) {
+        this.error = (await response.json()) as ProblemDetails
+        if (response.status === 401) {
+          this.twoFactorChallengeToken = null
+        }
+      }
+
+      return response.ok
+    },
+
+    async completeTwoFactor(secondFactor: { code?: string; recoveryCode?: string; emailCode?: string }): Promise<boolean> {
       this.isSubmitting = true
       this.error = null
 

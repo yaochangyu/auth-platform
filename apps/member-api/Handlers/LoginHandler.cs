@@ -49,7 +49,8 @@ public class LoginHandler(
         }
 
         // 已啟用 2FA 時，密碼正確不能歸零失敗計數（否則可用正確密碼反覆重置，無限猜第二因子）；改在第二步成功後歸零。
-        var hasTwoFactor = await twoFactorHandler.IsEnabledAsync(member.Id, cancellationToken);
+        var (hasTotp, hasEmailOtp) = await twoFactorHandler.EnabledMethodsAsync(member.Id, cancellationToken);
+        var hasTwoFactor = hasTotp || hasEmailOtp;
         if (!hasTwoFactor)
         {
             member.ApplyLockout(LoginLockoutPolicy.Cleared);
@@ -86,7 +87,8 @@ public class LoginHandler(
             });
             await memberRepository.SaveChangesAsync(cancellationToken);
 
-            var challenge = new TwoFactorChallengeResponse(true, rawToken, (int)LoginTwoFactorHandler.ChallengeLifetime.TotalSeconds, ["totp", "recovery-code"]);
+            string[] methods = [.. hasTotp ? new[] { "totp" } : [], .. hasEmailOtp ? new[] { "email-otp" } : [], "recovery-code"];
+            var challenge = new TwoFactorChallengeResponse(true, rawToken, (int)LoginTwoFactorHandler.ChallengeLifetime.TotalSeconds, methods, hasTotp ? "totp" : "email-otp");
             return new LoginResult(LoginOutcome.TwoFactorRequired, null, member, Challenge: challenge);
         }
 

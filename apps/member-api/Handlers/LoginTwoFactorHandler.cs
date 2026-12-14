@@ -14,15 +14,18 @@ public enum LoginTwoFactorOutcome
     InvalidChallenge,
     InvalidCode,
     Locked,
+    EmailOtpNotEnabled,
+    RateLimited,
 }
 
-public record LoginTwoFactorResult(LoginTwoFactorOutcome Outcome, Member? Member = null, LoginResponse? Response = null, LoginLockoutState? Lockout = null);
+public record LoginTwoFactorResult(LoginTwoFactorOutcome Outcome, Member? Member = null, LoginResponse? Response = null, LoginLockoutState? Lockout = null, int? RetryAfterSeconds = null);
 
 // ADR-0012：登入第二步。票證有效才比對第二因子；失敗計數以會員為單位，與密碼登入共用。
 public class LoginTwoFactorHandler(
     MemberApiDbContext dbContext,
     IMemberRepository memberRepository,
     TwoFactorHandler twoFactorHandler,
+    EmailOtpHandler emailOtpHandler,
     TimeProvider timeProvider,
     LoginAttemptRecorder loginAttemptRecorder)
 {
@@ -30,20 +33,40 @@ public class LoginTwoFactorHandler(
     public const string MethodName = "two-factor";
     public const string RecoveryUsedSubject = "已使用復原碼登入";
 
-    public async Task<LoginTwoFactorResult> CompleteAsync(TwoFactorLoginRequest request, CancellationToken cancellationToken)
+    // 登入寄碼：票證有效、未鎖定、已綁定 Email 驗證碼才寄；寄碼不消耗票證，也不計失敗次數。
+    public async Task<LoginTwoFactorResult> SendEmailOtpAsync(string challengeToken, CancellationToken cancellationToken)
     {
-        var now = timeProvider.GetUtcNow();
-        var token = await memberRepository.FindVerificationTokenByHashAsync(VerificationTokenHasher.Hash(request.ChallengeToken), cancellationToken);
-        if (token is null || token.Purpose != VerificationTokenPurpose.TwoFactorChallenge || token.UsedAt is not null || token.ExpiresAt <= now)
+        var resolved = await this.ResolveAsync(challengeToken, cancellationToken);
+        if (resolved is null)
         {
             return new(LoginTwoFactorOutcome.InvalidChallenge);
         }
 
-        var member = await memberRepository.FindByIdAsync(token.MemberId, cancellationToken);
-        if (member is null || member.Status != MemberStatus.Active || !await twoFactorHandler.IsEnabledAsync(member.Id, cancellationToken))
+        var (_, member) = resolved.Value;
+        if (LoginLockoutPolicy.IsLocked(member.Lockout, timeProvider.GetUtcNow()))
+        {
+            return new(LoginTwoFactorOutcome.Locked, member, Lockout: member.Lockout);
+        }
+
+        if (!(await twoFactorHandler.EnabledMethodsAsync(member.Id, cancellationToken)).EmailOtp)
+        {
+            return new(LoginTwoFactorOutcome.EmailOtpNotEnabled, member);
+        }
+
+        var retryAfter = await emailOtpHandler.SendAsync(member, cancellationToken);
+        return retryAfter is null ? new(LoginTwoFactorOutcome.Success, member) : new(LoginTwoFactorOutcome.RateLimited, member, RetryAfterSeconds: retryAfter);
+    }
+
+    public async Task<LoginTwoFactorResult> CompleteAsync(TwoFactorLoginRequest request, CancellationToken cancellationToken)
+    {
+        var now = timeProvider.GetUtcNow();
+        var resolved = await this.ResolveAsync(request.ChallengeToken, cancellationToken);
+        if (resolved is null)
         {
             return new(LoginTwoFactorOutcome.InvalidChallenge);
         }
+
+        var (token, member) = resolved.Value;
 
         if (LoginLockoutPolicy.IsLocked(member.Lockout, now))
         {
@@ -51,7 +74,7 @@ public class LoginTwoFactorHandler(
             return new(LoginTwoFactorOutcome.Locked, member, Lockout: member.Lockout);
         }
 
-        var consumed = await twoFactorHandler.ConsumeForLoginAsync(member.Id, request.Code, request.RecoveryCode, now, cancellationToken);
+        var consumed = await twoFactorHandler.ConsumeForLoginAsync(member.Id, request.Code, request.RecoveryCode, request.EmailCode, now, cancellationToken);
         if (consumed != true)
         {
             var lockout = (await memberRepository.RegisterFailedLoginAsync(member.Id, now, cancellationToken))!;
@@ -88,5 +111,24 @@ public class LoginTwoFactorHandler(
         await memberRepository.SaveChangesAsync(cancellationToken);
 
         return new(LoginTwoFactorOutcome.Success, member, new LoginResponse(member.Id, member.Email, member.DisplayName, member.Status, token.Payload));
+    }
+
+    // 票證有效（存在、登入用途、未用、未逾時）且會員仍是 Active 並仍啟用 2FA，才回傳票證與會員。
+    private async Task<(VerificationToken Token, Member Member)?> ResolveAsync(string challengeToken, CancellationToken cancellationToken)
+    {
+        var now = timeProvider.GetUtcNow();
+        var token = await memberRepository.FindVerificationTokenByHashAsync(VerificationTokenHasher.Hash(challengeToken), cancellationToken);
+        if (token is null || token.Purpose != VerificationTokenPurpose.TwoFactorChallenge || token.UsedAt is not null || token.ExpiresAt <= now)
+        {
+            return null;
+        }
+
+        var member = await memberRepository.FindByIdAsync(token.MemberId, cancellationToken);
+        if (member is null || member.Status != MemberStatus.Active || !await twoFactorHandler.IsEnabledAsync(member.Id, cancellationToken))
+        {
+            return null;
+        }
+
+        return (token, member);
     }
 }

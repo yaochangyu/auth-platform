@@ -13,6 +13,10 @@ public class MemberApiDbContext(DbContextOptions<MemberApiDbContext> options) : 
 
     public DbSet<RecoveryCode> RecoveryCodes => this.Set<RecoveryCode>();
 
+    public DbSet<EmailOtpFactor> EmailOtpFactors => this.Set<EmailOtpFactor>();
+
+    public DbSet<EmailOtp> EmailOtps => this.Set<EmailOtp>();
+
     public DbSet<OutboxMessage> OutboxMessages => this.Set<OutboxMessage>();
 
     public DbSet<ConnectedApp> ConnectedApps => this.Set<ConnectedApp>();
@@ -51,6 +55,18 @@ public class MemberApiDbContext(DbContextOptions<MemberApiDbContext> options) : 
         {
             builder.HasKey(credential => credential.MemberId);
             builder.HasOne<Member>().WithOne().HasForeignKey<TwoFactorCredential>(credential => credential.MemberId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<EmailOtpFactor>(builder =>
+        {
+            builder.HasKey(factor => factor.MemberId);
+            builder.HasOne<Member>().WithOne().HasForeignKey<EmailOtpFactor>(factor => factor.MemberId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<EmailOtp>(builder =>
+        {
+            builder.HasKey(otp => otp.MemberId);
+            builder.HasOne<Member>().WithOne().HasForeignKey<EmailOtp>(otp => otp.MemberId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<RecoveryCode>(builder =>

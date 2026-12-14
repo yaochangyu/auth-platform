@@ -29,6 +29,8 @@ public class MemberController(
     IValidator<TotpSetupRequest> totpSetupValidator,
     IValidator<TotpCodeRequest> totpCodeValidator,
     IValidator<SecondFactorRequest> secondFactorValidator,
+    IValidator<EmailOtpSendRequest> emailOtpSendValidator,
+    IValidator<EmailOtpCodeRequest> emailOtpCodeValidator,
     IValidator<ChangePhoneRequest> changePhoneValidator,
     IValidator<RequestEmailChangeRequest> requestEmailChangeValidator,
     IValidator<LogoutAllDevicesRequest> logoutAllDevicesValidator,
@@ -167,6 +169,57 @@ public class MemberController(
 
         var result = await twoFactorHandler.EnableAsync(this.CurrentMemberId(), request.Code, cancellationToken);
         return result.Outcome == TwoFactorOutcome.Success ? this.Ok(result.Value) : this.TwoFactorProblem(result.Outcome, result.Lockout);
+    }
+
+    [HttpPost("two-factor/email-otp/send")]
+    [Authorize(Policy = "FirstPartyOnly")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> SendEmailOtp(EmailOtpSendRequest request, CancellationToken cancellationToken)
+    {
+        var validation = await emailOtpSendValidator.ValidateAsync(request, cancellationToken);
+        if (!validation.IsValid)
+        {
+            return this.ToValidationProblem(validation, "請求參數驗證失敗");
+        }
+
+        var result = await twoFactorHandler.SendEmailOtpAsync(this.CurrentMemberId(), request.CurrentPassword, request.Purpose, cancellationToken);
+        if (result.Outcome == TwoFactorOutcome.RateLimited)
+        {
+            this.Response.Headers.RetryAfter = result.Value.ToString();
+            return this.Problem(type: "https://auth.1111.com.tw/errors/email-otp-rate-limited", title: "Email 驗證碼每分鐘最多寄送 1 封，請稍後再試", statusCode: StatusCodes.Status429TooManyRequests);
+        }
+
+        return result.Outcome == TwoFactorOutcome.Success ? this.NoContent() : this.TwoFactorProblem(result.Outcome, result.Lockout);
+    }
+
+    [HttpPost("two-factor/email-otp/enable")]
+    [Authorize(Policy = "FirstPartyOnly")]
+    [ProducesResponseType(typeof(RecoveryCodesResponse), StatusCodes.Status200OK)]
+    public async Task<IActionResult> EnableEmailOtp(EmailOtpCodeRequest request, CancellationToken cancellationToken)
+    {
+        var validation = await emailOtpCodeValidator.ValidateAsync(request, cancellationToken);
+        if (!validation.IsValid)
+        {
+            return this.ToValidationProblem(validation, "請求參數驗證失敗");
+        }
+
+        var result = await twoFactorHandler.EnableEmailOtpAsync(this.CurrentMemberId(), request.Code, cancellationToken);
+        return result.Outcome == TwoFactorOutcome.Success ? this.Ok(result.Value) : this.TwoFactorProblem(result.Outcome, result.Lockout);
+    }
+
+    [HttpPost("two-factor/email-otp/disable")]
+    [Authorize(Policy = "FirstPartyOnly")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> DisableEmailOtp(SecondFactorRequest request, CancellationToken cancellationToken)
+    {
+        var validation = await secondFactorValidator.ValidateAsync(request, cancellationToken);
+        if (!validation.IsValid)
+        {
+            return this.ToValidationProblem(validation, "請求參數驗證失敗");
+        }
+
+        var result = await twoFactorHandler.DisableEmailOtpAsync(this.CurrentMemberId(), request, cancellationToken);
+        return result.Outcome == TwoFactorOutcome.Success ? this.NoContent() : this.TwoFactorProblem(result.Outcome, result.Lockout);
     }
 
     [HttpPost("two-factor/recovery-codes")]

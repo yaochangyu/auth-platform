@@ -20,6 +20,14 @@ public enum TwoFactorOutcome
     SetupNotStarted,
     InvalidCode,
     Locked,
+    RateLimited,
+}
+
+public enum SecondFactorTarget
+{
+    Any,
+    Totp,
+    EmailOtp,
 }
 
 public record TwoFactorResult<T>(TwoFactorOutcome Outcome, T? Value = default, LoginLockoutState? Lockout = null);
@@ -31,35 +39,47 @@ public class TwoFactorHandler(
     IPasswordHasher<Member> passwordHasher,
     IDataProtectionProvider dataProtectionProvider,
     TimeProvider timeProvider,
-    IConfiguration configuration)
+    IConfiguration configuration,
+    EmailOtpHandler emailOtpHandler)
 {
     public const string SecretPurpose = "MemberApi.TwoFactor.TotpSecret.v1";
     public const string EnabledSubject = "已啟用二階段驗證";
     public const string DisabledSubject = "已關閉二階段驗證";
     public const string RecoveryRegeneratedSubject = "已重新產生復原碼";
+    public const string EmailOtpEnabledSubject = "已啟用 Email 二階段驗證";
+    public const string EmailOtpDisabledSubject = "已關閉 Email 二階段驗證";
+    public const string TotpDisabledSubject = "已關閉 Authenticator 二階段驗證";
 
     private static readonly TimeSpan PendingLifetime = TimeSpan.FromMinutes(10);
     private const int MaxFailedEnableAttempts = 5;
 
     private IDataProtector Protector => dataProtectionProvider.CreateProtector(SecretPurpose);
 
-    public Task<bool> IsEnabledAsync(Guid memberId, CancellationToken cancellationToken) =>
-        dbContext.TwoFactorCredentials.AnyAsync(c => c.MemberId == memberId && c.EnabledAt != null, cancellationToken);
-
-    // 登入第二步使用：驗證並消耗一個第二因子（TOTP 區間或復原碼），不處理失敗計數。
-    public async Task<bool?> ConsumeForLoginAsync(Guid memberId, string? code, string? recoveryCode, DateTimeOffset now, CancellationToken cancellationToken)
+    public async Task<bool> IsEnabledAsync(Guid memberId, CancellationToken cancellationToken)
     {
-        var credential = await dbContext.TwoFactorCredentials.AsNoTracking().SingleOrDefaultAsync(c => c.MemberId == memberId && c.EnabledAt != null, cancellationToken);
-        return credential is null ? null : await this.ConsumeSecondFactorAsync(memberId, credential, code, recoveryCode, now, cancellationToken);
+        var (totp, emailOtp) = await this.EnabledMethodsAsync(memberId, cancellationToken);
+        return totp || emailOtp;
+    }
+
+    public async Task<(bool Totp, bool EmailOtp)> EnabledMethodsAsync(Guid memberId, CancellationToken cancellationToken) => (
+        await dbContext.TwoFactorCredentials.AnyAsync(c => c.MemberId == memberId && c.EnabledAt != null, cancellationToken),
+        await dbContext.EmailOtpFactors.AnyAsync(f => f.MemberId == memberId, cancellationToken));
+
+    // 登入第二步使用：驗證並消耗一個第二因子；null 代表這位會員沒有任何已啟用的第二因子。
+    public async Task<bool?> ConsumeForLoginAsync(Guid memberId, string? code, string? recoveryCode, string? emailCode, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var (totp, emailOtp) = await this.EnabledMethodsAsync(memberId, cancellationToken);
+        return totp || emailOtp ? await this.ConsumeSecondFactorAsync(memberId, totp, emailOtp, code, recoveryCode, emailCode, now, cancellationToken) : null;
     }
 
     public async Task<TwoFactorStatusResponse> StatusAsync(Guid memberId, CancellationToken cancellationToken)
     {
-        var enabled = await dbContext.TwoFactorCredentials.AnyAsync(c => c.MemberId == memberId && c.EnabledAt != null, cancellationToken);
+        var (totp, emailOtp) = await this.EnabledMethodsAsync(memberId, cancellationToken);
+        var enabled = totp || emailOtp;
         var remaining = enabled
             ? await dbContext.RecoveryCodes.CountAsync(c => c.MemberId == memberId && c.UsedAt == null, cancellationToken)
             : 0;
-        return new TwoFactorStatusResponse(enabled, enabled, remaining);
+        return new TwoFactorStatusResponse(enabled, totp, emailOtp, emailOtp && !totp, remaining);
     }
 
     public async Task<TwoFactorResult<TotpSetupResponse>> SetupAsync(Guid memberId, string password, CancellationToken cancellationToken)
@@ -137,7 +157,8 @@ public class TwoFactorHandler(
             return new(TwoFactorOutcome.AlreadyEnabled);
         }
 
-        var codes = this.StageNewRecoveryCodes(memberId, now);
+        // 復原碼屬於整個 2FA：已有其他第二因子（已有復原碼）時不再發新的。
+        var codes = await this.StageRecoveryCodesIfFirstFactorAsync(memberId, otherFactorEnabled: await dbContext.EmailOtpFactors.AnyAsync(f => f.MemberId == memberId, cancellationToken), now, cancellationToken);
         this.StageNotification(member, EnabledSubject, "您的帳號已啟用二階段驗證（Authenticator）。若不是您本人操作，請立即變更密碼並聯絡客服。", now);
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -145,9 +166,90 @@ public class TwoFactorHandler(
         return new(TwoFactorOutcome.Success, new RecoveryCodesResponse(codes));
     }
 
+    public async Task<TwoFactorResult<int?>> SendEmailOtpAsync(Guid memberId, string password, string purpose, CancellationToken cancellationToken)
+    {
+        var member = await memberRepository.FindByIdAsync(memberId, cancellationToken);
+        if (member is null)
+        {
+            return new(TwoFactorOutcome.InvalidPassword);
+        }
+
+        var now = timeProvider.GetUtcNow();
+        if (LoginLockoutPolicy.IsLocked(member.Lockout, now))
+        {
+            return new(TwoFactorOutcome.Locked, Lockout: member.Lockout);
+        }
+
+        if (passwordHasher.VerifyHashedPassword(member, member.PasswordHash, password) == PasswordVerificationResult.Failed)
+        {
+            return new(TwoFactorOutcome.InvalidPassword);
+        }
+
+        var emailOtpEnabled = await dbContext.EmailOtpFactors.AnyAsync(f => f.MemberId == memberId, cancellationToken);
+        if (purpose == "enable")
+        {
+            if (member.Status != MemberStatus.Active)
+            {
+                return new(TwoFactorOutcome.MemberNotActive);
+            }
+
+            if (emailOtpEnabled)
+            {
+                return new(TwoFactorOutcome.AlreadyEnabled);
+            }
+        }
+        else if (!emailOtpEnabled)
+        {
+            return new(TwoFactorOutcome.NotEnabled);
+        }
+
+        var retryAfter = await emailOtpHandler.SendAsync(member, cancellationToken);
+        return retryAfter is null ? new(TwoFactorOutcome.Success) : new(TwoFactorOutcome.RateLimited, retryAfter);
+    }
+
+    public async Task<TwoFactorResult<RecoveryCodesResponse>> EnableEmailOtpAsync(Guid memberId, string code, CancellationToken cancellationToken)
+    {
+        var member = await memberRepository.FindByIdAsync(memberId, cancellationToken);
+        if (member is null || member.Status != MemberStatus.Active)
+        {
+            return new(TwoFactorOutcome.MemberNotActive);
+        }
+
+        if (await dbContext.EmailOtpFactors.AnyAsync(f => f.MemberId == memberId, cancellationToken))
+        {
+            return new(TwoFactorOutcome.AlreadyEnabled);
+        }
+
+        var now = timeProvider.GetUtcNow();
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        if (!await emailOtpHandler.TryConsumeAsync(memberId, code, now, cancellationToken))
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            // 只作廢該碼，不計入帳號鎖定（避免有 Session 的人故意鎖住會員）。
+            await emailOtpHandler.RegisterFailedAttemptAsync(memberId, now, cancellationToken);
+            return new(TwoFactorOutcome.InvalidCode);
+        }
+
+        dbContext.EmailOtpFactors.Add(new EmailOtpFactor { MemberId = memberId, EnabledAt = now });
+        var codes = await this.StageRecoveryCodesIfFirstFactorAsync(memberId, otherFactorEnabled: await dbContext.TwoFactorCredentials.AnyAsync(c => c.MemberId == memberId && c.EnabledAt != null, cancellationToken), now, cancellationToken);
+        this.StageNotification(member, EmailOtpEnabledSubject, "您的帳號已啟用二階段驗證（Email 驗證碼）。若不是您本人操作，請立即變更密碼並聯絡客服。", now);
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // 並行的另一個綁定請求先完成了。
+            return new(TwoFactorOutcome.AlreadyEnabled);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        return new(TwoFactorOutcome.Success, new RecoveryCodesResponse(codes));
+    }
+
     public async Task<TwoFactorResult<RecoveryCodesResponse>> RegenerateRecoveryCodesAsync(Guid memberId, SecondFactorRequest request, CancellationToken cancellationToken)
     {
-        var (outcome, member, lockout) = await this.VerifySecondFactorAsync(memberId, request, cancellationToken);
+        var (outcome, member, lockout) = await this.VerifySecondFactorAsync(memberId, request, SecondFactorTarget.Any, cancellationToken);
         if (outcome != TwoFactorOutcome.Success)
         {
             return new(outcome, Lockout: lockout);
@@ -163,29 +265,63 @@ public class TwoFactorHandler(
         return new(TwoFactorOutcome.Success, new RecoveryCodesResponse(codes));
     }
 
-    public async Task<TwoFactorResult<object>> DisableAsync(Guid memberId, SecondFactorRequest request, CancellationToken cancellationToken)
+    // 解除 Authenticator；Email 驗證碼仍綁定時復原碼保留，否則 2FA 完全關閉。
+    public Task<TwoFactorResult<object>> DisableAsync(Guid memberId, SecondFactorRequest request, CancellationToken cancellationToken) =>
+        this.DisableFactorAsync(memberId, request, SecondFactorTarget.Totp, cancellationToken);
+
+    public Task<TwoFactorResult<object>> DisableEmailOtpAsync(Guid memberId, SecondFactorRequest request, CancellationToken cancellationToken) =>
+        this.DisableFactorAsync(memberId, request, SecondFactorTarget.EmailOtp, cancellationToken);
+
+    private async Task<TwoFactorResult<object>> DisableFactorAsync(Guid memberId, SecondFactorRequest request, SecondFactorTarget target, CancellationToken cancellationToken)
     {
-        var (outcome, member, lockout) = await this.VerifySecondFactorAsync(memberId, request, cancellationToken);
+        var (outcome, member, lockout) = await this.VerifySecondFactorAsync(memberId, request, target, cancellationToken);
         if (outcome != TwoFactorOutcome.Success)
         {
             return new(outcome, Lockout: lockout);
         }
 
         var now = timeProvider.GetUtcNow();
-        dbContext.RecoveryCodes.RemoveRange(await dbContext.RecoveryCodes.Where(c => c.MemberId == memberId).ToListAsync(cancellationToken));
-        dbContext.TwoFactorCredentials.Remove(await dbContext.TwoFactorCredentials.SingleAsync(c => c.MemberId == memberId, cancellationToken));
-        // 關閉後之前發出的登入票證一併作廢，之後重新啟用也不會復活。
-        await memberRepository.InvalidateAsync(memberId, VerificationTokenPurpose.TwoFactorChallenge, now, cancellationToken);
-        this.StageNotification(member!, DisabledSubject, "您的帳號已關閉二階段驗證。若不是您本人操作，請立即變更密碼並聯絡客服。", now);
+        var otherRemains = target == SecondFactorTarget.Totp
+            ? await dbContext.EmailOtpFactors.AnyAsync(f => f.MemberId == memberId, cancellationToken)
+            : await dbContext.TwoFactorCredentials.AnyAsync(c => c.MemberId == memberId && c.EnabledAt != null, cancellationToken);
+
+        if (target == SecondFactorTarget.Totp)
+        {
+            dbContext.TwoFactorCredentials.Remove(await dbContext.TwoFactorCredentials.SingleAsync(c => c.MemberId == memberId, cancellationToken));
+        }
+        else
+        {
+            dbContext.EmailOtpFactors.Remove(await dbContext.EmailOtpFactors.SingleAsync(f => f.MemberId == memberId, cancellationToken));
+            var pendingCode = await dbContext.EmailOtps.SingleOrDefaultAsync(otp => otp.MemberId == memberId, cancellationToken);
+            if (pendingCode is not null)
+            {
+                dbContext.EmailOtps.Remove(pendingCode);
+            }
+        }
+
+        string subject;
+        if (otherRemains)
+        {
+            subject = target == SecondFactorTarget.Totp ? TotpDisabledSubject : EmailOtpDisabledSubject;
+        }
+        else
+        {
+            // 最後一種第二因子解除：復原碼一併刪除，之前發出的登入票證也作廢，之後重新啟用不會復活。
+            dbContext.RecoveryCodes.RemoveRange(await dbContext.RecoveryCodes.Where(c => c.MemberId == memberId).ToListAsync(cancellationToken));
+            await memberRepository.InvalidateAsync(memberId, VerificationTokenPurpose.TwoFactorChallenge, now, cancellationToken);
+            subject = DisabledSubject;
+        }
+
+        this.StageNotification(member!, subject, "您的帳號已關閉" + (otherRemains ? (target == SecondFactorTarget.Totp ? " Authenticator " : " Email 驗證碼 ") : string.Empty) + "二階段驗證。若不是您本人操作，請立即變更密碼並聯絡客服。", now);
         member!.ApplyLockout(LoginLockoutPolicy.Cleared);
         await dbContext.SaveChangesAsync(cancellationToken);
 
         return new(TwoFactorOutcome.Success);
     }
 
-    // 順序：鎖定 → 密碼 → 已啟用 → 第二因子。第二因子錯誤與密碼登入失敗共用同一組計數與鎖定政策。
+    // 順序：鎖定 → 密碼 → 目標因子已啟用 → 第二因子。第二因子錯誤與密碼登入失敗共用同一組計數與鎖定政策。
     private async Task<(TwoFactorOutcome Outcome, Member? Member, LoginLockoutState? Lockout)> VerifySecondFactorAsync(
-        Guid memberId, SecondFactorRequest request, CancellationToken cancellationToken)
+        Guid memberId, SecondFactorRequest request, SecondFactorTarget target, CancellationToken cancellationToken)
     {
         var member = await memberRepository.FindByIdAsync(memberId, cancellationToken);
         if (member is null)
@@ -204,28 +340,43 @@ public class TwoFactorHandler(
             return (TwoFactorOutcome.InvalidPassword, member, null);
         }
 
-        var credential = await dbContext.TwoFactorCredentials.AsNoTracking().SingleOrDefaultAsync(c => c.MemberId == memberId && c.EnabledAt != null, cancellationToken);
-        if (credential is null)
+        var (totp, emailOtp) = await this.EnabledMethodsAsync(memberId, cancellationToken);
+        var targetEnabled = target switch
+        {
+            SecondFactorTarget.Totp => totp,
+            SecondFactorTarget.EmailOtp => emailOtp,
+            _ => totp || emailOtp,
+        };
+        if (!targetEnabled)
         {
             return (TwoFactorOutcome.NotEnabled, member, null);
         }
 
-        if (await this.ConsumeSecondFactorAsync(memberId, credential, request.Code, request.RecoveryCode, now, cancellationToken))
+        if (await this.ConsumeSecondFactorAsync(memberId, totp, emailOtp, request.Code, request.RecoveryCode, request.EmailCode, now, cancellationToken))
         {
             return (TwoFactorOutcome.Success, member, null);
         }
 
-        var lockout = (await memberRepository.RegisterFailedLoginAsync(memberId, now, cancellationToken))!;
-        member.ApplyLockout(lockout);
-        return LoginLockoutPolicy.IsLocked(lockout, now)
-            ? (TwoFactorOutcome.Locked, member, lockout)
+        var failed = (await memberRepository.RegisterFailedLoginAsync(memberId, now, cancellationToken))!;
+        member.ApplyLockout(failed);
+        return LoginLockoutPolicy.IsLocked(failed, now)
+            ? (TwoFactorOutcome.Locked, member, failed)
             : (TwoFactorOutcome.InvalidCode, member, null);
     }
 
-    private async Task<bool> ConsumeSecondFactorAsync(Guid memberId, TwoFactorCredential credential, string? code, string? recoveryCode, DateTimeOffset now, CancellationToken cancellationToken)
+    // 只接受已啟用的因子：沒啟用的因子送來的碼一律視為錯誤。
+    private async Task<bool> ConsumeSecondFactorAsync(Guid memberId, bool totpEnabled, bool emailOtpEnabled, string? code, string? recoveryCode, string? emailCode, DateTimeOffset now, CancellationToken cancellationToken)
     {
         if (!string.IsNullOrEmpty(code))
         {
+            var credential = totpEnabled
+                ? await dbContext.TwoFactorCredentials.AsNoTracking().SingleOrDefaultAsync(c => c.MemberId == memberId && c.EnabledAt != null, cancellationToken)
+                : null;
+            if (credential is null)
+            {
+                return false;
+            }
+
             var step = Totp.Validate(this.Protector.Unprotect(credential.ProtectedSecret), code, now, credential.LastUsedTimeStep);
             if (step is null)
             {
@@ -238,10 +389,38 @@ public class TwoFactorHandler(
                 .ExecuteUpdateAsync(setters => setters.SetProperty(c => c.LastUsedTimeStep, step.Value), cancellationToken) == 1;
         }
 
+        if (!string.IsNullOrEmpty(emailCode))
+        {
+            if (!emailOtpEnabled)
+            {
+                return false;
+            }
+
+            if (await emailOtpHandler.TryConsumeAsync(memberId, emailCode, now, cancellationToken))
+            {
+                return true;
+            }
+
+            await emailOtpHandler.RegisterFailedAttemptAsync(memberId, now, cancellationToken);
+            return false;
+        }
+
         var hash = RecoveryCodeGenerator.Hash(memberId, recoveryCode!);
         return await dbContext.RecoveryCodes
             .Where(c => c.MemberId == memberId && c.CodeHash == hash && c.UsedAt == null)
             .ExecuteUpdateAsync(setters => setters.SetProperty(c => c.UsedAt, now), cancellationToken) == 1;
+    }
+
+    // 復原碼屬於整個 2FA：另一種第二因子已啟用時沿用既有復原碼（回空），否則清掉殘留並發新的 10 組。
+    private async Task<List<string>> StageRecoveryCodesIfFirstFactorAsync(Guid memberId, bool otherFactorEnabled, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (otherFactorEnabled)
+        {
+            return [];
+        }
+
+        dbContext.RecoveryCodes.RemoveRange(await dbContext.RecoveryCodes.Where(c => c.MemberId == memberId).ToListAsync(cancellationToken));
+        return this.StageNewRecoveryCodes(memberId, now);
     }
 
     private List<string> StageNewRecoveryCodes(Guid memberId, DateTimeOffset now)
