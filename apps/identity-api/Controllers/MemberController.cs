@@ -1,0 +1,530 @@
+using System.Security.Claims;
+using FluentValidation;
+using IdentityApi.Contracts;
+using IdentityApi.Domain;
+using IdentityApi.Handlers;
+using IdentityApi.Security;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+
+namespace IdentityApi.Controllers;
+
+[Route("api/v1/member")]
+[Authorize]
+public class MemberController(
+    IGetMemberProfileHandler getMemberProfileHandler,
+    IUpdateMemberProfileHandler updateMemberProfileHandler,
+    IChangePasswordHandler changePasswordHandler,
+    IListConnectedAppsHandler listConnectedAppsHandler,
+    IRevokeConnectedAppHandler revokeConnectedAppHandler,
+    LogoutAllDevicesHandler logoutAllDevicesHandler,
+    ListLoginAttemptsHandler listLoginAttemptsHandler,
+    SessionDevicesHandler sessionDevicesHandler,
+    EmailChangeHandler emailChangeHandler,
+    ChangePhoneHandler changePhoneHandler,
+    TwoFactorHandler twoFactorHandler,
+    IValidator<TotpSetupRequest> totpSetupValidator,
+    IValidator<TotpCodeRequest> totpCodeValidator,
+    IValidator<SecondFactorRequest> secondFactorValidator,
+    IValidator<EmailOtpSendRequest> emailOtpSendValidator,
+    IValidator<EmailOtpCodeRequest> emailOtpCodeValidator,
+    IValidator<ChangePhoneRequest> changePhoneValidator,
+    IValidator<RequestEmailChangeRequest> requestEmailChangeValidator,
+    IValidator<LogoutAllDevicesRequest> logoutAllDevicesValidator,
+    IValidator<ChangePasswordRequest> changePasswordValidator,
+    IValidator<UpdateMemberProfileRequest> updateMemberProfileValidator) : IdentityApiControllerBase
+{
+    [HttpGet("profile")]
+    [Authorize(Policy = "ProfileAccess")]
+    [ProducesResponseType(typeof(MemberProfileResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetProfile(CancellationToken cancellationToken)
+    {
+        var memberId = this.CurrentMemberId();
+        if (memberId == Guid.Empty)
+        {
+            return this.MemberNotFoundProblem();
+        }
+
+        var profile = await getMemberProfileHandler.HandleAsync(memberId, cancellationToken);
+        if (profile is null)
+        {
+            return this.MemberNotFoundProblem();
+        }
+
+        return this.Ok(profile);
+    }
+
+    [HttpPatch("profile")]
+    [Authorize(Policy = "ProfileWriteAccess")]
+    [ProducesResponseType(typeof(MemberProfileResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> UpdateProfile(
+        UpdateMemberProfileRequest request,
+        CancellationToken cancellationToken)
+    {
+        var validationResult = await updateMemberProfileValidator.ValidateAsync(request, cancellationToken);
+        if (!validationResult.IsValid)
+        {
+            return this.ToValidationProblem(validationResult, "請求參數驗證失敗");
+        }
+
+        var memberId = this.CurrentMemberId();
+        if (memberId == Guid.Empty)
+        {
+            return this.MemberNotFoundProblem();
+        }
+
+        var result = await updateMemberProfileHandler.HandleAsync(memberId, request, cancellationToken);
+        return result.Outcome switch
+        {
+            UpdateMemberProfileOutcome.Success => this.Ok(result.Profile),
+            UpdateMemberProfileOutcome.NotFound => this.MemberNotFoundProblem(),
+            UpdateMemberProfileOutcome.BirthdayConflict => this.Problem(
+                type: "https://auth.1111.com.tw/errors/attribute-conflict",
+                title: "生日屬性已存在且受 Write-Once 保護，不允許覆寫",
+                statusCode: StatusCodes.Status409Conflict),
+            _ => throw new InvalidOperationException($"未知的更新結果: {result.Outcome}"),
+        };
+    }
+
+    [HttpPut("password")]
+    [EnableRateLimiting(RateLimitingPolicies.Login)]
+    [Authorize(Policy = "FirstPartyOnly")]
+    [ProducesResponseType(typeof(ChangePasswordResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> ChangePassword(ChangePasswordRequest request, CancellationToken cancellationToken)
+    {
+        var validationResult = await changePasswordValidator.ValidateAsync(request, cancellationToken);
+        if (!validationResult.IsValid)
+        {
+            return this.ToValidationProblem(validationResult, "請求參數驗證失敗");
+        }
+
+        var memberId = this.CurrentMemberId();
+
+        // 此端點僅限第一方 Cookie，通過驗證的 Cookie 一定帶有 Session 識別碼；解析不到代表驗證流程有誤，明確報錯而非默默放行。
+        var sessionId = Guid.TryParse(this.User.FindFirst(SessionClaimTypes.ClaimType)?.Value, out var parsedSessionId)
+            ? parsedSessionId
+            : throw new InvalidOperationException("已驗證的 Session Cookie 缺少 Session 識別碼。");
+        var result = await changePasswordHandler.HandleAsync(memberId, sessionId, request, cancellationToken);
+        if (result.Outcome == ChangePasswordOutcome.InvalidCurrentPassword)
+        {
+            return this.Problem(
+                type: "https://auth.1111.com.tw/errors/invalid-credentials",
+                title: "目前密碼不正確",
+                statusCode: StatusCodes.Status401Unauthorized);
+        }
+
+        // 重新發行「當前」裝置的 Session Cookie，帶入剛刷新的安全戳記，確保操作裝置維持登入；
+        // 其他裝置持有的舊 Cookie 因戳記不符，會在下次請求時被 OnValidatePrincipal 拒絕。
+        // 沿用目前的 Session，僅帶入新的安全戳記。
+        var principal = MemberClaimsFactory.Build(result.Member!, CookieAuthenticationDefaults.AuthenticationScheme, sessionId);
+        await SessionCookie.SignInAsync(this.HttpContext, principal);
+
+        return this.Ok(new ChangePasswordResponse("密碼變更成功，已更新安全戳記並廢止其他歷史登入會話。"));
+    }
+
+    [HttpGet("two-factor")]
+    [Authorize(Policy = "FirstPartyOnly")]
+    [ProducesResponseType(typeof(TwoFactorStatusResponse), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetTwoFactorStatus(CancellationToken cancellationToken) =>
+        this.Ok(await twoFactorHandler.StatusAsync(this.CurrentMemberId(), cancellationToken));
+
+    [HttpPost("two-factor/totp/setup")]
+    [EnableRateLimiting(RateLimitingPolicies.Login)]
+    [Authorize(Policy = "FirstPartyOnly")]
+    [ProducesResponseType(typeof(TotpSetupResponse), StatusCodes.Status200OK)]
+    public async Task<IActionResult> SetupTotp(TotpSetupRequest request, CancellationToken cancellationToken)
+    {
+        var validation = await totpSetupValidator.ValidateAsync(request, cancellationToken);
+        if (!validation.IsValid)
+        {
+            return this.ToValidationProblem(validation, "請求參數驗證失敗");
+        }
+
+        var result = await twoFactorHandler.SetupAsync(this.CurrentMemberId(), request.CurrentPassword, cancellationToken);
+        return result.Outcome == TwoFactorOutcome.Success ? this.Ok(result.Value) : this.TwoFactorProblem(result.Outcome, result.Lockout);
+    }
+
+    [HttpPost("two-factor/totp/enable")]
+    [Authorize(Policy = "FirstPartyOnly")]
+    [ProducesResponseType(typeof(RecoveryCodesResponse), StatusCodes.Status200OK)]
+    public async Task<IActionResult> EnableTotp(TotpCodeRequest request, CancellationToken cancellationToken)
+    {
+        var validation = await totpCodeValidator.ValidateAsync(request, cancellationToken);
+        if (!validation.IsValid)
+        {
+            return this.ToValidationProblem(validation, "請求參數驗證失敗");
+        }
+
+        var result = await twoFactorHandler.EnableAsync(this.CurrentMemberId(), request.Code, cancellationToken);
+        return result.Outcome == TwoFactorOutcome.Success ? this.Ok(result.Value) : this.TwoFactorProblem(result.Outcome, result.Lockout);
+    }
+
+    [HttpPost("two-factor/email-otp/send")]
+    [EnableRateLimiting(RateLimitingPolicies.Login)]
+    [Authorize(Policy = "FirstPartyOnly")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> SendEmailOtp(EmailOtpSendRequest request, CancellationToken cancellationToken)
+    {
+        var validation = await emailOtpSendValidator.ValidateAsync(request, cancellationToken);
+        if (!validation.IsValid)
+        {
+            return this.ToValidationProblem(validation, "請求參數驗證失敗");
+        }
+
+        var result = await twoFactorHandler.SendEmailOtpAsync(this.CurrentMemberId(), request.CurrentPassword, request.Purpose, cancellationToken);
+        if (result.Outcome == TwoFactorOutcome.RateLimited)
+        {
+            this.Response.Headers.RetryAfter = result.Value.ToString();
+            return this.Problem(type: "https://auth.1111.com.tw/errors/email-otp-rate-limited", title: "Email 驗證碼每分鐘最多寄送 1 封，請稍後再試", statusCode: StatusCodes.Status429TooManyRequests);
+        }
+
+        return result.Outcome == TwoFactorOutcome.Success ? this.NoContent() : this.TwoFactorProblem(result.Outcome, result.Lockout);
+    }
+
+    [HttpPost("two-factor/email-otp/enable")]
+    [Authorize(Policy = "FirstPartyOnly")]
+    [ProducesResponseType(typeof(RecoveryCodesResponse), StatusCodes.Status200OK)]
+    public async Task<IActionResult> EnableEmailOtp(EmailOtpCodeRequest request, CancellationToken cancellationToken)
+    {
+        var validation = await emailOtpCodeValidator.ValidateAsync(request, cancellationToken);
+        if (!validation.IsValid)
+        {
+            return this.ToValidationProblem(validation, "請求參數驗證失敗");
+        }
+
+        var result = await twoFactorHandler.EnableEmailOtpAsync(this.CurrentMemberId(), request.Code, cancellationToken);
+        return result.Outcome == TwoFactorOutcome.Success ? this.Ok(result.Value) : this.TwoFactorProblem(result.Outcome, result.Lockout);
+    }
+
+    [HttpPost("two-factor/email-otp/disable")]
+    [EnableRateLimiting(RateLimitingPolicies.Login)]
+    [Authorize(Policy = "FirstPartyOnly")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> DisableEmailOtp(SecondFactorRequest request, CancellationToken cancellationToken)
+    {
+        var validation = await secondFactorValidator.ValidateAsync(request, cancellationToken);
+        if (!validation.IsValid)
+        {
+            return this.ToValidationProblem(validation, "請求參數驗證失敗");
+        }
+
+        var result = await twoFactorHandler.DisableEmailOtpAsync(this.CurrentMemberId(), request, cancellationToken);
+        return result.Outcome == TwoFactorOutcome.Success ? this.NoContent() : this.TwoFactorProblem(result.Outcome, result.Lockout);
+    }
+
+    [HttpPost("two-factor/recovery-codes")]
+    [EnableRateLimiting(RateLimitingPolicies.Login)]
+    [Authorize(Policy = "FirstPartyOnly")]
+    [ProducesResponseType(typeof(RecoveryCodesResponse), StatusCodes.Status200OK)]
+    public async Task<IActionResult> RegenerateRecoveryCodes(SecondFactorRequest request, CancellationToken cancellationToken)
+    {
+        var validation = await secondFactorValidator.ValidateAsync(request, cancellationToken);
+        if (!validation.IsValid)
+        {
+            return this.ToValidationProblem(validation, "請求參數驗證失敗");
+        }
+
+        var result = await twoFactorHandler.RegenerateRecoveryCodesAsync(this.CurrentMemberId(), request, cancellationToken);
+        return result.Outcome == TwoFactorOutcome.Success ? this.Ok(result.Value) : this.TwoFactorProblem(result.Outcome, result.Lockout);
+    }
+
+    [HttpPost("two-factor/disable")]
+    [EnableRateLimiting(RateLimitingPolicies.Login)]
+    [Authorize(Policy = "FirstPartyOnly")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> DisableTwoFactor(SecondFactorRequest request, CancellationToken cancellationToken)
+    {
+        var validation = await secondFactorValidator.ValidateAsync(request, cancellationToken);
+        if (!validation.IsValid)
+        {
+            return this.ToValidationProblem(validation, "請求參數驗證失敗");
+        }
+
+        var result = await twoFactorHandler.DisableAsync(this.CurrentMemberId(), request, cancellationToken);
+        return result.Outcome == TwoFactorOutcome.Success ? this.NoContent() : this.TwoFactorProblem(result.Outcome, result.Lockout);
+    }
+
+    private IActionResult TwoFactorProblem(TwoFactorOutcome outcome, LoginLockoutState? lockout) => outcome switch
+    {
+        TwoFactorOutcome.InvalidPassword => this.Problem(type: "https://auth.1111.com.tw/errors/invalid-credentials", title: "目前密碼不正確", statusCode: StatusCodes.Status401Unauthorized),
+        TwoFactorOutcome.MemberNotActive => this.Problem(type: "https://auth.1111.com.tw/errors/member-not-active", title: "會員狀態非啟用，無法設定二階段驗證", statusCode: StatusCodes.Status409Conflict),
+        TwoFactorOutcome.AlreadyEnabled => this.Problem(type: "https://auth.1111.com.tw/errors/two-factor-already-enabled", title: "已啟用二階段驗證", statusCode: StatusCodes.Status409Conflict),
+        TwoFactorOutcome.NotEnabled => this.Problem(type: "https://auth.1111.com.tw/errors/two-factor-not-enabled", title: "尚未啟用二階段驗證", statusCode: StatusCodes.Status409Conflict),
+        TwoFactorOutcome.SetupNotStarted => this.Problem(type: "https://auth.1111.com.tw/errors/two-factor-setup-not-started", title: "沒有可用的待啟用設定，請重新開始綁定", statusCode: StatusCodes.Status409Conflict),
+        TwoFactorOutcome.InvalidCode => this.Problem(type: "https://auth.1111.com.tw/errors/invalid-two-factor-code", title: "驗證碼不正確", statusCode: StatusCodes.Status400BadRequest),
+        TwoFactorOutcome.Locked => new ObjectResult(new LockoutProblemDetails
+        {
+            Type = "https://auth.1111.com.tw/errors/account-locked",
+            Title = "帳號已因連續驗證失敗遭暫時鎖定",
+            Status = StatusCodes.Status423Locked,
+            FailedLoginAttempts = lockout?.FailedLoginAttempts ?? 0,
+            LockoutEndAt = lockout?.LockoutEndAt,
+        }) { StatusCode = StatusCodes.Status423Locked },
+        _ => throw new InvalidOperationException($"未知的結果: {outcome}"),
+    };
+
+    [HttpPut("phone")]
+    [EnableRateLimiting(RateLimitingPolicies.Login)]
+    [Authorize(Policy = "FirstPartyOnly")]
+    [ProducesResponseType(typeof(ChangePhoneResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> ChangePhone(ChangePhoneRequest request, CancellationToken cancellationToken)
+    {
+        var validationResult = await changePhoneValidator.ValidateAsync(request, cancellationToken);
+        if (!validationResult.IsValid)
+        {
+            return this.ToValidationProblem(validationResult, "請求參數驗證失敗");
+        }
+
+        var result = await changePhoneHandler.HandleAsync(this.CurrentMemberId(), request, cancellationToken);
+        return result.Outcome switch
+        {
+            ChangePhoneOutcome.Changed => this.Ok(result.Response),
+            ChangePhoneOutcome.InvalidPassword => this.Problem(
+                type: "https://auth.1111.com.tw/errors/invalid-credentials",
+                title: "目前密碼不正確",
+                statusCode: StatusCodes.Status401Unauthorized),
+            ChangePhoneOutcome.MemberNotActive => this.Problem(
+                type: "https://auth.1111.com.tw/errors/member-not-active",
+                title: "會員狀態非啟用，無法變更手機",
+                statusCode: StatusCodes.Status409Conflict),
+            ChangePhoneOutcome.PhoneUnchanged => this.Problem(
+                type: "https://auth.1111.com.tw/errors/phone-unchanged",
+                title: "新手機與目前手機相同",
+                statusCode: StatusCodes.Status400BadRequest),
+            ChangePhoneOutcome.PhoneAlreadyBound => this.Problem(
+                type: "https://auth.1111.com.tw/errors/phone-already-bound",
+                title: "此手機號碼已被其他會員帳號綁定",
+                detail: result.Detail,
+                statusCode: StatusCodes.Status409Conflict),
+            ChangePhoneOutcome.CodeExpired => this.Problem(
+                type: "https://auth.1111.com.tw/errors/sms-otp-expired",
+                title: "驗證碼已過期",
+                detail: result.Detail,
+                statusCode: StatusCodes.Status400BadRequest),
+            ChangePhoneOutcome.MaxAttemptsReached => this.Problem(
+                type: "https://auth.1111.com.tw/errors/sms-otp-max-attempts",
+                title: "驗證碼嘗試次數已達上限，請重新發送",
+                detail: result.Detail,
+                statusCode: StatusCodes.Status400BadRequest),
+            _ => this.Problem(
+                type: "https://auth.1111.com.tw/errors/invalid-sms-otp",
+                title: "驗證碼錯誤",
+                detail: result.Detail,
+                statusCode: StatusCodes.Status400BadRequest),
+        };
+    }
+
+    [HttpPost("email-change")]
+    [EnableRateLimiting(RateLimitingPolicies.Login)]
+    [Authorize(Policy = "FirstPartyOnly")]
+    [ProducesResponseType(typeof(RequestEmailChangeResponse), StatusCodes.Status202Accepted)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+    public async Task<IActionResult> RequestEmailChange(RequestEmailChangeRequest request, CancellationToken cancellationToken)
+    {
+        var validationResult = await requestEmailChangeValidator.ValidateAsync(request, cancellationToken);
+        if (!validationResult.IsValid)
+        {
+            return this.ToValidationProblem(validationResult, "請求參數驗證失敗");
+        }
+
+        var (outcome, lockout) = await emailChangeHandler.RequestAsync(this.CurrentMemberId(), request, cancellationToken);
+        switch (outcome)
+        {
+            case RequestEmailChangeOutcome.Accepted:
+                return this.Accepted(new RequestEmailChangeResponse("已寄出確認信到新 Email，點擊信中連結後才會變更。"));
+            case RequestEmailChangeOutcome.RateLimited:
+                this.Response.Headers.RetryAfter = "60";
+                return this.Problem(
+                    type: "https://auth.1111.com.tw/errors/too-many-requests",
+                    title: "申請過於頻繁，請稍後再試",
+                    statusCode: StatusCodes.Status429TooManyRequests);
+            default:
+                return outcome switch
+                {
+                    RequestEmailChangeOutcome.InvalidPassword => this.Problem(
+                        type: "https://auth.1111.com.tw/errors/invalid-credentials",
+                        title: "目前密碼不正確",
+                        statusCode: StatusCodes.Status401Unauthorized),
+                    RequestEmailChangeOutcome.SecondFactorRequired => this.Problem(
+                        type: "https://auth.1111.com.tw/errors/two-factor-required",
+                        title: "已啟用二階段驗證，變更 Email 需附上第二因子",
+                        statusCode: StatusCodes.Status400BadRequest),
+                    RequestEmailChangeOutcome.InvalidSecondFactor => this.Problem(
+                        type: "https://auth.1111.com.tw/errors/invalid-two-factor-code",
+                        title: "驗證碼不正確",
+                        statusCode: StatusCodes.Status400BadRequest),
+                    RequestEmailChangeOutcome.Locked => new ObjectResult(new LockoutProblemDetails
+                    {
+                        Type = "https://auth.1111.com.tw/errors/account-locked",
+                        Title = "帳號已因連續驗證失敗遭暫時鎖定",
+                        Status = StatusCodes.Status423Locked,
+                        FailedLoginAttempts = lockout?.FailedLoginAttempts ?? 0,
+                        LockoutEndAt = lockout?.LockoutEndAt,
+                    })
+                    {
+                        StatusCode = StatusCodes.Status423Locked,
+                        ContentTypes = { "application/problem+json" },
+                    },
+                    RequestEmailChangeOutcome.MemberNotActive => this.Problem(
+                        type: "https://auth.1111.com.tw/errors/member-not-active",
+                        title: "會員狀態非啟用，無法變更 Email",
+                        statusCode: StatusCodes.Status409Conflict),
+                    RequestEmailChangeOutcome.EmailUnchanged => this.Problem(
+                        type: "https://auth.1111.com.tw/errors/email-unchanged",
+                        title: "新 Email 與目前 Email 相同",
+                        statusCode: StatusCodes.Status400BadRequest),
+                    RequestEmailChangeOutcome.EmailInUse => this.Problem(
+                        type: "https://auth.1111.com.tw/errors/email-already-in-use",
+                        title: "此 Email 已被其他會員使用",
+                        statusCode: StatusCodes.Status409Conflict),
+                    _ => throw new InvalidOperationException($"未知的結果: {outcome}"),
+                };
+        }
+    }
+
+    [HttpPost("sessions/logout-all")]
+    [EnableRateLimiting(RateLimitingPolicies.Login)]
+    [Authorize(Policy = "FirstPartyOnly")]
+    [ProducesResponseType(typeof(LogoutAllDevicesResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> LogoutAllDevices(LogoutAllDevicesRequest request, CancellationToken cancellationToken)
+    {
+        var validationResult = await logoutAllDevicesValidator.ValidateAsync(request, cancellationToken);
+        if (!validationResult.IsValid)
+        {
+            return this.ToValidationProblem(validationResult, "請求參數驗證失敗");
+        }
+
+        var sessionId = Guid.TryParse(this.User.FindFirst(SessionClaimTypes.ClaimType)?.Value, out var parsedSessionId)
+            ? parsedSessionId
+            : throw new InvalidOperationException("已驗證的 Session Cookie 缺少 Session 識別碼。");
+        var succeeded = await logoutAllDevicesHandler.HandleAsync(this.CurrentMemberId(), sessionId, request, cancellationToken);
+        if (!succeeded)
+        {
+            return this.Problem(
+                type: "https://auth.1111.com.tw/errors/invalid-credentials",
+                title: "目前密碼不正確",
+                statusCode: StatusCodes.Status401Unauthorized);
+        }
+
+        return this.Ok(new LogoutAllDevicesResponse("已登出其他所有裝置。"));
+    }
+
+    [HttpGet("sessions")]
+    [Authorize(Policy = "FirstPartyOnly")]
+    [ProducesResponseType(typeof(SessionListResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> ListSessions(CancellationToken cancellationToken) =>
+        this.Ok(await sessionDevicesHandler.ListAsync(this.CurrentMemberId(), this.CurrentSessionId(), cancellationToken));
+
+    [HttpDelete("sessions/{sessionId:guid}")]
+    [Authorize(Policy = "FirstPartyOnly")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> RevokeSession(Guid sessionId, CancellationToken cancellationToken)
+    {
+        var outcome = await sessionDevicesHandler.RevokeAsync(this.CurrentMemberId(), this.CurrentSessionId(), sessionId, cancellationToken);
+        return outcome switch
+        {
+            RevokeSessionOutcome.Revoked => this.NoContent(),
+            RevokeSessionOutcome.IsCurrentSession => this.Problem(
+                type: "https://auth.1111.com.tw/errors/cannot-revoke-current-session",
+                title: "不可登出目前這台裝置，請改用登出",
+                statusCode: StatusCodes.Status400BadRequest),
+            _ => this.Problem(
+                type: "https://auth.1111.com.tw/errors/session-not-found",
+                title: "查無該裝置",
+                statusCode: StatusCodes.Status404NotFound),
+        };
+    }
+
+    [HttpGet("login-attempts")]
+    [Authorize(Policy = "FirstPartyOnly")]
+    [ProducesResponseType(typeof(LoginAttemptListResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> ListLoginAttempts(CancellationToken cancellationToken) =>
+        this.Ok(await listLoginAttemptsHandler.HandleAsync(this.CurrentMemberId(), cancellationToken));
+
+    [HttpGet("connected-apps")]
+    [Authorize(Policy = "FirstPartyOnly")]
+    [ProducesResponseType(typeof(ConnectedAppListResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> ListConnectedApps(CancellationToken cancellationToken)
+    {
+        var memberId = this.CurrentMemberId();
+        var response = await listConnectedAppsHandler.HandleAsync(memberId, cancellationToken);
+        return this.Ok(response);
+    }
+
+    [HttpDelete("connected-apps/{appId:guid}")]
+    [Authorize(Policy = "FirstPartyOnly")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> RevokeConnectedApp(Guid appId, CancellationToken cancellationToken)
+    {
+        var memberId = this.CurrentMemberId();
+        var outcome = await revokeConnectedAppHandler.HandleAsync(memberId, appId, cancellationToken);
+        if (outcome == RevokeConnectedAppOutcome.NotFound)
+        {
+            return this.Problem(
+                type: "https://auth.1111.com.tw/errors/connected-app-not-found",
+                title: "查無該已連結應用程式授權紀錄",
+                statusCode: StatusCodes.Status404NotFound);
+        }
+
+        return this.NoContent();
+    }
+
+    private Guid CurrentMemberId()
+    {
+        var memberIdText = this.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? this.User.FindFirstValue("sub");
+        return Guid.TryParse(memberIdText, out var id) ? id : Guid.Empty;
+    }
+
+    // FirstPartyOnly 保證是 Cookie 驗證，Cookie 一定帶 Session 識別碼（缺少者已在驗證時被拒）。
+    private Guid CurrentSessionId() =>
+        Guid.TryParse(this.User.FindFirstValue(SessionClaimTypes.ClaimType), out var id)
+            ? id
+            : throw new InvalidOperationException("已驗證的 Session Cookie 缺少 Session 識別碼。");
+
+    private ObjectResult MemberNotFoundProblem()
+    {
+        return this.Problem(
+            type: "https://auth.1111.com.tw/errors/member-not-found",
+            title: "查無此會員資料",
+            statusCode: StatusCodes.Status404NotFound);
+    }
+}

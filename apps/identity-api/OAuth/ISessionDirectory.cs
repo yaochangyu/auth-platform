@@ -1,0 +1,16 @@
+namespace IdentityApi.OAuth;
+
+public static class SessionClaims
+{
+    // 與 identity-api 簽發的 Session Cookie 內的 Session 識別碼 claim 一致。
+    public const string SessionIdClaim = "session_id";
+
+    // 第一方 Token 內綁定 Session 的 claim（只進 Access Token；Code 與 Refresh Token 內部保存）。
+    public const string TokenSessionClaim = "sid";
+}
+
+// 授權流程讀取 Session 的唯一 Seam（唯讀）。
+public interface ISessionDirectory
+{
+    Task<bool> IsActiveAsync(Guid sessionId, Guid memberId, CancellationToken ct = default);
+}

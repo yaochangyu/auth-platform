@@ -2,11 +2,11 @@ openapi: 3.0.3
 info:
   title: Auth Server API (OAuth 2.1 / OIDC 授權伺服器)
   description: |
-    統一身分與授權平台之核心授權伺服器（自 ADR 0013 起併入 `apps/member-api` 同一個服務，對外仍使用 `auth.1111.com.tw` 網域與 8091 埠），基於 **OpenIddict** 與 .NET 10 建構，實作 **OAuth 2.1** 與 **OpenID Connect (OIDC)** 規範。
+    統一身分與授權平台之核心授權伺服器（自 ADR 0013 起併入 `apps/identity-api` 同一個服務，對外仍使用 `auth.1111.com.tw` 網域與 8091 埠），基於 **OpenIddict** 與 .NET 10 建構，實作 **OAuth 2.1** 與 **OpenID Connect (OIDC)** 規範。
 
     ### 核心安全規範
     - **強制 PKCE (`S256`)**：所有授權碼流程皆須提供 `code_challenge` 與 `code_challenge_method=S256`；全面廢除 Implicit 與 ROPC（密碼）模式。
-    - **Silent SSO 與 Security Stamp**：透過與 `member-api` 共用的 Data Protection 金鑰環解密 `.AspNetCore.Cookies`，每次授權與換票均比對資料庫 `SecurityStamp`，密碼變更後立即失效。
+    - **Silent SSO 與 Security Stamp**：透過與 `identity-api` 共用的 Data Protection 金鑰環解密 `.AspNetCore.Cookies`，每次授權與換票均比對資料庫 `SecurityStamp`，密碼變更後立即失效。
     - **5 分鐘加密 Consent Ticket**：第三方應用需會員明確同意時，授權伺服器簽發單次使用、不可讀取與不可竄改的 `consent_id`，302 導向 `member-web` 呈現授權頁；使用者提交後僅允許縮減 Scope（且保留 `openid`）。
     - **Refresh Token Rotation (RTR) 與重放偵測**：Access Token 效期 15 分鐘（RS256 JWT，停用加密以利各微服務離線驗簽）；Refresh Token 為 30 天滑動效期、`ReuseLeeway=0`，偵測到舊 Token 重複使用即觸發授權家族全面撤銷（Family Revocation）。
     - **M2M Client Credentials**：支援機對機端點換票（`sub = client_id`），禁止申請 `openid` 與 `offline_access` 範疇。
@@ -414,7 +414,7 @@ components:
       type: apiKey
       in: cookie
       name: .AspNetCore.Cookies
-      description: 由 member-api 簽發、主網域 `.1111.com.tw` 共用的 HttpOnly Session Cookie。驗證 Security Stamp 與 Session 狀態；授權請求視為 Session 活動。
+      description: 由 identity-api 簽發、主網域 `.1111.com.tw` 共用的 HttpOnly Session Cookie。驗證 Security Stamp 與 Session 狀態；授權請求視為 Session 活動。
     BearerAuth:
       type: http
       scheme: bearer

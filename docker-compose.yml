@@ -36,10 +36,10 @@ services:
     ports:
       - "8026:8026"
 
-  member-api:
+  identity-api:
     build:
       context: .
-      dockerfile: apps/member-api/Dockerfile
+      dockerfile: apps/identity-api/Dockerfile
     environment:
       ASPNETCORE_URLS: http://+:8080;http://+:8091
       ConnectionStrings__MemberApiDb: *shared-db
@@ -90,7 +90,7 @@ services:
     build:
       context: apps/member-web
     depends_on:
-      member-api:
+      identity-api:
         condition: service_healthy
     ports:
       - "8080:80"
@@ -108,7 +108,7 @@ services:
     volumes:
       - dp-keys:/keys/dp
     depends_on:
-      member-api:
+      identity-api:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
@@ -138,7 +138,7 @@ services:
       # 稽核紀錄的客戶端 IP：信任前端 nginx（Docker 預設網段）轉送的 X-Forwarded-For。
       Auth__TrustedNetworks__0: 172.16.0.0/12
     depends_on:
-      # 斷路器要動到 developer-api（專案、API Key）與身分服務 member-api（OpenIddict）的資料表，兩者都要先完成 migration。
+      # 斷路器要動到 developer-api（專案、API Key）與身分服務 identity-api（OpenIddict）的資料表，兩者都要先完成 migration。
       developer-api:
         condition: service_healthy
     healthcheck:

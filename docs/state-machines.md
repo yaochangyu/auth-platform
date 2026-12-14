@@ -56,16 +56,16 @@ stateDiagram-v2
 
 | 所屬模型 | 起點狀態 | 觸發事件 / API 端點 | 前置條件 / 錯誤碼 | 目標狀態 | 副作用（DB 鎖 / 稽核 / 通知） | 程式碼位置 |
 |---|---|---|---|---|---|---|
-| `MemberStatus` | `[*]` | `POST /api/v1/auth/register` | Email 尚未存在（若已為 `Active`/`Suspended` 回 `409`） | `Pending` (`0`) | 建立 `VerificationToken`（24h）＋同交易寫入 `OutboxMessage` | `apps/member-api/Handlers/RegisterMemberHandler.cs:31-85` |
-| `MemberStatus` | `Pending` | `POST /api/v1/auth/register` | 既有帳號仍為 `Pending` | `Pending` (`0`) | 舊未使用驗證權杖設 `UsedAt=now`，產生新權杖並靜默重寄 | `apps/member-api/Handlers/RegisterMemberHandler.cs:31-75` |
-| `MemberStatus` | `Pending` | `POST /api/v1/auth/verify-email` | Token 存在、未使用、未過期（非 `Pending` 回 `409`） | `Active` (`1`) | 寫入 `EmailVerifiedAt = now` 並核銷 Token | `apps/member-api/Handlers/VerifyEmailHandler.cs:26-34` |
-| `MemberStatus` | `[*]` | `DemoAdminSeeder.SeedAsync` | 開發 / 演示環境啟動 | `Active` (`1`) | 直接寫入 `Role = "admin"` 種子管理員 | `apps/member-api/Infrastructure/Persistence/DemoAdminSeeder.cs:38` |
-| `MemberStatus` | `Active` / `Pending` | 尚無 API 入口 | 登入檢核觸發 `403 member-suspended` | `Suspended` (`2`) | 無轉換 API；目前僅 `LoginHandler` 讀取阻擋 | `apps/member-api/Handlers/LoginHandler.cs:52` |
-| `LoginLockout` | `Normal` / `Counting` | `POST /api/v1/auth/login`（密碼錯誤） | 累計失敗 `< 5` 次（鎖定中直接回 `423` 不比對密碼） | `Counting` | `MemberRepository` 使用 `SELECT ... FOR UPDATE` 原子遞增 `FailedLoginAttempts` | `apps/member-api/Domain/LoginLockoutPolicy.cs:3-30`, `MemberRepository.cs:63-83` |
-| `LoginLockout` | `Counting` | `POST /api/v1/auth/login`（第 5 次錯誤） | `FailedLoginAttempts + 1 >= 5` | `Locked` | 寫入 `LockoutEndAt = now + 15m`；回傳 `423 Locked` | `apps/member-api/Handlers/LoginHandler.cs:24-44` |
-| `LoginLockout` | `Locked` | 時間經過 | `now >= LockoutEndAt` | `LockoutExpired` | 被動時間過期自動解鎖，無需排程器 | `apps/member-api/Domain/LoginLockoutPolicy.cs:15-24` |
-| `LoginLockout` | `LockoutExpired` | `POST /api/v1/auth/login`（密碼錯誤） | 解鎖後再次錯誤 | `Counting` (`1`) | 重置計數從 `1` 起算並清空 `LockoutEndAt` | `apps/member-api/Entities/Member.cs:48-54` |
-| `LoginLockout` | `Counting` / `LockoutExpired` | `POST /api/v1/auth/login`（密碼正確） | `Locked` 尚未逾期前不會進此步驟 | `Normal` (`0`) | 先將失敗次數與鎖定日歸零，再判定 `Pending`/`Suspended` | `apps/member-api/Handlers/LoginHandler.cs:46-56` |
+| `MemberStatus` | `[*]` | `POST /api/v1/auth/register` | Email 尚未存在（若已為 `Active`/`Suspended` 回 `409`） | `Pending` (`0`) | 建立 `VerificationToken`（24h）＋同交易寫入 `OutboxMessage` | `apps/identity-api/Handlers/RegisterMemberHandler.cs:31-85` |
+| `MemberStatus` | `Pending` | `POST /api/v1/auth/register` | 既有帳號仍為 `Pending` | `Pending` (`0`) | 舊未使用驗證權杖設 `UsedAt=now`，產生新權杖並靜默重寄 | `apps/identity-api/Handlers/RegisterMemberHandler.cs:31-75` |
+| `MemberStatus` | `Pending` | `POST /api/v1/auth/verify-email` | Token 存在、未使用、未過期（非 `Pending` 回 `409`） | `Active` (`1`) | 寫入 `EmailVerifiedAt = now` 並核銷 Token | `apps/identity-api/Handlers/VerifyEmailHandler.cs:26-34` |
+| `MemberStatus` | `[*]` | `DemoAdminSeeder.SeedAsync` | 開發 / 演示環境啟動 | `Active` (`1`) | 直接寫入 `Role = "admin"` 種子管理員 | `apps/identity-api/Infrastructure/Persistence/DemoAdminSeeder.cs:38` |
+| `MemberStatus` | `Active` / `Pending` | 尚無 API 入口 | 登入檢核觸發 `403 member-suspended` | `Suspended` (`2`) | 無轉換 API；目前僅 `LoginHandler` 讀取阻擋 | `apps/identity-api/Handlers/LoginHandler.cs:52` |
+| `LoginLockout` | `Normal` / `Counting` | `POST /api/v1/auth/login`（密碼錯誤） | 累計失敗 `< 5` 次（鎖定中直接回 `423` 不比對密碼） | `Counting` | `MemberRepository` 使用 `SELECT ... FOR UPDATE` 原子遞增 `FailedLoginAttempts` | `apps/identity-api/Domain/LoginLockoutPolicy.cs:3-30`, `MemberRepository.cs:63-83` |
+| `LoginLockout` | `Counting` | `POST /api/v1/auth/login`（第 5 次錯誤） | `FailedLoginAttempts + 1 >= 5` | `Locked` | 寫入 `LockoutEndAt = now + 15m`；回傳 `423 Locked` | `apps/identity-api/Handlers/LoginHandler.cs:24-44` |
+| `LoginLockout` | `Locked` | 時間經過 | `now >= LockoutEndAt` | `LockoutExpired` | 被動時間過期自動解鎖，無需排程器 | `apps/identity-api/Domain/LoginLockoutPolicy.cs:15-24` |
+| `LoginLockout` | `LockoutExpired` | `POST /api/v1/auth/login`（密碼錯誤） | 解鎖後再次錯誤 | `Counting` (`1`) | 重置計數從 `1` 起算並清空 `LockoutEndAt` | `apps/identity-api/Entities/Member.cs:48-54` |
+| `LoginLockout` | `Counting` / `LockoutExpired` | `POST /api/v1/auth/login`（密碼正確） | `Locked` 尚未逾期前不會進此步驟 | `Normal` (`0`) | 先將失敗次數與鎖定日歸零，再判定 `Pending`/`Suspended` | `apps/identity-api/Handlers/LoginHandler.cs:46-56` |
 
 ---
 
@@ -187,7 +187,7 @@ stateDiagram-v2
 | `openiddict_tokens` | `"valid"` | AuthCode 換票或 Refresh Token 輪替（RTR） | 原 Token 尚未過期且未撤銷 | `"redeemed"` | 寫入 `redemption_date`；若為 RT 則同時簽發一把新的 `"valid"` Refresh Token | `apps/auth-server/Program.cs:85-94`, `TokenController.cs:40-88` |
 | `openiddict_tokens` | `"valid"` | 超過 `expiration_date` | AuthCode 逾 1m / RT 逾 30d | `"expired"` | OpenIddict 驗票拒絕並定時清理 | `apps/auth-server/Program.cs:85-94` |
 | `openiddict_tokens` | `"valid"` | `POST /connect/revocation`（RFC 7009） | 提供有效 Client 驗證與 Token | `"revoked"` | 單筆或依規範撤銷對應 Refresh Token | `apps/auth-server/Program.cs:75` |
-| `openiddict_tokens` | `"valid"` | 會員變更 / 重設密碼 | `ChangePasswordHandler` / `ResetPasswordHandler` | `"revoked"` | 呼叫 `RevokeAllTokensForMemberAsync` 批次 SQL 撤銷該會員全裝置 Token | `apps/member-api/Repositories/MemberRepository.cs:90-103` |
+| `openiddict_tokens` | `"valid"` | 會員變更 / 重設密碼 | `ChangePasswordHandler` / `ResetPasswordHandler` | `"revoked"` | 呼叫 `RevokeAllTokensForMemberAsync` 批次 SQL 撤銷該會員全裝置 Token | `apps/identity-api/Repositories/MemberRepository.cs:90-103` |
 | `openiddict_authorizations` | `[*]` | 隱式授權或 Consent 核准 | 第一方建 `AdHoc`，第三方建 `Permanent` | `"valid"` | 保存會員對特定 Client 之核准 scopes | `apps/auth-server/Infrastructure/AuthorizationManagerExtensions.cs:8-27`, `ConsentController.cs:81-89` |
 | 雙表家族連動 | `"redeemed"`（重放）+ `"valid"` | 攻擊者或競態重複送出已輪替 Refresh Token | `ReuseLeeway = TimeSpan.Zero` | Authorization ＋同家族全 `valid` Token → `"revoked"` | 家族所有裝置被迫重新登入授權（原已 `redeemed` 者維持 `redeemed`） | `apps/auth-server/Program.cs:92-93` |
 | 雙表應用連動 | `"valid"` | 管理員觸發緊急斷路 `TripAsync` | 應用切換至 `Suspended` | 該應用全部 Token & Auth → `"revoked"` | 呼叫 `RevokeByApplicationIdAsync` 單交易清場 | `apps/admin-api/Services/ApplicationStatusService.cs:187-188` |
@@ -224,19 +224,19 @@ stateDiagram-v2
 
 | 憑證類型 | 起點狀態 | 觸發事件 / API 端點 | 前置條件 / 錯誤碼 | 目標狀態 | 副作用（冷卻 / 作廢 / 欄位更新） | 程式碼位置 |
 |---|---|---|---|---|---|---|
-| `VerificationToken` | `[*]` / 舊 `Active` | 註冊 / 忘記密碼 `POST /auth/forgot-password` | `PasswordReset` 受 **60 秒**冷卻限制 | `Active`（舊碼轉 `Used / Superseded`） | 先將同會員同 `Purpose` 未用權杖設 `UsedAt = now`，再發新碼並寫入 Outbox | `apps/member-api/Handlers/RegisterMemberHandler.cs:48-75`, `ForgotPasswordHandler.cs:27-49` |
-| `VerificationToken` | `Active` | `verify-email` / `POST /auth/reset-password` | 權杖匹配且未用未過期 | `Used` | 寫入 `UsedAt = now`；若為重設密碼同步刷新 `SecurityStamp` 與撤銷 Token | `apps/member-api/Handlers/VerifyEmailHandler.cs:19-35`, `ResetPasswordHandler.cs:20-35` |
-| `VerificationToken` | `Active` | 核銷請求發生於效期後 | `UsedAt == null && ExpiresAt < now` | `Expired` | 拒絕核銷並回傳 `410 Gone` | `apps/member-api/Handlers/VerifyEmailHandler.cs:19-35`, `ResetPasswordHandler.cs:20-35` |
-| `SmsOtp` | `[*]` / 舊 `Active` | `POST /api/v1/auth/send-sms-otp` | 同手機號同 `Purpose` **60 秒**冷卻保護 | `Active`（舊碼轉 `Consumed`） | 呼叫 `Consume(now)` 作廢未消耗舊碼，建立 5 分鐘效期新 OTP | `apps/member-api/Sms/SmsOtpService.cs:13-96`, `SendSmsOtpHandler.cs:25-54` |
-| `SmsOtp` | `Active` | `POST /api/v1/auth/verify-phone`（驗證碼錯誤） | 尚未過期且 `Attempts + 1 < 5` | `Active` | `Attempts++`；達第 5 次時轉為 `MaxAttemptsReached` 並回 `400 sms-otp-max-attempts` | `apps/member-api/Entities/SmsOtp.cs:3-43`, `VerifyPhoneHandler.cs:29-78` |
-| `SmsOtp` | `Active` | `POST /api/v1/auth/verify-phone`（驗證碼正確） | 未過期且 `Attempts < 5` | `Consumed` | 呼叫 `Consume(now)`；若會員已登入則更新 `phone_number` 與 `phone_verified_at` | `apps/member-api/Handlers/VerifyPhoneHandler.cs:29-78` |
-| `SmsOtp` | `Active` | 核銷發生於 `now > ExpiresAt` | 超過 5 分鐘 | `Expired` | 拒絕驗證並回傳 `400 sms-otp-expired` | `apps/member-api/Entities/SmsOtp.cs:24-40` |
+| `VerificationToken` | `[*]` / 舊 `Active` | 註冊 / 忘記密碼 `POST /auth/forgot-password` | `PasswordReset` 受 **60 秒**冷卻限制 | `Active`（舊碼轉 `Used / Superseded`） | 先將同會員同 `Purpose` 未用權杖設 `UsedAt = now`，再發新碼並寫入 Outbox | `apps/identity-api/Handlers/RegisterMemberHandler.cs:48-75`, `ForgotPasswordHandler.cs:27-49` |
+| `VerificationToken` | `Active` | `verify-email` / `POST /auth/reset-password` | 權杖匹配且未用未過期 | `Used` | 寫入 `UsedAt = now`；若為重設密碼同步刷新 `SecurityStamp` 與撤銷 Token | `apps/identity-api/Handlers/VerifyEmailHandler.cs:19-35`, `ResetPasswordHandler.cs:20-35` |
+| `VerificationToken` | `Active` | 核銷請求發生於效期後 | `UsedAt == null && ExpiresAt < now` | `Expired` | 拒絕核銷並回傳 `410 Gone` | `apps/identity-api/Handlers/VerifyEmailHandler.cs:19-35`, `ResetPasswordHandler.cs:20-35` |
+| `SmsOtp` | `[*]` / 舊 `Active` | `POST /api/v1/auth/send-sms-otp` | 同手機號同 `Purpose` **60 秒**冷卻保護 | `Active`（舊碼轉 `Consumed`） | 呼叫 `Consume(now)` 作廢未消耗舊碼，建立 5 分鐘效期新 OTP | `apps/identity-api/Sms/SmsOtpService.cs:13-96`, `SendSmsOtpHandler.cs:25-54` |
+| `SmsOtp` | `Active` | `POST /api/v1/auth/verify-phone`（驗證碼錯誤） | 尚未過期且 `Attempts + 1 < 5` | `Active` | `Attempts++`；達第 5 次時轉為 `MaxAttemptsReached` 並回 `400 sms-otp-max-attempts` | `apps/identity-api/Entities/SmsOtp.cs:3-43`, `VerifyPhoneHandler.cs:29-78` |
+| `SmsOtp` | `Active` | `POST /api/v1/auth/verify-phone`（驗證碼正確） | 未過期且 `Attempts < 5` | `Consumed` | 呼叫 `Consume(now)`；若會員已登入則更新 `phone_number` 與 `phone_verified_at` | `apps/identity-api/Handlers/VerifyPhoneHandler.cs:29-78` |
+| `SmsOtp` | `Active` | 核銷發生於 `now > ExpiresAt` | 超過 5 分鐘 | `Expired` | 拒絕驗證並回傳 `400 sms-otp-expired` | `apps/identity-api/Entities/SmsOtp.cs:24-40` |
 
 ---
 
 ## 七、Transactional Outbox 寄信任務生命週期（OutboxMessage）
 
-為避免「註冊成功寫入 DB 但寄信失敗」或「寄出信件卻 DB 回滾」的雙寫不一致問題（ADR 0003），`member-api` 將所有驗證信與密碼重設信與業務異動包裝於**同一資料庫交易**寫入 `outbox_messages`，交由背景 `EmailDispatchWorker` 每 **5 秒**輪詢非同步派發：
+為避免「註冊成功寫入 DB 但寄信失敗」或「寄出信件卻 DB 回滾」的雙寫不一致問題（ADR 0003），`identity-api` 將所有驗證信與密碼重設信與業務異動包裝於**同一資料庫交易**寫入 `outbox_messages`，交由背景 `EmailDispatchWorker` 每 **5 秒**輪詢非同步派發：
 - 派發失敗時不會永久丟失，而是將 `RetryCount++`、記錄 `ErrorMessage` 與 `LastAttemptAt`，並套用指數退避 `2^RetryCount` 秒後重試。
 - 當 `RetryCount` 達到上限 `MaxRetries = 5` 時進入 `Exhausted` 終態，Worker 查詢條件不再撈取該筆任務。
 
@@ -255,11 +255,11 @@ stateDiagram-v2
 
 | 起點狀態 | 觸發事件 / 背景輪詢 | 前置條件 / 退避公式 | 目標狀態 | 副作用（欄位更新） | 程式碼位置 |
 |---|---|---|---|---|---|
-| `[*]` | 註冊 / 忘記密碼 Handler Commit | 與會員或權杖建立同一 DB 交易 | `Pending` | `ProcessedAt=null`, `RetryCount=0`, `MaxRetries=5` | `apps/member-api/Entities/OutboxMessage.cs:3-24`, `RegisterMemberHandler.cs:78-85` |
-| `Pending` / `Retrying` | `EmailDispatchWorker` 寄信成功 | 滿足退避時間且 SMTP 成功 | `Processed` | 寫入 `ProcessedAt = now`，清空 `ErrorMessage` | `apps/member-api/Workers/EmailDispatchWorker.cs:21-63` |
-| `Pending` | `EmailDispatchWorker` 首次寄信拋出例外 | `RetryCount == 0` | `Retrying / Backoff` | `RetryCount = 1`, 寫入 `LastAttemptAt` 與 `ErrorMessage` | `apps/member-api/Workers/EmailDispatchWorker.cs:40-63` |
-| `Retrying / Backoff` | 下一次輪詢再失敗（`< 5` 次） | `now >= LastAttemptAt + 2^RetryCount 秒` | `Retrying / Backoff` | `RetryCount++`, 更新 `LastAttemptAt` 與 `ErrorMessage` | `apps/member-api/Workers/EmailDispatchWorker.cs:21-63` |
-| `Retrying / Backoff` | 第 5 次嘗試仍然失敗 | `RetryCount + 1 >= MaxRetries (5)` | `Exhausted` | Worker 篩選條件不再撈取，留存於表供維運排查 | `apps/member-api/Workers/EmailDispatchWorker.cs:25-60` |
+| `[*]` | 註冊 / 忘記密碼 Handler Commit | 與會員或權杖建立同一 DB 交易 | `Pending` | `ProcessedAt=null`, `RetryCount=0`, `MaxRetries=5` | `apps/identity-api/Entities/OutboxMessage.cs:3-24`, `RegisterMemberHandler.cs:78-85` |
+| `Pending` / `Retrying` | `EmailDispatchWorker` 寄信成功 | 滿足退避時間且 SMTP 成功 | `Processed` | 寫入 `ProcessedAt = now`，清空 `ErrorMessage` | `apps/identity-api/Workers/EmailDispatchWorker.cs:21-63` |
+| `Pending` | `EmailDispatchWorker` 首次寄信拋出例外 | `RetryCount == 0` | `Retrying / Backoff` | `RetryCount = 1`, 寫入 `LastAttemptAt` 與 `ErrorMessage` | `apps/identity-api/Workers/EmailDispatchWorker.cs:40-63` |
+| `Retrying / Backoff` | 下一次輪詢再失敗（`< 5` 次） | `now >= LastAttemptAt + 2^RetryCount 秒` | `Retrying / Backoff` | `RetryCount++`, 更新 `LastAttemptAt` 與 `ErrorMessage` | `apps/identity-api/Workers/EmailDispatchWorker.cs:21-63` |
+| `Retrying / Backoff` | 第 5 次嘗試仍然失敗 | `RetryCount + 1 >= MaxRetries (5)` | `Exhausted` | Worker 篩選條件不再撈取，留存於表供維運排查 | `apps/identity-api/Workers/EmailDispatchWorker.cs:25-60` |
 
 ---
 
@@ -297,8 +297,8 @@ stateDiagram-v2
 | `ConsentTicket` | `Issued` | `POST /api/v1/oauth/consent/{consentId}`（`approve`） | `TryConsume` 首次成功（重送回 400） | `Consumed (Approved)` | 建立 `Permanent` Authorization 並導回 `/connect/authorize` 簽發 Code | `apps/auth-server/Controllers/ConsentController.cs:67-105` |
 | `ConsentTicket` | `Issued` | `POST /api/v1/oauth/consent/{consentId}`（`deny`） | `TryConsume` 首次成功 | `Consumed (Denied)` | 導回 `redirect_uri?error=access_denied` | `apps/auth-server/Controllers/ConsentController.cs:90-117` |
 | `ConsentTicket` | `Issued` | 超過 5 分鐘效期 | `Read` 驗證時間戳失敗 | `Expired` | `ConsentTicketService.Read` 回傳 `null`（400） | `apps/auth-server/Infrastructure/ConsentTicketService.cs:20-45` |
-| `MemberGrant` | `[*]` | 授權建立紀錄 | — | `Active`（`RevokedAt == null`） | 目前主要由測試 / Repository 寫入（`auth-server` 尚無自動同步寫入） | `apps/member-api/Entities/MemberGrant.cs:5-24`, `ConnectedAppRepository.cs:9-23` |
-| `MemberGrant` | `Active` | `DELETE /api/v1/member/connected-apps/{appId}` | 限 `FirstPartyCookie` 會員本人呼叫 | `Revoked` | **僅寫入 `member_grants.revoked_at`**，尚未連動 OpenIddict 撤銷表 | `apps/member-api/Handlers/RevokeConnectedAppHandler.cs:7-19`, `MemberController.cs:117-148` |
+| `MemberGrant` | `[*]` | 授權建立紀錄 | — | `Active`（`RevokedAt == null`） | 目前主要由測試 / Repository 寫入（`auth-server` 尚無自動同步寫入） | `apps/identity-api/Entities/MemberGrant.cs:5-24`, `ConnectedAppRepository.cs:9-23` |
+| `MemberGrant` | `Active` | `DELETE /api/v1/member/connected-apps/{appId}` | 限 `FirstPartyCookie` 會員本人呼叫 | `Revoked` | **僅寫入 `member_grants.revoked_at`**，尚未連動 OpenIddict 撤銷表 | `apps/identity-api/Handlers/RevokeConnectedAppHandler.cs:7-19`, `MemberController.cs:117-148` |
 
 ---
 

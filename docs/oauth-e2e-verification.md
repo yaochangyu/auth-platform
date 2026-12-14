@@ -10,16 +10,16 @@ Phase 1 會員中心單獨的驗收見 [`e2e-verification.md`](e2e-verification.
 | 服務 | 對外網址（本機） | 說明 | 依賴（healthy 才啟動） |
 |---|---|---|---|
 | `postgres` | — | 單一資料庫，各服務各自有 DbContext 與獨立的 migration 記錄表（ADR 0006） | — |
-| `member-api` | — | 會員註冊、登入、Session Cookie、個人檔案、已連結應用程式 | postgres |
-| `member-web` | http://member.1111.com.tw:8080 | 會員中心前端；同時代理 Consent API 到 member-api | member-api |
-| `member-api` 的 8091 埠 | http://auth.1111.com.tw:8091 | OAuth 2.1 / OIDC 授權伺服器（OpenIddict，已併入會員中心，ADR 0013）：授權、Consent、換票、UserInfo、JWKS | postgres |
-| `developer-api` | — | 開發者後台 API：應用專案、OAuth Client 設定、Client Secret、API Key、M2M 連線檢查 | member-api |
+| `identity-api` | — | 會員註冊、登入、Session Cookie、個人檔案、已連結應用程式 | postgres |
+| `member-web` | http://member.1111.com.tw:8080 | 會員中心前端；同時代理 Consent API 到 identity-api | identity-api |
+| `identity-api` 的 8091 埠 | http://auth.1111.com.tw:8091 | OAuth 2.1 / OIDC 授權伺服器（OpenIddict，已併入會員中心，ADR 0013）：授權、Consent、換票、UserInfo、JWKS | postgres |
+| `developer-api` | — | 開發者後台 API：應用專案、OAuth Client 設定、Client Secret、API Key、M2M 連線檢查 | identity-api |
 | `developer-web` | http://developer.1111.com.tw:8092 | 開發者後台前端（Dogfooding：以自己的授權伺服器登入） | developer-api |
 | `admin-api` | — | 管理後台 API：全平台審核、緊急斷路器、稽核紀錄 | developer-api |
 | `admin-web` | http://admin.1111.com.tw:8093 | 管理後台前端 | admin-api |
 
 各後端的 API 只透過對應前端的 nginx 同源代理對外（`/api/`、`/connect/token`），不另外開放埠號。
-授權端點（`member-api` 的 8091 埠）需要直接對外：瀏覽器與第三方應用程式都要連 `/connect/authorize`、`/connect/token`、`/connect/userinfo`、JWKS。
+授權端點（`identity-api` 的 8091 埠）需要直接對外：瀏覽器與第三方應用程式都要連 `/connect/authorize`、`/connect/token`、`/connect/userinfo`、JWKS。
 
 > 埠號選擇：授權伺服器用 8091，是因為 8081 常被其他工具占用。埠號寫在 `docker-compose.yml`、`Auth__Issuer` 與前端建置參數，要改的話三處要一起改。
 
@@ -31,15 +31,15 @@ docker compose up -d
 docker compose ps     # 所有後端應為 healthy，四個前端為 running
 ```
 
-啟動順序由 healthcheck 相依決定：`postgres` ➔ `member-api`（套用 `members` 相關 migration，含 `role` 欄位，以及 OpenIddict 資料表、寫入種子 Client）
+啟動順序由 healthcheck 相依決定：`postgres` ➔ `identity-api`（套用 `members` 相關 migration，含 `role` 欄位，以及 OpenIddict 資料表、寫入種子 Client）
 ➔ `developer-api`（套用專案與 API Key 資料表）➔ `admin-api`（套用 `audit_logs` 與不可篡改觸發器）➔ 各前端。
 
 ### 需要持久化的兩個磁碟區
 
 | 磁碟區 | 掛載位置 | 內容 | 遺失的後果 |
 |---|---|---|---|
-| `dp-keys` | member-api、developer-api 的 `/keys/dp` | ASP.NET Core Data Protection 金鑰環（**兩個服務共用**） | member-api 簽發的 Session Cookie 無法被 developer-api 解開（SSO 失效）；developer-api 加密保存的 API Secret 無法解密（所有 API Key 驗證失敗，回 401 並在日誌留下錯誤） |
-| `auth-keys` | member-api 的 `/keys/auth` | JWT 簽章私鑰（`auth-signing-key.pem`）與內部票據加密金鑰 | 重啟後 JWKS 換了新金鑰，已簽發的 Token 全部驗不過 |
+| `dp-keys` | identity-api、developer-api 的 `/keys/dp` | ASP.NET Core Data Protection 金鑰環（**兩個服務共用**） | identity-api 簽發的 Session Cookie 無法被 developer-api 解開（SSO 失效）；developer-api 加密保存的 API Secret 無法解密（所有 API Key 驗證失敗，回 401 並在日誌留下錯誤） |
+| `auth-keys` | identity-api 的 `/keys/auth` | JWT 簽章私鑰（`auth-signing-key.pem`）與內部票據加密金鑰 | 重啟後 JWKS 換了新金鑰，已簽發的 Token 全部驗不過 |
 
 > 三個服務必須使用相同的 Application Name（程式內固定為 `auth-platform`）與同一個金鑰目錄，這是 SSO 能成立的前提。
 
@@ -64,7 +64,7 @@ bash scripts/oauth-smoke-test.sh
 ```
 
 需要 `bash`、`curl`（支援 `--resolve`）、`jq`、`openssl`、GNU `grep`（`-P`）與 `docker compose`。腳本每次以時間戳記建立三位新會員，可重複執行；任一檢查失敗立即以非 0 結束。
-驗證信由 `member-api` 的 `LoggingEmailSender` 寫入容器日誌（開發用途，未串接真實寄信服務），腳本從日誌撈出連結 token。
+驗證信由 `identity-api` 的 `LoggingEmailSender` 寫入容器日誌（開發用途，未串接真實寄信服務），腳本從日誌撈出連結 token。
 
 腳本完整串接下列閉環（成功時輸出 `全部通過：共 N 項檢查`）：
 
@@ -86,7 +86,7 @@ bash scripts/oauth-smoke-test.sh
 先完成第 3 節的 hosts 設定，再依序操作：
 
 1. **註冊與登入**：開 http://member.1111.com.tw:8080 註冊兩位會員（開發者、使用者）；驗證連結從日誌取得：
-   `docker compose logs member-api --no-log-prefix | grep -A1 "請驗證您的會員信箱"`。
+   `docker compose logs identity-api --no-log-prefix | grep -A1 "請驗證您的會員信箱"`。
 2. **指定管理員**：管理員沒有自助升級管道，由營運直接更新資料庫：
    ```bash
    docker compose exec postgres psql -U member_api -d member_api \
@@ -104,7 +104,7 @@ bash scripts/oauth-smoke-test.sh
 編排不影響既有測試：BDD 測試使用 Testcontainers 各自啟動獨立的 PostgreSQL，與 `docker compose` 環境無關。
 
 ```bash
-dotnet test AuthPlatform.slnx          # MemberApi 64 + DeveloperApi 70 + AdminApi 34 + AuthServer 77 = 245 項
+dotnet test AuthPlatform.slnx          # IdentityApi 64 + DeveloperApi 70 + AdminApi 34 + AuthServer 77 = 245 項
 for app in member-web developer-web admin-web; do (cd apps/$app && npm ci && npm run build); done
 ```
 
@@ -125,4 +125,4 @@ for app in member-web developer-web admin-web; do (cd apps/$app && npm ci && npm
 - **稽核紀錄的防篡改止於資料庫觸發器**：擋得住應用程式與一般 SQL，擋不住有 DDL 權限的人；正式環境需靠資料庫帳號權限與外部備份把關。
 - **HMAC 簽章在 ±5 分鐘視窗內可重送**：規格只要求時間戳記，沒有 nonce 快取。
 - **管理員沒有指派介面**：見第 5 節，需直接更新資料庫。
-- **驗證信不會真的寄出**：只寫在 `member-api` 日誌。
+- **驗證信不會真的寄出**：只寫在 `identity-api` 日誌。

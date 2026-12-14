@@ -7,7 +7,7 @@ const AUTH_SERVER_URL = import.meta.env.VITE_AUTH_SERVER_URL ?? 'http://localhos
 const TOKEN_URL = import.meta.env.VITE_TOKEN_URL ?? '/connect/token'
 // 與 Token 端點一樣走同源代理，避免跨網域 CORS。
 const USERINFO_URL = import.meta.env.VITE_USERINFO_URL ?? '/connect/userinfo'
-// 會員 Session Cookie 由 member-api 簽發，登出也要由它註銷；與 Token 端點一樣走同源代理（member-api 沒有開 CORS）。
+// 會員 Session Cookie 由 identity-api 簽發，登出也要由它註銷；與 Token 端點一樣走同源代理（identity-api 沒有開 CORS）。
 const LOGOUT_URL = import.meta.env.VITE_LOGOUT_URL ?? '/api/v1/auth/logout'
 const CLIENT_ID = 'admin-web'
 const SCOPE = 'openid profile email admin_api'

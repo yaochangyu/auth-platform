@@ -1,5 +1,5 @@
 # 此檔案由 scripts/build-docs.mjs 自動合併 4 個微服務 OpenAPI 規格產出，請勿手動編輯。
-# 若需更新請編輯 member-api-v1.yaml / auth-server-v1.yaml / developer-api-v1.yaml / admin-api-v1.yaml 後執行 npm run docs:build。
+# 若需更新請編輯 identity-api-v1.yaml / auth-server-v1.yaml / developer-api-v1.yaml / admin-api-v1.yaml 後執行 npm run docs:build。
 openapi: 3.0.3
 info:
   title: Auth Platform 全平台整合 API 規格 (All-in-One)
@@ -5290,13 +5290,15 @@ components:
         由授權伺服器簽發之 RS256 JWT Access Token，包含 `sub` 與受保護之 `scope`。
 
 
-        第一方 Client（網頁、行動 App）的 Token 另帶 `sid`（登入 Session 識別碼）：member-api 每次請求都查詢該 Session，已撤銷、閒置逾 14 天、建立已滿 30 天、不屬於
+        第一方 Client（網頁、行動 App）的 Token 另帶 `sid`（登入 Session 識別碼）：identity-api 每次請求都查詢該 Session，已撤銷、閒置逾 14 天、建立已滿 30 天、不屬於
         `sub` 會員、或查無資料者回應 401，並與 Cookie 驗證一樣節流更新最後活動時間。第三方 Token 不帶 `sid`，不受影響。
     Auth_SessionCookie:
       type: apiKey
       in: cookie
       name: .AspNetCore.Cookies
-      description: 由 member-api 簽發、主網域 `.1111.com.tw` 共用的 HttpOnly Session Cookie。驗證 Security Stamp 與 Session 狀態；授權請求視為 Session 活動。
+      description: >-
+        由 identity-api 簽發、主網域 `.1111.com.tw` 共用的 HttpOnly Session Cookie。驗證 Security Stamp 與 Session 狀態；授權請求視為 Session
+        活動。
     Auth_BearerAuth:
       type: http
       scheme: bearer

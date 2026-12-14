@@ -1,0 +1,9 @@
+namespace IdentityApi.Entities;
+
+public enum VerificationTokenPurpose
+{
+    EmailVerification,
+    PasswordReset,
+    EmailChange,
+    TwoFactorChallenge,
+}

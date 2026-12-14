@@ -262,7 +262,7 @@ function build01Topology() {
 
   // Layer 3 (Core Zone): 拆為左右兩區，中間留通道給 auth-server 垂直向下存取 dp-keys / auth-keys (y: 268..384)
   zones.push(drawZone(36, 268, 220, 116, '會員中心後端'));
-  nodes.push(drawNode(56, 308, 180, 56, 'member-api', '.NET 10 + DualScheme'));
+  nodes.push(drawNode(56, 308, 180, 56, 'identity-api', '.NET 10 + DualScheme'));
 
   zones.push(drawZone(456, 268, 428, 116, '開發者與管理員後端'));
   nodes.push(drawNode(476, 308, 180, 56, 'developer-api', '.NET 10 + HMAC'));
@@ -306,7 +306,7 @@ function build01Topology() {
   conn('M 424,208 V 404 Q 424,412 432,412 H 524 Q 532,412 532,420 V 484');
   labels.push(arrowLabel(484, 408, 'RS256 簽章'));
 
-  // member-api -> Mailpit/SMSpit, dp-keys, postgres
+  // identity-api -> Mailpit/SMSpit, dp-keys, postgres
   conn('M 124,364 V 484', { dashed: true });
   labels.push(arrowLabel(124, 420, 'Outbox SMTP/SMS'));
 
@@ -335,7 +335,7 @@ function build02Registration() {
     desc: '包含 Email Outbox 派發啟用與手機 SMS OTP 60 秒冷卻驗證',
     actors: [
       { label: '自然人會員', sub: 'member-web' },
-      { label: 'member-api', sub: '.NET 10', accent: true },
+      { label: 'identity-api', sub: '.NET 10', accent: true },
       { label: 'PostgreSQL', sub: 'Outbox / OTP' },
       { label: 'Mailpit / SMTP', sub: ':1025 / :8025' },
       { label: 'SMSpit / 三竹', sub: ':8026 Mitake' },
@@ -382,7 +382,7 @@ function build03LockoutAndStamp() {
     actors: [
       { label: '會員裝置 A', sub: 'Primary Browser' },
       { label: '會員裝置 B', sub: 'Old Session' },
-      { label: 'member-api / auth', sub: 'OnValidatePrincipal', accent: true },
+      { label: 'identity-api / auth', sub: 'OnValidatePrincipal', accent: true },
       { label: 'PostgreSQL', sub: 'members 表' },
     ],
     steps: [
@@ -486,7 +486,7 @@ function build06DualScheme() {
     actors: [
       { label: '原生 App / 活動站', sub: 'Bearer JWT' },
       { label: '會員中心 Web', sub: 'Session Cookie' },
-      { label: 'member-api', sub: 'DualScheme', accent: true },
+      { label: 'identity-api', sub: 'DualScheme', accent: true },
       { label: 'PostgreSQL', sub: 'members 表' },
     ],
     steps: [

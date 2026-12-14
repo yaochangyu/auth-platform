@@ -41,7 +41,7 @@
 - **維護來源檔（Agent 唯一編輯對象）**：
   - 平台導讀與使用場景：`docs/auth-platform-guide.md`（沿用 `/to-html` 規範，首行 `# Title` 與 `> **一句話定位**：` 會自動抽離為頁頂 Masthead；內嵌 `mermaid` 區塊可透過 `<!-- diagram: <id> | <說明> -->` 對應預產 SVG，未對應者自動由 Mermaid 渲染）。
   - 核心狀態機總覽：`docs/state-machines.md`（渲染至整合 HTML「狀態機總覽」分頁，對應 `docs/diagrams/sm-*.svg` 與 `09-admin-status-state-machine.svg`）。
-  - 各服務 OpenAPI 3.0 規格：`docs/specs/member-api-v1.yaml`、`docs/specs/auth-server-v1.yaml`、`docs/specs/developer-api-v1.yaml`、`docs/specs/admin-api-v1.yaml`。
+  - 各服務 OpenAPI 3.0 規格：`docs/specs/identity-api-v1.yaml`、`docs/specs/auth-server-v1.yaml`、`docs/specs/developer-api-v1.yaml`、`docs/specs/admin-api-v1.yaml`。
   - 合併 OpenAPI「全部服務合併」完整 API 使用場景：`docs/specs/api-scenarios.md`（嵌入至 `auth-platform-all-v1.yaml` 的 `info.description`）。
 - **自動化產出腳本（禁止繞過）**：
   - 預產正交圖表腳本：`scripts/generate-guide-diagrams.mjs`（產出 `01`～`08`、`10`）、`scripts/generate-state-diagrams.mjs`（產出 `sm-01`～`sm-10` 與四狀態 `09`）；依 `diagram-design` 規範使用 CSS 變數且無陰影。若更新或新增圖表，必須通過 `verify_geometry.py` 確認 `0 finding(s)`。

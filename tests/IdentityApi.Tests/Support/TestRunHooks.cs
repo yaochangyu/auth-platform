@@ -1,0 +1,54 @@
+using IdentityApi.Infrastructure.Persistence;
+using IdentityApi.OAuth;
+using Microsoft.EntityFrameworkCore;
+using Reqnroll;
+using Testcontainers.PostgreSql;
+
+namespace IdentityApi.Tests.Support;
+
+[Binding]
+public static class TestRunHooks
+{
+    private static PostgreSqlContainer? _container;
+
+    public static string ConnectionString { get; private set; } = string.Empty;
+
+    [BeforeTestRun]
+    public static async Task StartContainerAsync()
+    {
+        _container = new PostgreSqlBuilder("postgres:16-alpine")
+            .WithDatabase("member_api_test")
+            .WithUsername("postgres")
+            .WithPassword("postgres")
+            .Build();
+
+        await _container.StartAsync();
+        ConnectionString = _container.GetConnectionString();
+
+        var options = new DbContextOptionsBuilder<IdentityApiDbContext>()
+            .UseNpgsql(ConnectionString)
+            .UseSnakeCaseNamingConvention()
+            .Options;
+        await using var dbContext = new IdentityApiDbContext(options);
+        await dbContext.Database.MigrateAsync();
+
+        // 授權伺服器已併入同一個服務（ADR 0013）：openiddict_* 資料表由真正的 migration 建立。
+        // 在此先完成，避免各情境平行啟動伺服器時同時套用。
+        var oauthOptions = new DbContextOptionsBuilder<AuthServerDbContext>()
+            .UseNpgsql(ConnectionString, npgsql => npgsql.MigrationsHistoryTable(AuthServerDbContext.MigrationsHistoryTable))
+            .UseSnakeCaseNamingConvention()
+            .UseOpenIddict()
+            .Options;
+        await using var oauthDbContext = new AuthServerDbContext(oauthOptions);
+        await oauthDbContext.Database.MigrateAsync();
+    }
+
+    [AfterTestRun]
+    public static async Task StopContainerAsync()
+    {
+        if (_container is not null)
+        {
+            await _container.DisposeAsync();
+        }
+    }
+}

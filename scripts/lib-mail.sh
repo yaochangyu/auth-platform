@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 專用於端到端煙霧測試的通訊（Email / SMS）Token 與 OTP 萃取函式庫
-# 優先透過 Mailpit / Smspit REST API 查詢攔截內容；若服務未啟動則自動回退到 member-api 容器日誌解析。
+# 優先透過 Mailpit / Smspit REST API 查詢攔截內容；若服務未啟動則自動回退到 identity-api 容器日誌解析。
 
 MAILPIT_API_URL="${MAILPIT_API_URL:-http://127.0.0.1:8025}"
 SMSPIT_API_URL="${SMSPIT_API_URL:-http://127.0.0.1:8026}"
@@ -47,7 +47,7 @@ fetch_token_from_logs() {
   local to_email="$1"
   local subject="$2"
   local needle="寄送信件至 ${to_email}：${subject}"
-  docker compose logs member-api --no-log-prefix 2>/dev/null | grep -A1 -F "$needle" | grep -oP 'token=\K[^&\s]+' | tail -1
+  docker compose logs identity-api --no-log-prefix 2>/dev/null | grep -A1 -F "$needle" | grep -oP 'token=\K[^&\s]+' | tail -1
 }
 
 mail_token() {
@@ -123,7 +123,7 @@ except Exception:
 fetch_sms_from_logs() {
   local phone="$1"
   local needle="寄送簡訊至 ${phone}"
-  docker compose logs member-api --no-log-prefix 2>/dev/null | grep -F "$needle" | grep -oP '\b\d{6}\b' | tail -1
+  docker compose logs identity-api --no-log-prefix 2>/dev/null | grep -F "$needle" | grep -oP '\b\d{6}\b' | tail -1
 }
 
 sms_otp() {

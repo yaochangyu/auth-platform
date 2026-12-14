@@ -28,3 +28,7 @@ auth-server 與 member-api 目前是兩個服務，卻共用 Cookie（Data Prote
 - 風險：合併是大範圍搬移，需確保 `AuthServer.Tests` 的情境全數搬進單一測試主機後仍通過；Cookie 與 Data Protection 設定原本就一致，不應有行為變化。
 - 行為變更：授權請求改走會員中心的 Cookie 方案，視為 Session 活動（最後活動時間超過 5 分鐘才更新），不再是 ADR 0012 所述的「授權端只讀」；其餘 Session 有效條件不變。
 - 部署：容器同時監聽 8080（會員中心 API）與 8091（授權端點）；`auth.1111.com.tw` 指向同一個服務。種子 Client 每次啟動都會更新，以資料庫 Advisory Lock 序列化，避免多實例同時啟動死結。
+
+## 後續：改名（#95）
+
+已將 `member-api` 改名為 `identity-api`（目錄、專案、命名空間、測試專案、compose 服務、nginx、OpenAPI 檔名 `identity-api-v1.yaml`）。刻意保留不改的：連線字串鍵 `MemberApiDb` 與資料庫名稱 `member_api`（改名會讓既有開發資料與部署設定失效，另案處理）。Docker 開發環境需重新 `docker compose up -d --build --remove-orphans`，舊的 `member-api` 容器會成為孤兒。

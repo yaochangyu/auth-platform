@@ -12,12 +12,12 @@
   <Folder Name="/apps/developer-api/">
     <Project Path="apps/developer-api/DeveloperApi.csproj" />
   </Folder>
-  <Folder Name="/apps/member-api/">
-    <Project Path="apps/member-api/MemberApi.csproj" />
+  <Folder Name="/apps/identity-api/">
+    <Project Path="apps/identity-api/IdentityApi.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/AdminApi.Tests/AdminApi.Tests.csproj" />
     <Project Path="tests/DeveloperApi.Tests/DeveloperApi.Tests.csproj" />
-    <Project Path="tests/MemberApi.Tests/MemberApi.Tests.csproj" />
+    <Project Path="tests/IdentityApi.Tests/IdentityApi.Tests.csproj" />
   </Folder>
 </Solution>

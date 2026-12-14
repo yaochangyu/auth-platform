@@ -13,8 +13,8 @@
 | 服務模組 | 容器名稱 | 公開埠號 / 模擬網域 | 技術棧 | 職責與架構邊界 |
 |---|---|---|---|---|
 | **核心資料庫** | `postgres` | `5432` | PostgreSQL 17 | 實體共享資料庫，各服務獨立維護 Migration 歷程表記錄；內建防篡改觸發器。 |
-| **會員中心** | `member-api`<br>`member-web` | **`8080`**<br>`member.1111.com.tw:8080` | .NET 10 Web API<br>Vue 3 + Tailwind + Nginx | 自然人註冊、Email 驗證、防爆力破解帳號鎖定、密碼重設；核發主網域 SSO Cookie。 |
-| **授權中心** | 併入 `member-api`（ADR 0013） | **`8091`**<br>`auth.1111.com.tw:8091` | OpenIddict + .NET 10 | OAuth 2.1 發號核心：強制 PKCE、JWKS 非對稱驗證、換票、Refresh Token 輪替、UserInfo。與會員中心同一個服務、同一個程序，另開 8091 埠供對外的 auth 網域使用。 |
+| **會員中心** | `identity-api`<br>`member-web` | **`8080`**<br>`member.1111.com.tw:8080` | .NET 10 Web API<br>Vue 3 + Tailwind + Nginx | 自然人註冊、Email 驗證、防爆力破解帳號鎖定、密碼重設；核發主網域 SSO Cookie。 |
+| **授權中心** | 併入 `identity-api`（ADR 0013） | **`8091`**<br>`auth.1111.com.tw:8091` | OpenIddict + .NET 10 | OAuth 2.1 發號核心：強制 PKCE、JWKS 非對稱驗證、換票、Refresh Token 輪替、UserInfo。與會員中心同一個服務、同一個程序，另開 8091 埠供對外的 auth 網域使用。 |
 | **開發者後台** | `developer-api`<br>`developer-web` | **`8092`**<br>`developer.1111.com.tw:8092` | .NET 10 Web API<br>Vue 3 + shadcn-vue + Nginx | 應用專案 CRUD (Application Ownership)、OAuth 客戶端設定、雙金鑰過渡輪替、API 金鑰。 |
 | **管理員後台** | `admin-api`<br>`admin-web` | **`8093`**<br>`admin.1111.com.tw:8093` | .NET 10 Web API<br>Vue 3 + shadcn-vue + Nginx | 限定 `role: admin` 存取，全域應用審核、一鍵斷路器 (Circuit Breaker)、不可篡改 Audit Log。 |
 | **共用程式庫** | `apps/auth-shared` | *(Class Library)* | .NET 10 (LTS) | 共享 OpenIddict 資料模型、通用 HMAC-SHA256 請求簽章中介軟體。 |
@@ -26,7 +26,7 @@
 1. **OAuth 2.1 PKCE 強制**：
    - 僅允許 `code_challenge_method=S256`，嚴格校驗 `code_verifier`；全面廢除 Implicit 模式與密碼模式。
 2. **主網域免密單點登入 (Silent SSO)**：
-   - 授權中心已併入 `member-api`（ADR 0013），直接以同一個 Cookie 方案驗證 Session 與 `SecurityStamp`；`developer-api` 與 `admin-api` 透過共用 ASP.NET Core Data Protection 金鑰目錄與應用名稱解密主網域 Session Cookie，達成跨站免密無縫單點登入。
+   - 授權中心已併入 `identity-api`（ADR 0013），直接以同一個 Cookie 方案驗證 Session 與 `SecurityStamp`；`developer-api` 與 `admin-api` 透過共用 ASP.NET Core Data Protection 金鑰目錄與應用名稱解密主網域 Session Cookie，達成跨站免密無縫單點登入。
 3. **5 分鐘加密 Consent Ticket 防竄改**：
    - 第三方應用需會員手動同意時，Auth Server 將授權上下文加密封裝為短效、單次使用的 `consent_id`，302 跳轉至 Vue SPA。Scopes 嚴格限定只能縮減不可擴張。
 4. **Refresh Token Rotation (RTR) 輪替攻防**：
@@ -87,10 +87,10 @@ dotnet test AuthPlatform.slnx
 
 ### 部署注意：Data Protection 金鑰環
 
-member-api（TOTP 密鑰、Session Cookie）、developer-api（API Secret）把敏感資料以 ASP.NET Core Data Protection 加密保存，金鑰環一旦遺失就無法解密。
+identity-api（TOTP 密鑰、Session Cookie）、developer-api（API Secret）把敏感資料以 ASP.NET Core Data Protection 加密保存，金鑰環一旦遺失就無法解密。
 
-- 非開發環境（`ASPNETCORE_ENVIRONMENT` 不是 `Development`）**必須**設定 `Auth__DataProtectionKeyDirectory`，否則 member-api、developer-api 啟動即失敗。
-- member-api（含授權中心）、developer-api 共用同一個目錄（Application Name 固定為 `auth-platform`）。
+- 非開發環境（`ASPNETCORE_ENVIRONMENT` 不是 `Development`）**必須**設定 `Auth__DataProtectionKeyDirectory`，否則 identity-api、developer-api 啟動即失敗。
+- identity-api（含授權中心）、developer-api 共用同一個目錄（Application Name 固定為 `auth-platform`）。
 - 目錄須掛載持久化磁碟並納入備份；金鑰預設 90 天自動輪替，舊金鑰保留用於解密，不可刪除。
 
 ## 規格文件與架構指南 (Documentation & Specs)
@@ -104,7 +104,7 @@ member-api（TOTP 密鑰、Session Cookie）、developer-api（API Secret）把�
   - [`docs/specs/developer-portal-spec.md`](docs/specs/developer-portal-spec.md)
 - 📐 **OpenAPI 3.0 契約定義**：
   - 全部服務統合版（自動合併）：[`docs/specs/auth-platform-all-v1.yaml`](docs/specs/auth-platform-all-v1.yaml)
-  - 會員中心：[`docs/specs/member-api-v1.yaml`](docs/specs/member-api-v1.yaml)
+  - 會員中心：[`docs/specs/identity-api-v1.yaml`](docs/specs/identity-api-v1.yaml)
   - 授權伺服器：[`docs/specs/auth-server-v1.yaml`](docs/specs/auth-server-v1.yaml)
   - 開發者後台：[`docs/specs/developer-api-v1.yaml`](docs/specs/developer-api-v1.yaml)
   - 管理員後台：[`docs/specs/admin-api-v1.yaml`](docs/specs/admin-api-v1.yaml)
@@ -117,7 +117,7 @@ member-api（TOTP 密鑰、Session Cookie）、developer-api（API Secret）把�
 
 ## 未來藍圖與待辦功能 (Roadmap / Backlog)
 
-以下功能已完成架構設計與決策（見 [ADR 0008](docs/adr/0008-member-api-protection-and-native-app-auth.md)），保留於 Backlog 待後續排程實作：
+以下功能已完成架構設計與決策（見 [ADR 0008](docs/adr/0008-identity-api-protection-and-native-app-auth.md)），保留於 Backlog 待後續排程實作：
 
 - 📱 **手機號碼與簡訊 SMS OTP 驗證**（詳見 Issue [#21](https://github.com/yaochangyu/auth-platform/issues/21) 與 [`docs/specs/mobile-phone-sms-otp-spec.md`](docs/specs/mobile-phone-sms-otp-spec.md)）：
   - 資料庫擴充手機欄位與唯一索引。

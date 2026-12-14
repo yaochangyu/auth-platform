@@ -22,7 +22,7 @@ const SERVICE_SPECS = [
   {
     key: 'member',
     label: 'Member API',
-    file: 'member-api-v1.yaml',
+    file: 'identity-api-v1.yaml',
     prefix: 'Member_',
     tagPrefix: '[Member] ',
   },
@@ -2262,7 +2262,7 @@ function main() {
   const mergedSpec = mergeOpenApiSpecs(loadedServices, apiScenariosDescription);
   const mergedYamlHeader =
     '# 此檔案由 scripts/build-docs.mjs 自動合併 4 個微服務 OpenAPI 規格產出，請勿手動編輯。\n' +
-    '# 若需更新請編輯 member-api-v1.yaml / auth-server-v1.yaml / developer-api-v1.yaml / admin-api-v1.yaml 後執行 npm run docs:build。\n';
+    '# 若需更新請編輯 identity-api-v1.yaml / auth-server-v1.yaml / developer-api-v1.yaml / admin-api-v1.yaml 後執行 npm run docs:build。\n';
   const mergedYamlContent = mergedYamlHeader + yaml.dump(mergedSpec, { noRefs: true, lineWidth: 120 });
   fs.writeFileSync(OUTPUT_MERGED_YAML_PATH, mergedYamlContent, 'utf8');
 

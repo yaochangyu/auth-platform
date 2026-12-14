@@ -48,9 +48,9 @@
 | **核心資料庫** | `postgres` | 內部網路 `5432` | PostgreSQL 16 Alpine | 單一共享實體資料庫，各微服務維護獨立 `DbContext` 與 Migration 歷程表；`audit_logs` 內建防篡改觸發器 |
 | **虛擬郵件截獲** | `mailpit` | SMTP `1025` / Web UI `:8025` | Mailpit | 本機與 E2E 驗收環境取代真實 SMTP，攔截註冊驗證信與密碼重設信供檢視與自動化讀取 |
 | **虛擬簡訊截獲** | `smspit` | HTTP `:8026` | Node.js (tools/smspit) | 模擬台灣三竹簡訊（Mitake SMS）閘道，攔截 6 碼 SMS OTP 供測試撈取 |
-| **會員中心 API** | `member-api` | 經 `member-web` Nginx 代理 | .NET 10 Web API | 自然人註冊、Email/SMS 驗證、登入鎖定、密碼重設、簽發 `.1111.com.tw` Cookie、雙軌鑑權個人檔案 |
-| **會員中心前端** | `member-web` | `http://member.1111.com.tw:8080` | Vue 3 + Tailwind + Nginx | 會員登入／註冊／個人資料／已連結應用程式撤銷；同時將 `/api/v1/oauth/consent/*` 代理至 `member-api` |
-| **授權中心** | 併入 `member-api`（ADR 0013） | `http://auth.1111.com.tw:8091` | OpenIddict + .NET 10 | OIDC Discovery、JWKS、`/connect/authorize`、Consent Ticket、`/connect/token`、UserInfo、Revocation |
+| **會員中心 API** | `identity-api` | 經 `member-web` Nginx 代理 | .NET 10 Web API | 自然人註冊、Email/SMS 驗證、登入鎖定、密碼重設、簽發 `.1111.com.tw` Cookie、雙軌鑑權個人檔案 |
+| **會員中心前端** | `member-web` | `http://member.1111.com.tw:8080` | Vue 3 + Tailwind + Nginx | 會員登入／註冊／個人資料／已連結應用程式撤銷；同時將 `/api/v1/oauth/consent/*` 代理至 `identity-api` |
+| **授權中心** | 併入 `identity-api`（ADR 0013） | `http://auth.1111.com.tw:8091` | OpenIddict + .NET 10 | OIDC Discovery、JWKS、`/connect/authorize`、Consent Ticket、`/connect/token`、UserInfo、Revocation |
 | **開發者 API** | `developer-api` | 經 `developer-web` Nginx 代理 | .NET 10 Web API | 開發者應用專案 CRUD、OAuth Client 設定、雙 Secret 輪替、API Key 發行與 M2M HMAC 驗簽 |
 | **開發者後台** | `developer-web` | `http://developer.1111.com.tw:8092` | Vue 3 + shadcn-vue + Nginx | 採 Dogfooding（透過授權中心 SSO 登入）管理自己擁有的應用專案與金鑰 |
 | **管理員 API** | `admin-api` | 經 `admin-web` Nginx 代理 | .NET 10 Web API | 限定 `admin_api` scope 且 `role=admin`；全平台應用審核、一鍵緊急斷路器、不可篡改稽核日誌查詢 |
@@ -58,7 +58,7 @@
 
 ### 2.2 內建種子 OAuth Client（`ClientSeeder.cs`）
 
-`member-api` 啟動時會自動建立並同步以下種子客戶端（皆強制啟用 PKCE `S256`）：
+`identity-api` 啟動時會自動建立並同步以下種子客戶端（皆強制啟用 PKCE `S256`）：
 
 | Client ID | 名稱 | 類型 | Consent 模式 | 授權 Scopes |
 |---|---|---|---|---|
@@ -73,8 +73,8 @@
 
 | 磁碟區 | 掛載服務 | 內容與重要性 |
 |---|---|---|
-| `dp-keys` | `member-api`、`developer-api`（`/keys/dp`） | ASP.NET Core Data Protection 金鑰環（共用 Application Name `auth-platform`）。遺失將導致 SSO Cookie 無法跨站解密，且已加密的 API Secret 無法驗簽。 |
-| `auth-keys` | `member-api`（`/keys/auth`） | RSA 非對稱 JWT 簽章私鑰（`auth-signing-key.pem`）與加密金鑰。遺失將導致所有既有 Token 簽章驗證失效。 |
+| `dp-keys` | `identity-api`、`developer-api`（`/keys/dp`） | ASP.NET Core Data Protection 金鑰環（共用 Application Name `auth-platform`）。遺失將導致 SSO Cookie 無法跨站解密，且已加密的 API Secret 無法驗簽。 |
+| `auth-keys` | `identity-api`（`/keys/auth`） | RSA 非對稱 JWT 簽章私鑰（`auth-signing-key.pem`）與加密金鑰。遺失將導致所有既有 Token 簽章驗證失效。 |
 | `postgres-data` | `postgres` | 全平台持久化業務資料、OpenIddict 授權與不可篡改稽核日誌。 |
 
 ---
@@ -108,8 +108,8 @@
 - **互動與設計解析**：
   1. 瀏覽器分別透過 `8080`（會員中心）、`8091`（授權中心）、`8092`（開發者後台）、`8093`（管理後台）進入各系統。
   2. 三個前端 SPA（`member-web`、`developer-web`、`admin-web`）皆由 Nginx 同源反向代理對應的後端 `/api/`，避免 CORS 複雜度並隔離後端容器埠號。
-  3. `member-web` 特別針對 `/api/v1/oauth/consent/` 代理至 `member-api:8080`，讓會員在熟悉的 `member.1111.com.tw` 網域呈現同意畫面，同時仍由授權中心掌控票證核驗與 302 導回。
-  4. `member-api`、`auth-server`、`developer-api` 掛載同一個 `dp-keys` 目錄與 `SetApplicationName("auth-platform")`，確保主網域 Cookie 與加密金鑰跨服務互通。
+  3. `member-web` 特別針對 `/api/v1/oauth/consent/` 代理至 `identity-api:8080`，讓會員在熟悉的 `member.1111.com.tw` 網域呈現同意畫面，同時仍由授權中心掌控票證核驗與 302 導回。
+  4. `identity-api`、`auth-server`、`developer-api` 掛載同一個 `dp-keys` 目錄與 `SetApplicationName("auth-platform")`，確保主網域 Cookie 與加密金鑰跨服務互通。
 
 <!-- diagram: 01-system-topology | 系統全景與 10 容器服務拓撲 -->
 ```mermaid
@@ -125,7 +125,7 @@ flowchart TB
   end
 
   subgraph Core["內部微服務邊界"]
-    MA["member-api (.NET 10)"]
+    MA["identity-api (.NET 10)"]
     DA["developer-api (.NET 10)"]
     AA["admin-api (.NET 10)"]
   end
@@ -171,10 +171,10 @@ flowchart TB
 - **適用角色**：新註冊自然人會員
 - **前置條件**：未擁有會員帳號（或處於 `Pending` 待驗證狀態）；開發環境可透過 Mailpit (`:8025`) 與 SMSpit (`:8026`) 截獲通知。
 - **互動步驟拆解**：
-  1. **Email 註冊與 Transactional Outbox**：會員提交 `POST /api/v1/auth/register`，`member-api` 在單一 PostgreSQL ACID 交易內建立 `Pending` 會員、產生一次性 Verification Token，並寫入 `outbox_messages`（防探測設計：若為已存在但仍 `Pending` 的 Email，重發驗證信仍回一致成功回應）。
+  1. **Email 註冊與 Transactional Outbox**：會員提交 `POST /api/v1/auth/register`，`identity-api` 在單一 PostgreSQL ACID 交易內建立 `Pending` 會員、產生一次性 Verification Token，並寫入 `outbox_messages`（防探測設計：若為已存在但仍 `Pending` 的 Email，重發驗證信仍回一致成功回應）。
   2. **非同步可靠發信**：背景 `EmailDispatchWorker` 讀取 `outbox_messages`，透過 SMTP 將驗證連結寄至 Mailpit（正式環境寄至真實 SMTP）。
   3. **Email 啟用帳號**：會員點擊連結，前端送出 `POST /api/v1/auth/verify-email` 核銷 Token，會員狀態轉為 `Active`。
-  4. **手機 SMS OTP 綁定與驗證**：會員請求 `POST /api/v1/auth/send-sms-otp`（`member-api` 檢查同門號與用途 `60 秒`冷卻期，否則回 `429 Too Many Requests`），寫入 5 分鐘有效 OTP 並呼叫三竹簡訊／SMSpit；收到 6 碼後呼叫 `POST /api/v1/auth/verify-phone` 完成手機驗證（`phone_verified = true`）。
+  4. **手機 SMS OTP 綁定與驗證**：會員請求 `POST /api/v1/auth/send-sms-otp`（`identity-api` 檢查同門號與用途 `60 秒`冷卻期，否則回 `429 Too Many Requests`），寫入 5 分鐘有效 OTP 並呼叫三竹簡訊／SMSpit；收到 6 碼後呼叫 `POST /api/v1/auth/verify-phone` 完成手機驗證（`phone_verified = true`）。
 - **對應 API 端點**：
   - `POST /api/v1/auth/register`、`POST /api/v1/auth/verify-email`
   - `POST /api/v1/auth/send-sms-otp`、`POST /api/v1/auth/verify-phone`
@@ -185,7 +185,7 @@ sequenceDiagram
   autonumber
   actor U as 自然人會員
   participant W as member-web (8080)
-  participant M as member-api
+  participant M as identity-api
   participant DB as PostgreSQL (Outbox)
   participant Mail as Mailpit / SMTP
   participant SMS as SMSpit / 三竹簡訊
@@ -241,7 +241,7 @@ sequenceDiagram
 sequenceDiagram
   autonumber
   actor U as 會員 (裝置 A / 裝置 B)
-  participant M as member-api
+  participant M as identity-api
   participant DB as PostgreSQL (members)
   participant AS as auth-server
 
@@ -381,7 +381,7 @@ sequenceDiagram
 - **適用角色**：官方原生行動 App（`native-mobile-app` Public Client）、第一方活動平台、第三方委託讀取服務
 - **前置條件**：會員透過系統瀏覽器（ASWebAuthenticationSession / Custom Tabs）完成 `PKCE S256` 授權並取得 RS256 Bearer Access Token。
 - **互動步驟拆解**：
-  1. **雙軌鑑權分流（`DualScheme`）**：`member-api` 自動檢查 `Authorization: Bearer <JWT>` 標頭：有則走 JWT Bearer 透過 `auth-server` 的 JWKS 驗簽；無則走 `.AspNetCore.Cookies` 驗證瀏覽器 Session。
+  1. **雙軌鑑權分流（`DualScheme`）**：`identity-api` 自動檢查 `Authorization: Bearer <JWT>` 標頭：有則走 JWT Bearer 透過 `auth-server` 的 JWKS 驗簽；無則走 `.AspNetCore.Cookies` 驗證瀏覽器 Session。
   2. **三級策略授權邊界**：
      - `ProfileAccess`（`GET /api/v1/member/profile`）：Cookie 或具 `profile` scope 的 Bearer Token 皆可讀取。
      - `ProfileWriteAccess`（`PATCH /api/v1/member/profile`）：Cookie 或具 `profile:write` / `profile` scope 的 Bearer Token 可增量補填（支援僅傳部分欄位，未傳欄位保持不動）。
@@ -397,7 +397,7 @@ sequenceDiagram
   autonumber
   participant Mobile as 原生 App / 活動站 (Bearer JWT)
   participant Web as 會員中心 Web (Session Cookie)
-  participant MA as member-api (DualScheme)
+  participant MA as identity-api (DualScheme)
   participant DB as PostgreSQL
 
   Note over Mobile,MA: 1. Native App 透過 PKCE 取得 Access Token (scope: openid profile profile:write)
@@ -606,7 +606,7 @@ sequenceDiagram
 | **ADR 0005** | 選用 OpenIddict 建構 OAuth 2.1 / OIDC 伺服器並以非對稱 RS256 / JWKS 簽章 | `docs/adr/0005-openiddict-framework-and-jwt-jwks-tokens.md` |
 | **ADR 0006** | 單一 PostgreSQL 共享實體資料庫 + 分服務 Migration 表 + Vue SPA 加密 Consent Ticket | `docs/adr/0006-auth-server-architecture-and-consent-flow.md` |
 | **ADR 0007** | 開發者與管理後台採 Dogfooding 授權登入；S2S 支援 Client Credentials 與 HMAC 雙軌 | `docs/adr/0007-oauth-admin-portal-and-server-to-server-auth.md` |
-| **ADR 0008** | Member API 採 Cookie + Bearer 雙軌鑑權、高敏操作隔離與 Write-Once 屬性補填 | `docs/adr/0008-member-api-protection-and-native-app-auth.md` |
+| **ADR 0008** | Member API 採 Cookie + Bearer 雙軌鑑權、高敏操作隔離與 Write-Once 屬性補填 | `docs/adr/0008-identity-api-protection-and-native-app-auth.md` |
 | **ADR 0009** | 整合標準 SMTP 協議與容器化 Mailpit 攔截開發／測試郵件 | `docs/adr/0009-mailpit-and-smtp-email-delivery.md` |
 | **ADR 0010** | 整合三竹簡訊（Mitake SMS）與容器化虛擬 SMSpit 攔截 6 碼 OTP | `docs/adr/0010-mitake-sms-and-virtual-sms-gateway.md` |
 | **ADR 0011** | 身分核心深度模組化（Deep Modules）與共用程式庫接縫整併（`apps/auth-shared`） | `docs/adr/0011-auth-deep-modules-and-seam-consolidation.md` |
@@ -616,7 +616,7 @@ sequenceDiagram
 | 類型 | 檔案路徑 | 說明 |
 |---|---|---|
 | **OpenAPI（統合）** | `docs/specs/auth-platform-all-v1.yaml` | 由 `npm run docs:build` 自動合併 4 個服務產出 |
-| **OpenAPI（Member）** | `docs/specs/member-api-v1.yaml` | 會員註冊、雙軌登入、OTP、Cookie/JWT 個人檔案、已連結應用 |
+| **OpenAPI（Member）** | `docs/specs/identity-api-v1.yaml` | 會員註冊、雙軌登入、OTP、Cookie/JWT 個人檔案、已連結應用 |
 | **OpenAPI（Auth）** | `docs/specs/auth-server-v1.yaml` | OIDC Discovery、JWKS、PKCE `/connect/authorize`、Token、UserInfo、Revocation、Consent |
 | **OpenAPI（Developer）** | `docs/specs/developer-api-v1.yaml` | 開發者應用管理、OAuth Client、雙 Secret、API Key、M2M Echo |
 | **OpenAPI（Admin）** | `docs/specs/admin-api-v1.yaml` | 管理員全域審核、緊急斷路器、不可篡改稽核紀錄 |
@@ -652,7 +652,7 @@ npm run test:e2e
 未來只要修改下列任一來源檔案，即可一鍵再生：
 1. 編輯導讀內容、表格或 Mermaid 流程圖：`docs/auth-platform-guide.md`
 2. 編輯核心狀態機文件與狀態轉換表：`docs/state-machines.md`
-3. 編輯任一服務 OpenAPI 規格：`docs/specs/member-api-v1.yaml`、`docs/specs/auth-server-v1.yaml`、`docs/specs/developer-api-v1.yaml`、`docs/specs/admin-api-v1.yaml`
+3. 編輯任一服務 OpenAPI 規格：`docs/specs/identity-api-v1.yaml`、`docs/specs/auth-server-v1.yaml`、`docs/specs/developer-api-v1.yaml`、`docs/specs/admin-api-v1.yaml`
 4. 執行建置指令：
 
 ```bash
