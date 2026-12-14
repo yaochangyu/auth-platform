@@ -1,0 +1,28 @@
+# 0013. 將 auth-server 併入 member-api（單一身分服務）
+
+- **狀態 (Status)**: 已採納 (accepted)；取代 ADR 0006 第 1 節「共用資料庫，獨立 DbContext」中「兩個服務共用資料庫」的部分，其餘（Consent 流程、權杖、金鑰、端點）仍有效
+- **日期 (Date)**: 2026-12-14
+
+## 背景脈絡 (Context)
+
+auth-server 與 member-api 目前是兩個服務，卻共用 Cookie（Data Protection 金鑰環）與同一個 PostgreSQL 資料庫，且依賴是雙向的：
+
+- auth-server → member-api 的資料：每次授權與換 token 都經 `IMemberDirectory`、`ISessionDirectory` 直接查 `members`、Session 表（ADR 0012 的唯讀接縫）。
+- member-api → auth-server 的資料：登出所有裝置、改密碼時以 SQL 撤銷 `openiddict_*`；已連結應用程式的清單與撤銷（#91）也讀寫這些表。
+
+討論過三條路：(1) 合併；(2) 維持兩個服務、承認共用資料庫；(3) 真正分庫，兩個方向都改成內部 API（或 ORY 式的單向拆分）。市面上成熟的產品（Keycloak、Auth0、Duende、Entra）都把使用者、Session、授權、token 放在同一個系統；唯一真正拆開的 ORY（Kratos＋Hydra）也是單向依賴。本專案兩個服務的可用性本來就綁在一起，拆開沒有換到隔離，只增加網路呼叫、快取與失敗模式。
+
+## 決策 (Decision)
+
+1. **合併成單一身分服務**：auth-server 的 OpenIddict 伺服器、Consent 流程、金鑰與協定端點併入 member-api 的同一個 ASP.NET Core 主機。對外網域（`auth.1111.com.tw`）、OIDC issuer 與端點路徑不變。
+2. **服務名稱合併時沿用 `member-api`**，之後另開工單改名為 `identity-api`（純機械式搬移，不混入邏輯變更）。
+3. **資料庫**：維持單一 PostgreSQL；兩個 DbContext（`MemberApiDbContext`、`AuthServerDbContext`）與各自的 Migration 記錄先保留，避免搬移既有資料表。之後視需要再合併。
+4. **接縫**：`IMemberDirectory`、`ISessionDirectory` 改為進程內實作（不再是跨服務 SQL）；介面保留，供日後分離時替換。
+5. **撤銷與授權查詢**：以 OpenIddict 的 `IOpenIddictAuthorizationManager`、`IOpenIddictTokenManager` 取代手寫 SQL，移除對 `UndefinedTable` 的例外吞掉。
+6. **developer-api、admin-api 暫不處理**：它們目前直接讀寫 `openiddict_*`（OAuth Client 管理、斷路器），維持與身分服務共用資料庫；是否改走 API 另案評估。
+
+## 後果 (Consequences)
+
+- 優點：去除雙向依賴與跨服務 SQL；撤銷可與業務變更放進同一個交易；少一個要部署與監控的服務。
+- 代價：token 簽發與會員功能共用同一個程序與發版節奏；OIDC 端點的流量與會員 API 共用資源（必要時可水平擴充整個服務）。
+- 風險：合併是大範圍搬移，需確保 `AuthServer.Tests` 的情境全數搬進單一測試主機後仍通過；Cookie 與 Data Protection 設定原本就一致，不應有行為變化。
