@@ -85,6 +85,14 @@ dotnet test AuthPlatform.slnx
 
 ---
 
+### 部署注意：Data Protection 金鑰環
+
+member-api（TOTP 密鑰、Session Cookie）、developer-api（API Secret）把敏感資料以 ASP.NET Core Data Protection 加密保存，金鑰環一旦遺失就無法解密。
+
+- 非開發環境（`ASPNETCORE_ENVIRONMENT` 不是 `Development`）**必須**設定 `Auth__DataProtectionKeyDirectory`，否則 member-api、developer-api 啟動即失敗。
+- member-api、auth-server、developer-api 共用同一個目錄（Application Name 固定為 `auth-platform`），auth-server 才解得開 member-api 簽發的 Session Cookie。
+- 目錄須掛載持久化磁碟並納入備份；金鑰預設 90 天自動輪替，舊金鑰保留用於解密，不可刪除。
+
 ## 規格文件與架構指南 (Documentation & Specs)
 
 - 🌟 **平台導讀手冊與 9 大使用場景流程圖（Markdown 來源）**：

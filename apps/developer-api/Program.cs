@@ -35,6 +35,12 @@ if (builder.Configuration["Auth:DataProtectionKeyDirectory"] is { Length: > 0 } 
     dataProtection.PersistKeysToFileSystem(new DirectoryInfo(dataProtectionKeyDirectory));
 }
 
+// 非開發環境必須持久化金鑰環：否則重啟後已加密保存的資料（API Secret）無法解密。
+if (!builder.Environment.IsDevelopment() && string.IsNullOrWhiteSpace(builder.Configuration["Auth:DataProtectionKeyDirectory"]))
+{
+    throw new InvalidOperationException("非開發環境必須設定 Auth:DataProtectionKeyDirectory（Data Protection 金鑰環須持久化，且與 auth-server 共用），否則重啟後 既有 API Key 的 API Secret 將無法解密。");
+}
+
 builder.Services.AddDbContext<DeveloperApiDbContext>(options =>
     options.UseNpgsql(
             builder.Configuration.GetConnectionString("DeveloperApiDb"),
