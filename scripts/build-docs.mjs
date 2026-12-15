@@ -380,7 +380,7 @@ function renderGuideMarkdown(mdSource, options = {}) {
           `  <div class="diagram-toolbar">`,
           `    <span class="diagram-label">${escapeHtml(labelText)}</span>`,
           `    <div class="diagram-actions">`,
-          `      <button type="button" class="btn-subtle" data-diagram-live aria-pressed="false">動態流動</button>`,
+          `      <button type="button" class="btn-subtle btn-viewer" data-diagram-viewer>互動檢視</button>`,
 `      <button type="button" class="btn-subtle" data-diagram-zoom="${escapeHtml(domKey)}">放大檢視</button>`,
           `      <button type="button" class="btn-subtle" data-diagram-source="${escapeHtml(domKey)}">檢視 Mermaid</button>`,
           `    </div>`,
@@ -397,7 +397,7 @@ function renderGuideMarkdown(mdSource, options = {}) {
         `  <div class="diagram-toolbar">`,
         `    <span class="diagram-label">${escapeHtml(labelText)}</span>`,
         `    <div class="diagram-actions">`,
-        `      <button type="button" class="btn-subtle" data-diagram-live aria-pressed="false">動態流動</button>`,
+        `      <button type="button" class="btn-subtle btn-viewer" data-diagram-viewer>互動檢視</button>`,
 `      <button type="button" class="btn-subtle" data-diagram-zoom="${escapeHtml(domKey)}">放大檢視</button>`,
         `      <button type="button" class="btn-subtle" data-diagram-source="${escapeHtml(domKey)}">檢視原始碼</button>`,
         `    </div>`,
@@ -1381,12 +1381,11 @@ function clientRuntime() {
   var modalTitle = document.getElementById('modal-title');
 
   document.querySelector('main').addEventListener('click', function (ev) {
-    var liveBtn = ev.target.closest('[data-diagram-live]');
-    if (liveBtn) {
-      var liveFig = liveBtn.closest('.diagram-figure');
-      var on = liveFig.classList.toggle('is-live');
-      liveBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
-      liveBtn.textContent = on ? '靜止' : '動態流動';
+    var viewerBtn = ev.target.closest('[data-diagram-viewer]');
+    if (viewerBtn) {
+      var vfig = viewerBtn.closest('.diagram-figure');
+      var vsvg = vfig ? vfig.querySelector('.diagram-svg-host svg, .mermaid-host svg') : null;
+      if (vsvg) openViewer(vfig.querySelector('.diagram-label').textContent, vsvg);
       return;
     }
 
@@ -1398,7 +1397,6 @@ function clientRuntime() {
         modalTitle.textContent = fig.querySelector('.diagram-label').textContent + ' — 放大檢視';
         modalBody.innerHTML = '';
         modalBody.appendChild(svg.cloneNode(true));
-        modalBody.classList.toggle('is-live', fig.classList.contains('is-live'));
         modal.hidden = false;
       }
       return;
@@ -1429,6 +1427,109 @@ function clientRuntime() {
         });
       }
     }
+  });
+
+  var viewer = document.getElementById('viewer-modal');
+  var vStage = document.getElementById('viewer-stage');
+  var vSearch = document.getElementById('viewer-search');
+  var vLabel = document.getElementById('viewer-zoom-label');
+  var vSvg = null;
+  var vs = { k: 1, x: 0, y: 0, w: 0, h: 0 };
+
+  function vApply() {
+    if (!vSvg) return;
+    vSvg.style.transform = 'translate(' + vs.x + 'px,' + vs.y + 'px) scale(' + vs.k + ')';
+    vLabel.textContent = Math.round(vs.k * 100) + '%';
+  }
+  function vFit() {
+    var r = vStage.getBoundingClientRect();
+    vs.k = Math.min(r.width / vs.w, r.height / vs.h, 3);
+    vs.x = (r.width - vs.w * vs.k) / 2;
+    vs.y = (r.height - vs.h * vs.k) / 2;
+    vApply();
+  }
+  function vZoomAt(factor, cx, cy) {
+    var nk = Math.max(0.1, Math.min(8, vs.k * factor));
+    vs.x = cx - (cx - vs.x) * (nk / vs.k);
+    vs.y = cy - (cy - vs.y) * (nk / vs.k);
+    vs.k = nk;
+    vApply();
+  }
+  function vCenterOn(el) {
+    var b = el.getBoundingClientRect();
+    var r = vStage.getBoundingClientRect();
+    vs.x += r.left + r.width / 2 - (b.left + b.width / 2);
+    vs.y += r.top + r.height / 2 - (b.top + b.height / 2);
+    vApply();
+  }
+  function vSearchRun() {
+    if (!vSvg) return;
+    var q = vSearch.value.trim().toLowerCase();
+    var texts = Array.prototype.slice.call(vSvg.querySelectorAll('text, .nodeLabel, .edgeLabel, tspan'));
+    texts.forEach(function (t) { t.classList.remove('viewer-hit', 'viewer-dim'); });
+    if (!q) return;
+    var first = null;
+    texts.forEach(function (t) {
+      if (t.tagName.toLowerCase() === 'tspan' && t.closest('text')) return;
+      if ((t.textContent || '').toLowerCase().indexOf(q) >= 0) {
+        t.classList.add('viewer-hit');
+        if (!first) first = t;
+      } else {
+        t.classList.add('viewer-dim');
+      }
+    });
+    if (first) vCenterOn(first);
+  }
+  function openViewer(title, svg) {
+    document.getElementById('viewer-title').textContent = title + ' — 互動檢視';
+    vStage.innerHTML = '';
+    vSvg = svg.cloneNode(true);
+    var vb = vSvg.viewBox && vSvg.viewBox.baseVal;
+    vs.w = vb && vb.width ? vb.width : svg.getBoundingClientRect().width || 800;
+    vs.h = vb && vb.height ? vb.height : svg.getBoundingClientRect().height || 600;
+    vSvg.removeAttribute('style');
+    vSvg.setAttribute('width', vs.w);
+    vSvg.setAttribute('height', vs.h);
+    vStage.appendChild(vSvg);
+    vSearch.value = '';
+    viewer.hidden = false;
+    vFit();
+  }
+  function closeViewer() { viewer.hidden = true; vStage.innerHTML = ''; vSvg = null; }
+
+  vStage.addEventListener('wheel', function (ev) {
+    ev.preventDefault();
+    var r = vStage.getBoundingClientRect();
+    vZoomAt(ev.deltaY < 0 ? 1.12 : 1 / 1.12, ev.clientX - r.left, ev.clientY - r.top);
+  }, { passive: false });
+  var vDrag = null;
+  vStage.addEventListener('pointerdown', function (ev) {
+    vDrag = { x: ev.clientX - vs.x, y: ev.clientY - vs.y };
+    vStage.classList.add('is-dragging');
+    vStage.setPointerCapture(ev.pointerId);
+  });
+  vStage.addEventListener('pointermove', function (ev) {
+    if (!vDrag) return;
+    vs.x = ev.clientX - vDrag.x;
+    vs.y = ev.clientY - vDrag.y;
+    vApply();
+  });
+  ['pointerup', 'pointercancel'].forEach(function (n) {
+    vStage.addEventListener(n, function () { vDrag = null; vStage.classList.remove('is-dragging'); });
+  });
+  vStage.addEventListener('dblclick', vFit);
+  vSearch.addEventListener('input', vSearchRun);
+  document.getElementById('viewer-fit').addEventListener('click', vFit);
+  document.getElementById('viewer-zoom-in').addEventListener('click', function () {
+    var r = vStage.getBoundingClientRect(); vZoomAt(1.25, r.width / 2, r.height / 2);
+  });
+  document.getElementById('viewer-zoom-out').addEventListener('click', function () {
+    var r = vStage.getBoundingClientRect(); vZoomAt(0.8, r.width / 2, r.height / 2);
+  });
+  document.getElementById('viewer-close').addEventListener('click', closeViewer);
+  viewer.addEventListener('click', function (ev) { if (ev.target === viewer) closeViewer(); });
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape' && !viewer.hidden) closeViewer();
   });
 
   document.getElementById('modal-close').addEventListener('click', function () {
@@ -2032,16 +2133,6 @@ function buildHtmlDocument({
       overflow: hidden;
     }
     .diagram-label { font-weight: 600; color: var(--ink2); }
-    /* 動態流動：連線（帶箭頭的 path/line）以虛線位移呈現方向 */
-    @keyframes diagram-flow { to { stroke-dashoffset: -20; } }
-    .diagram-figure.is-live [marker-end],
-    #modal-body.is-live [marker-end] {
-      stroke-dasharray: 6 4 !important;
-      animation: diagram-flow 0.9s linear infinite;
-    }
-    @media (prefers-reduced-motion: reduce) {
-      .diagram-figure.is-live [marker-end], #modal-body.is-live [marker-end] { animation: none; }
-    }
     .diagram-actions { display: flex; gap: 6px; }
     .btn-subtle {
       appearance: none;
@@ -2097,6 +2188,16 @@ function buildHtmlDocument({
       padding: 24px;
     }
     .modal-backdrop[hidden] { display: none !important; }
+    .viewer-card { width: min(1400px, 96vw); height: 92vh; display: flex; flex-direction: column; }
+    .viewer-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .viewer-tools .toc-filter { width: 220px; margin: 0; }
+    .viewer-zoom-label { min-width: 44px; text-align: center; font-size: 12px; color: var(--ink2); font-variant-numeric: tabular-nums; }
+    .viewer-stage { flex: 1; min-height: 0; overflow: hidden; position: relative; cursor: grab; background: var(--surface); touch-action: none; }
+    .viewer-stage.is-dragging { cursor: grabbing; }
+    .viewer-stage > svg { position: absolute; left: 0; top: 0; transform-origin: 0 0; max-width: none !important; min-width: 0 !important; width: auto; height: auto; }
+    .viewer-stage svg .viewer-dim { opacity: 0.18; }
+    .viewer-stage svg .viewer-hit { font-weight: 700; fill: var(--accent, var(--ink)) !important; }
+    .viewer-hint { padding: 6px 14px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--rule); }
     .modal-card {
       width: min(96vw, 1320px);
       max-height: 92vh;
@@ -2311,6 +2412,24 @@ function buildHtmlDocument({
         <button type="button" class="btn-subtle" id="modal-close">關閉</button>
       </div>
       <div class="modal-body" id="modal-body"></div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="viewer-modal" hidden>
+    <div class="modal-card viewer-card" role="dialog" aria-modal="true" aria-labelledby="viewer-title">
+      <div class="modal-head">
+        <span id="viewer-title">互動檢視</span>
+        <div class="viewer-tools">
+          <input type="search" id="viewer-search" class="toc-filter" placeholder="搜尋節點或關鍵字…" aria-label="搜尋圖中文字" />
+          <button type="button" class="btn-subtle" id="viewer-zoom-out" aria-label="縮小">−</button>
+          <span id="viewer-zoom-label" class="viewer-zoom-label">100%</span>
+          <button type="button" class="btn-subtle" id="viewer-zoom-in" aria-label="放大">＋</button>
+          <button type="button" class="btn-subtle" id="viewer-fit">符合視窗</button>
+          <button type="button" class="btn-subtle" id="viewer-close">關閉</button>
+        </div>
+      </div>
+      <div class="viewer-stage" id="viewer-stage" tabindex="0"></div>
+      <div class="viewer-hint">滾輪縮放 · 拖曳平移 · 雙擊重設 · 輸入關鍵字聚焦節點 · Esc 關閉</div>
     </div>
   </div>
 
