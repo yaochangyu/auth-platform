@@ -656,6 +656,7 @@
     <div class="tab-group" role="tablist" aria-label="文件模式切換">
       <button type="button" class="tab-btn is-active" data-tab="guide" role="tab" aria-selected="true">平台導讀指南</button>
       <button type="button" class="tab-btn" data-tab="states" role="tab" aria-selected="false">狀態機總覽</button>
+      <button type="button" class="tab-btn" data-tab="c4" role="tab" aria-selected="false">C4 架構</button>
       <button type="button" class="tab-btn" data-tab="api" role="tab" aria-selected="false">API 規格 (OpenAPI)</button>
     </div>
 
@@ -4237,6 +4238,356 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
       </div>
     </section>
 
+    <!-- C4 架構 -->
+    <section id="view-c4" class="view-panel" hidden>
+      <div class="guide-shell">
+        <aside class="toc-sidebar" id="c4-toc-sidebar" aria-label="C4 架構目錄">
+          <div class="toc-header">C4 架構目錄（含 6 張圖）</div>
+          <input type="search" class="toc-filter" id="c4-toc-filter" placeholder="篩選架構圖或關鍵字…" aria-label="篩選架構圖" />
+          <nav class="toc-nav" id="c4-toc-nav">
+            <a class="toc-link toc-depth-2" href="#c4-c4-level-1系統脈絡圖system-context" data-toc-id="c4-c4-level-1系統脈絡圖system-context">C4 Level 1：系統脈絡圖（System Context）</a>
+<a class="toc-link toc-depth-2" href="#c4-c4-level-2容器圖container" data-toc-id="c4-c4-level-2容器圖container">C4 Level 2：容器圖（Container）</a>
+<a class="toc-link toc-depth-2" href="#c4-備註" data-toc-id="c4-備註">備註</a>
+<a class="toc-link toc-depth-2" href="#c4-c4-level-3identity-api-元件圖" data-toc-id="c4-c4-level-3identity-api-元件圖">C4 Level 3：identity-api 元件圖</a>
+<a class="toc-link toc-depth-2" href="#c4-c4-dynamic第三方應用取得會員-email-nickname" data-toc-id="c4-c4-dynamic第三方應用取得會員-email-nickname">C4 Dynamic：第三方應用取得會員 email / nickname</a>
+<a class="toc-link toc-depth-2" href="#c4-c4-deploymentdocker-compose-部署" data-toc-id="c4-c4-deploymentdocker-compose-部署">C4 Deployment：docker compose 部署</a>
+<a class="toc-link toc-depth-2" href="#c4-demo-hub示範環境選配" data-toc-id="c4-demo-hub示範環境選配">Demo Hub（示範環境，選配）</a>
+          </nav>
+        </aside>
+        <article class="guide-content" id="c4-content">
+          
+    <header class="masthead" aria-label="C4 架構模型標題與摘要">
+      <div class="masthead-top">
+        <div class="masthead-copy">
+          <div class="masthead-kicker">系統脈絡、容器、元件、動態與部署</div>
+          <div class="masthead-title" role="heading" aria-level="1">Auth Platform C4 架構模型</div>
+          <p class="masthead-summary">以 C4 model 呈現 Auth Platform 的系統脈絡、容器、<code>identity-api</code> 元件、OAuth 授權動態流程與 docker compose 部署；來源為 <code>docs/architecture/c4-*.md</code>。</p>
+        </div>
+        <div class="masthead-actions">
+          <button type="button" class="btn-outline" id="c4-go-guide">回到導讀指南</button>
+          <button type="button" class="btn-accent" id="c4-go-api">瀏覽 API 規格</button>
+        </div>
+      </div>
+      <div class="tldr-metrics">
+        <div class="metric-cell metric-primary">
+          <div class="metric-val">6</div>
+          <div class="metric-label">C4 Mermaid 圖（由 docs/architecture/*.md 渲染）</div>
+        </div>
+      </div>
+    </header>
+          <h2 id="c4-c4-level-1系統脈絡圖system-context"><a class="anchor-link" href="#c4-c4-level-1系統脈絡圖system-context" aria-label="章節連結">#</a>C4 Level 1：系統脈絡圖（System Context）</h2>
+<figure class="diagram-figure" data-diagram-id="c4-1" data-diagram-mode="mermaid-cdn">
+  <div class="diagram-toolbar">
+    <span class="diagram-label">流程圖 #1</span>
+    <div class="diagram-actions">
+      <button type="button" class="btn-subtle" data-diagram-zoom="c4-1">放大檢視</button>
+      <button type="button" class="btn-subtle" data-diagram-source="c4-1">檢視原始碼</button>
+    </div>
+  </div>
+  <div class="mermaid-host" id="mermaid-host-c4-1">載入流程圖中…</div>
+  <pre class="mermaid-src" id="mermaid-src-c4-1" hidden>C4Context
+  title System Context - Auth Platform（統一身分與授權平台）
+
+  Person(member, &quot;會員&quot;, &quot;自然人；註冊、登入、管理個人資料與已連結應用&quot;)
+  Person(developer, &quot;開發者&quot;, &quot;申請並管理串接的應用程式與金鑰&quot;)
+  Person(admin, &quot;系統管理員&quot;, &quot;審核應用、啟動斷路器、查稽核紀錄&quot;)
+
+  System(platform, &quot;Auth Platform&quot;, &quot;OAuth 2.1 / OIDC 身分識別中心與開發者／管理後台&quot;)
+
+  System_Ext(thirdApp, &quot;第三方應用 / 伺服器&quot;, &quot;經會員同意取得 email、nickname，或以 API Key 做 S2S&quot;)
+  System_Ext(smtp, &quot;SMTP 郵件服務&quot;, &quot;寄送驗證信、密碼重設、審核結果通知&quot;)
+  System_Ext(sms, &quot;三竹簡訊 (Mitake)&quot;, &quot;寄送手機驗證簡訊&quot;)
+  System_Ext(maxmind, &quot;MaxMind GeoLite2&quot;, &quot;離線 IP 地理資料庫，供登入紀錄定位&quot;)
+
+  Rel(member, platform, &quot;註冊、登入、同意授權&quot;, &quot;HTTPS&quot;)
+  Rel(developer, platform, &quot;管理應用與金鑰&quot;, &quot;HTTPS&quot;)
+  Rel(admin, platform, &quot;審核與停用應用&quot;, &quot;HTTPS&quot;)
+  Rel(thirdApp, platform, &quot;以 OAuth 取得權杖／以 HMAC 簽章呼叫&quot;, &quot;HTTPS&quot;)
+  Rel(platform, smtp, &quot;寄送通知信&quot;, &quot;SMTP&quot;)
+  Rel(platform, sms, &quot;寄送簡訊 OTP&quot;, &quot;HTTP&quot;)
+  Rel(platform, maxmind, &quot;查詢 IP 所在地&quot;, &quot;本機 .mmdb 檔&quot;)</pre>
+</figure>
+<div class="table-wrap">
+<table>
+<thead>
+<tr>
+<th>外部元素</th>
+<th>說明</th>
+<th>來源</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>SMTP</td>
+<td>開發環境為 Mailpit（<code>1025</code>/<code>8025</code>）</td>
+<td>ADR 0009</td>
+</tr>
+<tr>
+<td>簡訊</td>
+<td>開發環境為 smspit（<code>8026</code>）虛擬閘道</td>
+<td>ADR 0010</td>
+</tr>
+<tr>
+<td>GeoIP</td>
+<td>缺檔時地點顯示「未知」，不影響登入</td>
+<td><code>docs/geoip-setup.md</code></td>
+</tr>
+</tbody></table>
+</div>
+<h2 id="c4-c4-level-2容器圖container"><a class="anchor-link" href="#c4-c4-level-2容器圖container" aria-label="章節連結">#</a>C4 Level 2：容器圖（Container）</h2>
+<p>auth-server 已依 ADR 0013 併入 <code>identity-api</code>，會員 API 與 OAuth 端點在同一程序（8080 / 8091 兩個埠）。</p>
+<figure class="diagram-figure" data-diagram-id="c4-2" data-diagram-mode="mermaid-cdn">
+  <div class="diagram-toolbar">
+    <span class="diagram-label">流程圖 #2</span>
+    <div class="diagram-actions">
+      <button type="button" class="btn-subtle" data-diagram-zoom="c4-2">放大檢視</button>
+      <button type="button" class="btn-subtle" data-diagram-source="c4-2">檢視原始碼</button>
+    </div>
+  </div>
+  <div class="mermaid-host" id="mermaid-host-c4-2">載入流程圖中…</div>
+  <pre class="mermaid-src" id="mermaid-src-c4-2" hidden>C4Container
+  title Container Diagram - Auth Platform
+
+  UpdateLayoutConfig($c4ShapeInRow=&quot;3&quot;, $c4BoundaryInRow=&quot;1&quot;)
+
+  Person(member, &quot;會員&quot;, &quot;&quot;)
+  Person(developer, &quot;開發者&quot;, &quot;&quot;)
+  Person(admin, &quot;管理員&quot;, &quot;&quot;)
+
+  System_Boundary(platform, &quot;Auth Platform&quot;) {
+    Container(memberWeb, &quot;member-web&quot;, &quot;Vue 3, Nginx :8080&quot;, &quot;會員中心、登入與 Consent 頁&quot;)
+    Container(developerWeb, &quot;developer-web&quot;, &quot;Vue 3 :8092&quot;, &quot;開發者後台 SPA&quot;)
+    Container(adminWeb, &quot;admin-web&quot;, &quot;Vue 3 :8093&quot;, &quot;管理員後台 SPA&quot;)
+
+    Container(identityApi, &quot;identity-api&quot;, &quot;ASP.NET Core 10, OpenIddict&quot;, &quot;會員 API :8080 + OAuth/OIDC :8091&quot;)
+    Container(developerApi, &quot;developer-api&quot;, &quot;ASP.NET Core 10&quot;, &quot;應用、OAuth Client、API Key&quot;)
+    Container(adminApi, &quot;admin-api&quot;, &quot;ASP.NET Core 10&quot;, &quot;應用審核、斷路器、Audit Log&quot;)
+
+    ContainerDb(db, &quot;PostgreSQL&quot;, &quot;PostgreSQL&quot;, &quot;會員、Session、openiddict_*、應用、audit_logs&quot;)
+  }
+
+  System_Ext(thirdApp, &quot;第三方應用&quot;, &quot;OAuth client / S2S&quot;)
+  System_Ext(mail, &quot;SMTP / 簡訊閘道&quot;, &quot;Mailpit、三竹簡訊&quot;)
+
+  Rel(member, memberWeb, &quot;使用&quot;, &quot;HTTPS&quot;)
+  Rel(developer, developerWeb, &quot;使用&quot;, &quot;HTTPS&quot;)
+  Rel(admin, adminWeb, &quot;使用&quot;, &quot;HTTPS&quot;)
+
+  Rel(memberWeb, identityApi, &quot;會員 API、Consent&quot;, &quot;JSON/HTTPS + Cookie&quot;)
+  Rel(developerWeb, developerApi, &quot;管理應用&quot;, &quot;JSON/HTTPS + Bearer&quot;)
+  Rel(adminWeb, adminApi, &quot;審核應用&quot;, &quot;JSON/HTTPS + Bearer&quot;)
+
+  Rel(developerApi, identityApi, &quot;驗證 Bearer&quot;, &quot;Discovery/JWKS&quot;)
+  Rel(adminApi, identityApi, &quot;驗證 Bearer&quot;, &quot;Discovery/JWKS&quot;)
+
+  Rel(identityApi, db, &quot;讀寫&quot;, &quot;EF Core&quot;)
+  Rel(developerApi, db, &quot;讀寫&quot;, &quot;EF Core&quot;)
+  Rel(adminApi, db, &quot;讀寫&quot;, &quot;EF Core&quot;)
+
+  Rel(thirdApp, identityApi, &quot;授權碼換票、UserInfo&quot;, &quot;OAuth/HTTPS&quot;)
+  Rel(identityApi, mail, &quot;寄信、簡訊 OTP&quot;, &quot;SMTP/HTTP&quot;)</pre>
+</figure>
+<h2 id="c4-備註"><a class="anchor-link" href="#c4-備註" aria-label="章節連結">#</a>備註</h2>
+<ul>
+<li><p>developer-web、admin-web 以 OAuth 2.1 PKCE 向 <code>identity-api</code> 登入（圖中省略，見 <a href="c4-dynamic-oauth-consent.md">c4-dynamic-oauth-consent.md</a>）。</p>
+</li>
+<li><p>第三方以 HMAC-SHA256 簽章呼叫 <code>developer-api</code>（S2S）。</p>
+</li>
+<li><p><code>admin-api</code> 也透過 SMTP 寄送審核結果信。</p>
+</li>
+<li><p>金鑰 Volume（<code>dp-keys</code>、<code>auth-keys</code>）由三個 API 共用，見 <a href="c4-deployment.md">c4-deployment.md</a>。</p>
+</li>
+<li><p><code>auth-shared</code> 為共用函式庫，不畫成容器。</p>
+</li>
+<li><p><code>developer-api</code>、<code>admin-api</code> 與 <code>identity-api</code> 共用同一個資料庫（ADR 0013 第 6 點，暫不拆分）。</p>
+</li>
+<li><p>三個 API 共用 Data Protection 金鑰與應用名稱，才能解密主網域 <code>.1111.com.tw</code> 的 Session Cookie（Silent SSO）。</p>
+</li>
+<li><p><code>auth-shared</code> 是共用函式庫，依 C4 慣例不畫成容器之間的依賴箭頭，僅標示於邊界內。</p>
+</li>
+<li><p><code>demo-hub</code>（示範站）見 <a href="c4-demo-hub.md">c4-demo-hub.md</a>。</p>
+</li>
+</ul>
+<h2 id="c4-c4-level-3identity-api-元件圖"><a class="anchor-link" href="#c4-c4-level-3identity-api-元件圖" aria-label="章節連結">#</a>C4 Level 3：identity-api 元件圖</h2>
+<figure class="diagram-figure" data-diagram-id="c4-3" data-diagram-mode="mermaid-cdn">
+  <div class="diagram-toolbar">
+    <span class="diagram-label">流程圖 #3</span>
+    <div class="diagram-actions">
+      <button type="button" class="btn-subtle" data-diagram-zoom="c4-3">放大檢視</button>
+      <button type="button" class="btn-subtle" data-diagram-source="c4-3">檢視原始碼</button>
+    </div>
+  </div>
+  <div class="mermaid-host" id="mermaid-host-c4-3">載入流程圖中…</div>
+  <pre class="mermaid-src" id="mermaid-src-c4-3" hidden>C4Component
+  title Component Diagram - identity-api
+
+  Container(memberWeb, &quot;member-web&quot;, &quot;Vue 3&quot;, &quot;會員中心 SPA&quot;)
+  Container_Ext(client, &quot;OAuth Client&quot;, &quot;第三方 / developer-web / admin-web&quot;)
+  ContainerDb(db, &quot;PostgreSQL&quot;, &quot;PostgreSQL&quot;, &quot;members, sessions, openiddict_*&quot;)
+  Container_Ext(mail, &quot;SMTP / 簡訊&quot;, &quot;Mailpit / Mitake&quot;, &quot;&quot;)
+
+  Container_Boundary(api, &quot;identity-api&quot;) {
+    Component(authCtl, &quot;AuthController&quot;, &quot;ASP.NET Controller&quot;, &quot;註冊、登入、驗證、重設密碼、2FA&quot;)
+    Component(memberCtl, &quot;MemberController&quot;, &quot;ASP.NET Controller&quot;, &quot;個人資料、Session、已連結應用&quot;)
+    Component(handlers, &quot;Handlers&quot;, &quot;Application Service&quot;, &quot;LoginHandler、RegisterMemberHandler 等用例&quot;)
+    Component(domain, &quot;Domain Policies&quot;, &quot;純邏輯&quot;, &quot;Lockout、Session、NewLocation、LoginAttempt&quot;)
+
+    Component(authzCtl, &quot;AuthorizationController&quot;, &quot;OpenIddict&quot;, &quot;/authorize，PKCE 強制，必要時導向 Consent&quot;)
+    Component(consentCtl, &quot;ConsentController&quot;, &quot;ASP.NET Controller&quot;, &quot;取得／提交同意，Scope 只可縮減&quot;)
+    Component(tokenCtl, &quot;TokenController&quot;, &quot;OpenIddict&quot;, &quot;換票、Refresh Token 輪替與家族撤銷&quot;)
+    Component(userInfoCtl, &quot;UserInfoController&quot;, &quot;OpenIddict&quot;, &quot;依 scope 回傳 email、nickname&quot;)
+    Component(consentTicket, &quot;ConsentTicketService&quot;, &quot;Data Protection&quot;, &quot;5 分鐘單次 consent_id&quot;)
+    Component(seam, &quot;Member / SessionDirectory&quot;, &quot;進程內接縫&quot;, &quot;IMemberDirectory、ISessionDirectory&quot;)
+    Component(keyStore, &quot;KeyStore + ClientSeeder&quot;, &quot;啟動服務&quot;, &quot;RS256 金鑰、JWKS、種子 Client（Advisory Lock）&quot;)
+
+    Component(outbox, &quot;EmailDispatchWorker&quot;, &quot;BackgroundService&quot;, &quot;Outbox 非同步寄信（ADR 0003）&quot;)
+    Component(purge, &quot;Purge Workers&quot;, &quot;BackgroundService&quot;, &quot;清除過期記錄與 90 天登入紀錄&quot;)
+    Component(geo, &quot;MaxMindGeoIpLookup&quot;, &quot;MaxMind.GeoIP2&quot;, &quot;IP → 國家／城市&quot;)
+    Component(email, &quot;IEmailSender / ISmsSender&quot;, &quot;SMTP / Mitake&quot;, &quot;通知發送&quot;)
+    Component(dbCtx, &quot;MemberApiDbContext + AuthServerDbContext&quot;, &quot;EF Core&quot;, &quot;兩個 DbContext，各自 Migration&quot;)
+  }
+
+  Rel(memberWeb, authCtl, &quot;登入／註冊&quot;, &quot;JSON/HTTPS&quot;)
+  Rel(memberWeb, memberCtl, &quot;會員功能&quot;, &quot;JSON/HTTPS&quot;)
+  Rel(memberWeb, consentCtl, &quot;顯示並提交同意&quot;, &quot;JSON/HTTPS&quot;)
+  Rel(client, authzCtl, &quot;授權請求&quot;, &quot;HTTPS&quot;)
+  Rel(client, tokenCtl, &quot;換票&quot;, &quot;HTTPS&quot;)
+  Rel(client, userInfoCtl, &quot;取得會員資料&quot;, &quot;Bearer&quot;)
+
+  Rel(authCtl, handlers, &quot;委派&quot;)
+  Rel(memberCtl, handlers, &quot;委派&quot;)
+  Rel(handlers, domain, &quot;套用規則&quot;)
+  Rel(handlers, geo, &quot;解析登入地點&quot;)
+  Rel(handlers, dbCtx, &quot;讀寫會員與 Outbox&quot;)
+  Rel(authzCtl, seam, &quot;驗證 Session 與 SecurityStamp&quot;)
+  Rel(authzCtl, consentTicket, &quot;簽發 consent_id&quot;)
+  Rel(consentCtl, consentTicket, &quot;驗證並消耗&quot;)
+  Rel(tokenCtl, keyStore, &quot;以私鑰簽署 JWT&quot;)
+  Rel(seam, dbCtx, &quot;查詢&quot;)
+  Rel(dbCtx, db, &quot;SQL&quot;)
+  Rel(outbox, dbCtx, &quot;讀取待發訊息&quot;)
+  Rel(outbox, email, &quot;寄送&quot;)
+  Rel(email, mail, &quot;SMTP / HTTP&quot;)
+  Rel(purge, dbCtx, &quot;刪除過期資料&quot;)</pre>
+</figure>
+<h2 id="c4-c4-dynamic第三方應用取得會員-email-nickname"><a class="anchor-link" href="#c4-c4-dynamic第三方應用取得會員-email-nickname" aria-label="章節連結">#</a>C4 Dynamic：第三方應用取得會員 email / nickname</h2>
+<figure class="diagram-figure" data-diagram-id="c4-4" data-diagram-mode="mermaid-cdn">
+  <div class="diagram-toolbar">
+    <span class="diagram-label">流程圖 #4</span>
+    <div class="diagram-actions">
+      <button type="button" class="btn-subtle" data-diagram-zoom="c4-4">放大檢視</button>
+      <button type="button" class="btn-subtle" data-diagram-source="c4-4">檢視原始碼</button>
+    </div>
+  </div>
+  <div class="mermaid-host" id="mermaid-host-c4-4">載入流程圖中…</div>
+  <pre class="mermaid-src" id="mermaid-src-c4-4" hidden>C4Dynamic
+  title Dynamic Diagram - OAuth 2.1 授權碼＋Consent 流程
+
+  Container(thirdApp, &quot;第三方應用&quot;, &quot;Web / Native&quot;, &quot;&quot;)
+  Container(memberWeb, &quot;member-web&quot;, &quot;Vue 3&quot;, &quot;登入與 Consent 頁&quot;)
+  Container(identityApi, &quot;identity-api&quot;, &quot;ASP.NET Core 10 + OpenIddict&quot;, &quot;&quot;)
+  ContainerDb(db, &quot;PostgreSQL&quot;, &quot;PostgreSQL&quot;, &quot;會員、Session、授權&quot;)
+
+  Rel(thirdApp, identityApi, &quot;1. GET /authorize（PKCE S256）&quot;, &quot;HTTPS&quot;)
+  Rel(identityApi, memberWeb, &quot;2. 未登入→導向登入；已登入→302 帶 consent_id&quot;, &quot;HTTPS&quot;)
+  Rel(memberWeb, identityApi, &quot;3. 讀取 Consent、提交同意（Scope 只可縮減）&quot;, &quot;JSON/HTTPS&quot;)
+  Rel(identityApi, thirdApp, &quot;4. 302 回 redirect_uri，帶 code&quot;, &quot;HTTPS&quot;)
+  Rel(thirdApp, identityApi, &quot;5. POST /token（code + code_verifier）&quot;, &quot;HTTPS&quot;)
+  Rel(identityApi, db, &quot;6. 驗證授權並寫入 Token&quot;, &quot;SQL&quot;)
+  Rel(thirdApp, identityApi, &quot;7. GET /userinfo（Bearer，15 分鐘 RS256 JWT）&quot;, &quot;HTTPS&quot;)</pre>
+</figure>
+<h2 id="c4-c4-deploymentdocker-compose-部署"><a class="anchor-link" href="#c4-c4-deploymentdocker-compose-部署" aria-label="章節連結">#</a>C4 Deployment：docker compose 部署</h2>
+<figure class="diagram-figure" data-diagram-id="c4-5" data-diagram-mode="mermaid-cdn">
+  <div class="diagram-toolbar">
+    <span class="diagram-label">流程圖 #5</span>
+    <div class="diagram-actions">
+      <button type="button" class="btn-subtle" data-diagram-zoom="c4-5">放大檢視</button>
+      <button type="button" class="btn-subtle" data-diagram-source="c4-5">檢視原始碼</button>
+    </div>
+  </div>
+  <div class="mermaid-host" id="mermaid-host-c4-5">載入流程圖中…</div>
+  <pre class="mermaid-src" id="mermaid-src-c4-5" hidden>C4Deployment
+  title Deployment Diagram - docker compose（開發／示範）
+
+  Deployment_Node(browser, &quot;使用者瀏覽器&quot;, &quot;Chrome / Firefox&quot;) {
+    Container(spa, &quot;SPA&quot;, &quot;Vue 3&quot;, &quot;member / developer / admin&quot;)
+  }
+
+  Deployment_Node(host, &quot;Docker Host&quot;, &quot;docker compose&quot;) {
+    Deployment_Node(nMember, &quot;member-web&quot;, &quot;nginx :8080&quot;) {
+      Container(memberWeb, &quot;member-web&quot;, &quot;Vue 3&quot;, &quot;member.1111.com.tw&quot;)
+    }
+    Deployment_Node(nDevWeb, &quot;developer-web&quot;, &quot;nginx :8092&quot;) {
+      Container(developerWeb, &quot;developer-web&quot;, &quot;Vue 3&quot;, &quot;developer.1111.com.tw&quot;)
+    }
+    Deployment_Node(nAdmWeb, &quot;admin-web&quot;, &quot;nginx :8093&quot;) {
+      Container(adminWeb, &quot;admin-web&quot;, &quot;Vue 3&quot;, &quot;admin.1111.com.tw&quot;)
+    }
+    Deployment_Node(nId, &quot;identity-api&quot;, &quot;.NET 10 :8080 / :8091&quot;) {
+      Container(identityApi, &quot;identity-api&quot;, &quot;ASP.NET Core&quot;, &quot;auth.1111.com.tw&quot;)
+    }
+    Deployment_Node(nDev, &quot;developer-api&quot;, &quot;.NET 10&quot;) {
+      Container(developerApi, &quot;developer-api&quot;, &quot;ASP.NET Core&quot;, &quot;&quot;)
+    }
+    Deployment_Node(nAdm, &quot;admin-api&quot;, &quot;.NET 10&quot;) {
+      Container(adminApi, &quot;admin-api&quot;, &quot;ASP.NET Core&quot;, &quot;&quot;)
+    }
+    Deployment_Node(nPg, &quot;postgres&quot;, &quot;postgres:16-alpine&quot;) {
+      ContainerDb(db, &quot;member_api&quot;, &quot;PostgreSQL&quot;, &quot;共用資料庫&quot;)
+    }
+    Deployment_Node(nVol, &quot;Volumes&quot;, &quot;dp-keys / auth-keys / postgres-data&quot;) {
+      Container(keys, &quot;金鑰與資料&quot;, &quot;Docker volume&quot;, &quot;&quot;)
+    }
+    Deployment_Node(nMail, &quot;mailpit&quot;, &quot;:1025 / :8025&quot;) {
+      Container(mailpit, &quot;Mailpit&quot;, &quot;axllent/mailpit&quot;, &quot;開發用 SMTP&quot;)
+    }
+    Deployment_Node(nSms, &quot;smspit&quot;, &quot;:8026&quot;) {
+      Container(smspit, &quot;smspit&quot;, &quot;tools/smspit&quot;, &quot;虛擬簡訊閘道&quot;)
+    }
+  }
+
+  Rel(spa, memberWeb, &quot;載入&quot;, &quot;HTTP&quot;)
+  Rel(spa, identityApi, &quot;API / OAuth&quot;, &quot;HTTP&quot;)
+  Rel(spa, developerApi, &quot;API&quot;, &quot;HTTP&quot;)
+  Rel(spa, adminApi, &quot;API&quot;, &quot;HTTP&quot;)
+  Rel(identityApi, db, &quot;讀寫&quot;, &quot;Npgsql&quot;)
+  Rel(developerApi, db, &quot;讀寫&quot;, &quot;Npgsql&quot;)
+  Rel(adminApi, db, &quot;讀寫&quot;, &quot;Npgsql&quot;)
+  Rel(identityApi, mailpit, &quot;寄信&quot;, &quot;SMTP&quot;)
+  Rel(identityApi, smspit, &quot;寄簡訊&quot;, &quot;HTTP&quot;)</pre>
+</figure>
+<blockquote>
+<p>服務依賴順序：postgres → identity-api（healthy）→ developer-api / admin-api → 各自的 web。</p>
+</blockquote>
+<h2 id="c4-demo-hub示範環境選配"><a class="anchor-link" href="#c4-demo-hub示範環境選配" aria-label="章節連結">#</a>Demo Hub（示範環境，選配）</h2>
+<p><code>docker-compose.demo.yml</code> 另外啟動 <code>demo-hub</code>（:8094），模擬第三方站台與開發者，串起端對端旅程。</p>
+<figure class="diagram-figure" data-diagram-id="c4-6" data-diagram-mode="mermaid-cdn">
+  <div class="diagram-toolbar">
+    <span class="diagram-label">流程圖 #6</span>
+    <div class="diagram-actions">
+      <button type="button" class="btn-subtle" data-diagram-zoom="c4-6">放大檢視</button>
+      <button type="button" class="btn-subtle" data-diagram-source="c4-6">檢視原始碼</button>
+    </div>
+  </div>
+  <div class="mermaid-host" id="mermaid-host-c4-6">載入流程圖中…</div>
+  <pre class="mermaid-src" id="mermaid-src-c4-6" hidden>C4Container
+  title Container Diagram - Demo Hub（示範環境）
+
+  Person(visitor, &quot;示範操作者&quot;, &quot;&quot;)
+  Container(demoHub, &quot;demo-hub&quot;, &quot;ASP.NET Core 10 + Vue SPA :8094&quot;, &quot;模擬第三方站台、開發者登入、收件匣&quot;)
+  Container(identityApi, &quot;identity-api&quot;, &quot;ASP.NET Core 10&quot;, &quot;OAuth/OIDC 端點&quot;)
+  Container(developerApi, &quot;developer-api&quot;, &quot;ASP.NET Core 10&quot;, &quot;應用與金鑰管理&quot;)
+  Container_Ext(mailpit, &quot;Mailpit&quot;, &quot;axllent/mailpit&quot;, &quot;收信 UI / API :8025&quot;)
+
+  Rel(visitor, demoHub, &quot;操作&quot;, &quot;HTTPS&quot;)
+  Rel(demoHub, identityApi, &quot;OAuth 授權碼流程&quot;, &quot;HTTP :8091&quot;)
+  Rel(demoHub, developerApi, &quot;建立應用、取得金鑰&quot;, &quot;HTTP&quot;)
+  Rel(demoHub, mailpit, &quot;讀取驗證信&quot;, &quot;HTTP&quot;)</pre>
+</figure>
+
+        </article>
+      </div>
+    </section>
+
     <!-- OpenAPI 檢視器 -->
     <section id="view-api" class="view-panel" hidden>
       <div class="api-shell">
@@ -4407,7 +4758,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
   }
 
   function setTab(tab) {
-    state.tab = tab === 'api' || tab === 'states' ? tab : 'guide';
+    state.tab = tab === 'api' || tab === 'states' || tab === 'c4' ? tab : 'guide';
     document.querySelectorAll('.tab-btn').forEach(function (btn) {
       var active = btn.dataset.tab === state.tab;
       btn.classList.toggle('is-active', active);
@@ -4415,6 +4766,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
     });
     document.getElementById('view-guide').hidden = state.tab !== 'guide';
     document.getElementById('view-states').hidden = state.tab !== 'states';
+    document.getElementById('view-c4').hidden = state.tab !== 'c4';
     document.getElementById('view-api').hidden = state.tab !== 'api';
 
     var mobileTocToggle = document.getElementById('mobile-toc-toggle');
@@ -4935,6 +5287,14 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
       navigateTab('guide', '#guide');
     });
   }
+  ['c4-go-guide', 'c4-go-api'].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) {
+      el.addEventListener('click', function () {
+        navigateTab(id === 'c4-go-api' ? 'api' : 'guide', id === 'c4-go-api' ? '#api' : '#guide');
+      });
+    }
+  });
   var statesGoApi = document.getElementById('states-go-api');
   if (statesGoApi) {
     statesGoApi.addEventListener('click', function () {
@@ -5040,9 +5400,10 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
 
   bindDocPanel('toc-sidebar', 'toc-filter', 'toc-nav', 'guide-content');
   bindDocPanel('states-toc-sidebar', 'states-toc-filter', 'states-toc-nav', 'states-content');
+  bindDocPanel('c4-toc-sidebar', 'c4-toc-filter', 'c4-toc-nav', 'c4-content');
 
   document.getElementById('mobile-toc-toggle').addEventListener('click', function () {
-    var activeSidebarId = state.tab === 'states' ? 'states-toc-sidebar' : 'toc-sidebar';
+    var activeSidebarId = state.tab === 'states' ? 'states-toc-sidebar' : state.tab === 'c4' ? 'c4-toc-sidebar' : 'toc-sidebar';
     var activeSidebar = document.getElementById(activeSidebarId);
     if (activeSidebar) activeSidebar.classList.toggle('is-open');
   });
@@ -5106,6 +5467,16 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
     var rawHash = (location.hash || '').slice(1);
     if (rawHash === 'api') {
       setTab('api');
+      return;
+    }
+    if (rawHash === 'c4' || rawHash.indexOf('c4-') === 0) {
+      setTab('c4');
+      if (rawHash.indexOf('c4-') === 0) {
+        requestAnimationFrame(function () {
+          var c4El = document.getElementById(decodeURIComponent(rawHash));
+          if (c4El) c4El.scrollIntoView();
+        });
+      }
       return;
     }
     if (rawHash === 'states' || rawHash.indexOf('sm-') === 0) {

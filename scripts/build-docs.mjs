@@ -13,6 +13,15 @@ const SPECS_DIR = path.join(DOCS_DIR, 'specs');
 
 const GUIDE_MD_PATH = path.join(DOCS_DIR, 'auth-platform-guide.md');
 const STATE_MACHINES_MD_PATH = path.join(DOCS_DIR, 'state-machines.md');
+const C4_DIR = path.join(DOCS_DIR, 'architecture');
+const C4_FILES = [
+  'c4-context.md',
+  'c4-containers.md',
+  'c4-components-identity-api.md',
+  'c4-dynamic-oauth-consent.md',
+  'c4-deployment.md',
+  'c4-demo-hub.md',
+];
 const API_SCENARIOS_MD_PATH = path.join(SPECS_DIR, 'api-scenarios.md');
 const DIAGRAMS_DIR = path.join(DOCS_DIR, 'diagrams');
 const OUTPUT_HTML_PATH = path.join(DOCS_DIR, 'auth-platform-spec-guide.html');
@@ -506,6 +515,29 @@ function buildTldrHeroHtml({ docTitle, docSummaryHtml, diagramCount, embeddedDia
   `;
 }
 
+function buildC4MastheadHtml({ docTitle, docSummaryHtml, diagramCount }) {
+  return `
+    <header class="masthead" aria-label="C4 架構模型標題與摘要">
+      <div class="masthead-top">
+        <div class="masthead-copy">
+          <div class="masthead-kicker">系統脈絡、容器、元件、動態與部署</div>
+          <div class="masthead-title" role="heading" aria-level="1">${escapeHtml(docTitle)}</div>
+          <p class="masthead-summary">${docSummaryHtml}</p>
+        </div>
+        <div class="masthead-actions">
+          <button type="button" class="btn-outline" id="c4-go-guide">回到導讀指南</button>
+          <button type="button" class="btn-accent" id="c4-go-api">瀏覽 API 規格</button>
+        </div>
+      </div>
+      <div class="tldr-metrics">
+        <div class="metric-cell metric-primary">
+          <div class="metric-val">${diagramCount}</div>
+          <div class="metric-label">C4 Mermaid 圖（由 docs/architecture/*.md 渲染）</div>
+        </div>
+      </div>
+    </header>`;
+}
+
 function buildStatesMastheadHtml({ docTitle, docSummaryHtml, diagramCount, embeddedDiagramCount }) {
   const diagramNote =
     embeddedDiagramCount === diagramCount
@@ -692,7 +724,7 @@ function clientRuntime() {
   }
 
   function setTab(tab) {
-    state.tab = tab === 'api' || tab === 'states' ? tab : 'guide';
+    state.tab = tab === 'api' || tab === 'states' || tab === 'c4' ? tab : 'guide';
     document.querySelectorAll('.tab-btn').forEach(function (btn) {
       var active = btn.dataset.tab === state.tab;
       btn.classList.toggle('is-active', active);
@@ -700,6 +732,7 @@ function clientRuntime() {
     });
     document.getElementById('view-guide').hidden = state.tab !== 'guide';
     document.getElementById('view-states').hidden = state.tab !== 'states';
+    document.getElementById('view-c4').hidden = state.tab !== 'c4';
     document.getElementById('view-api').hidden = state.tab !== 'api';
 
     var mobileTocToggle = document.getElementById('mobile-toc-toggle');
@@ -1220,6 +1253,14 @@ function clientRuntime() {
       navigateTab('guide', '#guide');
     });
   }
+  ['c4-go-guide', 'c4-go-api'].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) {
+      el.addEventListener('click', function () {
+        navigateTab(id === 'c4-go-api' ? 'api' : 'guide', id === 'c4-go-api' ? '#api' : '#guide');
+      });
+    }
+  });
   var statesGoApi = document.getElementById('states-go-api');
   if (statesGoApi) {
     statesGoApi.addEventListener('click', function () {
@@ -1325,9 +1366,10 @@ function clientRuntime() {
 
   bindDocPanel('toc-sidebar', 'toc-filter', 'toc-nav', 'guide-content');
   bindDocPanel('states-toc-sidebar', 'states-toc-filter', 'states-toc-nav', 'states-content');
+  bindDocPanel('c4-toc-sidebar', 'c4-toc-filter', 'c4-toc-nav', 'c4-content');
 
   document.getElementById('mobile-toc-toggle').addEventListener('click', function () {
-    var activeSidebarId = state.tab === 'states' ? 'states-toc-sidebar' : 'toc-sidebar';
+    var activeSidebarId = state.tab === 'states' ? 'states-toc-sidebar' : state.tab === 'c4' ? 'c4-toc-sidebar' : 'toc-sidebar';
     var activeSidebar = document.getElementById(activeSidebarId);
     if (activeSidebar) activeSidebar.classList.toggle('is-open');
   });
@@ -1393,6 +1435,16 @@ function clientRuntime() {
       setTab('api');
       return;
     }
+    if (rawHash === 'c4' || rawHash.indexOf('c4-') === 0) {
+      setTab('c4');
+      if (rawHash.indexOf('c4-') === 0) {
+        requestAnimationFrame(function () {
+          var c4El = document.getElementById(decodeURIComponent(rawHash));
+          if (c4El) c4El.scrollIntoView();
+        });
+      }
+      return;
+    }
     if (rawHash === 'states' || rawHash.indexOf('sm-') === 0) {
       setTab('states');
       if (rawHash.indexOf('sm-') === 0) {
@@ -1432,6 +1484,11 @@ function buildHtmlDocument({
   statesEmbeddedDiagramCount,
   statesTitle,
   statesSummaryHtml,
+  c4Html,
+  c4Toc,
+  c4DiagramCount,
+  c4Title,
+  c4SummaryHtml,
   specsMap,
   totalPaths,
   totalOps,
@@ -1439,6 +1496,8 @@ function buildHtmlDocument({
 }) {
   const tocHtml = buildTocHtml(toc);
   const statesTocHtml = buildTocHtml(statesToc);
+  const c4TocHtml = buildTocHtml(c4Toc);
+  const c4MastheadHtml = buildC4MastheadHtml({ docTitle: c4Title, docSummaryHtml: c4SummaryHtml, diagramCount: c4DiagramCount });
   const bundleJson = safeJsonForHtmlScript(specsMap);
   const themeCatalogJson = safeJsonForHtmlScript({
     defaultThemeId: defaultTheme.id,
@@ -2121,6 +2180,7 @@ function buildHtmlDocument({
     <div class="tab-group" role="tablist" aria-label="文件模式切換">
       <button type="button" class="tab-btn is-active" data-tab="guide" role="tab" aria-selected="true">平台導讀指南</button>
       <button type="button" class="tab-btn" data-tab="states" role="tab" aria-selected="false">狀態機總覽</button>
+      <button type="button" class="tab-btn" data-tab="c4" role="tab" aria-selected="false">C4 架構</button>
       <button type="button" class="tab-btn" data-tab="api" role="tab" aria-selected="false">API 規格 (OpenAPI)</button>
     </div>
 
@@ -2166,6 +2226,23 @@ function buildHtmlDocument({
         <article class="guide-content" id="states-content">
           ${statesMastheadHtml}
           ${statesHtml}
+        </article>
+      </div>
+    </section>
+
+    <!-- C4 架構 -->
+    <section id="view-c4" class="view-panel" hidden>
+      <div class="guide-shell">
+        <aside class="toc-sidebar" id="c4-toc-sidebar" aria-label="C4 架構目錄">
+          <div class="toc-header">C4 架構目錄（含 ${c4DiagramCount} 張圖）</div>
+          <input type="search" class="toc-filter" id="c4-toc-filter" placeholder="篩選架構圖或關鍵字…" aria-label="篩選架構圖" />
+          <nav class="toc-nav" id="c4-toc-nav">
+            ${c4TocHtml}
+          </nav>
+        </aside>
+        <article class="guide-content" id="c4-content">
+          ${c4MastheadHtml}
+          ${c4Html}
         </article>
       </div>
     </section>
@@ -2272,6 +2349,17 @@ function main() {
   const statesMdSource = fs.readFileSync(STATE_MACHINES_MD_PATH, 'utf8');
   const statesRes = renderGuideMarkdown(statesMdSource, { slugPrefix: 'sm-', idPrefix: 'sm' });
 
+  const c4Parts = C4_FILES.map((f) => {
+    const fp = path.join(C4_DIR, f);
+    if (!fs.existsSync(fp)) throw new Error(`找不到 C4 來源檔案：${fp}`);
+    return fs.readFileSync(fp, 'utf8').replace(/^# /m, '## ');
+  });
+  const c4MdSource =
+    '# Auth Platform C4 架構模型\n\n' +
+    '> **一句話定位**：以 C4 model 呈現 Auth Platform 的系統脈絡、容器、`identity-api` 元件、OAuth 授權動態流程與 docker compose 部署；來源為 `docs/architecture/c4-*.md`。\n\n' +
+    c4Parts.join('\n\n');
+  const c4Res = renderGuideMarkdown(c4MdSource, { slugPrefix: 'c4-', idPrefix: 'c4' });
+
   const { totalPaths, totalOps } = countSpecStats(mergedSpec);
 
   const specsMap = { all: mergedSpec };
@@ -2292,6 +2380,11 @@ function main() {
     statesEmbeddedDiagramCount: statesRes.embeddedDiagramCount,
     statesTitle: statesRes.docTitle,
     statesSummaryHtml: statesRes.docSummaryHtml,
+    c4Html: c4Res.bodyHtml,
+    c4Toc: c4Res.toc,
+    c4DiagramCount: c4Res.diagramCount,
+    c4Title: c4Res.docTitle,
+    c4SummaryHtml: c4Res.docSummaryHtml,
     specsMap,
     totalPaths,
     totalOps,
