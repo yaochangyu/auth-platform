@@ -18,6 +18,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/AdminApi.Tests/AdminApi.Tests.csproj" />
     <Project Path="tests/DeveloperApi.Tests/DeveloperApi.Tests.csproj" />
+    <Project Path="tests/E2E.Tests/E2E.Tests.csproj" />
     <Project Path="tests/IdentityApi.Tests/IdentityApi.Tests.csproj" />
   </Folder>
 </Solution>

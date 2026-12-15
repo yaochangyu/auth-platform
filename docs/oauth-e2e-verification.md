@@ -104,7 +104,7 @@ bash scripts/oauth-smoke-test.sh
 編排不影響既有測試：BDD 測試使用 Testcontainers 各自啟動獨立的 PostgreSQL，與 `docker compose` 環境無關。
 
 ```bash
-dotnet test AuthPlatform.slnx          # IdentityApi 642 + DeveloperApi 86 + AdminApi 42 = 770 項
+dotnet test AuthPlatform.slnx          # IdentityApi 642 + DeveloperApi 86 + AdminApi 42 + E2E 17 = 787 項
 for app in member-web developer-web admin-web; do (cd apps/$app && npm ci && npm run build); done
 ```
 
