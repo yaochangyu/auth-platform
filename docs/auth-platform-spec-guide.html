@@ -1040,7 +1040,7 @@
 <li>瀏覽器分別透過 <code>8080</code>（會員中心）、<code>8091</code>（授權中心）、<code>8092</code>（開發者後台）、<code>8093</code>（管理後台）進入各系統。</li>
 <li>三個前端 SPA（<code>member-web</code>、<code>developer-web</code>、<code>admin-web</code>）皆由 Nginx 同源反向代理對應的後端 <code>/api/</code>，避免 CORS 複雜度並隔離後端容器埠號。</li>
 <li><code>member-web</code> 特別針對 <code>/api/v1/oauth/consent/</code> 代理至 <code>identity-api:8080</code>，讓會員在熟悉的 <code>member.1111.com.tw</code> 網域呈現同意畫面，同時仍由授權中心掌控票證核驗與 302 導回。</li>
-<li><code>identity-api</code>、<code>auth-server</code>、<code>developer-api</code> 掛載同一個 <code>dp-keys</code> 目錄與 <code>SetApplicationName(&quot;auth-platform&quot;)</code>，確保主網域 Cookie 與加密金鑰跨服務互通。</li>
+<li><code>identity-api</code>、<code>identity-api</code>（OAuth 端點）、<code>developer-api</code> 掛載同一個 <code>dp-keys</code> 目錄與 <code>SetApplicationName(&quot;auth-platform&quot;)</code>，確保主網域 Cookie 與加密金鑰跨服務互通。</li>
 </ol>
 </li>
 </ul>
@@ -1123,8 +1123,8 @@
   <text x="146" y="193" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">:8080 (Vue 3)</text>
   <rect x="264" y="152" width="184" height="56" rx="6" fill="var(--svg-paper)"/>
   <rect x="264" y="152" width="184" height="56" rx="6" fill="var(--svg-accent-fill)" stroke="var(--svg-accent)" stroke-width="1.6"/>
-  <text x="356" y="177" fill="var(--svg-accent)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">auth-server</text>
-  <text x="356" y="193" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">:8091 (OpenIddict)</text>
+  <text x="356" y="177" fill="var(--svg-accent)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">identity-api (OAuth)</text>
+  <text x="356" y="193" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">:8091 OpenIddict</text>
   <rect x="476" y="152" width="180" height="56" rx="6" fill="var(--svg-paper)"/>
   <rect x="476" y="152" width="180" height="56" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
   <text x="566" y="177" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">developer-web</text>
@@ -1168,7 +1168,7 @@
 
   subgraph Edge[&quot;對外入口與 Nginx 反向代理&quot;]
     MW[&quot;member-web :8080 (Vue 3)&quot;]
-    AS[&quot;auth-server :8091 (OpenIddict)&quot;]
+    AS[&quot;identity-api (OAuth) :8091&quot;]
     DW[&quot;developer-web :8092 (Vue 3)&quot;]
     AW[&quot;admin-web :8093 (Vue 3)&quot;]
   end
@@ -1472,7 +1472,7 @@
   actor U as 會員 (裝置 A / 裝置 B)
   participant M as identity-api
   participant DB as PostgreSQL (members)
-  participant AS as auth-server
+  participant AS as identity-api OAuth
 
   Note over U,M: 1. 裝置 A 雙軌登入與暴力破解鎖定
   U-&gt;&gt;M: POST /api/v1/auth/login (Email 或手機 + 密碼)
@@ -1507,7 +1507,7 @@
 <li><strong>前置條件</strong>：客戶端於前端產生隨機 <code>code_verifier</code> 並計算 <code>code_challenge = Base64URL(SHA256(code_verifier))</code>。</li>
 <li><strong>互動步驟拆解</strong>：<ol>
 <li><strong>發起授權（302 重定向隔離）</strong>：客戶端導向 <code>GET /connect/authorize?client_id=...&amp;response_type=code&amp;code_challenge=...&amp;code_challenge_method=S256</code>。</li>
-<li><strong>SSO 檢查</strong>：<code>auth-server</code> 用共享 <code>dp-keys</code> 解密 <code>.AspNetCore.Cookies</code> 並驗證 <code>SecurityStamp</code>。<ul>
+<li><strong>SSO 檢查</strong>：<code>identity-api</code>（OAuth 端點） 用共享 <code>dp-keys</code> 解密 <code>.AspNetCore.Cookies</code> 並驗證 <code>SecurityStamp</code>。<ul>
 <li>若未登入：若 <code>prompt=none</code> 回傳 <code>error=login_required</code>；否則 302 導向 <code>member.1111.com.tw/login?returnUrl=...</code>，登入完自動回跳 <code>/connect/authorize</code>。</li>
 </ul>
 </li>
@@ -1602,7 +1602,7 @@
   <text x="344" y="60" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">OAuth Client</text>
   <rect x="502" y="24" width="148" height="48" rx="6" fill="var(--svg-paper)"/>
   <rect x="502" y="24" width="148" height="48" rx="6" fill="var(--svg-accent-fill)" stroke="var(--svg-accent)" stroke-width="1.6"/>
-  <text x="576" y="45" fill="var(--svg-accent)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">auth-server</text>
+  <text x="576" y="45" fill="var(--svg-accent)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">identity-api (OAuth)</text>
   <text x="576" y="60" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">:8091 OpenIddict</text>
   <rect x="738" y="24" width="148" height="48" rx="6" fill="var(--svg-paper)"/>
   <rect x="738" y="24" width="148" height="48" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
@@ -1613,7 +1613,7 @@
   autonumber
   actor U as 會員瀏覽器
   participant App as 第三方 / 第一方 App
-  participant AS as auth-server (8091)
+  participant AS as identity-api OAuth (8091)
   participant MW as member-web (8080)
 
   App-&gt;&gt;App: 產生 code_verifier 與 code_challenge (S256)
@@ -1649,7 +1649,7 @@
 <li><strong>適用角色</strong>：具備 <code>offline_access</code> 權限之第一方／第三方應用程式</li>
 <li><strong>前置條件</strong>：客戶端持有有效的 <code>refresh_token</code>（30 天滑動效期）。</li>
 <li><strong>互動步驟拆解</strong>：<ol>
-<li><strong>正常輪替（RTR）</strong>：Access Token 15 分鐘到期後，客戶端呼叫 <code>POST /connect/token</code>（<code>grant_type=refresh_token</code>）。<code>auth-server</code> 核對會員最新 <code>SecurityStamp</code> 與最新 <code>role</code>，簽發全新 Access Token 與<strong>全新 Refresh Token <code>RT2</code></strong>，同時使舊 <code>RT1</code> 立即失效。</li>
+<li><strong>正常輪替（RTR）</strong>：Access Token 15 分鐘到期後，客戶端呼叫 <code>POST /connect/token</code>（<code>grant_type=refresh_token</code>）。<code>identity-api</code>（OAuth 端點） 核對會員最新 <code>SecurityStamp</code> 與最新 <code>role</code>，簽發全新 Access Token 與<strong>全新 Refresh Token <code>RT2</code></strong>，同時使舊 <code>RT1</code> 立即失效。</li>
 <li><strong>重放攻擊偵測（Family Revocation）</strong>：因 <code>ReuseLeeway = 0</code>（零寬限），一旦任何一方（攻擊者或已外洩的舊客戶端）嘗試重用已作廢的 <code>RT1</code>，OpenIddict 立即偵測重放，將同一個 <code>AuthorizationId</code> 底下的整個授權家族（包含尚未使用的 <code>RT2</code>）全部作廢，並回傳 <code>400 invalid_grant</code>。</li>
 <li><strong>主動撤銷（RFC 7009）</strong>：會員登出或解除連動時，客戶端呼叫 <code>POST /connect/revocation</code> 主動廢止 Refresh Token；會員亦可於會員中心「已連結應用程式」呼叫 <code>DELETE /api/v1/member/connected-apps/{appId}</code> 從後端撤銷整個授權家族。</li>
 </ol>
@@ -1726,7 +1726,7 @@
   <text x="344" y="60" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Stolen RT1</text>
   <rect x="502" y="24" width="148" height="48" rx="6" fill="var(--svg-paper)"/>
   <rect x="502" y="24" width="148" height="48" rx="6" fill="var(--svg-accent-fill)" stroke="var(--svg-accent)" stroke-width="1.6"/>
-  <text x="576" y="45" fill="var(--svg-accent)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">auth-server</text>
+  <text x="576" y="45" fill="var(--svg-accent)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">identity-api (OAuth)</text>
   <text x="576" y="60" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">ReuseLeeway = 0</text>
   <rect x="738" y="24" width="148" height="48" rx="6" fill="var(--svg-paper)"/>
   <rect x="738" y="24" width="148" height="48" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
@@ -1737,7 +1737,7 @@
   autonumber
   participant App as 合法客戶端
   participant Attacker as 竊取 RT1 的攻擊者
-  participant AS as auth-server
+  participant AS as identity-api OAuth
   participant DB as PostgreSQL (OpenIddict)
 
   Note over App,AS: 1. 合法換票：RT1 輪替為 RT2
@@ -1767,7 +1767,7 @@
 <li><strong>適用角色</strong>：官方原生行動 App（<code>native-mobile-app</code> Public Client）、第一方活動平台、第三方委託讀取服務</li>
 <li><strong>前置條件</strong>：會員透過系統瀏覽器（ASWebAuthenticationSession / Custom Tabs）完成 <code>PKCE S256</code> 授權並取得 RS256 Bearer Access Token。</li>
 <li><strong>互動步驟拆解</strong>：<ol>
-<li><strong>雙軌鑑權分流（<code>DualScheme</code>）</strong>：<code>identity-api</code> 自動檢查 <code>Authorization: Bearer &lt;JWT&gt;</code> 標頭：有則走 JWT Bearer 透過 <code>auth-server</code> 的 JWKS 驗簽；無則走 <code>.AspNetCore.Cookies</code> 驗證瀏覽器 Session。</li>
+<li><strong>雙軌鑑權分流（<code>DualScheme</code>）</strong>：<code>identity-api</code> 自動檢查 <code>Authorization: Bearer &lt;JWT&gt;</code> 標頭：有則走 JWT Bearer 透過 <code>identity-api</code>（OAuth 端點） 的 JWKS 驗簽；無則走 <code>.AspNetCore.Cookies</code> 驗證瀏覽器 Session。</li>
 <li><strong>三級策略授權邊界</strong>：<ul>
 <li><code>ProfileAccess</code>（<code>GET /api/v1/member/profile</code>）：Cookie 或具 <code>profile</code> scope 的 Bearer Token 皆可讀取。</li>
 <li><code>ProfileWriteAccess</code>（<code>PATCH /api/v1/member/profile</code>）：Cookie 或具 <code>profile:write</code> / <code>profile</code> scope 的 Bearer Token 可增量補填（支援僅傳部分欄位，未傳欄位保持不動）。</li>
@@ -1891,7 +1891,7 @@
 <li><strong>適用角色</strong>：內部開發團隊或外部夥伴開發者</li>
 <li><strong>前置條件</strong>：開發者已註冊並具備有效會員帳號。</li>
 <li><strong>互動步驟拆解</strong>：<ol>
-<li><strong>Dogfooding 無感登入</strong>：開啟 <code>developer.1111.com.tw:8092</code>，<code>developer-web</code> 以自己向 <code>auth-server</code> 申請的 <code>client_id=developer-web</code> 發起 PKCE 流程；因已有 <code>.1111.com.tw</code> Session Cookie 且為 Implicit 第一方，無需重新輸入密碼即取得帶 <code>developer_api</code> 範疇的 Access Token。</li>
+<li><strong>Dogfooding 無感登入</strong>：開啟 <code>developer.1111.com.tw:8092</code>，<code>developer-web</code> 以自己向 <code>identity-api</code>（OAuth 端點） 申請的 <code>client_id=developer-web</code> 發起 PKCE 流程；因已有 <code>.1111.com.tw</code> Session Cookie 且為 Implicit 第一方，無需重新輸入密碼即取得帶 <code>developer_api</code> 範疇的 Access Token。</li>
 <li><strong>Application Ownership 隔離</strong>：開發者建立應用專案（<code>POST /api/v1/applications</code>），系統自動綁定 <code>OwnerMemberId = sub</code> 並產生唯一 <code>clientId</code>（初始狀態為 <code>PendingReview</code>）。任何查詢或修改他人的專案一律回 <code>404 Not Found</code>（不洩漏資源存在）。</li>
 <li><strong>OAuth Client 設定與雙金鑰無縫輪替</strong>：透過 <code>PUT /api/v1/applications/{id}/oauth-client</code> 設定 Confidential / Public、Redirect URIs 與允許 Scopes。發行 Client Secret（<code>POST .../secrets</code>）時，明文僅於建立當下顯示一次（資料庫僅存 SHA-256 雜湊）。<code>MultiSecretApplicationManager</code> 支援<strong>最多 2 組同時有效 Secret</strong>：先產新金鑰 → 部署更新後端 → 再呼叫 <code>DELETE .../secrets/{oldId}</code> 撤銷舊金鑰，達成零停機輪替。</li>
 <li><strong>M2M API Key 發行</strong>：呼叫 <code>POST /api/v1/applications/{id}/api-keys</code> 發行帶環境前綴的 <code>apiKey</code>（<code>ak_live_...</code> / <code>ak_test_...</code>，存單向雜湊）與用於簽章的 <code>apiSecret</code>（<code>as_...</code>，Data Protection 加密保存），兩者明文皆僅於發行當下回傳一次。</li>
@@ -1965,7 +1965,7 @@
   <text x="112" y="60" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">developer-web</text>
   <rect x="270" y="24" width="148" height="48" rx="6" fill="var(--svg-paper)"/>
   <rect x="270" y="24" width="148" height="48" rx="6" fill="var(--svg-accent-fill)" stroke="var(--svg-accent)" stroke-width="1.6"/>
-  <text x="344" y="45" fill="var(--svg-accent)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">auth-server</text>
+  <text x="344" y="45" fill="var(--svg-accent)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">identity-api (OAuth)</text>
   <text x="344" y="60" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">:8091</text>
   <rect x="502" y="24" width="148" height="48" rx="6" fill="var(--svg-paper)"/>
   <rect x="502" y="24" width="148" height="48" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
@@ -1980,7 +1980,7 @@
   autonumber
   actor Dev as 開發者
   participant DW as developer-web (8092)
-  participant AS as auth-server (8091)
+  participant AS as identity-api OAuth (8091)
   participant DA as developer-api
   participant DB as PostgreSQL
 
@@ -2016,7 +2016,7 @@
 <li><strong>模式比較與步驟拆解</strong>：<ul>
 <li><strong>模式 A：OAuth 2.1 Client Credentials Grant</strong><ol>
 <li>夥伴後端以 <code>client_id</code> + <code>client_secret</code>（HTTP Basic 或表單）呼叫 <code>POST /connect/token</code>（<code>grant_type=client_credentials</code>）。</li>
-<li><code>auth-server</code> 禁止申請 <code>openid</code> / <code>offline_access</code>，簽發 <code>sub = client_id</code> 的 15 分鐘 Access Token（無 Refresh Token）供呼叫資源服務。</li>
+<li><code>identity-api</code>（OAuth 端點） 禁止申請 <code>openid</code> / <code>offline_access</code>，簽發 <code>sub = client_id</code> 的 15 分鐘 Access Token（無 Refresh Token）供呼叫資源服務。</li>
 </ol>
 </li>
 <li><strong>模式 B：API Key + HMAC-SHA256 請求簽章（免換票、防竄改與防重放）</strong><ol>
@@ -2097,7 +2097,7 @@
   <text x="112" y="60" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">M2M / Serverless</text>
   <rect x="386" y="24" width="148" height="48" rx="6" fill="var(--svg-paper)"/>
   <rect x="386" y="24" width="148" height="48" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
-  <text x="460" y="45" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">auth-server</text>
+  <text x="460" y="45" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">identity-api (OAuth)</text>
   <text x="460" y="60" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Client Credentials</text>
   <rect x="738" y="24" width="148" height="48" rx="6" fill="var(--svg-paper)"/>
   <rect x="738" y="24" width="148" height="48" rx="6" fill="var(--svg-accent-fill)" stroke="var(--svg-accent)" stroke-width="1.6"/>
@@ -2107,7 +2107,7 @@
   <pre class="mermaid-src" id="mermaid-src-guide-8" hidden>sequenceDiagram
   autonumber
   participant Svc as 夥伴後端 / 排程服務
-  participant AS as auth-server
+  participant AS as identity-api OAuth
   participant DA as developer-api (HMAC Middleware)
 
   rect rgba(120, 140, 93, 0.08)
@@ -2136,7 +2136,7 @@
 <h3 id="場景-9管理員審核一鍵緊急斷路器與不可篡改稽核日誌"><a class="anchor-link" href="#場景-9管理員審核一鍵緊急斷路器與不可篡改稽核日誌" aria-label="章節連結">#</a>場景 9：管理員審核、一鍵緊急斷路器與不可篡改稽核日誌</h3>
 <ul>
 <li><strong>適用角色</strong>：平台管理員（資料庫 <code>members.role = &#39;admin&#39;</code>）</li>
-<li><strong>前置條件</strong>：由營運透過資料庫賦予管理員角色（無自助升級管道）；管理員透過 <code>admin-web</code> 登入取得含 <code>admin_api</code> scope 的 Token（<code>auth-server</code> 於換票當下讀取最新 <code>role</code> claim，因此若管理員被降級，下次換票立即失去權限）。</li>
+<li><strong>前置條件</strong>：由營運透過資料庫賦予管理員角色（無自助升級管道）；管理員透過 <code>admin-web</code> 登入取得含 <code>admin_api</code> scope 的 Token（<code>identity-api</code>（OAuth 端點） 於換票當下讀取最新 <code>role</code> claim，因此若管理員被降級，下次換票立即失去權限）。</li>
 <li><strong>狀態轉換與斷路拆解</strong>：<ol>
 <li><strong>應用四狀態審核工作流（已對齊 <code>fcaf367</code>）</strong>：新應用專案起始為 <code>PendingReview</code>（並寫入 OAuth Client 屬性 <code>pending_approval = true</code>，開發者編輯與重送全面鎖定回 <code>409</code>）；管理員可選擇：<ul>
 <li><strong>核准（<code>Active</code>）</strong>：清除 <code>pending_approval</code> 與 <code>suspended</code>，記錄 <code>application.approve</code> 稽核日誌並寄發核准通知信（<strong>僅 <code>Active</code> 狀態可發行 Client Secret 與 API Key</strong>）；</li>
@@ -3143,7 +3143,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
 <h2 id="sm-四應用專案與審核申請單生命週期application-review-workflow"><a class="anchor-link" href="#sm-四應用專案與審核申請單生命週期application-review-workflow" aria-label="章節連結">#</a>四、應用專案與審核申請單生命週期（Application / Review Workflow）</h2>
 <p>本狀態機已同步對齊最新 <code>fcaf367</code> 合併之申請單審核退件工作流。<code>ApplicationStatus</code> 共有四種狀態，並與 <code>openiddict_applications.properties</code> 的 <code>pending_approval</code>、<code>suspended</code> 雙旗標及 <code>MultiSecretApplicationManager</code> 嚴格連動：</p>
 <ul>
-<li><strong>新建即待審（<code>PendingReview</code>）</strong>：建立應用同時建立 OAuth Client 並寫入 <code>pending_approval = true</code>，開發者端編輯與管理操作全面鎖定（回 <code>409 Conflict</code>），<code>auth-server</code> 亦拒絕所有授權與換票請求。</li>
+<li><strong>新建即待審（<code>PendingReview</code>）</strong>：建立應用同時建立 OAuth Client 並寫入 <code>pending_approval = true</code>，開發者端編輯與管理操作全面鎖定（回 <code>409 Conflict</code>），<code>identity-api</code>（OAuth 端點） 亦拒絕所有授權與換票請求。</li>
 <li><strong>退件可修重送（<code>Rejected</code>）</strong>：管理員退件（必填 <code>Reason</code>）維持 <code>pending_approval = true</code> 並寄送退件通知信；開發者收到退件後可編輯應用基本資料與 OAuth 設定，再呼叫 <code>POST .../resubmit</code> 清空前次 <code>ReviewComment</code> 重新送審。</li>
 <li><strong>只有 <code>Active</code> 可發行金鑰</strong>：無論 OAuth Client Secret 或 S2S API Key，皆強制要求 <code>ApplicationStatus.Active</code>。</li>
 <li><strong>緊急斷路不可逆作廢（<code>Suspended</code>）</strong>：從 <code>PendingReview</code> 或 <code>Active</code> 切換為 <code>Suspended</code> 時，<code>TripAsync</code> 以 <code>SELECT ... FOR UPDATE</code> 鎖定應用列，於單一 ACID 交易作廢全部 API Key、OpenIddict Authorizations 與 Tokens；日後即使復原為 <code>Active</code>，已作廢憑證<strong>不會復原</strong>。</li>
@@ -3292,7 +3292,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
 <li><strong><code>openiddict_tokens</code>（Authorization Code 1m / Refresh Token 30d）</strong>：支援 <code>valid</code> → <code>redeemed</code>（一次性消耗或 Refresh Token Rotation 換發新 RT）、<code>expired</code>、<code>revoked</code>。</li>
 <li><strong><code>openiddict_authorizations</code>（<code>AdHoc</code> 第一方隱式 / <code>Permanent</code> 第三方明確授權）</strong>：支援 <code>valid</code> → <code>revoked</code>。</li>
 </ol>
-<p>因為 <code>auth-server</code> 明確設定 <code>ReuseLeeway = TimeSpan.Zero</code>（零寬限期），任何已標記為 <code>redeemed</code> 的歷史 Refresh Token 一旦遭到再次提交，OpenIddict 會立刻觸發安全警報：<strong>不僅拒發新票，還會跨區將同一個 <code>authorization_id</code> 家族底下所有有效 Token 與 Authorization 本體整批轉為 <code>revoked</code></strong>。</p>
+<p>因為 <code>identity-api</code>（OAuth 端點） 明確設定 <code>ReuseLeeway = TimeSpan.Zero</code>（零寬限期），任何已標記為 <code>redeemed</code> 的歷史 Refresh Token 一旦遭到再次提交，OpenIddict 會立刻觸發安全警報：<strong>不僅拒發新票，還會跨區將同一個 <code>authorization_id</code> 家族底下所有有效 Token 與 Authorization 本體整批轉為 <code>revoked</code></strong>。</p>
 <figure class="diagram-figure" data-diagram-id="sm-5" data-diagram-mode="inline-svg">
   <div class="diagram-toolbar">
     <span class="diagram-label">圖 5 · OAuth Token 與 Authorization 家族連動狀態機</span>
@@ -3808,7 +3808,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
 <li><strong>已連結應用授權（<code>MemberGrant</code>）</strong>：記錄於 <code>member_grants</code> 資料表，會員可於會員中心呼叫 <code>DELETE /api/v1/member/connected-apps/{appId}</code> 撤銷授權。</li>
 </ol>
 <blockquote>
-<p><strong>文件與實作重要差異註記</strong>：既有指南曾將「會員中心撤銷已連結應用」描述為會一併吊銷第三方授權與 Refresh Token，但實際檢查 <code>RevokeConnectedAppHandler.cs:15-16</code> 確認：<strong>目前實作僅對 <code>member_grants</code> 寫入 <code>revoked_at</code> 軟刪除</strong>，並未跨服務呼叫撤銷 <code>openiddict_authorizations</code> 與 <code>openiddict_tokens</code>（且 <code>auth-server</code> 端尚無自動寫入 <code>member_grants</code> 之程式碼）。</p>
+<p><strong>文件與實作重要差異註記</strong>：既有指南曾將「會員中心撤銷已連結應用」描述為會一併吊銷第三方授權與 Refresh Token，但實際檢查 <code>RevokeConnectedAppHandler.cs:15-16</code> 確認：<strong>目前實作僅對 <code>member_grants</code> 寫入 <code>revoked_at</code> 軟刪除</strong>，並未跨服務呼叫撤銷 <code>openiddict_authorizations</code> 與 <code>openiddict_tokens</code>（且 <code>identity-api</code>（OAuth 端點） 端尚無自動寫入 <code>member_grants</code> 之程式碼）。</p>
 </blockquote>
 <figure class="diagram-figure" data-diagram-id="sm-8" data-diagram-mode="inline-svg">
   <div class="diagram-toolbar">
@@ -3970,7 +3970,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
 <td>授權建立紀錄</td>
 <td>—</td>
 <td><code>Active</code>（<code>RevokedAt == null</code>）</td>
-<td>目前主要由測試 / Repository 寫入（<code>auth-server</code> 尚無自動同步寫入）</td>
+<td>目前主要由測試 / Repository 寫入（<code>identity-api</code>（OAuth 端點） 尚無自動同步寫入）</td>
 <td><code>apps/identity-api/Entities/MemberGrant.cs:5-24</code>, <code>ConnectedAppRepository.cs:9-23</code></td>
 </tr>
 <tr>

@@ -256,11 +256,11 @@ function build01Topology() {
   // Layer 2 (Edge Zone): 4 前端 / 授權中心入口 (y: 112..236)
   zones.push(drawZone(36, 112, 848, 124, '對外入口與 Nginx 同源代理層'));
   nodes.push(drawNode(56, 152, 180, 56, 'member-web', ':8080 (Vue 3)'));
-  nodes.push(drawNode(264, 152, 184, 56, 'auth-server', ':8091 (OpenIddict)', { accent: true }));
+  nodes.push(drawNode(264, 152, 184, 56, 'identity-api (OAuth)', ':8091 OpenIddict', { accent: true }));
   nodes.push(drawNode(476, 152, 180, 56, 'developer-web', ':8092 (Vue 3)'));
   nodes.push(drawNode(684, 152, 180, 56, 'admin-web', ':8093 (Vue 3)'));
 
-  // Layer 3 (Core Zone): 拆為左右兩區，中間留通道給 auth-server 垂直向下存取 dp-keys / auth-keys (y: 268..384)
+  // Layer 3 (Core Zone): 拆為左右兩區，中間留通道給 OAuth 端點垂直向下存取 dp-keys / auth-keys (y: 268..384)
   zones.push(drawZone(36, 268, 220, 116, '會員中心後端'));
   nodes.push(drawNode(56, 308, 180, 56, 'identity-api', '.NET 10 + DualScheme'));
 
@@ -421,7 +421,7 @@ function build04SsoPkceConsent() {
     actors: [
       { label: '會員瀏覽器', sub: 'User Agent' },
       { label: '第三方 / 第一方 App', sub: 'OAuth Client' },
-      { label: 'auth-server', sub: ':8091 OpenIddict', accent: true },
+      { label: 'identity-api (OAuth)', sub: ':8091 OpenIddict', accent: true },
       { label: 'member-web', sub: ':8080 Consent UI' },
     ],
     steps: [
@@ -458,7 +458,7 @@ function build05RtrRevocation() {
     actors: [
       { label: '合法客戶端', sub: 'OAuth Client' },
       { label: '重放攻擊者', sub: 'Stolen RT1' },
-      { label: 'auth-server', sub: 'ReuseLeeway = 0', accent: true },
+      { label: 'identity-api (OAuth)', sub: 'ReuseLeeway = 0', accent: true },
       { label: 'OpenIddict DB', sub: 'Authorizations' },
     ],
     steps: [
@@ -513,7 +513,7 @@ function build07DevPortal() {
     desc: '展示 Application Ownership 隔離、最多 2 組有效 Secret 平滑過渡與 ak_live_ 單次顯示',
     actors: [
       { label: '開發者', sub: 'developer-web' },
-      { label: 'auth-server', sub: ':8091', accent: true },
+      { label: 'identity-api (OAuth)', sub: ':8091', accent: true },
       { label: 'developer-api', sub: 'Ownership' },
       { label: 'PostgreSQL', sub: 'Applications' },
     ],
@@ -541,7 +541,7 @@ function build08S2sHmac() {
     desc: '對比 OAuth 2.1 Client Credentials 換票與 API Key + HMAC-SHA256 防重放請求簽章',
     actors: [
       { label: '夥伴後端服務', sub: 'M2M / Serverless' },
-      { label: 'auth-server', sub: 'Client Credentials' },
+      { label: 'identity-api (OAuth)', sub: 'Client Credentials' },
       { label: 'developer-api', sub: 'HMAC Middleware', accent: true },
     ],
     steps: [

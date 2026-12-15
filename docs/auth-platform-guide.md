@@ -109,7 +109,7 @@
   1. 瀏覽器分別透過 `8080`（會員中心）、`8091`（授權中心）、`8092`（開發者後台）、`8093`（管理後台）進入各系統。
   2. 三個前端 SPA（`member-web`、`developer-web`、`admin-web`）皆由 Nginx 同源反向代理對應的後端 `/api/`，避免 CORS 複雜度並隔離後端容器埠號。
   3. `member-web` 特別針對 `/api/v1/oauth/consent/` 代理至 `identity-api:8080`，讓會員在熟悉的 `member.1111.com.tw` 網域呈現同意畫面，同時仍由授權中心掌控票證核驗與 302 導回。
-  4. `identity-api`、`auth-server`、`developer-api` 掛載同一個 `dp-keys` 目錄與 `SetApplicationName("auth-platform")`，確保主網域 Cookie 與加密金鑰跨服務互通。
+  4. `identity-api`、`identity-api`（OAuth 端點）、`developer-api` 掛載同一個 `dp-keys` 目錄與 `SetApplicationName("auth-platform")`，確保主網域 Cookie 與加密金鑰跨服務互通。
 
 <!-- diagram: 01-system-topology | 系統全景與 10 容器服務拓撲 -->
 ```mermaid
@@ -119,7 +119,7 @@ flowchart TB
 
   subgraph Edge["對外入口與 Nginx 反向代理"]
     MW["member-web :8080 (Vue 3)"]
-    AS["auth-server :8091 (OpenIddict)"]
+    AS["identity-api (OAuth) :8091"]
     DW["developer-web :8092 (Vue 3)"]
     AW["admin-web :8093 (Vue 3)"]
   end
@@ -243,7 +243,7 @@ sequenceDiagram
   actor U as 會員 (裝置 A / 裝置 B)
   participant M as identity-api
   participant DB as PostgreSQL (members)
-  participant AS as auth-server
+  participant AS as identity-api OAuth
 
   Note over U,M: 1. 裝置 A 雙軌登入與暴力破解鎖定
   U->>M: POST /api/v1/auth/login (Email 或手機 + 密碼)
@@ -280,7 +280,7 @@ sequenceDiagram
 - **前置條件**：客戶端於前端產生隨機 `code_verifier` 並計算 `code_challenge = Base64URL(SHA256(code_verifier))`。
 - **互動步驟拆解**：
   1. **發起授權（302 重定向隔離）**：客戶端導向 `GET /connect/authorize?client_id=...&response_type=code&code_challenge=...&code_challenge_method=S256`。
-  2. **SSO 檢查**：`auth-server` 用共享 `dp-keys` 解密 `.AspNetCore.Cookies` 並驗證 `SecurityStamp`。
+  2. **SSO 檢查**：`identity-api`（OAuth 端點） 用共享 `dp-keys` 解密 `.AspNetCore.Cookies` 並驗證 `SecurityStamp`。
      - 若未登入：若 `prompt=none` 回傳 `error=login_required`；否則 302 導向 `member.1111.com.tw/login?returnUrl=...`，登入完自動回跳 `/connect/authorize`。
   3. **Consent 分流**：
      - **第一方應用（`ConsentType=Implicit`）**：無感跳過同意頁，直接建立 Ad-hoc 授權紀錄並核發 1 分鐘有效 `code`，302 導回 `redirect_uri`。
@@ -297,7 +297,7 @@ sequenceDiagram
   autonumber
   actor U as 會員瀏覽器
   participant App as 第三方 / 第一方 App
-  participant AS as auth-server (8091)
+  participant AS as identity-api OAuth (8091)
   participant MW as member-web (8080)
 
   App->>App: 產生 code_verifier 與 code_challenge (S256)
@@ -335,7 +335,7 @@ sequenceDiagram
 - **適用角色**：具備 `offline_access` 權限之第一方／第三方應用程式
 - **前置條件**：客戶端持有有效的 `refresh_token`（30 天滑動效期）。
 - **互動步驟拆解**：
-  1. **正常輪替（RTR）**：Access Token 15 分鐘到期後，客戶端呼叫 `POST /connect/token`（`grant_type=refresh_token`）。`auth-server` 核對會員最新 `SecurityStamp` 與最新 `role`，簽發全新 Access Token 與**全新 Refresh Token `RT2`**，同時使舊 `RT1` 立即失效。
+  1. **正常輪替（RTR）**：Access Token 15 分鐘到期後，客戶端呼叫 `POST /connect/token`（`grant_type=refresh_token`）。`identity-api`（OAuth 端點） 核對會員最新 `SecurityStamp` 與最新 `role`，簽發全新 Access Token 與**全新 Refresh Token `RT2`**，同時使舊 `RT1` 立即失效。
   2. **重放攻擊偵測（Family Revocation）**：因 `ReuseLeeway = 0`（零寬限），一旦任何一方（攻擊者或已外洩的舊客戶端）嘗試重用已作廢的 `RT1`，OpenIddict 立即偵測重放，將同一個 `AuthorizationId` 底下的整個授權家族（包含尚未使用的 `RT2`）全部作廢，並回傳 `400 invalid_grant`。
   3. **主動撤銷（RFC 7009）**：會員登出或解除連動時，客戶端呼叫 `POST /connect/revocation` 主動廢止 Refresh Token；會員亦可於會員中心「已連結應用程式」呼叫 `DELETE /api/v1/member/connected-apps/{appId}` 從後端撤銷整個授權家族。
 - **對應 API 端點**：
@@ -349,7 +349,7 @@ sequenceDiagram
   autonumber
   participant App as 合法客戶端
   participant Attacker as 竊取 RT1 的攻擊者
-  participant AS as auth-server
+  participant AS as identity-api OAuth
   participant DB as PostgreSQL (OpenIddict)
 
   Note over App,AS: 1. 合法換票：RT1 輪替為 RT2
@@ -381,7 +381,7 @@ sequenceDiagram
 - **適用角色**：官方原生行動 App（`native-mobile-app` Public Client）、第一方活動平台、第三方委託讀取服務
 - **前置條件**：會員透過系統瀏覽器（ASWebAuthenticationSession / Custom Tabs）完成 `PKCE S256` 授權並取得 RS256 Bearer Access Token。
 - **互動步驟拆解**：
-  1. **雙軌鑑權分流（`DualScheme`）**：`identity-api` 自動檢查 `Authorization: Bearer <JWT>` 標頭：有則走 JWT Bearer 透過 `auth-server` 的 JWKS 驗簽；無則走 `.AspNetCore.Cookies` 驗證瀏覽器 Session。
+  1. **雙軌鑑權分流（`DualScheme`）**：`identity-api` 自動檢查 `Authorization: Bearer <JWT>` 標頭：有則走 JWT Bearer 透過 `identity-api`（OAuth 端點） 的 JWKS 驗簽；無則走 `.AspNetCore.Cookies` 驗證瀏覽器 Session。
   2. **三級策略授權邊界**：
      - `ProfileAccess`（`GET /api/v1/member/profile`）：Cookie 或具 `profile` scope 的 Bearer Token 皆可讀取。
      - `ProfileWriteAccess`（`PATCH /api/v1/member/profile`）：Cookie 或具 `profile:write` / `profile` scope 的 Bearer Token 可增量補填（支援僅傳部分欄位，未傳欄位保持不動）。
@@ -431,7 +431,7 @@ sequenceDiagram
 - **適用角色**：內部開發團隊或外部夥伴開發者
 - **前置條件**：開發者已註冊並具備有效會員帳號。
 - **互動步驟拆解**：
-  1. **Dogfooding 無感登入**：開啟 `developer.1111.com.tw:8092`，`developer-web` 以自己向 `auth-server` 申請的 `client_id=developer-web` 發起 PKCE 流程；因已有 `.1111.com.tw` Session Cookie 且為 Implicit 第一方，無需重新輸入密碼即取得帶 `developer_api` 範疇的 Access Token。
+  1. **Dogfooding 無感登入**：開啟 `developer.1111.com.tw:8092`，`developer-web` 以自己向 `identity-api`（OAuth 端點） 申請的 `client_id=developer-web` 發起 PKCE 流程；因已有 `.1111.com.tw` Session Cookie 且為 Implicit 第一方，無需重新輸入密碼即取得帶 `developer_api` 範疇的 Access Token。
   2. **Application Ownership 隔離**：開發者建立應用專案（`POST /api/v1/applications`），系統自動綁定 `OwnerMemberId = sub` 並產生唯一 `clientId`（初始狀態為 `PendingReview`）。任何查詢或修改他人的專案一律回 `404 Not Found`（不洩漏資源存在）。
   3. **OAuth Client 設定與雙金鑰無縫輪替**：透過 `PUT /api/v1/applications/{id}/oauth-client` 設定 Confidential / Public、Redirect URIs 與允許 Scopes。發行 Client Secret（`POST .../secrets`）時，明文僅於建立當下顯示一次（資料庫僅存 SHA-256 雜湊）。`MultiSecretApplicationManager` 支援**最多 2 組同時有效 Secret**：先產新金鑰 → 部署更新後端 → 再呼叫 `DELETE .../secrets/{oldId}` 撤銷舊金鑰，達成零停機輪替。
   4. **M2M API Key 發行**：呼叫 `POST /api/v1/applications/{id}/api-keys` 發行帶環境前綴的 `apiKey`（`ak_live_...` / `ak_test_...`，存單向雜湊）與用於簽章的 `apiSecret`（`as_...`，Data Protection 加密保存），兩者明文皆僅於發行當下回傳一次。
@@ -446,7 +446,7 @@ sequenceDiagram
   autonumber
   actor Dev as 開發者
   participant DW as developer-web (8092)
-  participant AS as auth-server (8091)
+  participant AS as identity-api OAuth (8091)
   participant DA as developer-api
   participant DB as PostgreSQL
 
@@ -484,7 +484,7 @@ sequenceDiagram
 - **模式比較與步驟拆解**：
   - **模式 A：OAuth 2.1 Client Credentials Grant**
     1. 夥伴後端以 `client_id` + `client_secret`（HTTP Basic 或表單）呼叫 `POST /connect/token`（`grant_type=client_credentials`）。
-    2. `auth-server` 禁止申請 `openid` / `offline_access`，簽發 `sub = client_id` 的 15 分鐘 Access Token（無 Refresh Token）供呼叫資源服務。
+    2. `identity-api`（OAuth 端點） 禁止申請 `openid` / `offline_access`，簽發 `sub = client_id` 的 15 分鐘 Access Token（無 Refresh Token）供呼叫資源服務。
   - **模式 B：API Key + HMAC-SHA256 請求簽章（免換票、防竄改與防重放）**
     1. 呼叫方組合規範化字串：`METHOD \n PATH_AND_QUERY \n TIMESTAMP \n SHA256_HEX(BODY)`。
     2. 以發行時取得的 `apiSecret`（`as_...`）對該字串計算小寫十六進位 **HMAC-SHA256** 簽章。
@@ -499,7 +499,7 @@ sequenceDiagram
 sequenceDiagram
   autonumber
   participant Svc as 夥伴後端 / 排程服務
-  participant AS as auth-server
+  participant AS as identity-api OAuth
   participant DA as developer-api (HMAC Middleware)
 
   rect rgba(120, 140, 93, 0.08)
@@ -530,7 +530,7 @@ sequenceDiagram
 ### 場景 9：管理員審核、一鍵緊急斷路器與不可篡改稽核日誌
 
 - **適用角色**：平台管理員（資料庫 `members.role = 'admin'`）
-- **前置條件**：由營運透過資料庫賦予管理員角色（無自助升級管道）；管理員透過 `admin-web` 登入取得含 `admin_api` scope 的 Token（`auth-server` 於換票當下讀取最新 `role` claim，因此若管理員被降級，下次換票立即失去權限）。
+- **前置條件**：由營運透過資料庫賦予管理員角色（無自助升級管道）；管理員透過 `admin-web` 登入取得含 `admin_api` scope 的 Token（`identity-api`（OAuth 端點） 於換票當下讀取最新 `role` claim，因此若管理員被降級，下次換票立即失去權限）。
 - **狀態轉換與斷路拆解**：
   1. **應用四狀態審核工作流（已對齊 `fcaf367`）**：新應用專案起始為 `PendingReview`（並寫入 OAuth Client 屬性 `pending_approval = true`，開發者編輯與重送全面鎖定回 `409`）；管理員可選擇：
      - **核准（`Active`）**：清除 `pending_approval` 與 `suspended`，記錄 `application.approve` 稽核日誌並寄發核准通知信（**僅 `Active` 狀態可發行 Client Secret 與 API Key**）；

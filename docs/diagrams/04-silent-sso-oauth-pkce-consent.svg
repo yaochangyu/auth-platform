@@ -66,7 +66,7 @@
   <text x="344" y="60" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">OAuth Client</text>
   <rect x="502" y="24" width="148" height="48" rx="6" fill="var(--svg-paper)"/>
   <rect x="502" y="24" width="148" height="48" rx="6" fill="var(--svg-accent-fill)" stroke="var(--svg-accent)" stroke-width="1.6"/>
-  <text x="576" y="45" fill="var(--svg-accent)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">auth-server</text>
+  <text x="576" y="45" fill="var(--svg-accent)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">identity-api (OAuth)</text>
   <text x="576" y="60" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">:8091 OpenIddict</text>
   <rect x="738" y="24" width="148" height="48" rx="6" fill="var(--svg-paper)"/>
   <rect x="738" y="24" width="148" height="48" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>

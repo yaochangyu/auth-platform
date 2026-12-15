@@ -124,7 +124,7 @@ stateDiagram-v2
 ## 四、應用專案與審核申請單生命週期（Application / Review Workflow）
 
 本狀態機已同步對齊最新 `fcaf367` 合併之申請單審核退件工作流。`ApplicationStatus` 共有四種狀態，並與 `openiddict_applications.properties` 的 `pending_approval`、`suspended` 雙旗標及 `MultiSecretApplicationManager` 嚴格連動：
-- **新建即待審（`PendingReview`）**：建立應用同時建立 OAuth Client 並寫入 `pending_approval = true`，開發者端編輯與管理操作全面鎖定（回 `409 Conflict`），`auth-server` 亦拒絕所有授權與換票請求。
+- **新建即待審（`PendingReview`）**：建立應用同時建立 OAuth Client 並寫入 `pending_approval = true`，開發者端編輯與管理操作全面鎖定（回 `409 Conflict`），`identity-api`（OAuth 端點） 亦拒絕所有授權與換票請求。
 - **退件可修重送（`Rejected`）**：管理員退件（必填 `Reason`）維持 `pending_approval = true` 並寄送退件通知信；開發者收到退件後可編輯應用基本資料與 OAuth 設定，再呼叫 `POST .../resubmit` 清空前次 `ReviewComment` 重新送審。
 - **只有 `Active` 可發行金鑰**：無論 OAuth Client Secret 或 S2S API Key，皆強制要求 `ApplicationStatus.Active`。
 - **緊急斷路不可逆作廢（`Suspended`）**：從 `PendingReview` 或 `Active` 切換為 `Suspended` 時，`TripAsync` 以 `SELECT ... FOR UPDATE` 鎖定應用列，於單一 ACID 交易作廢全部 API Key、OpenIddict Authorizations 與 Tokens；日後即使復原為 `Active`，已作廢憑證**不會復原**。
@@ -160,7 +160,7 @@ stateDiagram-v2
 1. **`openiddict_tokens`（Authorization Code 1m / Refresh Token 30d）**：支援 `valid` → `redeemed`（一次性消耗或 Refresh Token Rotation 換發新 RT）、`expired`、`revoked`。
 2. **`openiddict_authorizations`（`AdHoc` 第一方隱式 / `Permanent` 第三方明確授權）**：支援 `valid` → `revoked`。
 
-因為 `auth-server` 明確設定 `ReuseLeeway = TimeSpan.Zero`（零寬限期），任何已標記為 `redeemed` 的歷史 Refresh Token 一旦遭到再次提交，OpenIddict 會立刻觸發安全警報：**不僅拒發新票，還會跨區將同一個 `authorization_id` 家族底下所有有效 Token 與 Authorization 本體整批轉為 `revoked`**。
+因為 `identity-api`（OAuth 端點） 明確設定 `ReuseLeeway = TimeSpan.Zero`（零寬限期），任何已標記為 `redeemed` 的歷史 Refresh Token 一旦遭到再次提交，OpenIddict 會立刻觸發安全警報：**不僅拒發新票，還會跨區將同一個 `authorization_id` 家族底下所有有效 Token 與 Authorization 本體整批轉為 `revoked`**。
 
 <!-- diagram: sm-05-oauth-token-authorization | OAuth Token 與 Authorization 家族連動狀態機 -->
 ```mermaid
@@ -269,7 +269,7 @@ stateDiagram-v2
 1. **授權同意票證（`ConsentTicket`）**：在 OAuth `/connect/authorize` 需要 Explicit Consent 時產生，透過 ASP.NET Core Data Protection 加密且帶有 **5 分鐘**效期。`GET` 檢視頁面僅唯讀不消費；`POST` 提交決策時透過記憶體 `ConcurrentDictionary _consumed` 執行 `TryConsume` 原子單次消費，防止重放雙重核准。
 2. **已連結應用授權（`MemberGrant`）**：記錄於 `member_grants` 資料表，會員可於會員中心呼叫 `DELETE /api/v1/member/connected-apps/{appId}` 撤銷授權。
 
-> **文件與實作重要差異註記**：既有指南曾將「會員中心撤銷已連結應用」描述為會一併吊銷第三方授權與 Refresh Token，但實際檢查 `RevokeConnectedAppHandler.cs:15-16` 確認：**目前實作僅對 `member_grants` 寫入 `revoked_at` 軟刪除**，並未跨服務呼叫撤銷 `openiddict_authorizations` 與 `openiddict_tokens`（且 `auth-server` 端尚無自動寫入 `member_grants` 之程式碼）。
+> **文件與實作重要差異註記**：既有指南曾將「會員中心撤銷已連結應用」描述為會一併吊銷第三方授權與 Refresh Token，但實際檢查 `RevokeConnectedAppHandler.cs:15-16` 確認：**目前實作僅對 `member_grants` 寫入 `revoked_at` 軟刪除**，並未跨服務呼叫撤銷 `openiddict_authorizations` 與 `openiddict_tokens`（且 `identity-api`（OAuth 端點） 端尚無自動寫入 `member_grants` 之程式碼）。
 
 <!-- diagram: sm-08-consent-ticket-member-grant | Consent Ticket 與已連結應用授權狀態機 -->
 ```mermaid
@@ -297,7 +297,7 @@ stateDiagram-v2
 | `ConsentTicket` | `Issued` | `POST /api/v1/oauth/consent/{consentId}`（`approve`） | `TryConsume` 首次成功（重送回 400） | `Consumed (Approved)` | 建立 `Permanent` Authorization 並導回 `/connect/authorize` 簽發 Code | `apps/auth-server/Controllers/ConsentController.cs:67-105` |
 | `ConsentTicket` | `Issued` | `POST /api/v1/oauth/consent/{consentId}`（`deny`） | `TryConsume` 首次成功 | `Consumed (Denied)` | 導回 `redirect_uri?error=access_denied` | `apps/auth-server/Controllers/ConsentController.cs:90-117` |
 | `ConsentTicket` | `Issued` | 超過 5 分鐘效期 | `Read` 驗證時間戳失敗 | `Expired` | `ConsentTicketService.Read` 回傳 `null`（400） | `apps/auth-server/Infrastructure/ConsentTicketService.cs:20-45` |
-| `MemberGrant` | `[*]` | 授權建立紀錄 | — | `Active`（`RevokedAt == null`） | 目前主要由測試 / Repository 寫入（`auth-server` 尚無自動同步寫入） | `apps/identity-api/Entities/MemberGrant.cs:5-24`, `ConnectedAppRepository.cs:9-23` |
+| `MemberGrant` | `[*]` | 授權建立紀錄 | — | `Active`（`RevokedAt == null`） | 目前主要由測試 / Repository 寫入（`identity-api`（OAuth 端點） 尚無自動同步寫入） | `apps/identity-api/Entities/MemberGrant.cs:5-24`, `ConnectedAppRepository.cs:9-23` |
 | `MemberGrant` | `Active` | `DELETE /api/v1/member/connected-apps/{appId}` | 限 `FirstPartyCookie` 會員本人呼叫 | `Revoked` | **僅寫入 `member_grants.revoked_at`**，尚未連動 OpenIddict 撤銷表 | `apps/identity-api/Handlers/RevokeConnectedAppHandler.cs:7-19`, `MemberController.cs:117-148` |
 
 ---
