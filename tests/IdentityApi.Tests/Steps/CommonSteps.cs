@@ -28,7 +28,12 @@ public class CommonSteps(PostgreSqlTestBase testBase, AuthServerTestBase oauthTe
         // 會員中心與授權端點的情境各用自己的測試伺服器（ADR 0013），狀態碼取有回應的那一個。
         var response = testBase.LastResponse ?? oauthTestBase.LastResponse;
         Assert.NotNull(response);
-        Assert.Equal(expectedStatusCode, (int)response!.StatusCode);
+        var actual = (int)response!.StatusCode;
+        if (actual != expectedStatusCode)
+        {
+            // 失敗時附上回應內容，才能在偶發失敗時看出原因。
+            Assert.Fail($"預期 {expectedStatusCode}，實際 {actual}：{response.Content.ReadAsStringAsync().GetAwaiter().GetResult()}");
+        }
     }
 
     [Then("回應內容應為符合 RFC 7807 的驗證錯誤 Problem Details")]

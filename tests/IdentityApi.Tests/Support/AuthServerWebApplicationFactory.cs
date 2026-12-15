@@ -17,6 +17,9 @@ public class AuthServerWebApplicationFactory(string connectionString, string key
         builder.UseSetting("ConnectionStrings:MemberApiDb", connectionString);
         builder.UseSetting("Email:Provider", "Logging");
         builder.UseSetting("Sms:Provider", "Logging");
+        // 與 IdentityApiWebApplicationFactory 相同：共用資料庫，背景清除 Worker 會被假時鐘推進後誤刪其他情境的資料。
+        builder.UseSetting("LoginHistory:PurgeEnabled", "false");
+        builder.UseSetting("Purge:ExpiredRecordsEnabled", "false");
         builder.UseSetting("Auth:KeyDirectory", keyDirectory);
         builder.UseSetting("Auth:RequireHttps", "false");
         builder.UseSetting("Auth:DemoClientSecret", "demo-secret-for-tests");
