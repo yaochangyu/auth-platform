@@ -496,6 +496,16 @@
       overflow: hidden;
     }
     .diagram-label { font-weight: 600; color: var(--ink2); }
+    /* 動態流動：連線（帶箭頭的 path/line）以虛線位移呈現方向 */
+    @keyframes diagram-flow { to { stroke-dashoffset: -20; } }
+    .diagram-figure.is-live [marker-end],
+    #modal-body.is-live [marker-end] {
+      stroke-dasharray: 6 4 !important;
+      animation: diagram-flow 0.9s linear infinite;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .diagram-figure.is-live [marker-end], #modal-body.is-live [marker-end] { animation: none; }
+    }
     .diagram-actions { display: flex; gap: 6px; }
     .btn-subtle {
       appearance: none;
@@ -1049,6 +1059,7 @@
   <div class="diagram-toolbar">
     <span class="diagram-label">圖 1 · 系統全景與 10 容器服務拓撲</span>
     <div class="diagram-actions">
+      <button type="button" class="btn-subtle" data-diagram-live aria-pressed="false">動態流動</button>
       <button type="button" class="btn-subtle" data-diagram-zoom="guide-1">放大檢視</button>
       <button type="button" class="btn-subtle" data-diagram-source="guide-1">檢視 Mermaid</button>
     </div>
@@ -1235,6 +1246,7 @@
   <div class="diagram-toolbar">
     <span class="diagram-label">圖 2 · 會員雙軌註冊與啟用（Email Outbox ＋ SMS OTP）</span>
     <div class="diagram-actions">
+      <button type="button" class="btn-subtle" data-diagram-live aria-pressed="false">動態流動</button>
       <button type="button" class="btn-subtle" data-diagram-zoom="guide-2">放大檢視</button>
       <button type="button" class="btn-subtle" data-diagram-source="guide-2">檢視 Mermaid</button>
     </div>
@@ -1389,6 +1401,7 @@
   <div class="diagram-toolbar">
     <span class="diagram-label">圖 3 · 雙軌登入、暴力破解鎖定與 Security Stamp 秒級註銷</span>
     <div class="diagram-actions">
+      <button type="button" class="btn-subtle" data-diagram-live aria-pressed="false">動態流動</button>
       <button type="button" class="btn-subtle" data-diagram-zoom="guide-3">放大檢視</button>
       <button type="button" class="btn-subtle" data-diagram-source="guide-3">檢視 Mermaid</button>
     </div>
@@ -1531,6 +1544,7 @@
   <div class="diagram-toolbar">
     <span class="diagram-label">圖 4 · Silent SSO、OAuth 2.1 PKCE 與 5 分鐘 Consent Ticket</span>
     <div class="diagram-actions">
+      <button type="button" class="btn-subtle" data-diagram-live aria-pressed="false">動態流動</button>
       <button type="button" class="btn-subtle" data-diagram-zoom="guide-4">放大檢視</button>
       <button type="button" class="btn-subtle" data-diagram-source="guide-4">檢視 Mermaid</button>
     </div>
@@ -1666,6 +1680,7 @@
   <div class="diagram-toolbar">
     <span class="diagram-label">圖 5 · Refresh Token 輪替 (RTR)、重放偵測與主動撤銷</span>
     <div class="diagram-actions">
+      <button type="button" class="btn-subtle" data-diagram-live aria-pressed="false">動態流動</button>
       <button type="button" class="btn-subtle" data-diagram-zoom="guide-5">放大檢視</button>
       <button type="button" class="btn-subtle" data-diagram-source="guide-5">檢視 Mermaid</button>
     </div>
@@ -1788,6 +1803,7 @@
   <div class="diagram-toolbar">
     <span class="diagram-label">圖 6 · Native App 雙軌鑑權與 Write-Once 屬性補填</span>
     <div class="diagram-actions">
+      <button type="button" class="btn-subtle" data-diagram-live aria-pressed="false">動態流動</button>
       <button type="button" class="btn-subtle" data-diagram-zoom="guide-6">放大檢視</button>
       <button type="button" class="btn-subtle" data-diagram-source="guide-6">檢視 Mermaid</button>
     </div>
@@ -1909,6 +1925,7 @@
   <div class="diagram-toolbar">
     <span class="diagram-label">圖 7 · 開發者後台 Dogfooding、雙 Secret 輪替與 API Key 發行</span>
     <div class="diagram-actions">
+      <button type="button" class="btn-subtle" data-diagram-live aria-pressed="false">動態流動</button>
       <button type="button" class="btn-subtle" data-diagram-zoom="guide-7">放大檢視</button>
       <button type="button" class="btn-subtle" data-diagram-source="guide-7">檢視 Mermaid</button>
     </div>
@@ -2039,6 +2056,7 @@
   <div class="diagram-toolbar">
     <span class="diagram-label">圖 8 · 無固定 IP S2S / M2M 雙模式驗證</span>
     <div class="diagram-actions">
+      <button type="button" class="btn-subtle" data-diagram-live aria-pressed="false">動態流動</button>
       <button type="button" class="btn-subtle" data-diagram-zoom="guide-8">放大檢視</button>
       <button type="button" class="btn-subtle" data-diagram-source="guide-8">檢視 Mermaid</button>
     </div>
@@ -2168,6 +2186,7 @@
   <div class="diagram-toolbar">
     <span class="diagram-label">圖 9 · 管理員應用審核與緊急斷路狀態機（四狀態）</span>
     <div class="diagram-actions">
+      <button type="button" class="btn-subtle" data-diagram-live aria-pressed="false">動態流動</button>
       <button type="button" class="btn-subtle" data-diagram-zoom="guide-9">放大檢視</button>
       <button type="button" class="btn-subtle" data-diagram-source="guide-9">檢視 Mermaid</button>
     </div>
@@ -2242,6 +2261,7 @@
   <div class="diagram-toolbar">
     <span class="diagram-label">圖 10 · 一鍵緊急斷路器與不可篡改 Audit Log</span>
     <div class="diagram-actions">
+      <button type="button" class="btn-subtle" data-diagram-live aria-pressed="false">動態流動</button>
       <button type="button" class="btn-subtle" data-diagram-zoom="guide-10">放大檢視</button>
       <button type="button" class="btn-subtle" data-diagram-source="guide-10">檢視 Mermaid</button>
     </div>
@@ -2687,6 +2707,7 @@ node scripts/build-docs.mjs --theme nord</code></pre>
   <div class="diagram-toolbar">
     <span class="diagram-label">圖 1 · 會員帳號生命週期與登入鎖定狀態機</span>
     <div class="diagram-actions">
+      <button type="button" class="btn-subtle" data-diagram-live aria-pressed="false">動態流動</button>
       <button type="button" class="btn-subtle" data-diagram-zoom="sm-1">放大檢視</button>
       <button type="button" class="btn-subtle" data-diagram-source="sm-1">檢視 Mermaid</button>
     </div>
@@ -2915,6 +2936,7 @@ node scripts/build-docs.mjs --theme nord</code></pre>
   <div class="diagram-toolbar">
     <span class="diagram-label">圖 2 · OAuth Client Secret 雙金鑰平滑輪替狀態機</span>
     <div class="diagram-actions">
+      <button type="button" class="btn-subtle" data-diagram-live aria-pressed="false">動態流動</button>
       <button type="button" class="btn-subtle" data-diagram-zoom="sm-2">放大檢視</button>
       <button type="button" class="btn-subtle" data-diagram-source="sm-2">檢視 Mermaid</button>
     </div>
@@ -3040,6 +3062,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
   <div class="diagram-toolbar">
     <span class="diagram-label">圖 3 · S2S API Key 生命週期狀態機</span>
     <div class="diagram-actions">
+      <button type="button" class="btn-subtle" data-diagram-live aria-pressed="false">動態流動</button>
       <button type="button" class="btn-subtle" data-diagram-zoom="sm-3">放大檢視</button>
       <button type="button" class="btn-subtle" data-diagram-source="sm-3">檢視 Mermaid</button>
     </div>
@@ -3153,6 +3176,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
   <div class="diagram-toolbar">
     <span class="diagram-label">圖 4 · 應用專案與審核申請單四狀態機（對齊 fcaf367）</span>
     <div class="diagram-actions">
+      <button type="button" class="btn-subtle" data-diagram-live aria-pressed="false">動態流動</button>
       <button type="button" class="btn-subtle" data-diagram-zoom="sm-4">放大檢視</button>
       <button type="button" class="btn-subtle" data-diagram-source="sm-4">檢視 Mermaid</button>
     </div>
@@ -3298,6 +3322,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
   <div class="diagram-toolbar">
     <span class="diagram-label">圖 5 · OAuth Token 與 Authorization 家族連動狀態機</span>
     <div class="diagram-actions">
+      <button type="button" class="btn-subtle" data-diagram-live aria-pressed="false">動態流動</button>
       <button type="button" class="btn-subtle" data-diagram-zoom="sm-5">放大檢視</button>
       <button type="button" class="btn-subtle" data-diagram-source="sm-5">檢視 Mermaid</button>
     </div>
@@ -3492,6 +3517,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
   <div class="diagram-toolbar">
     <span class="diagram-label">圖 6 · 一次性驗證憑證（Email 權杖與簡訊 OTP）狀態機</span>
     <div class="diagram-actions">
+      <button type="button" class="btn-subtle" data-diagram-live aria-pressed="false">動態流動</button>
       <button type="button" class="btn-subtle" data-diagram-zoom="sm-6">放大檢視</button>
       <button type="button" class="btn-subtle" data-diagram-source="sm-6">檢視 Mermaid</button>
     </div>
@@ -3679,6 +3705,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
   <div class="diagram-toolbar">
     <span class="diagram-label">圖 7 · Transactional Outbox 寄信任務狀態機</span>
     <div class="diagram-actions">
+      <button type="button" class="btn-subtle" data-diagram-live aria-pressed="false">動態流動</button>
       <button type="button" class="btn-subtle" data-diagram-zoom="sm-7">放大檢視</button>
       <button type="button" class="btn-subtle" data-diagram-source="sm-7">檢視 Mermaid</button>
     </div>
@@ -3815,6 +3842,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
   <div class="diagram-toolbar">
     <span class="diagram-label">圖 8 · Consent Ticket 與已連結應用授權狀態機</span>
     <div class="diagram-actions">
+      <button type="button" class="btn-subtle" data-diagram-live aria-pressed="false">動態流動</button>
       <button type="button" class="btn-subtle" data-diagram-zoom="sm-8">放大檢視</button>
       <button type="button" class="btn-subtle" data-diagram-source="sm-8">檢視 Mermaid</button>
     </div>
@@ -3994,6 +4022,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
   <div class="diagram-toolbar">
     <span class="diagram-label">圖 9 · 登入會話 Session 狀態機（規劃中）</span>
     <div class="diagram-actions">
+      <button type="button" class="btn-subtle" data-diagram-live aria-pressed="false">動態流動</button>
       <button type="button" class="btn-subtle" data-diagram-zoom="sm-9">放大檢視</button>
       <button type="button" class="btn-subtle" data-diagram-source="sm-9">檢視 Mermaid</button>
     </div>
@@ -4121,6 +4150,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
   <div class="diagram-toolbar">
     <span class="diagram-label">圖 10 · 二階段驗證登入挑戰狀態機（規劃中）</span>
     <div class="diagram-actions">
+      <button type="button" class="btn-subtle" data-diagram-live aria-pressed="false">動態流動</button>
       <button type="button" class="btn-subtle" data-diagram-zoom="sm-10">放大檢視</button>
       <button type="button" class="btn-subtle" data-diagram-source="sm-10">檢視 Mermaid</button>
     </div>
@@ -4280,6 +4310,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
   <div class="diagram-toolbar">
     <span class="diagram-label">流程圖 #1</span>
     <div class="diagram-actions">
+      <button type="button" class="btn-subtle" data-diagram-live aria-pressed="false">動態流動</button>
       <button type="button" class="btn-subtle" data-diagram-zoom="c4-1">放大檢視</button>
       <button type="button" class="btn-subtle" data-diagram-source="c4-1">檢視原始碼</button>
     </div>
@@ -4339,6 +4370,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
   <div class="diagram-toolbar">
     <span class="diagram-label">流程圖 #2</span>
     <div class="diagram-actions">
+      <button type="button" class="btn-subtle" data-diagram-live aria-pressed="false">動態流動</button>
       <button type="button" class="btn-subtle" data-diagram-zoom="c4-2">放大檢視</button>
       <button type="button" class="btn-subtle" data-diagram-source="c4-2">檢視原始碼</button>
     </div>
@@ -4412,6 +4444,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
   <div class="diagram-toolbar">
     <span class="diagram-label">流程圖 #3</span>
     <div class="diagram-actions">
+      <button type="button" class="btn-subtle" data-diagram-live aria-pressed="false">動態流動</button>
       <button type="button" class="btn-subtle" data-diagram-zoom="c4-3">放大檢視</button>
       <button type="button" class="btn-subtle" data-diagram-source="c4-3">檢視原始碼</button>
     </div>
@@ -4474,6 +4507,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
   <div class="diagram-toolbar">
     <span class="diagram-label">流程圖 #4</span>
     <div class="diagram-actions">
+      <button type="button" class="btn-subtle" data-diagram-live aria-pressed="false">動態流動</button>
       <button type="button" class="btn-subtle" data-diagram-zoom="c4-4">放大檢視</button>
       <button type="button" class="btn-subtle" data-diagram-source="c4-4">檢視原始碼</button>
     </div>
@@ -4500,6 +4534,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
   <div class="diagram-toolbar">
     <span class="diagram-label">流程圖 #5</span>
     <div class="diagram-actions">
+      <button type="button" class="btn-subtle" data-diagram-live aria-pressed="false">動態流動</button>
       <button type="button" class="btn-subtle" data-diagram-zoom="c4-5">放大檢視</button>
       <button type="button" class="btn-subtle" data-diagram-source="c4-5">檢視原始碼</button>
     </div>
@@ -4564,6 +4599,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
   <div class="diagram-toolbar">
     <span class="diagram-label">流程圖 #6</span>
     <div class="diagram-actions">
+      <button type="button" class="btn-subtle" data-diagram-live aria-pressed="false">動態流動</button>
       <button type="button" class="btn-subtle" data-diagram-zoom="c4-6">放大檢視</button>
       <button type="button" class="btn-subtle" data-diagram-source="c4-6">檢視原始碼</button>
     </div>
@@ -5413,6 +5449,15 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
   var modalTitle = document.getElementById('modal-title');
 
   document.querySelector('main').addEventListener('click', function (ev) {
+    var liveBtn = ev.target.closest('[data-diagram-live]');
+    if (liveBtn) {
+      var liveFig = liveBtn.closest('.diagram-figure');
+      var on = liveFig.classList.toggle('is-live');
+      liveBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      liveBtn.textContent = on ? '靜止' : '動態流動';
+      return;
+    }
+
     var zoomBtn = ev.target.closest('[data-diagram-zoom]');
     if (zoomBtn) {
       var fig = zoomBtn.closest('.diagram-figure');
@@ -5421,6 +5466,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
         modalTitle.textContent = fig.querySelector('.diagram-label').textContent + ' — 放大檢視';
         modalBody.innerHTML = '';
         modalBody.appendChild(svg.cloneNode(true));
+        modalBody.classList.toggle('is-live', fig.classList.contains('is-live'));
         modal.hidden = false;
       }
       return;

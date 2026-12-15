@@ -380,7 +380,8 @@ function renderGuideMarkdown(mdSource, options = {}) {
           `  <div class="diagram-toolbar">`,
           `    <span class="diagram-label">${escapeHtml(labelText)}</span>`,
           `    <div class="diagram-actions">`,
-          `      <button type="button" class="btn-subtle" data-diagram-zoom="${escapeHtml(domKey)}">放大檢視</button>`,
+          `      <button type="button" class="btn-subtle" data-diagram-live aria-pressed="false">動態流動</button>`,
+`      <button type="button" class="btn-subtle" data-diagram-zoom="${escapeHtml(domKey)}">放大檢視</button>`,
           `      <button type="button" class="btn-subtle" data-diagram-source="${escapeHtml(domKey)}">檢視 Mermaid</button>`,
           `    </div>`,
           `  </div>`,
@@ -396,7 +397,8 @@ function renderGuideMarkdown(mdSource, options = {}) {
         `  <div class="diagram-toolbar">`,
         `    <span class="diagram-label">${escapeHtml(labelText)}</span>`,
         `    <div class="diagram-actions">`,
-        `      <button type="button" class="btn-subtle" data-diagram-zoom="${escapeHtml(domKey)}">放大檢視</button>`,
+        `      <button type="button" class="btn-subtle" data-diagram-live aria-pressed="false">動態流動</button>`,
+`      <button type="button" class="btn-subtle" data-diagram-zoom="${escapeHtml(domKey)}">放大檢視</button>`,
         `      <button type="button" class="btn-subtle" data-diagram-source="${escapeHtml(domKey)}">檢視原始碼</button>`,
         `    </div>`,
         `  </div>`,
@@ -1379,6 +1381,15 @@ function clientRuntime() {
   var modalTitle = document.getElementById('modal-title');
 
   document.querySelector('main').addEventListener('click', function (ev) {
+    var liveBtn = ev.target.closest('[data-diagram-live]');
+    if (liveBtn) {
+      var liveFig = liveBtn.closest('.diagram-figure');
+      var on = liveFig.classList.toggle('is-live');
+      liveBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      liveBtn.textContent = on ? '靜止' : '動態流動';
+      return;
+    }
+
     var zoomBtn = ev.target.closest('[data-diagram-zoom]');
     if (zoomBtn) {
       var fig = zoomBtn.closest('.diagram-figure');
@@ -1387,6 +1398,7 @@ function clientRuntime() {
         modalTitle.textContent = fig.querySelector('.diagram-label').textContent + ' — 放大檢視';
         modalBody.innerHTML = '';
         modalBody.appendChild(svg.cloneNode(true));
+        modalBody.classList.toggle('is-live', fig.classList.contains('is-live'));
         modal.hidden = false;
       }
       return;
@@ -2020,6 +2032,16 @@ function buildHtmlDocument({
       overflow: hidden;
     }
     .diagram-label { font-weight: 600; color: var(--ink2); }
+    /* 動態流動：連線（帶箭頭的 path/line）以虛線位移呈現方向 */
+    @keyframes diagram-flow { to { stroke-dashoffset: -20; } }
+    .diagram-figure.is-live [marker-end],
+    #modal-body.is-live [marker-end] {
+      stroke-dasharray: 6 4 !important;
+      animation: diagram-flow 0.9s linear infinite;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .diagram-figure.is-live [marker-end], #modal-body.is-live [marker-end] { animation: none; }
+    }
     .diagram-actions { display: flex; gap: 6px; }
     .btn-subtle {
       appearance: none;
