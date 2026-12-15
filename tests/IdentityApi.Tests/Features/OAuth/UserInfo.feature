@@ -90,3 +90,15 @@ Feature: OIDC UserInfo 端點與 Scope 欄位過濾
     And 重複使用已被輪替的舊 Refresh Token 續約
     When 以最初取得的 Access Token 呼叫 GET /connect/userinfo
     Then 回應狀態碼應為 401
+
+  Scenario: 授權中心簽發的 Access Token 可直接呼叫會員中心 API（同一行程驗證，不經 Discovery）
+    Given 會員已登入且持有有效的主網域 Session Cookie
+    And 已以 Client "member-web-spa" 取得僅含範疇 "openid、profile" 的 Access Token
+    When 以 Bearer Access Token 呼叫 GET /api/v1/member/profile
+    Then 回應狀態碼應為 200
+
+  Scenario: 簽章被竄改的 Access Token 不能呼叫會員中心 API
+    Given 會員已登入且持有有效的主網域 Session Cookie
+    And 已以 Client "member-web-spa" 取得僅含範疇 "openid、profile" 的 Access Token
+    When 以簽章被竄改的 Access Token 呼叫 GET /api/v1/member/profile
+    Then 回應狀態碼應為 401

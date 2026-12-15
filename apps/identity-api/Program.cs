@@ -13,6 +13,8 @@ using IdentityApi.Workers;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
+using Microsoft.IdentityModel.Protocols;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -270,14 +272,15 @@ builder.Services.AddAuthentication(options =>
 })
 .AddJwtBearer(options =>
 {
-    options.Authority = builder.Configuration["Auth:Authority"];
+    // 授權伺服器就在同一個行程（ADR 0013）：直接用本行程的簽章金鑰與 Issuer 驗證，不再透過 HTTP 向自己取 Discovery／JWKS。
     options.RequireHttpsMetadata = builder.Configuration.GetValue("Auth:RequireHttps", true);
     options.MapInboundClaims = false;
     options.TokenValidationParameters.ValidateAudience = false;
-    if (builder.Configuration["Auth:InternalAuthority"] is { Length: > 0 } internalAuthority
-        && options.Authority is { Length: > 0 } publicAuthority)
+    if ((builder.Configuration["Auth:Issuer"] ?? builder.Configuration["Auth:Authority"]) is { Length: > 0 } issuer)
     {
-        options.BackchannelHttpHandler = new AuthorityBackchannelHandler(publicAuthority, internalAuthority);
+        var localConfiguration = new OpenIdConnectConfiguration { Issuer = issuer };
+        localConfiguration.SigningKeys.Add(KeyStore.LoadOrCreateSigningKey(builder.Configuration["Auth:KeyDirectory"] ?? "."));
+        options.ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(localConfiguration);
     }
     options.Events = new JwtBearerEvents
     {

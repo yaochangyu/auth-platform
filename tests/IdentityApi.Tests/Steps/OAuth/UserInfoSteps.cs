@@ -46,6 +46,16 @@ public class UserInfoSteps(AuthServerTestBase testBase, AuthorizeSteps authorize
         return this.CallAsync(tampered);
     }
 
+    [When("以 Bearer Access Token 呼叫 GET \\/api\\/v1\\/member\\/profile")]
+    public Task When以AccessToken呼叫會員API() => this.CallAsync(token.AccessToken, path: "/api/v1/member/profile");
+
+    [When("以簽章被竄改的 Access Token 呼叫 GET \\/api\\/v1\\/member\\/profile")]
+    public Task When竄改Token呼叫會員API()
+    {
+        var original = token.AccessToken;
+        return this.CallAsync(original[..^1] + (original[^1] == 'A' ? 'B' : 'A'), path: "/api/v1/member/profile");
+    }
+
     [Then("回應應只包含欄位 \"(.*)\"")]
     public void Then只包含欄位(string fields) =>
         Assert.Equal(fields.Split('、').Order(), this._claims.EnumerateObject().Select(property => property.Name).Order());
@@ -81,9 +91,9 @@ public class UserInfoSteps(AuthServerTestBase testBase, AuthorizeSteps authorize
     [Then("回應應包含 WWW-Authenticate 標頭")]
     public void ThenWwwAuthenticate() => Assert.Contains("Bearer", testBase.LastResponse!.Headers.WwwAuthenticate.Select(header => header.Scheme));
 
-    private async Task CallAsync(string? accessToken, HttpMethod? method = null)
+    private async Task CallAsync(string? accessToken, HttpMethod? method = null, string path = "/connect/userinfo")
     {
-        using var request = new HttpRequestMessage(method ?? HttpMethod.Get, "/connect/userinfo");
+        using var request = new HttpRequestMessage(method ?? HttpMethod.Get, path);
         if (accessToken is not null)
         {
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);

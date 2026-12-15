@@ -22,6 +22,8 @@ public class AuthServerWebApplicationFactory(string connectionString, string key
         builder.UseSetting("Purge:ExpiredRecordsEnabled", "false");
         builder.UseSetting("Auth:KeyDirectory", keyDirectory);
         builder.UseSetting("Auth:RequireHttps", "false");
+        // 與正式環境一致：Issuer 明確設定，會員中心 API 的 Bearer 驗證用本行程簽章金鑰與此 Issuer，不經 HTTP Discovery。
+        builder.UseSetting("Auth:Issuer", "http://localhost/");
         builder.UseSetting("Auth:DemoClientSecret", "demo-secret-for-tests");
         builder.UseSetting("Auth:MemberLoginUrl", "https://member.1111.com.tw/login");
         builder.UseSetting("Auth:MemberConsentUrl", "https://member.1111.com.tw/oauth/consent");

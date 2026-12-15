@@ -52,7 +52,6 @@ services:
       Auth__SeedRedirectUris__member-web-spa__0: http://member.1111.com.tw:8080/oauth/callback
       Auth__SeedRedirectUris__developer-web__0: http://developer.1111.com.tw:8092/oauth/callback
       Auth__SeedRedirectUris__admin-web__0: http://admin.1111.com.tw:8093/oauth/callback
-      Auth__Authority: http://auth.1111.com.tw:8091
       Auth__CookieDomain: ".1111.com.tw"
       # 限流的客戶端 IP：信任前端 nginx（Docker 預設網段）轉送的 X-Forwarded-For，否則所有使用者會被當成同一個 IP。
       Auth__TrustedNetworks__0: 172.16.0.0/12

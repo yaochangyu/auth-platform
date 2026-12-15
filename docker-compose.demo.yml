@@ -14,8 +14,6 @@ x-demo-secrets:
 services:
   identity-api:
     environment:
-      Auth__Authority: http://localhost:8091
-      Auth__InternalAuthority: http://identity-api:8091
       Auth__CookieDomain: ""
       Auth__PublicBaseUrl: http://localhost:8080
       Auth__SeedAdminEmail: admin@demo.local
