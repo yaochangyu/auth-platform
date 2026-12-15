@@ -15,7 +15,7 @@ export const router = createRouter({
   ],
 })
 
-// Auth Guard：沒有有效 Access Token 就轉往 auth-server 登入（Dogfooding），成功後回到原本要去的頁面。
+// Auth Guard：沒有有效 Access Token 就轉往 identity-api（OAuth 端點）登入（Dogfooding），成功後回到原本要去的頁面。
 router.beforeEach(async (to) => {
   if (!to.meta.requiresAuth || useAuthStore().isAuthenticated) {
     return true

@@ -376,7 +376,7 @@ sequenceDiagram
 
 ---
 
-### 場景 6：Native App 授權、Member API 雙軌鑑權與屬性增量補填
+### 場景 6：Native App 授權、identity-api 雙軌鑑權與屬性增量補填
 
 - **適用角色**：官方原生行動 App（`native-mobile-app` Public Client）、第一方活動平台、第三方委託讀取服務
 - **前置條件**：會員透過系統瀏覽器（ASWebAuthenticationSession / Custom Tabs）完成 `PKCE S256` 授權並取得 RS256 Bearer Access Token。

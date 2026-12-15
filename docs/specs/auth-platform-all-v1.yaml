@@ -800,9 +800,9 @@ paths:
         分鐘有效、成功使用一次後作廢、綁定該會員與本次的 `returnUrl`），再呼叫 `POST /api/v1/auth/login/two-factor` 提交第二因子才會建立
         Session。此時失敗計數**不歸零**（與第二因子失敗共用同一組計數與鎖定政策）；也不寫成功的登入紀錄。
 
-        - **OAuth 授權流程**：auth-server 沒有自己的登入端點，會員未登入時只會 302 到會員登入頁（`returnUrl` 為原授權網址）；唯一能發出 Session Cookie 的是本端點與
-        `login/two-factor`，所以已啟用 2FA 的會員走授權流程同樣必須通過第二步，不存在繞過路徑。授權網址作為 `returnUrl` 原樣（含查詢字串）在兩步之間保留，第二步通過後由前端導回；非
-        `.1111.com.tw` 的 `returnUrl` 在第一步即回 400。
+        - **OAuth 授權流程**：授權端點（identity-api 的 OAuth 部分）沒有自己的登入端點，會員未登入時只會 302 到會員登入頁（`returnUrl` 為原授權網址）；唯一能發出 Session
+        Cookie 的是本端點與 `login/two-factor`，所以已啟用 2FA 的會員走授權流程同樣必須通過第二步，不存在繞過路徑。授權網址作為 `returnUrl`
+        原樣（含查詢字串）在兩步之間保留，第二步通過後由前端導回；非 `.1111.com.tw` 的 `returnUrl` 在第一步即回 400。
 
         - **信任此裝置**：請求若帶有有效的 `trusted_device` Cookie（見 `POST /api/v1/auth/login/two-factor`，屬於該會員、未過期、未被清除），密碼正確時視同沒有啟用
         2FA，直接登入（不發待驗證票證）；失敗計數同一般登入歸零。Cookie 無效、過期、已被清除或屬於別的會員時一律忽略，照常走 2FA 挑戰。密碼錯誤、鎖定、停權的處理與有無 Cookie 無關。
@@ -2264,7 +2264,7 @@ paths:
       description: >
         取得經由會員本人明確同意授權之所有第三方「已連結應用程式 (Connected Apps)」清單及其授權範疇。
 
-        - 資料來源為 auth-server（OpenIddict）上該會員的永久授權（`permanent`、狀態有效）；第一方應用程式免同意自動建立的授權（`ad-hoc`）與已撤銷的授權不列出。`appId`
+        - 資料來源為 OpenIddict（identity-api 內建授權端點）上該會員的永久授權（`permanent`、狀態有效）；第一方應用程式免同意自動建立的授權（`ad-hoc`）與已撤銷的授權不列出。`appId`
         即授權編號，`logoUrl` 目前恆為空。
 
         - 最後使用時間取自該授權底下最近一次 Token 的建立時間。

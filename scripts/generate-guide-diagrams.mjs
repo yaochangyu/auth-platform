@@ -475,7 +475,7 @@ function build05RtrRevocation() {
 }
 
 // =========================================================================
-// 06: Native App、Member API 雙軌鑑權與 Write-Once 屬性補填
+// 06: Native App、identity-api 雙軌鑑權與 Write-Once 屬性補填
 // =========================================================================
 function build06DualScheme() {
   return buildSequenceDiagram({

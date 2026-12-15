@@ -30,7 +30,7 @@ export interface DeveloperProfile {
 
 // 開發者後台認證狀態的單一真實來源。
 // Access Token 只存在記憶體，不寫入 localStorage / sessionStorage，降低 XSS 竊取風險；
-// 重新整理頁面後會經由 auth-server 的 SSO 無感重新取得。
+// 重新整理頁面後會經由 identity-api（OAuth 端點）的 SSO 無感重新取得。
 export const useAuthStore = defineStore('auth', () => {
   const accessToken = ref<string | null>(null)
   const expiresAt = ref(0)
@@ -66,7 +66,7 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  // Dogfooding：以自身 auth-server 的 Authorization Code + PKCE 登入。已有 SSO Session 時會無感回跳。
+  // Dogfooding：以自身 identity-api（OAuth 端點）的 Authorization Code + PKCE 登入。已有 SSO Session 時會無感回跳。
   async function startLogin(returnPath: string) {
     const verifier = randomString()
     const state = randomString(16)

@@ -11,7 +11,7 @@ export default defineConfig({
       '@': path.resolve(import.meta.dirname, './src'),
     },
   },
-  // 開發時以同源代理呼叫 developer-api 與 auth-server 的 Token 端點，避免 CORS。
+  // 開發時以同源代理呼叫 developer-api 與 identity-api（OAuth 端點）的 Token 端點，避免 CORS。
   server: {
     port: 5174,
     proxy: {
