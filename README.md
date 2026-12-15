@@ -69,12 +69,21 @@ docker compose ps
 - **Node.js 20+** 與 **npm**
 - **Docker**（供 BDD 測試套件啟動 Testcontainers 測試資料庫）
 
-#### 執行全套自動化 BDD 測試（245 項）
+#### 執行全套自動化 BDD 測試（787 項）
 整合測試採用最高測試接縫（Single High Seam Policy），透過 Testcontainers 自動拉起真實 PostgreSQL 容器驗證業務情境：
 
 ```bash
 dotnet test AuthPlatform.slnx
 ```
+
+測試專案與服務的對應：
+
+| 測試專案 | 測的服務 | 案例範圍 |
+|---|---|---|
+| `tests/IdentityApi.Tests` | `identity-api` | 會員中心（註冊、登入、二階段驗證、編輯資料、登出所有裝置、已連結應用程式）＋授權中心（`Features/OAuth/`：授權、換票、UserInfo、同意頁、撤銷） |
+| `tests/DeveloperApi.Tests` | `developer-api` | 應用專案、OAuth Client 設定與 Secret 輪替、API Key |
+| `tests/AdminApi.Tests` | `admin-api` | 管理員審核、停權斷路器、稽核紀錄 |
+| `tests/E2E.Tests` | 三個服務一起 | 跨服務旅程：開發者申請串接、會員同意取得 email 與 nickname |
 
 #### 執行全鏈路端到端 Smoke Test（65 項驗證）
 在 Docker Compose 啟動狀態下，直接執行全流程自動化煙霧測試腳本（模擬真實註冊 ➔ 登入 ➔ 建立 App ➔ PKCE 授權 ➔ Consent ➔ 換票 ➔ UserInfo ➔ HMAC 簽章 ➔ 斷路切斷 ➔ 觸發器防篡改）：
