@@ -41,6 +41,8 @@ tags:
     description: 登入紀錄（含失敗嘗試與地理位置）查詢，僅限會員本人
   - name: Connected Apps
     description: 已授權存取之第三方應用程式 (Connected Apps) 檢視與權限撤銷
+  - name: Social Login
+    description: 第三方社群登入（第一階段：Google、Microsoft）、補填 Email、社群帳號綁定管理與無密碼會員設定密碼；規格見 docs/specs/social-login-spec.md
 
 paths:
   /health:
@@ -1684,6 +1686,375 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
 
+  /api/v1/auth/external/providers:
+    get:
+      tags:
+        - Social Login
+      summary: 取得已啟用的社群登入提供者 (List Social Providers)
+      description: |
+        登入頁用來決定要顯示哪些社群登入按鈕；只回傳目前已啟用的提供者（第一階段可能為 `google`、`microsoft`）。
+      operationId: listSocialProviders
+      security: []
+      responses:
+        '200':
+          description: 已啟用的提供者清單（可能為空）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SocialProviderListResponse'
+
+  /api/v1/auth/external/{provider}/login:
+    get:
+      tags:
+        - Social Login
+      summary: 以社群帳號登入／註冊 (Start Social Login)
+      description: |
+        瀏覽器導向此端點即開始社群登入：伺服器產生並綁定該瀏覽器的 `state`、`nonce`（與 PKCE），再 302 到提供者的授權頁。
+        - `returnUrl` 僅接受 `.1111.com.tw` 網域，原樣（含查詢字串）保留到登入完成；其餘回 400，不會導向提供者。
+        - 提供者未啟用或不存在回 404。
+      operationId: startSocialLogin
+      security: []
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/SocialProvider'
+        - name: returnUrl
+          in: query
+          required: false
+          schema:
+            type: string
+          description: 登入完成後要回到的網址，僅限 `.1111.com.tw`
+      responses:
+        '302':
+          description: 導向提供者的授權頁
+          headers:
+            Location:
+              schema:
+                type: string
+        '400':
+          description: returnUrl 不合法
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: 提供者不存在或未啟用
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+
+  /api/v1/auth/external/{provider}/callback:
+    get:
+      tags:
+        - Social Login
+      summary: 社群登入回呼 (Social Login Callback)
+      description: |
+        提供者完成驗證後由瀏覽器帶回。伺服器驗證 `state`、`nonce` 與 `id_token` 簽章後，以（提供者, `sub`）找到會員；**一律 302**，結果以重新導向目標表達：
+
+        1. **已有此社群身分**，或**可自動綁定**（提供者回報 email 已驗證，且本站同 email 會員的 Email 也已驗證；Microsoft 因 email 一律視為未驗證，永不自動綁定）：套用與密碼登入相同的登入後處理（鎖定、停用、登入紀錄、新位置通知）。
+           - 無需第二因子（未啟用 2FA，或帶有效 `trusted_device` Cookie）：發行 Session Cookie，302 到 `returnUrl`。
+           - 須第二因子：不發 Cookie，302 到會員登入頁，查詢字串 `social=two-factor`、`challengeToken`（沿用 `POST /api/v1/auth/login` 的待驗證票證）與 `returnUrl`，前端再呼叫 `POST /api/v1/auth/login/two-factor`。
+        2. **本站已有同 email 的會員但不能自動綁定**：不建立、不綁定，302 到登入頁 `social=link-required&provider=…`，請會員先用原方式登入，再到會員中心綁定。
+        3. **查無會員且提供者有回 email**：自動建立無密碼會員（email 已驗證才標記已驗證），發行 Session Cookie，302 到 `returnUrl`。
+        4. **查無會員且提供者沒有回 email**：302 到登入頁 `social=email-required&ticket=…`；`ticket` 為 15 分鐘、單次使用的加密票證，前端以 `POST /api/v1/auth/external/complete` 補填。
+        5. **會員被鎖定或停用**：302 到登入頁 `social=error&code=locked` 或 `code=suspended`，不發 Cookie。
+        6. **state 或 nonce 不符、`id_token` 驗證失敗、使用者在提供者端取消**：302 到登入頁 `social=error&code=failed`（不洩漏細節）。
+      operationId: socialLoginCallback
+      security: []
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/SocialProvider'
+      responses:
+        '302':
+          description: 依上述情境導向 `returnUrl` 或會員登入頁
+          headers:
+            Location:
+              schema:
+                type: string
+            Set-Cookie:
+              schema:
+                type: string
+              description: 僅在登入完成（情境 1 無需第二因子、情境 3）時發行 Session Cookie
+
+  /api/v1/auth/external/complete:
+    post:
+      tags:
+        - Social Login
+      summary: 補填 Email 並寄送驗證碼 (Complete Social Signup — Send Code)
+      description: |
+        提供者沒有回傳 email 時，以回呼導向時取得的 `ticket` 補填 Email；伺服器寄出 6 位數驗證碼（沿用既有 Email 驗證碼的有效期與寄送限流）。驗證通過前不建立會員。
+        - 該 Email 已屬於其他會員時回 409，不洩漏是否已驗證。
+      operationId: completeSocialSignup
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompleteSocialSignupRequest'
+      responses:
+        '202':
+          description: 驗證碼已寄出
+        '400':
+          description: ticket 無效、過期或已使用，或 Email 格式不合法
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: 該 Email 已被其他會員使用
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: 寄送過於頻繁
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+
+  /api/v1/auth/external/complete/verify:
+    post:
+      tags:
+        - Social Login
+      summary: 驗證補填的 Email 並完成註冊 (Complete Social Signup — Verify)
+      description: |
+        提交驗證碼；通過後建立無密碼會員（Email 已驗證）、綁定該社群身分、發行 Session Cookie。`ticket` 成功使用後作廢。
+      operationId: verifySocialSignup
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifySocialSignupRequest'
+      responses:
+        '200':
+          description: 會員已建立並登入，已發放 HttpOnly Session Cookie
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+        '400':
+          description: ticket 或驗證碼無效、過期、已使用
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: 該 Email 或社群身分已被使用
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+
+  /api/v1/member/social-identities:
+    get:
+      tags:
+        - Social Login
+      summary: 查詢已綁定的社群帳號 (List Social Identities)
+      description: |
+        列出目前會員已綁定的社群帳號（提供者、綁定時間、最後登入時間）以及會員是否已設定密碼（`hasPassword`），供前端判斷哪些登入方式可解除。僅限第一方 Cookie。
+      operationId: listSocialIdentities
+      security:
+        - SessionCookieAuth: []
+      responses:
+        '200':
+          description: 成功取得
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SocialIdentityListResponse'
+        '401':
+          description: 未登入或會話已逾期
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+
+  /api/v1/member/social-identities/{provider}/link:
+    get:
+      tags:
+        - Social Login
+      summary: 發起綁定社群帳號 (Start Link Social Identity)
+      description: |
+        已登入會員導向此端點，經提供者驗證後把該社群身分綁定到**目前會員**，完成後 302 回 `returnUrl`（`social=linked`）。
+        - 該社群身分已綁定到其他會員：302 回 `returnUrl` 並帶 `social=error&code=already-linked`，不變更任何資料。
+        - 同一會員已綁定同一提供者：同上，`code=already-linked`。
+      operationId: startLinkSocialIdentity
+      security:
+        - SessionCookieAuth: []
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/SocialProvider'
+        - name: returnUrl
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '302':
+          description: 導向提供者的授權頁
+        '400':
+          description: returnUrl 不合法
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: 未登入或會話已逾期
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: 提供者不存在或未啟用
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+
+  /api/v1/member/social-identities/{provider}:
+    delete:
+      tags:
+        - Social Login
+      summary: 解除社群帳號綁定 (Unlink Social Identity)
+      description: |
+        解除某提供者的綁定；需輸入目前密碼。解除後該社群帳號立即不能再登入本會員。
+        - 會員沒有設定密碼時回 400（請先設定密碼）。
+        - 解除後會員將沒有任何登入方式（無密碼且無其他社群綁定）時回 409。
+        - 未綁定該提供者回 404。
+      operationId: unlinkSocialIdentity
+      security:
+        - SessionCookieAuth: []
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/SocialProvider'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UnlinkSocialIdentityRequest'
+      responses:
+        '204':
+          description: 已解除綁定
+        '400':
+          description: 目前密碼錯誤，或會員尚未設定密碼
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: 未登入或會話已逾期
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: 未綁定該提供者
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: 這是會員唯一的登入方式，不能解除
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+
+  /api/v1/member/password/set-code:
+    post:
+      tags:
+        - Social Login
+      summary: 寄送設定密碼驗證碼 (Send Set-Password Code)
+      description: |
+        僅限**尚未設定密碼**的已登入會員：寄 6 位數驗證碼到會員 Email（沿用既有 Email 驗證碼的有效期與寄送限流）。
+        - 會員已有密碼時回 409（請改用變更密碼）。
+        - 會員 Email 未驗證時回 400。
+      operationId: sendSetPasswordCode
+      security:
+        - SessionCookieAuth: []
+      responses:
+        '204':
+          description: 驗證碼已寄出
+        '400':
+          description: 會員 Email 尚未驗證，無法寄送
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: 未登入或會話已逾期
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: 會員已設定密碼
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: 寄送過於頻繁
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+
+  /api/v1/member/password/set:
+    post:
+      tags:
+        - Social Login
+      summary: 以驗證碼設定密碼 (Set Password)
+      description: |
+        提交驗證碼與新密碼（強度規則同變更密碼）。成功後：設定密碼、輪替 Security Stamp、登出**其他**裝置的 Session、清除信任裝置（與變更密碼一致），目前這台維持登入。
+      operationId: setPassword
+      security:
+        - SessionCookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetPasswordRequest'
+      responses:
+        '204':
+          description: 密碼已設定
+        '400':
+          description: 驗證碼無效或過期，或新密碼不符合強度規則
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: 未登入或會話已逾期
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: 會員已設定密碼
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+
 components:
   securitySchemes:
     SessionCookieAuth:
@@ -1704,6 +2075,106 @@ components:
 
 
   schemas:
+    SocialProvider:
+      type: string
+      enum:
+        - google
+        - microsoft
+      description: 第一階段支援的社群提供者；日後依序擴充 line、apple、facebook。
+    SocialProviderListResponse:
+      type: object
+      required:
+        - providers
+      properties:
+        providers:
+          type: array
+          items:
+            $ref: '#/components/schemas/SocialProvider'
+    SocialIdentityDto:
+      type: object
+      required:
+        - provider
+        - linkedAt
+      properties:
+        provider:
+          $ref: '#/components/schemas/SocialProvider'
+        linkedAt:
+          type: string
+          format: date-time
+        lastLoginAt:
+          type: string
+          format: date-time
+          nullable: true
+    SocialIdentityListResponse:
+      type: object
+      required:
+        - items
+        - hasPassword
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SocialIdentityDto'
+        hasPassword:
+          type: boolean
+          description: 會員是否已設定密碼；為 false 時，需要「目前密碼」的敏感操作須先設定密碼。
+    UnlinkSocialIdentityRequest:
+      type: object
+      required:
+        - currentPassword
+      properties:
+        currentPassword:
+          type: string
+          format: password
+    CompleteSocialSignupRequest:
+      type: object
+      required:
+        - ticket
+        - email
+      properties:
+        ticket:
+          type: string
+          description: 回呼導向時取得的 15 分鐘、單次使用加密票證
+        email:
+          type: string
+          format: email
+          maxLength: 254
+    VerifySocialSignupRequest:
+      type: object
+      required:
+        - ticket
+        - email
+        - code
+      properties:
+        ticket:
+          type: string
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        code:
+          type: string
+          pattern: '^[0-9]{6}$'
+    SetPasswordRequest:
+      type: object
+      required:
+        - code
+        - newPassword
+        - confirmPassword
+      properties:
+        code:
+          type: string
+          pattern: '^[0-9]{6}$'
+        newPassword:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 128
+        confirmPassword:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 128
     MemberStatus:
       type: string
       description: 會員狀態 (Member Status) 生命週期
