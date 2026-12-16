@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": { "title": "Auth Platform 系統脈絡（C4 Level 1）", "locale": "zh-TW", "output": "docs/diagrams-interactive/c4-context.html", "quality_profile": "showcase" },
+  "layout": { "mode": "auto" },
+  "components": [
+    { "id": "member", "type": "external", "label": "會員", "sublabel": "註冊、登入、授權" },
+    { "id": "developer", "type": "external", "label": "開發者", "sublabel": "申請並管理串接" },
+    { "id": "admin", "type": "external", "label": "系統管理員", "sublabel": "審核、斷路器、稽核" },
+    { "id": "thirdapp", "type": "external", "label": "第三方應用", "sublabel": "OAuth client / S2S" },
+    { "id": "platform", "type": "security", "label": "Auth Platform", "sublabel": "OAuth 2.1 / OIDC 身分中心", "tag": "本系統" },
+    { "id": "smtp", "type": "cloud", "label": "SMTP 郵件服務", "sublabel": "開發環境為 Mailpit" },
+    { "id": "sms", "type": "cloud", "label": "三竹簡訊", "sublabel": "開發環境為 smspit" },
+    { "id": "maxmind", "type": "database", "label": "MaxMind GeoLite2", "sublabel": "離線 .mmdb" }
+  ],
+  "connections": [
+    { "id": "member-uses", "from": "member", "to": "platform", "label": "註冊、登入、同意授權", "variant": "emphasis" },
+    { "id": "developer-uses", "from": "developer", "to": "platform", "label": "管理應用與金鑰" },
+    { "id": "admin-uses", "from": "admin", "to": "platform", "label": "審核與停用應用" },
+    { "id": "third-oauth", "from": "thirdapp", "to": "platform", "label": "OAuth 取權杖 / HMAC 呼叫", "variant": "security" },
+    { "id": "to-smtp", "from": "platform", "to": "smtp", "label": "SMTP 寄通知信", "variant": "dashed" },
+    { "id": "to-sms", "from": "platform", "to": "sms", "label": "HTTP 寄簡訊 OTP", "variant": "dashed" },
+    { "id": "to-geo", "from": "platform", "to": "maxmind", "label": "查詢 IP 所在地" }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "使用者", "items": ["會員、開發者、管理員各有獨立後台", "第三方經會員同意取得 email、nickname"] },
+    { "dot": "amber", "title": "外部依賴", "items": ["SMTP 與簡訊皆為非同步通知", "GeoIP 缺檔時地點顯示「未知」，不影響登入"] }
+  ]
+}

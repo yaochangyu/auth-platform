@@ -1,0 +1,374 @@
+{
+  "schemaVersion": 1,
+  "ok": false,
+  "command": "finalize",
+  "status": "skipped",
+  "type": "architecture",
+  "quality": "showcase",
+  "startedAt": "2026-12-16T17:24:24.644Z",
+  "specification": {
+    "path": "/home/yao/projects/auth-platform/docs/architecture/archify/c4-demo-hub.json",
+    "sha256": "050d905923ae4cf82636d67c637aabbe9b6915b06f4e1889342318bf9a107f4a",
+    "bytes": 1380
+  },
+  "artifact": {
+    "path": "/home/yao/projects/auth-platform/docs/diagrams-interactive/c4-demo-hub.html",
+    "sha256": "160d503b74b2200e2c99d79418309f0dcd29487f34c65794ca56d7be63e6ec34",
+    "bytes": 932613
+  },
+  "stages": {
+    "validate": {
+      "status": "pass",
+      "exitCode": 0,
+      "durationMs": null,
+      "execution": "embedded-in-deliver",
+      "command": [
+        "/home/yao/.nvm/versions/node/v26.13.1/bin/node",
+        "/home/yao/.agents/skills/archify/bin/archify.mjs",
+        "deliver",
+        "architecture",
+        "/home/yao/projects/auth-platform/docs/architecture/archify/c4-demo-hub.json",
+        "/home/yao/projects/auth-platform/docs/diagrams-interactive/c4-demo-hub.html",
+        "--quality",
+        "showcase",
+        "--json"
+      ],
+      "receipt": {
+        "schemaVersion": 1,
+        "ok": true,
+        "command": "validate",
+        "specification": {
+          "sha256": "050d905923ae4cf82636d67c637aabbe9b6915b06f4e1889342318bf9a107f4a",
+          "bytes": 1380
+        },
+        "validation": {
+          "checksPassed": 9,
+          "checkCount": 9,
+          "compositionProfile": "showcase",
+          "compositionStatus": "pass",
+          "errors": 0,
+          "warnings": 0
+        }
+      }
+    },
+    "deliver": {
+      "status": "pass",
+      "exitCode": 0,
+      "durationMs": 488,
+      "command": [
+        "/home/yao/.nvm/versions/node/v26.13.1/bin/node",
+        "/home/yao/.agents/skills/archify/bin/archify.mjs",
+        "deliver",
+        "architecture",
+        "/home/yao/projects/auth-platform/docs/architecture/archify/c4-demo-hub.json",
+        "/home/yao/projects/auth-platform/docs/diagrams-interactive/c4-demo-hub.html",
+        "--quality",
+        "showcase",
+        "--json"
+      ],
+      "receipt": {
+        "schemaVersion": 1,
+        "receiptId": "9c264b2f-fc07-4b4b-a7aa-564c772cbb5d",
+        "ok": true,
+        "command": "deliver",
+        "type": "architecture",
+        "input": "/home/yao/projects/auth-platform/docs/architecture/archify/c4-demo-hub.json",
+        "output": "/home/yao/projects/auth-platform/docs/diagrams-interactive/c4-demo-hub.html",
+        "specification": {
+          "sha256": "050d905923ae4cf82636d67c637aabbe9b6915b06f4e1889342318bf9a107f4a",
+          "bytes": 1380
+        },
+        "artifact": {
+          "sha256": "160d503b74b2200e2c99d79418309f0dcd29487f34c65794ca56d7be63e6ec34",
+          "bytes": 932613
+        },
+        "validation": {
+          "checksPassed": 9,
+          "checkCount": 9,
+          "compositionProfile": "showcase",
+          "compositionStatus": "pass",
+          "errors": 0,
+          "warnings": 0
+        },
+        "update": {
+          "status": "unavailable",
+          "installedVersion": null,
+          "availableVersion": null,
+          "releaseNotes": null,
+          "checkedAt": null,
+          "source": null,
+          "noticeRequired": false,
+          "noticeText": null,
+          "reason": "disabled"
+        }
+      }
+    },
+    "check": {
+      "status": "pass",
+      "exitCode": 0,
+      "durationMs": 166,
+      "command": [
+        "/home/yao/.nvm/versions/node/v26.13.1/bin/node",
+        "/home/yao/.agents/skills/archify/bin/archify.mjs",
+        "check",
+        "/home/yao/projects/auth-platform/docs/diagrams-interactive/c4-demo-hub.html",
+        "--require-provenance"
+      ],
+      "receipt": {
+        "ok": true,
+        "file": "/home/yao/projects/auth-platform/docs/diagrams-interactive/c4-demo-hub.html",
+        "artifact": {
+          "sha256": "160d503b74b2200e2c99d79418309f0dcd29487f34c65794ca56d7be63e6ec34",
+          "bytes": 932613
+        },
+        "checks": [
+          {
+            "name": "single_svg",
+            "ok": true,
+            "details": [
+              "found 1 <svg> block(s)"
+            ]
+          },
+          {
+            "name": "finite_svg",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "orthogonal_arrows",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "label_route_clearance",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "relationship_crossings",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "relationship_corridors",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "container_border_runs",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "route_rhythm",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "legend_clearance",
+            "ok": true,
+            "details": []
+          }
+        ],
+        "composition": {
+          "schemaVersion": 1,
+          "profile": "showcase",
+          "status": "pass",
+          "summary": {
+            "errors": 0,
+            "warnings": 0
+          },
+          "metrics": {
+            "properCrossings": 0,
+            "resolvedCrossovers": 0,
+            "ambiguousCorridors": 0,
+            "arrowheadCollisions": 0,
+            "containerBorderRuns": 0,
+            "labelRouteClearanceIssues": 0,
+            "labelCanvasOverflowIssues": 0,
+            "minLabelRouteClearance": 53,
+            "desktopReadabilityIssues": 0,
+            "viewportHeightIssues": 0,
+            "minProjectedNodeTextPx": 9,
+            "maxBends": 1,
+            "routesOverSuggestedBends": 0,
+            "maxStretch": 1,
+            "routesOverSuggestedStretch": 0,
+            "minSegmentPx": 48,
+            "minInteriorSegmentPx": null,
+            "shortSegmentCount": 0,
+            "shortEndpointSegmentCount": 0,
+            "shortInteriorSegmentCount": 0,
+            "microSegmentCount": 0
+          },
+          "suggestedLimits": {
+            "bendsPerRelationship": 2,
+            "stretch": 1.35,
+            "segmentPx": 16,
+            "microSegmentPx": 8
+          },
+          "routeReview": {
+            "crossings": [],
+            "detours": []
+          },
+          "leadingSpace": {
+            "measured": true,
+            "emptyTopPx": 90,
+            "emptyTopRatio": 0.184,
+            "occupiedTop": 90,
+            "viewBoxTop": 0,
+            "canvasHeight": 488,
+            "typicalNodeHeight": 60,
+            "reviewSuggested": false
+          },
+          "desktopReadability": {
+            "budgetBasis": "legacy-930",
+            "readerContract": "declared-wide-v1",
+            "availableDiagramWidth": 930,
+            "actualBudgetPx": 930,
+            "limit": "legacy",
+            "requestedTargetPx": 7.5,
+            "requestedTargetMet": true,
+            "hardFloorPx": 6,
+            "hardFloorMet": true,
+            "minimumOwner": {
+              "kind": "edge",
+              "id": "oauth",
+              "from": "hub",
+              "to": "identity"
+            },
+            "minimumSourceTextPx": 9,
+            "minimumProjectedTextPx": 9,
+            "semanticTextCount": 13
+          },
+          "issues": []
+        },
+        "provenance": "current",
+        "deliveryReceiptId": "9c264b2f-fc07-4b4b-a7aa-564c772cbb5d"
+      }
+    },
+    "browser-check": {
+      "status": "skipped",
+      "exitCode": 2,
+      "durationMs": 906,
+      "command": [
+        "/home/yao/.nvm/versions/node/v26.13.1/bin/node",
+        "/home/yao/.agents/skills/archify/bin/archify.mjs",
+        "browser-check",
+        "/home/yao/projects/auth-platform/docs/diagrams-interactive/c4-demo-hub.html",
+        "--json",
+        "--require-provenance"
+      ],
+      "execution": "in-process",
+      "receipt": {
+        "schemaVersion": 1,
+        "ok": false,
+        "command": "browser-check",
+        "evidenceKind": "automated-browser",
+        "status": "skipped",
+        "visualReview": "not-requested",
+        "provenance": "current",
+        "deliveryReceiptId": "9c264b2f-fc07-4b4b-a7aa-564c772cbb5d",
+        "artifact": {
+          "path": "/home/yao/projects/auth-platform/docs/diagrams-interactive/c4-demo-hub.html",
+          "sha256": "160d503b74b2200e2c99d79418309f0dcd29487f34c65794ca56d7be63e6ec34",
+          "bytes": 932613
+        },
+        "state": {
+          "detail": "read",
+          "motion": "still"
+        },
+        "chrome": {
+          "status": "unavailable",
+          "executable": null
+        },
+        "diagnostics": [
+          {
+            "code": "viewer/chrome-unavailable",
+            "severity": "warning",
+            "message": "No supported browser found. Install Chrome/Chromium (or Microsoft Edge), or set ARCHIFY_CHROME to its executable path.",
+            "subject": {
+              "artifact": "/home/yao/projects/auth-platform/docs/diagrams-interactive/c4-demo-hub.html"
+            },
+            "evidence": {
+              "executable": null
+            },
+            "supportedFixes": [
+              "set ARCHIFY_CHROME to a Chrome/Chromium executable (or Microsoft Edge) and rerun browser-check"
+            ]
+          }
+        ],
+        "containment": {
+          "status": "skipped",
+          "policy": "fit-or-reader-declared-readable-vertical-scroll",
+          "viewports": []
+        },
+        "themeStates": {
+          "status": "skipped",
+          "viewports": []
+        },
+        "readability": {
+          "status": "skipped",
+          "minimumProjectedNodeTextPx": 6,
+          "viewports": []
+        },
+        "viewerChrome": {
+          "status": "skipped",
+          "viewports": []
+        },
+        "captures": {
+          "status": "not-requested",
+          "screenshots": [],
+          "contactSheet": null
+        },
+        "sidecars": {
+          "receipt": "c4-demo-hub.browser-check.json",
+          "files": []
+        },
+        "error": "No supported browser found. Install Chrome/Chromium (or Microsoft Edge), or set ARCHIFY_CHROME to its executable path."
+      }
+    }
+  },
+  "browserCheck": {
+    "requested": true,
+    "ran": false
+  },
+  "diagnostics": [
+    {
+      "code": "viewer/chrome-unavailable",
+      "severity": "warning",
+      "message": "No supported browser found. Install Chrome/Chromium (or Microsoft Edge), or set ARCHIFY_CHROME to its executable path.",
+      "subject": {
+        "artifact": "/home/yao/projects/auth-platform/docs/diagrams-interactive/c4-demo-hub.html"
+      },
+      "evidence": {
+        "executable": null
+      },
+      "supportedFixes": [
+        "set ARCHIFY_CHROME to a Chrome/Chromium executable (or Microsoft Edge) and rerun browser-check"
+      ]
+    }
+  ],
+  "evidence": {
+    "receipt": "/home/yao/projects/auth-platform/docs/diagrams-interactive/c4-demo-hub.finalize.json",
+    "summaryReceipt": "/home/yao/projects/auth-platform/docs/diagrams-interactive/c4-demo-hub.finalize-summary.json",
+    "browserCheckReceipt": "/home/yao/projects/auth-platform/docs/diagrams-interactive/c4-demo-hub.browser-check.json"
+  },
+  "visualReview": "not-requested",
+  "failedStage": "browser-check",
+  "finishedAt": "2026-12-16T17:24:26.285Z",
+  "durationMs": 1641,
+  "update": {
+    "status": "update_available",
+    "installedVersion": "3.3.4",
+    "availableVersion": "3.3.5",
+    "releaseNotes": "https://github.com/tt-a1i/archify/releases/tag/v3.3.5",
+    "severity": "normal",
+    "summary": "Fixes the macOS Chrome disk leak in visual-check, speeds up Architecture routing ~28%, adds Thai locale, and ships Light-DOM Explainer and layout updates.",
+    "checkedAt": "2026-12-16T17:23:56.191Z",
+    "source": "cache",
+    "noticeRequired": true,
+    "noticeText": "Archify update: 3.3.4 → 3.3.5. A previous check at 2026-12-16T17:23:56.191Z found a newer release. Release notes: https://github.com/tt-a1i/archify/releases/tag/v3.3.5. Would you like me to update Archify?",
+    "eventKey": "archify@sha256:9bd02384334090925b39bd08475b08853969c123bd8d120e85eefcc11c903277"
+  }
+}

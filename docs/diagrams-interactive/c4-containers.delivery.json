@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "9cac813d-12e3-4883-9e13-e05bb69ceebb",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/home/yao/projects/auth-platform/docs/architecture/archify/c4-containers.json",
+  "output": "/home/yao/projects/auth-platform/docs/diagrams-interactive/c4-containers.html",
+  "specification": {
+    "sha256": "683fe5ad0d54b7aac95f84eba566e4a1052c2f899d1e800a32e1e125bad14fd5",
+    "bytes": 3215
+  },
+  "artifact": {
+    "sha256": "3c16499614adafe12c218a09f5a7be980e1b842cfa3d8cde7b403e37ec005a8d",
+    "bytes": 953611
+  }
+}

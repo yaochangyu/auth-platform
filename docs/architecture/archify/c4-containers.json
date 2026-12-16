@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": { "title": "Auth Platform 容器圖（C4 Level 2）", "locale": "zh-TW", "output": "docs/diagrams-interactive/c4-containers.html", "quality_profile": "showcase" },
+  "layout": { "mode": "auto" },
+  "components": [
+    { "id": "member", "type": "external", "label": "會員" },
+    { "id": "developer", "type": "external", "label": "開發者" },
+    { "id": "admin", "type": "external", "label": "管理員" },
+    { "id": "thirdapp", "type": "external", "label": "第三方應用", "sublabel": "OAuth client / S2S" },
+    { "id": "memberweb", "type": "frontend", "label": "member-web", "sublabel": "Vue 3 · Nginx :8080" },
+    { "id": "devweb", "type": "frontend", "label": "developer-web", "sublabel": "Vue 3 :8092" },
+    { "id": "adminweb", "type": "frontend", "label": "admin-web", "sublabel": "Vue 3 :8093" },
+    { "id": "identity", "type": "security", "label": "identity-api", "sublabel": "會員 API :8080 + OAuth :8091", "tag": "OpenIddict" },
+    { "id": "devapi", "type": "backend", "label": "developer-api", "sublabel": "應用、Client、API Key" },
+    { "id": "adminapi", "type": "backend", "label": "admin-api", "sublabel": "審核、斷路器、Audit" },
+    { "id": "db", "type": "database", "label": "PostgreSQL", "sublabel": "會員、openiddict_*、audit_logs" },
+    { "id": "mail", "type": "cloud", "label": "SMTP／簡訊閘道", "sublabel": "Mailpit、三竹" }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "Auth Platform（docker compose）", "wraps": ["memberweb", "devweb", "adminweb", "identity", "devapi", "adminapi", "db"] }
+  ],
+  "connections": [
+    { "id": "m-web", "from": "member", "to": "memberweb", "label": "HTTPS" },
+    { "id": "d-web", "from": "developer", "to": "devweb", "label": "HTTPS" },
+    { "id": "a-web", "from": "admin", "to": "adminweb", "label": "HTTPS" },
+    { "id": "mweb-id", "from": "memberweb", "to": "identity", "label": "會員 API + Cookie", "variant": "emphasis" },
+    { "id": "dweb-dapi", "from": "devweb", "to": "devapi", "label": "Bearer" },
+    { "id": "aweb-aapi", "from": "adminweb", "to": "adminapi", "label": "Bearer" },
+    { "id": "dapi-id", "from": "devapi", "to": "identity", "label": "驗證 Bearer（JWKS）", "variant": "security" },
+    { "id": "aapi-id", "from": "adminapi", "to": "identity", "label": "驗證 Bearer（JWKS）", "variant": "security" },
+    { "id": "third-id", "from": "thirdapp", "to": "identity", "label": "授權碼換票、UserInfo", "variant": "security" },
+    { "id": "id-db", "from": "identity", "to": "db", "label": "EF Core" },
+    { "id": "dapi-db", "from": "devapi", "to": "db", "label": "EF Core" },
+    { "id": "aapi-db", "from": "adminapi", "to": "db", "label": "EF Core" },
+    { "id": "id-mail", "from": "identity", "to": "mail", "label": "寄信、簡訊 OTP", "variant": "dashed" }
+  ],
+  "cards": [
+    { "dot": "violet", "title": "合併決策", "items": ["ADR 0013：OAuth 端點併入 identity-api", "同一程序監聽 8080 與 8091"] },
+    { "dot": "rose", "title": "共用資源", "items": ["三個 API 共用 PostgreSQL 與 Data Protection 金鑰", "才能解密 .1111.com.tw 的 Session Cookie"] }
+  ]
+}

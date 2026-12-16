@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": { "title": "identity-api 元件圖（C4 Level 3）", "locale": "zh-TW", "output": "docs/diagrams-interactive/c4-components-identity-api.html", "quality_profile": "showcase" },
+  "layout": { "mode": "auto" },
+  "components": [
+    { "id": "memberweb", "type": "frontend", "label": "member-web", "sublabel": "會員中心 SPA" },
+    { "id": "client", "type": "external", "label": "OAuth Client", "sublabel": "第三方／developer-web／admin-web" },
+    { "id": "authctl", "type": "backend", "label": "AuthController", "sublabel": "註冊、登入、驗證、2FA" },
+    { "id": "memberctl", "type": "backend", "label": "MemberController", "sublabel": "資料、Session、已連結應用" },
+    { "id": "handlers", "type": "backend", "label": "Handlers", "sublabel": "LoginHandler 等用例" },
+    { "id": "domain", "type": "backend", "label": "Domain Policies", "sublabel": "Lockout、Session、NewLocation" },
+    { "id": "authz", "type": "security", "label": "AuthorizationController", "sublabel": "/authorize · 強制 PKCE" },
+    { "id": "consent", "type": "security", "label": "ConsentController", "sublabel": "Scope 只可縮減" },
+    { "id": "ticket", "type": "security", "label": "ConsentTicketService", "sublabel": "5 分鐘單次 consent_id" },
+    { "id": "token", "type": "security", "label": "TokenController", "sublabel": "換票、Refresh 輪替" },
+    { "id": "userinfo", "type": "security", "label": "UserInfoController", "sublabel": "email、nickname" },
+    { "id": "keys", "type": "security", "label": "KeyStore + ClientSeeder", "sublabel": "RS256、JWKS、種子 Client" },
+    { "id": "seam", "type": "backend", "label": "Member／SessionDirectory", "sublabel": "進程內接縫" },
+    { "id": "outbox", "type": "messagebus", "label": "EmailDispatchWorker", "sublabel": "Outbox 非同步寄信" },
+    { "id": "geo", "type": "cloud", "label": "MaxMindGeoIpLookup", "sublabel": "IP → 地點" },
+    { "id": "db", "type": "database", "label": "PostgreSQL", "sublabel": "MemberApiDb + AuthServerDb" },
+    { "id": "mail", "type": "cloud", "label": "SMTP／簡訊", "sublabel": "Mailpit／三竹" }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "identity-api（單一程序 :8080 / :8091）", "wraps": ["authctl", "memberctl", "handlers", "domain", "authz", "consent", "ticket", "token", "userinfo", "keys", "seam", "outbox", "geo"] }
+  ],
+  "connections": [
+    { "id": "web-auth", "from": "memberweb", "to": "authctl", "label": "登入／註冊" },
+    { "id": "web-member", "from": "memberweb", "to": "memberctl", "label": "會員功能" },
+    { "id": "web-consent", "from": "memberweb", "to": "consent", "label": "提交同意" },
+    { "id": "cl-authz", "from": "client", "to": "authz", "label": "授權請求", "variant": "emphasis" },
+    { "id": "cl-token", "from": "client", "to": "token", "label": "換票" },
+    { "id": "cl-userinfo", "from": "client", "to": "userinfo", "label": "Bearer" },
+    { "id": "auth-h", "from": "authctl", "to": "handlers" },
+    { "id": "member-h", "from": "memberctl", "to": "handlers" },
+    { "id": "h-domain", "from": "handlers", "to": "domain", "label": "套用規則" },
+    { "id": "h-geo", "from": "handlers", "to": "geo", "label": "登入地點" },
+    { "id": "h-db", "from": "handlers", "to": "db", "label": "讀寫會員與 Outbox" },
+    { "id": "authz-seam", "from": "authz", "to": "seam", "label": "驗 Session／SecurityStamp", "variant": "security" },
+    { "id": "authz-ticket", "from": "authz", "to": "ticket", "label": "簽發 consent_id", "variant": "security" },
+    { "id": "consent-ticket", "from": "consent", "to": "ticket", "label": "驗證並消耗", "variant": "security" },
+    { "id": "token-keys", "from": "token", "to": "keys", "label": "以私鑰簽 JWT", "variant": "security" },
+    { "id": "seam-db", "from": "seam", "to": "db", "label": "查詢" },
+    { "id": "outbox-db", "from": "outbox", "to": "db", "label": "讀取待發訊息" },
+    { "id": "outbox-mail", "from": "outbox", "to": "mail", "label": "SMTP／HTTP", "variant": "dashed" }
+  ],
+  "cards": [
+    { "dot": "violet", "title": "授權端點", "items": ["OpenIddict 提供 /authorize、/token、/userinfo", "Consent 以加密票據封裝授權上下文"] },
+    { "dot": "amber", "title": "會員功能", "items": ["Controller 只委派，規則放在 Domain Policies", "寄信走 Outbox，與交易一起提交"] }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": { "title": "OAuth 2.1 授權碼與 Consent 流程", "locale": "zh-TW", "output": "docs/diagrams-interactive/c4-dynamic-oauth-consent.html", "quality_profile": "showcase" },
+  "participants": [
+    { "id": "app", "type": "external", "label": "第三方應用", "sublabel": "Web / Native" },
+    { "id": "web", "type": "frontend", "label": "member-web", "sublabel": "登入與 Consent 頁" },
+    { "id": "idp", "type": "security", "label": "identity-api", "sublabel": "OpenIddict" },
+    { "id": "db", "type": "database", "label": "PostgreSQL", "sublabel": "會員、Session、授權" }
+  ],
+  "segments": [
+    { "from": 150, "to": 300, "label": "授權與同意" },
+    { "from": 310, "to": 470, "label": "換票與取資料" }
+  ],
+  "messages": [
+    { "id": "authorize", "from": "app", "to": "idp", "y": 175, "label": "1. GET /authorize（PKCE S256）", "variant": "emphasis" },
+    { "id": "to-login", "from": "idp", "to": "web", "y": 215, "label": "2. 導向登入／帶 consent_id", "variant": "security" },
+    { "id": "consent", "from": "web", "to": "idp", "y": 255, "label": "3. 讀取並提交同意（Scope 只可縮減）", "variant": "default" },
+    { "id": "redirect", "from": "idp", "to": "app", "y": 290, "label": "4. 302 回 redirect_uri 帶 code", "variant": "return" },
+    { "id": "token", "from": "app", "to": "idp", "y": 335, "label": "5. POST /token（code + verifier）", "variant": "emphasis" },
+    { "id": "persist", "from": "idp", "to": "db", "y": 375, "label": "6. 驗證授權並寫入 Token", "variant": "default" },
+    { "id": "userinfo", "from": "app", "to": "idp", "y": 420, "label": "7. GET /userinfo（Bearer JWT）", "variant": "security" },
+    { "id": "claims", "from": "idp", "to": "app", "y": 455, "label": "email、nickname（依 scope）", "variant": "return" }
+  ],
+  "activations": [
+    { "participant": "idp", "from": 170, "to": 462, "type": "security" },
+    { "participant": "db", "from": 370, "to": 392, "type": "database" }
+  ],
+  "cards": [
+    { "dot": "rose", "title": "安全要點", "items": ["PKCE 只允許 S256", "access token 為 15 分鐘 RS256 JWT"] },
+    { "dot": "amber", "title": "Consent", "items": ["consent_id 為 5 分鐘單次加密票據", "Scope 只能縮減，不可擴張"] }
+  ]
+}

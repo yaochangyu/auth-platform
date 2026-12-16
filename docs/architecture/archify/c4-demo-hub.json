@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": { "title": "Demo Hub 示範環境（選配）", "locale": "zh-TW", "output": "docs/diagrams-interactive/c4-demo-hub.html", "quality_profile": "showcase" },
+  "layout": { "mode": "auto" },
+  "components": [
+    { "id": "visitor", "type": "external", "label": "示範操作者" },
+    { "id": "hub", "type": "backend", "label": "demo-hub", "sublabel": "ASP.NET Core + Vue :8094", "tag": "模擬第三方站台" },
+    { "id": "identity", "type": "security", "label": "identity-api", "sublabel": "OAuth/OIDC :8091" },
+    { "id": "devapi", "type": "backend", "label": "developer-api", "sublabel": "應用與金鑰管理" },
+    { "id": "mailpit", "type": "cloud", "label": "Mailpit", "sublabel": "收信 API :8025" }
+  ],
+  "connections": [
+    { "id": "visit", "from": "visitor", "to": "hub", "label": "操作", "variant": "emphasis" },
+    { "id": "oauth", "from": "hub", "to": "identity", "label": "OAuth 授權碼流程", "variant": "security" },
+    { "id": "apps", "from": "hub", "to": "devapi", "label": "建立應用、取得金鑰" },
+    { "id": "inbox", "from": "hub", "to": "mailpit", "label": "讀取驗證信", "variant": "dashed" }
+  ],
+  "cards": [
+    { "dot": "slate", "title": "用途", "items": ["由 docker-compose.demo.yml 啟動", "串起開發者申請與會員同意兩條旅程"] }
+  ]
+}

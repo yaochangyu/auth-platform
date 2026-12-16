@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": { "title": "docker compose 部署圖", "locale": "zh-TW", "output": "docs/diagrams-interactive/c4-deployment.html", "quality_profile": "showcase" },
+  "layout": { "mode": "auto" },
+  "components": [
+    { "id": "browser", "type": "external", "label": "使用者瀏覽器", "sublabel": "三個 SPA" },
+    { "id": "memberweb", "type": "frontend", "label": "member-web", "sublabel": "nginx :8080" },
+    { "id": "devweb", "type": "frontend", "label": "developer-web", "sublabel": "nginx :8092" },
+    { "id": "adminweb", "type": "frontend", "label": "admin-web", "sublabel": "nginx :8093" },
+    { "id": "identity", "type": "security", "label": "identity-api", "sublabel": ".NET 10 :8080 / :8091" },
+    { "id": "devapi", "type": "backend", "label": "developer-api", "sublabel": ".NET 10" },
+    { "id": "adminapi", "type": "backend", "label": "admin-api", "sublabel": ".NET 10" },
+    { "id": "postgres", "type": "database", "label": "postgres", "sublabel": "postgres:16-alpine" },
+    { "id": "volumes", "type": "database", "label": "Volumes", "sublabel": "dp-keys · auth-keys · postgres-data" },
+    { "id": "mailpit", "type": "cloud", "label": "mailpit", "sublabel": ":1025 / :8025" },
+    { "id": "smspit", "type": "cloud", "label": "smspit", "sublabel": ":8026 虛擬簡訊閘道" }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "Docker Host（docker compose）", "wraps": ["memberweb", "devweb", "adminweb", "identity", "devapi", "adminapi", "postgres", "volumes", "mailpit", "smspit"] }
+  ],
+  "connections": [
+    { "id": "b-member", "from": "browser", "to": "memberweb", "label": "HTTP" },
+    { "id": "b-dev", "from": "browser", "to": "devweb", "label": "HTTP" },
+    { "id": "b-admin", "from": "browser", "to": "adminweb", "label": "HTTP" },
+    { "id": "mweb-id", "from": "memberweb", "to": "identity", "label": "API / OAuth", "variant": "emphasis" },
+    { "id": "dweb-dapi", "from": "devweb", "to": "devapi", "label": "API" },
+    { "id": "aweb-aapi", "from": "adminweb", "to": "adminapi", "label": "API" },
+    { "id": "id-pg", "from": "identity", "to": "postgres", "label": "Npgsql" },
+    { "id": "d-pg", "from": "devapi", "to": "postgres", "label": "Npgsql" },
+    { "id": "a-pg", "from": "adminapi", "to": "postgres", "label": "Npgsql" },
+    { "id": "id-vol", "from": "identity", "to": "volumes", "label": "簽章與 DP 金鑰", "variant": "security" },
+    { "id": "id-mail", "from": "identity", "to": "mailpit", "label": "SMTP", "variant": "dashed" },
+    { "id": "id-sms", "from": "identity", "to": "smspit", "label": "HTTP", "variant": "dashed" }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "啟動順序", "items": ["postgres → identity-api（healthy）", "→ developer-api / admin-api → 各自的 web"] }
+  ]
+}

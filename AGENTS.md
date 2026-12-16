@@ -17,7 +17,7 @@
 - 工單 #97 到 #106 皆已完成、推送並留言（未關閉）。
 - 接手前先讀 [`docs/social-login-progress.md`](docs/social-login-progress.md)：含完成度、加新提供者的步驟、已定的設計決策（不要重新討論）與待決事項。
 - 相關文件：[`docs/specs/social-login-spec.md`](docs/specs/social-login-spec.md)、[`docs/adr/0014-social-login-identity-and-linking.md`](docs/adr/0014-social-login-identity-and-linking.md)。
-- 待使用者決定：鎖定中的會員發起綁定要怎麼處理（目前只擋非 Active）。
+- 已決定並完成：暫時鎖定（Lockout）期間發起綁定回 423，與社群登入一致。
 
 ## 更新規則
 

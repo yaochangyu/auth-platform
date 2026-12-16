@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "ok": false,
+  "command": "finalize",
+  "status": "skipped",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "/home/yao/projects/auth-platform/docs/architecture/archify/c4-containers.json",
+    "sha256": "683fe5ad0d54b7aac95f84eba566e4a1052c2f899d1e800a32e1e125bad14fd5",
+    "bytes": 3215
+  },
+  "artifact": {
+    "path": "/home/yao/projects/auth-platform/docs/diagrams-interactive/c4-containers.html",
+    "sha256": "3c16499614adafe12c218a09f5a7be980e1b842cfa3d8cde7b403e37ec005a8d",
+    "bytes": 953611
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "skipped"
+  },
+  "failedStage": "browser-check",
+  "diagnostics": [
+    {
+      "code": "viewer/chrome-unavailable",
+      "severity": "warning",
+      "message": "No supported browser found. Install Chrome/Chromium (or Microsoft Edge), or set ARCHIFY_CHROME to its executable path.",
+      "subject": {
+        "artifact": "/home/yao/projects/auth-platform/docs/diagrams-interactive/c4-containers.html"
+      },
+      "evidence": {
+        "executable": null
+      },
+      "supportedFixes": [
+        "set ARCHIFY_CHROME to a Chrome/Chromium executable (or Microsoft Edge) and rerun browser-check"
+      ]
+    }
+  ],
+  "diagnosticSummary": {
+    "total": 1,
+    "shown": 1,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/home/yao/projects/auth-platform/docs/diagrams-interactive/c4-containers.finalize.json",
+    "summaryReceipt": "/home/yao/projects/auth-platform/docs/diagrams-interactive/c4-containers.finalize-summary.json",
+    "browserCheckReceipt": "/home/yao/projects/auth-platform/docs/diagrams-interactive/c4-containers.browser-check.json"
+  },
+  "update": {
+    "status": "update_available",
+    "installedVersion": "3.3.4",
+    "availableVersion": "3.3.5",
+    "releaseNotes": "https://github.com/tt-a1i/archify/releases/tag/v3.3.5",
+    "severity": "normal",
+    "summary": "Fixes the macOS Chrome disk leak in visual-check, speeds up Architecture routing ~28%, adds Thai locale, and ships Light-DOM Explainer and layout updates.",
+    "checkedAt": "2026-12-16T17:23:56.191Z",
+    "source": "cache",
+    "noticeRequired": true,
+    "noticeText": "Archify update: 3.3.4 → 3.3.5. A previous check at 2026-12-16T17:23:56.191Z found a newer release. Release notes: https://github.com/tt-a1i/archify/releases/tag/v3.3.5. Would you like me to update Archify?",
+    "eventKey": "archify@sha256:9bd02384334090925b39bd08475b08853969c123bd8d120e85eefcc11c903277"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 8958,
+  "browserCheck": {
+    "requested": true,
+    "ran": false
+  }
+}
