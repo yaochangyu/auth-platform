@@ -13,7 +13,7 @@ using Reqnroll;
 namespace IdentityApi.Tests.Steps;
 
 [Binding]
-public class SocialLoginSteps(PostgreSqlTestBase testBase, ScenarioContext scenarioContext)
+public partial class SocialLoginSteps(PostgreSqlTestBase testBase, ScenarioContext scenarioContext)
 {
     private const string ProfileReturnUrl = "https://member.1111.com.tw/profile";
     private const string SessionCookieName = ".AspNetCore.Cookies";
@@ -21,6 +21,10 @@ public class SocialLoginSteps(PostgreSqlTestBase testBase, ScenarioContext scena
     private HttpClient? _client;
     private Uri? _authorizeUrl;
     private string _currentEmail = string.Empty;
+    private readonly Browser _main = new();
+    private string? _challengeToken;
+    private Uri? _lastCallback;
+    private Browser? _lastBrowser;
 
     // 不自動跟隨 302：要逐步檢查 Location；Cookie 由 Browser 手動帶。
     private HttpClient Client => this._client ??= testBase.Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = false });
@@ -54,10 +58,10 @@ public class SocialLoginSteps(PostgreSqlTestBase testBase, ScenarioContext scena
     // ---- 發起登入 ----
 
     [When("^瀏覽器開始以 \"([^\"]*)\" 社群登入$")]
-    public Task When開始登入(string provider) => this.StartAsync(new Browser(), provider, null);
+    public Task When開始登入(string provider) => this.StartAsync(this.NewBrowser(), provider, null);
 
     [When("^瀏覽器開始以 \"([^\"]*)\" 社群登入，returnUrl 為 \"([^\"]*)\"$")]
-    public Task When開始登入含ReturnUrl(string provider, string returnUrl) => this.StartAsync(new Browser(), provider, returnUrl);
+    public Task When開始登入含ReturnUrl(string provider, string returnUrl) => this.StartAsync(this.NewBrowser(), provider, returnUrl);
 
     [Then("^回應不應導向任何網址$")]
     public void Then不應導向() => Assert.Null(testBase.LastResponse!.Headers.Location);
@@ -116,10 +120,11 @@ public class SocialLoginSteps(PostgreSqlTestBase testBase, ScenarioContext scena
 
     [Given("^瀏覽器已以 \"([^\"]*)\" 社群登入並在提供者端同意$")]
     [When("^瀏覽器以 \"([^\"]*)\" 社群登入並在提供者端同意$")]
-    public Task When社群登入並同意(string provider) => this.LoginAsync(new Browser(), provider, null);
+    public Task When社群登入並同意(string provider) => this.LoginAsync(this.NewBrowser(), provider, null);
 
+    [Given("^瀏覽器以 \"([^\"]*)\" 社群登入，returnUrl 為 \"([^\"]*)\"，並在提供者端同意$")]
     [When("^瀏覽器以 \"([^\"]*)\" 社群登入，returnUrl 為 \"([^\"]*)\"，並在提供者端同意$")]
-    public Task When社群登入含ReturnUrl並同意(string provider, string returnUrl) => this.LoginAsync(new Browser(), provider, returnUrl);
+    public Task When社群登入含ReturnUrl並同意(string provider, string returnUrl) => this.LoginAsync(this.NewBrowser(), provider, returnUrl);
 
     [When("^瀏覽器以 \"([^\"]*)\" 社群登入，但(.+)$")]
     public async Task When社群登入但被竄改(string provider, string tampering)
@@ -127,28 +132,28 @@ public class SocialLoginSteps(PostgreSqlTestBase testBase, ScenarioContext scena
         switch (tampering)
         {
             case "使用者在提供者端取消授權":
-                await this.LoginAsync(new Browser(), provider, ProfileReturnUrl, consent: false);
+                await this.LoginAsync(this.NewBrowser(), provider, ProfileReturnUrl, consent: false);
                 break;
             case "回呼的 state 被改成其他值":
-                await this.LoginAsync(new Browser(), provider, ProfileReturnUrl, callback: url => Replace(url, "state", "tampered-state"));
+                await this.LoginAsync(this.NewBrowser(), provider, ProfileReturnUrl, callback: url => Replace(url, "state", "tampered-state"));
                 break;
             case "回呼沒有帶 state":
-                await this.LoginAsync(new Browser(), provider, ProfileReturnUrl, callback: url => Replace(url, "state", null));
+                await this.LoginAsync(this.NewBrowser(), provider, ProfileReturnUrl, callback: url => Replace(url, "state", null));
                 break;
             case "提供者簽發的 id_token，其 nonce 與發起時不同":
                 this.Idp.Fault = IdTokenFault.WrongNonce;
-                await this.LoginAsync(new Browser(), provider, ProfileReturnUrl);
+                await this.LoginAsync(this.NewBrowser(), provider, ProfileReturnUrl);
                 break;
             case "提供者簽發的 id_token，其簽章金鑰不在公布的 JWKS 中":
                 this.Idp.Fault = IdTokenFault.UnpublishedSigningKey;
-                await this.LoginAsync(new Browser(), provider, ProfileReturnUrl);
+                await this.LoginAsync(this.NewBrowser(), provider, ProfileReturnUrl);
                 break;
             case "提供者簽發的 id_token，其 audience 不是本站 Client ID":
                 this.Idp.Fault = IdTokenFault.WrongAudience;
-                await this.LoginAsync(new Browser(), provider, ProfileReturnUrl);
+                await this.LoginAsync(this.NewBrowser(), provider, ProfileReturnUrl);
                 break;
             case "回呼的瀏覽器沒有帶發起時的綁定 Cookie":
-                await this.LoginAsync(new Browser(), provider, ProfileReturnUrl, callbackBrowser: new Browser());
+                await this.LoginAsync(this.NewBrowser(), provider, ProfileReturnUrl, callbackBrowser: this.FreshBrowser());
                 break;
             default:
                 throw new InvalidOperationException($"未定義的竄改狀況：{tampering}");
@@ -159,7 +164,7 @@ public class SocialLoginSteps(PostgreSqlTestBase testBase, ScenarioContext scena
     public async Task When多個瀏覽器同時登入(int count, string provider)
     {
         // 各瀏覽器先走完「發起登入 → 提供者同意」，再同時打回呼端點，讓它們在資料庫裡搶著建立同一個會員。
-        var browsers = Enumerable.Range(0, count).Select(_ => new Browser()).ToArray();
+        var browsers = Enumerable.Range(0, count).Select(_ => this.FreshBrowser()).ToArray();
         var callbacks = new List<Uri>();
         foreach (var browser in browsers)
         {
@@ -272,7 +277,36 @@ public class SocialLoginSteps(PostgreSqlTestBase testBase, ScenarioContext scena
             Assert.Equal(method, attempt.Method);
         });
         var sessionIds = await db.Sessions.Where(session => session.MemberId == member.Id).Select(session => session.Id).ToListAsync();
-        Assert.Equal(sessionIds, attempts.Select(attempt => attempt.SessionId!.Value).ToList());
+        Assert.Equal(sessionIds.Order(), attempts.Select(attempt => attempt.SessionId!.Value).Order());
+    }
+
+    [Then("^該會員應有 (\\d+) 筆登入方式為 \"([^\"]*)\" 的成功登入紀錄$")]
+    public async Task Then成功紀錄筆數(int count, string method)
+    {
+        var member = await this.FindMemberAsync(this._currentEmail);
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        Assert.Equal(count, await db.LoginAttempts.CountAsync(attempt => attempt.MemberId == member.Id && attempt.Succeeded && attempt.Method == method));
+    }
+
+    [Then("^該會員應只綁定 (\\d+) 個社群身分$")]
+    public async Task Then綁定數(int count)
+    {
+        var member = await this.FindMemberAsync(this._currentEmail);
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        Assert.Equal(count, await db.ExternalIdentities.CountAsync(identity => identity.MemberId == member.Id));
+    }
+
+    [Given("^該會員已累積 (\\d+) 次失敗登入$")]
+    public Task Given累積失敗(int count) => this.UpdateMemberAsync(member => member.FailedLoginAttempts = count);
+
+    [Then("^該會員的失敗登入次數應為 (\\d+)$")]
+    public async Task Then失敗次數(int count)
+    {
+        var member = await this.FindMemberAsync(this._currentEmail);
+        Assert.Equal(count, member.FailedLoginAttempts);
+        Assert.Null(member.LockoutEndAt);
     }
 
     [When("^該會員以目前密碼 \"([^\"]*)\" 與新密碼 \"([^\"]*)\" 呼叫修改密碼 API$")]
@@ -289,7 +323,75 @@ public class SocialLoginSteps(PostgreSqlTestBase testBase, ScenarioContext scena
     [Then("^該會員仍沒有設定密碼$")]
     public async Task Then仍沒有密碼() => Assert.Null((await this.FindMemberAsync(this._currentEmail)).PasswordHash);
 
+    [Given("^瀏覽器從 IP \"([^\"]*)\" 使用 \"([^\"]*)\" 連線$")]
+    public void Given瀏覽器連線來源(string ip, string browserAlias)
+    {
+        this._main.Ip = ip;
+        this._main.UserAgent = TestUserAgents.ByAlias[browserAlias];
+    }
+
+    [Given("^該會員因連續登入失敗而被鎖定$")]
+    public Task Given該會員被鎖定() => this.UpdateMemberAsync(member =>
+    {
+        member.FailedLoginAttempts = 5;
+        member.LockoutEndAt = testBase.TimeProvider.GetUtcNow().AddMinutes(15);
+    });
+
+    [Given("^該會員已被停權$")]
+    public Task Given該會員被停權() => this.UpdateMemberAsync(member => member.Status = MemberStatus.Suspended);
+
+    [When("^瀏覽器重放剛才的社群登入回呼$")]
+    public async Task When重放回呼()
+    {
+        var response = await this._lastBrowser!.GetAsync(this.Client, this._lastCallback!);
+        await testBase.RecordAsync(response);
+    }
+
+    [Then("^該社群身分的最後登入時間應為目前時間$")]
+    public async Task Then最後登入時間()
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var member = await this.FindMemberAsync(this._currentEmail);
+        var identity = await db.ExternalIdentities.SingleAsync(candidate => candidate.MemberId == member.Id);
+        Assert.Equal(testBase.TimeProvider.GetUtcNow(), identity.LastLoginAt!.Value, TimeSpan.FromMilliseconds(1));
+    }
+
+    [Then("^該會員應有 (\\d+) 個 Session$")]
+    public async Task Then會員Session數(int count)
+    {
+        var member = await this.FindMemberAsync(this._currentEmail);
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        Assert.Equal(count, await db.Sessions.CountAsync(session => session.MemberId == member.Id));
+    }
+
+    [Then("^該會員應有 1 筆失敗的登入紀錄，原因為 \"([^\"]*)\"，登入方式為 \"([^\"]*)\"$")]
+    public async Task Then最新失敗紀錄(string reason, string method)
+    {
+        var member = await this.FindMemberAsync(this._currentEmail);
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var failed = await db.LoginAttempts.Where(attempt => attempt.MemberId == member.Id && !attempt.Succeeded).SingleAsync();
+        Assert.Equal(reason, failed.FailureReason);
+        Assert.Equal(method, failed.Method);
+    }
+
     // ---- 內部 ----
+
+    // 一般步驟共用同一個瀏覽器（Cookie 會保留，例如信任裝置 Cookie）；要換瀏覽器的情境才另外開新的。
+    private Browser NewBrowser() => this._main;
+
+    private Browser FreshBrowser() => new(this._main.Ip, this._main.UserAgent);
+
+    private async Task UpdateMemberAsync(Action<Member> change)
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var member = await db.Members.SingleAsync(candidate => candidate.Email == this._currentEmail);
+        change(member);
+        await db.SaveChangesAsync();
+    }
 
     private void SetUser(string subject, string email, string? name)
     {
@@ -317,11 +419,20 @@ public class SocialLoginSteps(PostgreSqlTestBase testBase, ScenarioContext scena
         await this.StartAsync(browser, provider, returnUrl);
         Assert.Equal(HttpStatusCode.Found, testBase.LastResponse!.StatusCode);
         var callbackUrl = this.Idp.Authorize(this._authorizeUrl!, consent);
-        var response = await (callbackBrowser ?? browser).GetAsync(this.Client, callback?.Invoke(callbackUrl) ?? callbackUrl);
+        this._lastBrowser = callbackBrowser ?? browser;
+        this._lastCallback = callback?.Invoke(callbackUrl) ?? callbackUrl;
+        var response = await this._lastBrowser.GetAsync(this.Client, this._lastCallback);
         await testBase.RecordAsync(response);
         if (SessionCookieOf(response) is { } cookie)
         {
             scenarioContext.Set(cookie, "socialSessionCookie");
+        }
+
+        // 回呼導到登入頁並帶第二步票證時記下來，後續「完成第二步」的步驟才有票證可用。
+        if (response.Headers.Location is { Query.Length: > 0 } location
+            && QueryHelpers.ParseQuery(location.Query).TryGetValue("challengeToken", out var token))
+        {
+            this._challengeToken = token;
         }
 
         this._currentEmail = this.Idp.User.Email ?? this._currentEmail;
@@ -365,13 +476,28 @@ public class SocialLoginSteps(PostgreSqlTestBase testBase, ScenarioContext scena
     }
 
     // 模擬一個瀏覽器：自己的 Cookie 罐（Domain=.1111.com.tw 的 Cookie 在測試主機下無法由 HttpClient 自動保存）。
-    private sealed class Browser
+    private sealed class Browser(string? ip = null, string? userAgent = null)
     {
         private readonly Dictionary<string, string> _cookies = [];
 
-        public async Task<HttpResponseMessage> GetAsync(HttpClient client, Uri url)
+        public string? Ip { get; set; } = ip;
+
+        public string? UserAgent { get; set; } = userAgent;
+
+        public Task<HttpResponseMessage> GetAsync(HttpClient client, Uri url) => this.SendAsync(client, new HttpRequestMessage(HttpMethod.Get, url));
+
+        public async Task<HttpResponseMessage> SendAsync(HttpClient client, HttpRequestMessage request)
         {
-            var request = new HttpRequestMessage(HttpMethod.Get, url);
+            if (this.Ip is not null)
+            {
+                request.Headers.Add("X-Forwarded-For", this.Ip);
+            }
+
+            if (!string.IsNullOrEmpty(this.UserAgent))
+            {
+                request.Headers.TryAddWithoutValidation("User-Agent", this.UserAgent);
+            }
+
             if (this._cookies.Count > 0)
             {
                 request.Headers.Add("Cookie", string.Join("; ", this._cookies.Select(pair => $"{pair.Key}={pair.Value}")));

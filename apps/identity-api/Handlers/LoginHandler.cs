@@ -12,7 +12,7 @@ public class LoginHandler(
     IPasswordHasher<Member> passwordHasher,
     TimeProvider timeProvider,
     LoginAttemptRecorder loginAttemptRecorder,
-    TwoFactorHandler twoFactorHandler)
+    LoginChallengeIssuer challengeIssuer)
 {
     public async Task<LoginResult> LoginAsync(LoginRequest request, string? trustedDeviceToken, CancellationToken cancellationToken)
     {
@@ -53,11 +53,9 @@ public class LoginHandler(
         }
 
         // 已啟用 2FA 時，密碼正確不能歸零失敗計數（否則可用正確密碼反覆重置，無限猜第二因子）；改在第二步成功後歸零。
-        var (hasTotp, hasEmailOtp) = await twoFactorHandler.EnabledMethodsAsync(member.Id, cancellationToken);
-        // 帶著有效的信任裝置 Cookie（屬於這位會員、未過期、未被清除）視同沒有啟用 2FA。
-        var trusted = (hasTotp || hasEmailOtp) && !string.IsNullOrEmpty(trustedDeviceToken)
-            && await memberRepository.IsTrustedDeviceAsync(member.Id, VerificationTokenHasher.Hash(trustedDeviceToken), now, cancellationToken);
-        var hasTwoFactor = (hasTotp || hasEmailOtp) && !trusted;
+        var secondFactor = await challengeIssuer.EvaluateAsync(member, trustedDeviceToken, cancellationToken);
+        var trusted = secondFactor.Trusted;
+        var hasTwoFactor = secondFactor.Required;
         if (!hasTwoFactor)
         {
             member.ApplyLockout(LoginLockoutPolicy.Cleared);
@@ -79,23 +77,7 @@ public class LoginHandler(
 
         if (hasTwoFactor)
         {
-            // 同一會員同時只有一張有效票證；票證只存雜湊，綁定會員與回跳目標（Payload）。
-            await memberRepository.InvalidateAsync(member.Id, VerificationTokenPurpose.TwoFactorChallenge, now, cancellationToken);
-            var rawToken = VerificationTokenGenerator.Generate();
-            memberRepository.AddVerificationToken(new VerificationToken
-            {
-                Id = Guid.NewGuid(),
-                MemberId = member.Id,
-                TokenHash = VerificationTokenHasher.Hash(rawToken),
-                Purpose = VerificationTokenPurpose.TwoFactorChallenge,
-                Payload = request.ReturnUrl,
-                ExpiresAt = now + LoginTwoFactorHandler.ChallengeLifetime,
-                CreatedAt = now,
-            });
-            await memberRepository.SaveChangesAsync(cancellationToken);
-
-            string[] methods = [.. hasTotp ? new[] { "totp" } : [], .. hasEmailOtp ? new[] { "email-otp" } : [], "recovery-code"];
-            var challenge = new TwoFactorChallengeResponse(true, rawToken, (int)LoginTwoFactorHandler.ChallengeLifetime.TotalSeconds, methods, hasTotp ? "totp" : "email-otp");
+            var challenge = await challengeIssuer.IssueAsync(member, request.ReturnUrl, secondFactor, cancellationToken);
             return new LoginResult(LoginOutcome.TwoFactorRequired, null, member, Challenge: challenge);
         }
 

@@ -81,11 +81,26 @@ public class ExternalAuthController(
             bool.TryParse(principal.FindFirstValue(Claims.EmailVerified), out var verified) && verified,
             principal.FindFirstValue(Claims.Name));
 
-        var outcome = await socialLoginHandler.HandleAsync(profile, cancellationToken);
+        // 發起登入時已驗證過白名單，並存放在 state 權杖內（無法被瀏覽器竄改）；回呼時仍再驗一次（縱深防禦），不符合就視為沒有指定。
+        var allowHttp = !configuration.GetValue("Auth:RequireHttps", true);
+        var stateReturnUrl = result.Properties?.GetString(ReturnUrlItem);
+        var returnUrl = !string.IsNullOrEmpty(stateReturnUrl) && ReturnUrlPolicy.IsValid(stateReturnUrl, allowHttp, allowRelative: false) ? stateReturnUrl : null;
+
+        var outcome = await socialLoginHandler.HandleAsync(profile, returnUrl, this.Request.Cookies[TrustedDeviceCookie.Name], cancellationToken);
         switch (outcome.Outcome)
         {
+            case SocialLoginOutcome.TwoFactorRequired:
+                var query = new List<(string, string)> { ("social", "two-factor"), ("challengeToken", outcome.Challenge!.ChallengeToken) };
+                if (returnUrl is not null)
+                {
+                    query.Add(("returnUrl", returnUrl));
+                }
+
+                return this.LoginPageRedirect([.. query]);
             case SocialLoginOutcome.LinkRequired:
                 return this.LoginPageRedirect(("social", "link-required"), ("provider", provider));
+            case SocialLoginOutcome.AccountLocked:
+                return this.LoginPageRedirect(("social", "error"), ("code", "locked"));
             case SocialLoginOutcome.MemberSuspended:
                 return this.LoginPageRedirect(("social", "error"), ("code", "suspended"));
             case SocialLoginOutcome.Failed:
@@ -98,9 +113,7 @@ public class ExternalAuthController(
         await SessionCookie.SignInAsync(this.HttpContext, sessionPrincipal);
         await loginAttemptRecorder.RecordAsync(member.Id, null, sessionId, cancellationToken, provider);
 
-        // 發起登入時已驗證過白名單，並存放在 state 權杖內（無法被瀏覽器竄改）；沒有指定時回到會員中心首頁。
-        var returnUrl = result.Properties?.GetString(ReturnUrlItem);
-        return this.Redirect(string.IsNullOrEmpty(returnUrl) ? this.MemberHomeUrl() : returnUrl);
+        return this.Redirect(returnUrl ?? this.MemberHomeUrl());
     }
 
     private string MemberHomeUrl() =>

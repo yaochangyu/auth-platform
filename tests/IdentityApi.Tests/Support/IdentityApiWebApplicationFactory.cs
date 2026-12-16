@@ -17,6 +17,9 @@ public class IdentityApiWebApplicationFactory(string connectionString) : WebAppl
     // 讓 BDD 情境可直接推進時間，驗證 15 分鐘鎖定自動解除等時效邏輯，不需要真的等待。
     public FakeTimeProvider TimeProvider { get; } = new(DateTimeOffset.UtcNow);
 
+    // 假提供者簽發 id_token 的時間，與受測主機共用同一個可推進的時鐘。
+    private void SyncIdpClock() => this.FakeIdp.Clock = () => this.TimeProvider.GetUtcNow();
+
     // TestServer 沒有真實的連線來源：預設連線來自受信任的反向代理（Auth:TrustedProxies），
     // 限流與登入紀錄才會採用 X-Forwarded-For；情境可改成不受信任的來源驗證偽造標頭無效。
     public const string TrustedProxyIp = "203.0.113.9";
@@ -42,6 +45,7 @@ public class IdentityApiWebApplicationFactory(string connectionString) : WebAppl
         // ponytail: 停用 appsettings 熱重載監看，測試環境不需要，且可避免大量情境併發啟動時耗盡 inotify watcher 上限
         builder.UseSetting("hostBuilder:reloadConfigOnChange", "false");
 
+        this.SyncIdpClock();
         builder.UseSetting("Auth:TrustedProxies:0", TrustedProxyIp);
         // 社群登入的註冊在 Program.cs 啟動時就讀設定，必須用 UseSetting（ConfigureAppConfiguration 來不及）。
         // TestServer 是 http：OpenIddict Client 的傳輸安全要求隨 Auth:RequireHttps 一併放寬。

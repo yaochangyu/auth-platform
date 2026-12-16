@@ -30,6 +30,9 @@ public sealed class FakeOidcProvider : HttpMessageHandler
 
     public IdTokenFault Fault { get; set; } = IdTokenFault.None;
 
+    // 與受測主機共用同一個（可推進的）時鐘：id_token 的 iat／exp 才會和 OpenIddict 驗證時的現在一致。
+    public Func<DateTimeOffset> Clock { get; set; } = () => DateTimeOffset.UtcNow;
+
     public Uri AuthorizationEndpoint { get; } = new(Issuer + "authorize");
 
     /// <summary>模擬瀏覽器在提供者端完成授權：回傳要導回本站回呼端點的網址（帶 code 與 state，或 error 與 state）。</summary>
@@ -111,7 +114,7 @@ public sealed class FakeOidcProvider : HttpMessageHandler
             return Json(new { error = "invalid_grant" }, HttpStatusCode.BadRequest);
         }
 
-        var now = DateTimeOffset.UtcNow;
+        var now = this.Clock();
         var claims = new List<Claim> { new("sub", pending.User.Subject) };
         if (pending.User.Email is not null)
         {

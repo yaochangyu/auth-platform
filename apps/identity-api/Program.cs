@@ -391,6 +391,7 @@ builder.Services.AddScoped<IConnectedAppRepository, ConnectedAppRepository>();
 builder.Services.AddScoped<RegisterMemberHandler>();
 builder.Services.AddScoped<VerifyEmailHandler>();
 builder.Services.AddScoped<LoginHandler>();
+builder.Services.AddScoped<LoginChallengeIssuer>();
 builder.Services.AddScoped<SocialLoginHandler>();
 builder.Services.AddScoped<ForgotPasswordHandler>();
 builder.Services.AddScoped<ResetPasswordHandler>();
