@@ -96,12 +96,12 @@ Feature: 社群登入：Google 首次登入自動建立會員
     Then 回應狀態碼應為 401
     And 錯誤類型應為 "https://auth.1111.com.tw/errors/invalid-credentials"
 
-  Scenario: 無密碼會員以任意「目前密碼」修改密碼，視同目前密碼不正確
+  Scenario: 無密碼會員以任意「目前密碼」修改密碼，提示先設定密碼
     Given 假提供者的使用者為 sub "g-1006"、email "no-password-change@example.com"、email 已驗證、name "無密碼會員"
     And 瀏覽器已以 "google" 社群登入並在提供者端同意
     When 該會員以目前密碼 "P@ssw0rd2026!" 與新密碼 "N3w@Passw0rd2026" 呼叫修改密碼 API
-    Then 回應狀態碼應為 401
-    And 錯誤類型應為 "https://auth.1111.com.tw/errors/invalid-credentials"
+    Then 回應狀態碼應為 400
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/password-not-set"
     And 該會員仍沒有設定密碼
 
   Scenario: 同一個 Google 帳號的多個並行首次登入，只建立一個會員，每一個都登入成功

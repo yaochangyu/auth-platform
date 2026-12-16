@@ -19,6 +19,7 @@ public class MemberController(
     IGetMemberProfileHandler getMemberProfileHandler,
     IUpdateMemberProfileHandler updateMemberProfileHandler,
     IChangePasswordHandler changePasswordHandler,
+    SetPasswordHandler setPasswordHandler,
     IListConnectedAppsHandler listConnectedAppsHandler,
     IRevokeConnectedAppHandler revokeConnectedAppHandler,
     LogoutAllDevicesHandler logoutAllDevicesHandler,
@@ -36,6 +37,7 @@ public class MemberController(
     IValidator<RequestEmailChangeRequest> requestEmailChangeValidator,
     IValidator<LogoutAllDevicesRequest> logoutAllDevicesValidator,
     IValidator<ChangePasswordRequest> changePasswordValidator,
+    IValidator<SetPasswordRequest> setPasswordValidator,
     IValidator<UpdateMemberProfileRequest> updateMemberProfileValidator) : IdentityApiControllerBase
 {
     [HttpGet("profile")]
@@ -135,6 +137,66 @@ public class MemberController(
         await SessionCookie.SignInAsync(this.HttpContext, principal);
 
         return this.Ok(new ChangePasswordResponse("密碼變更成功，已更新安全戳記並廢止其他歷史登入會話。"));
+    }
+
+    [HttpPost("password/set-code")]
+    [EnableRateLimiting(RateLimitingPolicies.Login)]
+    [Authorize(Policy = "FirstPartyOnly")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+    public async Task<IActionResult> SendSetPasswordCode(CancellationToken cancellationToken)
+    {
+        var result = await setPasswordHandler.SendCodeAsync(this.CurrentMemberId(), cancellationToken);
+        switch (result.Outcome)
+        {
+            case SetPasswordOutcome.Ok:
+                return this.NoContent();
+            case SetPasswordOutcome.AlreadySet:
+                return this.Problem(type: "https://auth.1111.com.tw/errors/password-already-set", title: "已設定過密碼，請改用變更密碼", statusCode: StatusCodes.Status409Conflict);
+            case SetPasswordOutcome.EmailNotVerified:
+                return this.Problem(type: "https://auth.1111.com.tw/errors/email-not-verified", title: "Email 尚未驗證，無法寄送驗證碼", statusCode: StatusCodes.Status400BadRequest);
+            case SetPasswordOutcome.RateLimited:
+                this.Response.Headers.RetryAfter = result.RetryAfterSeconds.ToString();
+                return this.Problem(type: "https://auth.1111.com.tw/errors/email-otp-rate-limited", title: "驗證碼每分鐘最多寄送 1 封，請稍後再試", statusCode: StatusCodes.Status429TooManyRequests);
+            default:
+                return this.Problem(type: "https://auth.1111.com.tw/errors/unauthorized", title: "未登入或會話已逾期", statusCode: StatusCodes.Status401Unauthorized);
+        }
+    }
+
+    [HttpPost("password/set")]
+    [EnableRateLimiting(RateLimitingPolicies.Login)]
+    [Authorize(Policy = "FirstPartyOnly")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> SetPassword(SetPasswordRequest request, CancellationToken cancellationToken)
+    {
+        var validationResult = await setPasswordValidator.ValidateAsync(request, cancellationToken);
+        if (!validationResult.IsValid)
+        {
+            return this.ToValidationProblem(validationResult, "請求參數驗證失敗");
+        }
+
+        var sessionId = Guid.TryParse(this.User.FindFirst(SessionClaimTypes.ClaimType)?.Value, out var parsedSessionId)
+            ? parsedSessionId
+            : throw new InvalidOperationException("已驗證的 Session Cookie 缺少 Session 識別碼。");
+        var result = await setPasswordHandler.SetAsync(this.CurrentMemberId(), sessionId, new SetPasswordRequestData(request.Code, request.NewPassword), cancellationToken);
+        switch (result.Outcome)
+        {
+            case SetPasswordOutcome.Ok:
+                // 重新發行目前這台的 Session Cookie（帶新的 Security Stamp），其他裝置的舊 Cookie 下次請求即失效。
+                await SessionCookie.SignInAsync(this.HttpContext, MemberClaimsFactory.Build(result.Member!, CookieAuthenticationDefaults.AuthenticationScheme, sessionId));
+                return this.NoContent();
+            case SetPasswordOutcome.AlreadySet:
+                return this.Problem(type: "https://auth.1111.com.tw/errors/password-already-set", title: "已設定過密碼，請改用變更密碼", statusCode: StatusCodes.Status409Conflict);
+            case SetPasswordOutcome.InvalidCode:
+            case SetPasswordOutcome.EmailNotVerified:
+                return this.Problem(type: "https://auth.1111.com.tw/errors/invalid-verification-code", title: "驗證碼無效、已過期或已使用", statusCode: StatusCodes.Status400BadRequest);
+            default:
+                return this.Problem(type: "https://auth.1111.com.tw/errors/unauthorized", title: "未登入或會話已逾期", statusCode: StatusCodes.Status401Unauthorized);
+        }
     }
 
     [HttpGet("two-factor")]

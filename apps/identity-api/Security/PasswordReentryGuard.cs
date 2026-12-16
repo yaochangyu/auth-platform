@@ -12,6 +12,9 @@ public class AccountLockedException(LoginLockoutState lockout) : Exception("帳�
     public LoginLockoutState Lockout { get; } = lockout;
 }
 
+// 社群登入建立的會員沒有密碼：需要「目前密碼」的操作一律要求先設定密碼（400），不計入失敗次數、不鎖定。
+public class PasswordNotSetException() : Exception("會員尚未設定密碼，請先設定密碼");
+
 // 已登入會員的「重新輸入密碼」：與登入共用同一組失敗計數與鎖定政策，避免握有 Session 的人無限次猜密碼。
 // 鎖定中丟 AccountLockedException（由全域 Filter 轉成 423），不比對密碼；密碼錯誤累計失敗，第 5 次起即鎖定。
 public class PasswordReentryGuard(IMemberRepository memberRepository, IPasswordHasher<Member> passwordHasher, TimeProvider timeProvider, IdentityApiDbContext dbContext, LoginAttemptRecorder loginAttemptRecorder)
@@ -23,6 +26,11 @@ public class PasswordReentryGuard(IMemberRepository memberRepository, IPasswordH
         if (member is null)
         {
             return false;
+        }
+
+        if (string.IsNullOrEmpty(member.PasswordHash))
+        {
+            throw new PasswordNotSetException();
         }
 
         var now = timeProvider.GetUtcNow();

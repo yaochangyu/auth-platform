@@ -2714,9 +2714,15 @@ paths:
       tags:
         - '[Member] Social Login'
       summary: 寄送設定密碼驗證碼 (Send Set-Password Code)
-      description: |
-        僅限**尚未設定密碼**的已登入會員：寄 6 位數驗證碼到會員 Email（沿用既有 Email 驗證碼的有效期與寄送限流）。
+      description: >
+        僅限**尚未設定密碼**的已登入會員：寄 6 位數驗證碼到會員 Email（10 分鐘有效、每分鐘 1 封、新碼取代舊碼、錯誤 5 次作廢）。
+
+
+        **沒有密碼的會員做需要「目前密碼」的操作**（變更密碼、變更 Email、變更手機、啟用／停用二階段驗證、產生復原碼、登出所有裝置）一律回 `400`，`type` 為
+        `https://auth.1111.com.tw/errors/password-not-set`（「請先設定密碼」），不累計失敗次數、不鎖定、不寫入失敗紀錄；請先走本流程設定密碼，或使用「忘記密碼」。
+
         - 會員已有密碼時回 409（請改用變更密碼）。
+
         - 會員 Email 未驗證時回 400。
       operationId: sendSetPasswordCode
       security:
@@ -2760,8 +2766,9 @@ paths:
       tags:
         - '[Member] Social Login'
       summary: 以驗證碼設定密碼 (Set Password)
-      description: |
-        提交驗證碼與新密碼（強度規則同變更密碼）。成功後：設定密碼、輪替 Security Stamp、登出**其他**裝置的 Session、清除信任裝置（與變更密碼一致），目前這台維持登入。
+      description: >
+        提交驗證碼與新密碼（強度規則同變更密碼）。成功後：設定密碼、輪替 Security Stamp、登出**其他**裝置的 Session、清除信任裝置、撤銷已授權應用程式的 Token（與變更密碼一致），回應重新發行目前這台的
+        Session Cookie（帶新的 Security Stamp），目前這台維持登入。驗證碼錯誤累計 5 次即作廢，需重新寄送。
       operationId: setPassword
       security:
         - Member_SessionCookieAuth: []

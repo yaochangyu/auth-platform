@@ -132,6 +132,7 @@ builder.Services.AddScoped<IValidator<TwoFactorLoginRequest>, TwoFactorLoginRequ
 builder.Services.AddScoped<IValidator<ForgotPasswordRequest>, ForgotPasswordRequestValidator>();
 builder.Services.AddScoped<IValidator<ResetPasswordRequest>, ResetPasswordRequestValidator>();
 builder.Services.AddScoped<IValidator<ChangePasswordRequest>, ChangePasswordRequestValidator>();
+builder.Services.AddScoped<IValidator<SetPasswordRequest>, SetPasswordRequestValidator>();
 builder.Services.AddScoped<IValidator<LogoutAllDevicesRequest>, LogoutAllDevicesRequestValidator>();
 builder.Services.AddScoped<IValidator<UpdateMemberProfileRequest>, UpdateMemberProfileRequestValidator>();
 builder.Services.AddScoped<IValidator<SendSmsOtpRequest>, SendSmsOtpRequestValidator>();
@@ -399,6 +400,7 @@ builder.Services.AddScoped<ResetPasswordHandler>();
 builder.Services.AddScoped<IGetMemberProfileHandler, GetMemberProfileHandler>();
 builder.Services.AddScoped<IUpdateMemberProfileHandler, UpdateMemberProfileHandler>();
 builder.Services.AddScoped<IChangePasswordHandler, ChangePasswordHandler>();
+builder.Services.AddScoped<SetPasswordHandler>();
 builder.Services.AddScoped<LogoutAllDevicesHandler>();
 builder.Services.AddScoped<ListLoginAttemptsHandler>();
 builder.Services.AddScoped<SessionDevicesHandler>();
