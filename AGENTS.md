@@ -1,0 +1,24 @@
+# AGENTS.md
+
+給接手此專案的 AGENT。開發規範見 [`CLAUDE.md`](CLAUDE.md)（所有回覆使用台灣用語的繁體中文）。
+
+## 目前進度
+
+### 社群登入（SSO）：5 家完成 2 家
+
+| 提供者 | 狀態 |
+|---|---|
+| Google | ✅ 已完成 |
+| Microsoft | ✅ 已完成（email 一律視為未驗證，永不自動綁定） |
+| LINE | ⬜ 未做 |
+| Apple | ⬜ 未做 |
+| Facebook | ⬜ 未做 |
+
+- 工單 #97 到 #106 皆已完成、推送並留言（未關閉）。
+- 接手前先讀 [`docs/social-login-progress.md`](docs/social-login-progress.md)：含完成度、加新提供者的步驟、已定的設計決策（不要重新討論）與待決事項。
+- 相關文件：[`docs/specs/social-login-spec.md`](docs/specs/social-login-spec.md)、[`docs/adr/0014-social-login-identity-and-linking.md`](docs/adr/0014-social-login-identity-and-linking.md)。
+- 待使用者決定：鎖定中的會員發起綁定要怎麼處理（目前只擋非 Active）。
+
+## 更新規則
+
+完成一個階段的工作後，更新本節與 `docs/social-login-progress.md`，並一起提交。不要把進度只存在 AGENT 的個人記憶。
