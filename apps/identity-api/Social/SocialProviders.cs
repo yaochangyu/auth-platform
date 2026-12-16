@@ -5,8 +5,11 @@ namespace IdentityApi.Social;
 
 // 社群登入提供者的設定（環境變數 Social__{Name}__Enabled / ClientId / ClientSecret / Issuer）。
 // 未啟用或缺少 Client ID／Secret 的提供者視同不存在：不出現在清單，登入端點回 404。
-public sealed record SocialProvider(string Name, Uri Issuer, string ClientId, string ClientSecret)
+public sealed record SocialProvider(string Name, Uri Issuer, string ClientId, string ClientSecret, bool TrustsEmailVerified, string? Tenant = null)
 {
+    // OpenIddict 註冊時使用的提供者名稱（整合版的名稱為 Microsoft）。
+    public string RegistrationName => this.Tenant is not null ? "Microsoft" : this.Name;
+
     public string CallbackPath => $"/api/v1/auth/external/{this.Name}/callback";
 }
 
@@ -18,7 +21,14 @@ public sealed class SocialProviderCatalog(IReadOnlyList<SocialProvider> provider
         this.Providers.FirstOrDefault(provider => provider.Name.Equals(name, StringComparison.Ordinal));
 
     // 第一階段只有 Google；Issuer 可由設定覆寫，測試藉此改指向假提供者。
-    private static readonly Dictionary<string, string> DefaultIssuers = new() { ["google"] = "https://accounts.google.com/" };
+    private static readonly Dictionary<string, string> DefaultIssuers = new()
+    {
+        ["google"] = "https://accounts.google.com/",
+        ["microsoft"] = "https://login.microsoftonline.com/common/v2.0",
+    };
+
+    // Microsoft 的 email 無法確定已驗證（已知的帳號預先佔用風險），一律視為未驗證，永遠不會自動綁定。
+    private static readonly HashSet<string> EmailVerifiedTrusted = ["google"];
 
     public static SocialProviderCatalog FromConfiguration(IConfiguration configuration)
     {
@@ -33,7 +43,7 @@ public sealed class SocialProviderCatalog(IReadOnlyList<SocialProvider> provider
                 continue;
             }
 
-            providers.Add(new SocialProvider(name, new Uri(section["Issuer"] ?? defaultIssuer), clientId, clientSecret));
+            providers.Add(new SocialProvider(name, new Uri(section["Issuer"] ?? defaultIssuer), clientId, clientSecret, EmailVerifiedTrusted.Contains(name), section["Issuer"] is null && name == "microsoft" ? section["Tenant"] ?? "common" : null));
         }
 
         return new SocialProviderCatalog(providers);
@@ -77,6 +87,20 @@ public static class SocialLoginExtensions
 
             foreach (var provider in catalog.Providers)
             {
+                // Microsoft 個人與組織帳號共用的 "common" 端點，id_token 的 issuer 依登入者所屬租戶而不同，
+                // 一般 OIDC 註冊會因 issuer 不符而拒絕；改用 OpenIddict 的 Microsoft 整合處理租戶置換。
+                // 設定了 Issuer（測試的假提供者）時走一般註冊。
+                if (provider.Tenant is not null)
+                {
+                    options.UseWebProviders().AddMicrosoft(microsoft => microsoft
+                        .SetClientId(provider.ClientId)
+                        .SetClientSecret(provider.ClientSecret)
+                        .SetRedirectUri(new Uri(provider.CallbackPath, UriKind.Relative))
+                        .SetTenant(provider.Tenant)
+                        .AddScopes("openid", "email", "profile"));
+                    continue;
+                }
+
                 var registration = new OpenIddictClientRegistration
                 {
                     ProviderName = provider.Name,

@@ -7,6 +7,8 @@ using IdentityApi.Tests.Support;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using OpenIddict.Client;
 using Microsoft.Extensions.DependencyInjection;
 using Reqnroll;
 
@@ -23,6 +25,7 @@ public partial class SocialLoginSteps(PostgreSqlTestBase testBase, ScenarioConte
     private string _currentEmail = string.Empty;
     private readonly Browser _main = new();
     private string? _challengeToken;
+    private Member? _memberSnapshot;
     private Uri? _lastCallback;
     private Browser? _lastBrowser;
 
@@ -35,6 +38,21 @@ public partial class SocialLoginSteps(PostgreSqlTestBase testBase, ScenarioConte
     public async Task Given初始化測試伺服器並啟用提供者(string provider)
     {
         await testBase.StartAsync(factory => factory.SocialProviders.Add(provider));
+    }
+
+    [Given("^初始化測試伺服器，並啟用社群登入提供者 \"([^\"]*)\" 與 \"([^\"]*)\"$")]
+    public Task Given初始化測試伺服器並啟用兩個提供者(string first, string second) =>
+        testBase.StartAsync(factory => factory.SocialProviders.AddRange([first, second]));
+
+    [Given("^初始化測試伺服器，並以提供者的預設端點啟用社群登入提供者 \"([^\"]*)\"$")]
+    public Task Given以預設端點啟用提供者(string provider) =>
+        testBase.StartAsync(factory => factory.DefaultEndpointProviders.Add(provider));
+
+    [Then("^提供者清單應依序為 \"([^\"]*)\"、\"([^\"]*)\"$")]
+    public async Task Then提供者清單依序(string first, string second)
+    {
+        var body = await testBase.LastResponse!.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal([first, second], body.GetProperty("providers").EnumerateArray().Select(item => item.GetString()).ToArray());
     }
 
     [When("^前端查詢社群登入提供者清單$")]
@@ -111,6 +129,93 @@ public partial class SocialLoginSteps(PostgreSqlTestBase testBase, ScenarioConte
 
     [Given("^假提供者的使用者為 sub \"([^\"]*)\"、email \"([^\"]*)\"、email 已驗證、name \"([^\"]*)\"$")]
     public void Given假提供者使用者(string subject, string email, string name) => this.SetUser(subject, email, name);
+
+    [Given("^假提供者的使用者為 sub \"([^\"]*)\"、email \"([^\"]*)\"、email 未驗證、name \"([^\"]*)\"$")]
+    public void Given假提供者使用者未驗證(string subject, string email, string name)
+    {
+        this.Idp.User = new FakeUser(subject, email, false, name);
+        this._currentEmail = email;
+    }
+
+    [Given("^已存在一名 Email (已驗證|未驗證) 的 Active 會員，Email 為 \"([^\"]*)\"，密碼為 \"([^\"]*)\"$")]
+    public async Task Given已存在本站會員(string verified, string email, string password)
+    {
+        var member = await MemberSeeder.SeedMemberAsync(testBase.Factory, email, MemberStatus.Active, password);
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var tracked = await db.Members.SingleAsync(candidate => candidate.Id == member.Id);
+        tracked.EmailVerifiedAt = verified == "已驗證" ? testBase.TimeProvider.GetUtcNow() : null;
+        await db.SaveChangesAsync();
+        this._memberSnapshot = await this.FindMemberAsync(email);
+        this._currentEmail = email;
+    }
+
+    [Then("^該會員的資料與既有登入方式應完全沒有被改動$")]
+    public async Task Then會員資料沒有被改動()
+    {
+        var before = this._memberSnapshot!;
+        var after = await this.FindMemberAsync(before.Email);
+        Assert.Equal(before.PasswordHash, after.PasswordHash);
+        Assert.Equal(before.DisplayName, after.DisplayName);
+        Assert.Equal(before.Status, after.Status);
+        Assert.Equal(before.EmailVerifiedAt?.ToUnixTimeMilliseconds(), after.EmailVerifiedAt?.ToUnixTimeMilliseconds());
+        Assert.Equal(before.SecurityStamp, after.SecurityStamp);
+        Assert.Equal(before.Role, after.Role);
+        Assert.Equal(before.FailedLoginAttempts, after.FailedLoginAttempts);
+        Assert.Equal(before.LockoutEndAt, after.LockoutEndAt);
+        Assert.Equal(before.PhoneNumber, after.PhoneNumber);
+        Assert.Equal(before.UpdatedAt?.ToUnixTimeMilliseconds(), after.UpdatedAt?.ToUnixTimeMilliseconds());
+    }
+
+    [Then("^該會員不應有任何 Session、登入紀錄與社群身分$")]
+    public async Task Then沒有任何痕跡()
+    {
+        var member = await this.FindMemberAsync(this._currentEmail);
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        Assert.Equal(0, await db.Sessions.CountAsync(session => session.MemberId == member.Id));
+        Assert.Equal(0, await db.LoginAttempts.CountAsync(attempt => attempt.MemberId == member.Id));
+        Assert.Equal(0, await db.ExternalIdentities.CountAsync(identity => identity.MemberId == member.Id));
+    }
+
+    [Then("^Email 為 \"([^\"]*)\" 的會員應只綁定 (\\d+) 個社群身分$")]
+    public async Task Then指定會員綁定數(string email, int count)
+    {
+        var member = await this.FindMemberAsync(email);
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        Assert.Equal(count, await db.ExternalIdentities.CountAsync(identity => identity.MemberId == member.Id));
+    }
+
+    [Then("^該會員應有 (\\d+) 個社群身分$")]
+    public async Task Then社群身分數(int count)
+    {
+        var member = await this.FindMemberAsync(this._currentEmail);
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        Assert.Equal(count, await db.ExternalIdentities.CountAsync(identity => identity.MemberId == member.Id));
+    }
+
+    [Then("^Microsoft 應以內建整合註冊，租戶為 common，回呼端點為本站的 microsoft 回呼，並要求 openid、email、profile$")]
+    public void ThenMicrosoft註冊()
+    {
+        var registration = testBase.Factory.Services.GetRequiredService<IOptionsMonitor<OpenIddictClientOptions>>().CurrentValue.Registrations
+            .Single(candidate => candidate.ProviderName == "Microsoft");
+        Assert.Contains("common", registration.Issuer!.ToString());
+        Assert.Equal("/api/v1/auth/external/microsoft/callback", registration.RedirectUri!.OriginalString);
+        Assert.Superset(new HashSet<string> { "openid", "email", "profile" }, registration.Scopes);
+    }
+
+    [Then("^資料庫應有 Email 為 \"([^\"]*)\" 的會員，狀態為 \"([^\"]*)\"，Email 未驗證，顯示名稱為 \"([^\"]*)\"，且沒有設定密碼$")]
+    public async Task Then會員已建立Email未驗證(string email, string status, string displayName)
+    {
+        var member = await this.FindMemberAsync(email);
+        Assert.Equal(Enum.Parse<MemberStatus>(status), member.Status);
+        Assert.Null(member.EmailVerifiedAt);
+        Assert.Equal(displayName, member.DisplayName);
+        Assert.Null(member.PasswordHash);
+        this._currentEmail = email;
+    }
 
     [Given("^假提供者的使用者為 sub \"([^\"]*)\"、email \"([^\"]*)\"、email 已驗證、沒有 name$")]
     public void Given假提供者使用者沒有名稱(string subject, string email) => this.SetUser(subject, email, null);

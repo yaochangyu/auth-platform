@@ -37,7 +37,8 @@ public class ExternalAuthController(
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public IActionResult Login(string provider, [FromQuery] string? returnUrl)
     {
-        if (catalog.Find(provider) is null)
+        var registered = catalog.Find(provider);
+        if (registered is null)
         {
             return this.Problem(
                 type: "https://auth.1111.com.tw/errors/social-provider-not-found",
@@ -55,7 +56,7 @@ public class ExternalAuthController(
 
         var properties = new AuthenticationProperties(new Dictionary<string, string?>
         {
-            [OpenIddictClientAspNetCoreConstants.Properties.ProviderName] = provider,
+            [OpenIddictClientAspNetCoreConstants.Properties.ProviderName] = registered.RegistrationName,
             [ReturnUrlItem] = returnUrl,
         });
         return this.Challenge(properties, OpenIddictClientAspNetCoreDefaults.AuthenticationScheme);
@@ -69,7 +70,7 @@ public class ExternalAuthController(
         var principal = result.Principal;
         var subject = principal?.FindFirstValue(Claims.Subject);
         if (!result.Succeeded || principal is null || string.IsNullOrEmpty(subject)
-            || principal.FindFirstValue(Claims.Private.ProviderName) != provider)
+            || !string.Equals(principal.FindFirstValue(Claims.Private.ProviderName), provider, StringComparison.OrdinalIgnoreCase))
         {
             return this.LoginPageRedirect(("social", "error"), ("code", "failed"));
         }
@@ -78,7 +79,7 @@ public class ExternalAuthController(
             provider,
             subject,
             principal.FindFirstValue(Claims.Email),
-            bool.TryParse(principal.FindFirstValue(Claims.EmailVerified), out var verified) && verified,
+            catalog.Find(provider)!.TrustsEmailVerified && bool.TryParse(principal.FindFirstValue(Claims.EmailVerified), out var verified) && verified,
             principal.FindFirstValue(Claims.Name));
 
         // 發起登入時已驗證過白名單，並存放在 state 權杖內（無法被瀏覽器竄改）；回呼時仍再驗一次（縱深防禦），不符合就視為沒有指定。

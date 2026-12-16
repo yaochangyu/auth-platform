@@ -29,6 +29,9 @@ public class IdentityApiWebApplicationFactory(string connectionString) : WebAppl
     // 社群登入：這些提供者在此測試伺服器中啟用，並連到 FakeIdp（需在建立 Client 之前設定）。
     public List<string> SocialProviders { get; } = [];
 
+    // 以提供者內建的預設端點啟用（不覆寫 Issuer，不連假提供者）：只驗證設定可啟動與授權網址。
+    public List<string> DefaultEndpointProviders { get; } = [];
+
     public FakeOidcProvider FakeIdp { get; } = new();
 
     public IPAddress RemoteIp { get; set; } = IPAddress.Parse(TrustedProxyIp);
@@ -49,9 +52,17 @@ public class IdentityApiWebApplicationFactory(string connectionString) : WebAppl
         builder.UseSetting("Auth:TrustedProxies:0", TrustedProxyIp);
         // 社群登入的註冊在 Program.cs 啟動時就讀設定，必須用 UseSetting（ConfigureAppConfiguration 來不及）。
         // TestServer 是 http：OpenIddict Client 的傳輸安全要求隨 Auth:RequireHttps 一併放寬。
-        if (this.SocialProviders.Count > 0)
+        if (this.SocialProviders.Count + this.DefaultEndpointProviders.Count > 0)
         {
             builder.UseSetting("Auth:RequireHttps", "false");
+        }
+
+        foreach (var name in this.DefaultEndpointProviders)
+        {
+            var section = $"Social:{char.ToUpperInvariant(name[0])}{name[1..]}";
+            builder.UseSetting($"{section}:Enabled", "true");
+            builder.UseSetting($"{section}:ClientId", FakeOidcProvider.ClientId);
+            builder.UseSetting($"{section}:ClientSecret", FakeOidcProvider.ClientSecret);
         }
 
         foreach (var name in this.SocialProviders)

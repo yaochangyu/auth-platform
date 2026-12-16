@@ -44,11 +44,59 @@ public class SocialLoginHandler(IdentityApiDbContext dbContext, TimeProvider tim
             return new SocialLoginResult(SocialLoginOutcome.Failed);
         }
 
-        if (await dbContext.Members.AnyAsync(member => member.Email == email, cancellationToken))
+        // 比對不分大小寫：註冊時 Email 沒有正規化，Link@Example.com 與 link@example.com 是同一個人；
+        // 若本站有多筆只差大小寫的會員，無法判斷是誰，一律不綁定。
+        var lowered = email.ToLowerInvariant();
+        var sameEmailMembers = await dbContext.Members.Where(member => member.Email.ToLower() == lowered).Take(2).ToListAsync(cancellationToken);
+        if (sameEmailMembers.Count > 0)
         {
+            var sameEmail = sameEmailMembers[0];
             // 同 email 的會員可能正是並行的另一個請求剛為「同一個社群帳號」建立的：再查一次身分，找得到就直接登入。
             var raced = await this.FindMemberAsync(profile, cancellationToken);
-            return raced is null ? new SocialLoginResult(SocialLoginOutcome.LinkRequired) : await this.SignInExistingAsync(profile, raced, returnUrl, trustedDeviceToken, cancellationToken);
+            if (raced is not null)
+            {
+                return await this.SignInExistingAsync(profile, raced, returnUrl, trustedDeviceToken, cancellationToken);
+            }
+
+            // 只有「提供者保證這個 email 已驗證」且「本站會員的 Email 也已驗證」，才能證明兩邊是同一個人而自動綁定；
+            // 其餘一律不綁定：會員資料與既有登入方式完全不動，請對方先用原方式登入再到會員中心綁定。
+            if (sameEmailMembers.Count > 1 || !profile.EmailVerified || sameEmail.EmailVerifiedAt is null)
+            {
+                return new SocialLoginResult(SocialLoginOutcome.LinkRequired);
+            }
+
+            // 該會員已綁定同一提供者的另一個帳號：email 被回收再發的人不能因此接管這位會員。
+            if (await dbContext.ExternalIdentities.AnyAsync(identity => identity.MemberId == sameEmail.Id && identity.Provider == profile.Provider && identity.Subject != profile.Subject, cancellationToken))
+            {
+                return new SocialLoginResult(SocialLoginOutcome.LinkRequired);
+            }
+
+            // 不能登入的會員（鎖定、停權、未啟用）先拒絕，不寫入綁定。
+            if (await this.RejectIfNotAllowedAsync(profile, sameEmail, cancellationToken) is { } rejected)
+            {
+                return rejected;
+            }
+
+            dbContext.ExternalIdentities.Add(new ExternalIdentity
+            {
+                Id = Guid.NewGuid(),
+                MemberId = sameEmail.Id,
+                Provider = profile.Provider,
+                Subject = profile.Subject,
+                LinkedAt = timeProvider.GetUtcNow(),
+            });
+            try
+            {
+                await dbContext.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateException)
+            {
+                dbContext.ChangeTracker.Clear();
+                var winner = await this.FindMemberAsync(profile, cancellationToken);
+                return winner is null ? new SocialLoginResult(SocialLoginOutcome.Failed) : await this.SignInExistingAsync(profile, winner, returnUrl, trustedDeviceToken, cancellationToken);
+            }
+
+            return await this.SignInExistingAsync(profile, sameEmail, returnUrl, trustedDeviceToken, cancellationToken);
         }
 
         var now = timeProvider.GetUtcNow();
@@ -97,24 +145,12 @@ public class SocialLoginHandler(IdentityApiDbContext dbContext, TimeProvider tim
     // 與密碼登入同一組規則：鎖定中、停權、未啟用都拒絕並留下失敗紀錄（登入方式為提供者）；通過才更新最後登入時間。
     private async Task<SocialLoginResult> SignInExistingAsync(SocialProfile profile, Member member, string? returnUrl, string? trustedDeviceToken, CancellationToken cancellationToken)
     {
+        if (await this.RejectIfNotAllowedAsync(profile, member, cancellationToken) is { } rejected)
+        {
+            return rejected;
+        }
+
         var now = timeProvider.GetUtcNow();
-        if (LoginLockoutPolicy.IsLocked(member.Lockout, now))
-        {
-            await loginAttemptRecorder.RecordAsync(member.Id, LoginFailureReasons.AccountLocked, null, cancellationToken, profile.Provider);
-            return new SocialLoginResult(SocialLoginOutcome.AccountLocked, member);
-        }
-
-        if (member.Status == MemberStatus.Suspended)
-        {
-            await loginAttemptRecorder.RecordAsync(member.Id, LoginFailureReasons.MemberSuspended, null, cancellationToken, profile.Provider);
-            return new SocialLoginResult(SocialLoginOutcome.MemberSuspended, member);
-        }
-
-        if (member.Status != MemberStatus.Active)
-        {
-            await loginAttemptRecorder.RecordAsync(member.Id, LoginFailureReasons.MemberNotActive, null, cancellationToken, profile.Provider);
-            return new SocialLoginResult(SocialLoginOutcome.Failed, member);
-        }
 
         await dbContext.ExternalIdentities
             .Where(identity => identity.Provider == profile.Provider && identity.Subject == profile.Subject)
@@ -137,6 +173,30 @@ public class SocialLoginHandler(IdentityApiDbContext dbContext, TimeProvider tim
         }
 
         return new SocialLoginResult(SocialLoginOutcome.SignedIn, member);
+    }
+
+    // 鎖定中、停權、未啟用：拒絕並留下失敗紀錄（登入方式為提供者）；可以登入則回傳 null。
+    private async Task<SocialLoginResult?> RejectIfNotAllowedAsync(SocialProfile profile, Member member, CancellationToken cancellationToken)
+    {
+        if (LoginLockoutPolicy.IsLocked(member.Lockout, timeProvider.GetUtcNow()))
+        {
+            await loginAttemptRecorder.RecordAsync(member.Id, LoginFailureReasons.AccountLocked, null, cancellationToken, profile.Provider);
+            return new SocialLoginResult(SocialLoginOutcome.AccountLocked, member);
+        }
+
+        if (member.Status == MemberStatus.Suspended)
+        {
+            await loginAttemptRecorder.RecordAsync(member.Id, LoginFailureReasons.MemberSuspended, null, cancellationToken, profile.Provider);
+            return new SocialLoginResult(SocialLoginOutcome.MemberSuspended, member);
+        }
+
+        if (member.Status != MemberStatus.Active)
+        {
+            await loginAttemptRecorder.RecordAsync(member.Id, LoginFailureReasons.MemberNotActive, null, cancellationToken, profile.Provider);
+            return new SocialLoginResult(SocialLoginOutcome.Failed, member);
+        }
+
+        return null;
     }
 
     private static string DisplayNameFor(string? name, string email)
