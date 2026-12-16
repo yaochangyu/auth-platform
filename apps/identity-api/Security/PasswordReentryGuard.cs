@@ -30,7 +30,7 @@ public class PasswordReentryGuard(IMemberRepository memberRepository, IPasswordH
         // 鎖定判斷、比對密碼、失敗計數在同一個列鎖內完成，並行請求不可能超過鎖定門檻的猜測次數。
         var attempt = await memberRepository.AttemptPasswordAsync(
             member.Id,
-            () => passwordHasher.VerifyHashedPassword(member, member.PasswordHash, password) != PasswordVerificationResult.Failed,
+            () => member.PasswordHash is { Length: > 0 } hash && passwordHasher.VerifyHashedPassword(member, hash, password) != PasswordVerificationResult.Failed,
             now,
             cancellationToken);
         member.ApplyLockout(attempt.Lockout);

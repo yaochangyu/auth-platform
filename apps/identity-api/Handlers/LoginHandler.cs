@@ -30,7 +30,7 @@ public class LoginHandler(
         // 鎖定判斷、比對密碼、失敗計數在同一個列鎖內完成：並行的大量嘗試不可能超過鎖定門檻的猜測次數。
         var attempt = await memberRepository.AttemptPasswordAsync(
             member.Id,
-            () => passwordHasher.VerifyHashedPassword(member, member.PasswordHash, request.Password) != PasswordVerificationResult.Failed,
+            () => member.PasswordHash is { Length: > 0 } hash && passwordHasher.VerifyHashedPassword(member, hash, request.Password) != PasswordVerificationResult.Failed,
             now,
             cancellationToken);
         member.ApplyLockout(attempt.Lockout);

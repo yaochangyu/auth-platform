@@ -71,6 +71,48 @@ namespace IdentityApi.Infrastructure.Persistence.Migrations
                     b.ToTable("email_otp_factors", (string)null);
                 });
 
+            modelBuilder.Entity("IdentityApi.Entities.ExternalIdentity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("LastLoginAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_login_at");
+
+                    b.Property<DateTimeOffset>("LinkedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("linked_at");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("provider");
+
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("subject");
+
+                    b.HasKey("Id")
+                        .HasName("pk_external_identities");
+
+                    b.HasIndex("MemberId")
+                        .HasDatabaseName("ix_external_identities_member_id");
+
+                    b.HasIndex("Provider", "Subject")
+                        .IsUnique()
+                        .HasDatabaseName("ix_external_identities_provider_subject");
+
+                    b.ToTable("external_identities", (string)null);
+                });
+
             modelBuilder.Entity("IdentityApi.Entities.LoginAttempt", b =>
                 {
                     b.Property<Guid>("Id")
@@ -193,7 +235,6 @@ namespace IdentityApi.Infrastructure.Persistence.Migrations
                         .HasColumnName("lockout_end_at");
 
                     b.Property<string>("PasswordHash")
-                        .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("password_hash");
 
@@ -561,6 +602,16 @@ namespace IdentityApi.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_email_otp_factors_members_member_id");
+                });
+
+            modelBuilder.Entity("IdentityApi.Entities.ExternalIdentity", b =>
+                {
+                    b.HasOne("IdentityApi.Entities.Member", null)
+                        .WithMany()
+                        .HasForeignKey("MemberId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_external_identities_members_member_id");
                 });
 
             modelBuilder.Entity("IdentityApi.Entities.LoginAttempt", b =>

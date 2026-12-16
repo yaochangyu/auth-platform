@@ -23,6 +23,11 @@ public class IdentityApiWebApplicationFactory(string connectionString) : WebAppl
 
     public TestGeoIpLookup GeoIp { get; } = new();
 
+    // 社群登入：這些提供者在此測試伺服器中啟用，並連到 FakeIdp（需在建立 Client 之前設定）。
+    public List<string> SocialProviders { get; } = [];
+
+    public FakeOidcProvider FakeIdp { get; } = new();
+
     public IPAddress RemoteIp { get; set; } = IPAddress.Parse(TrustedProxyIp);
 
     // 各情境共用資料庫與同一個假來源 IP，預設把每 IP 每日簡訊額度放寬；額度情境才調低。
@@ -38,6 +43,22 @@ public class IdentityApiWebApplicationFactory(string connectionString) : WebAppl
         builder.UseSetting("hostBuilder:reloadConfigOnChange", "false");
 
         builder.UseSetting("Auth:TrustedProxies:0", TrustedProxyIp);
+        // 社群登入的註冊在 Program.cs 啟動時就讀設定，必須用 UseSetting（ConfigureAppConfiguration 來不及）。
+        // TestServer 是 http：OpenIddict Client 的傳輸安全要求隨 Auth:RequireHttps 一併放寬。
+        if (this.SocialProviders.Count > 0)
+        {
+            builder.UseSetting("Auth:RequireHttps", "false");
+        }
+
+        foreach (var name in this.SocialProviders)
+        {
+            var section = $"Social:{char.ToUpperInvariant(name[0])}{name[1..]}";
+            builder.UseSetting($"{section}:Enabled", "true");
+            builder.UseSetting($"{section}:ClientId", FakeOidcProvider.ClientId);
+            builder.UseSetting($"{section}:ClientSecret", FakeOidcProvider.ClientSecret);
+            builder.UseSetting($"{section}:Issuer", FakeOidcProvider.Issuer);
+        }
+
         // 各 Feature 共用資料庫、假時鐘各自推進，清除 Worker 會誤刪別人的資料；清除情境手動啟動 Worker。
         builder.UseSetting("LoginHistory:PurgeEnabled", "false");
         builder.UseSetting("Purge:ExpiredRecordsEnabled", "false");
@@ -59,6 +80,16 @@ public class IdentityApiWebApplicationFactory(string connectionString) : WebAppl
             services.RemoveAll<IdentityApi.Infrastructure.GeoIp.IGeoIpLookup>();
             services.AddSingleton<IdentityApi.Infrastructure.GeoIp.IGeoIpLookup>(this.GeoIp);
             services.AddTransient<IStartupFilter>(_ => new FixedClientIpStartupFilter(this));
+            // 社群登入對提供者的 Discovery、JWKS、換票請求，全部改由行程內的假提供者回應。
+            // OpenIddict 依提供者建立具名 HttpClient（名稱前綴為其組件名），一律換成假提供者。
+            services.PostConfigureAll<Microsoft.Extensions.Http.HttpClientFactoryOptions>(options =>
+                options.HttpMessageHandlerBuilderActions.Add(handler =>
+                {
+                    if (handler.Name?.StartsWith("OpenIddict.Client", StringComparison.Ordinal) == true)
+                    {
+                        handler.PrimaryHandler = this.FakeIdp;
+                    }
+                }));
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(this.TimeProvider);
             services.PostConfigure<Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerOptions>(

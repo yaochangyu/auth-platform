@@ -20,9 +20,10 @@ public class PostgreSqlTestBase
 
     public ProblemDetailsPayload? LastProblemDetails { get; set; }
 
-    public Task StartAsync()
+    public Task StartAsync(Action<IdentityApiWebApplicationFactory>? configure = null)
     {
         this._factory = new IdentityApiWebApplicationFactory(TestRunHooks.ConnectionString);
+        configure?.Invoke(this._factory);
 
         // ponytail: Domain=.1111.com.tw 的 Cookie 在 localhost 測試主機下不符合瀏覽器同源規則，
         // 自動 CookieContainer 會靜默丟棄，改由 Steps 手動解析 Set-Cookie 標頭並帶入後續請求。
@@ -30,9 +31,15 @@ public class PostgreSqlTestBase
         return Task.CompletedTask;
     }
 
-    public async Task<HttpResponseMessage> SendAndRecordAsync(HttpRequestMessage request)
+    public async Task<HttpResponseMessage> SendAndRecordAsync(HttpRequestMessage request, HttpClient? client = null)
     {
-        var response = await this.Client.SendAsync(request);
+        var response = await (client ?? this.Client).SendAsync(request);
+        await this.RecordAsync(response);
+        return response;
+    }
+
+    public async Task RecordAsync(HttpResponseMessage response)
+    {
         this.LastResponse = response;
 
         var raw = await response.Content.ReadAsStringAsync();
@@ -52,8 +59,6 @@ public class PostgreSqlTestBase
                 // ignore
             }
         }
-
-        return response;
     }
 
     public async Task StopAsync()

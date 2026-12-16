@@ -8,7 +8,8 @@ public class Member
 
     public required string Email { get; set; }
 
-    public required string PasswordHash { get; set; }
+    // 空值代表「尚未設定密碼」（社群登入建立的會員）：所有驗證密碼的流程遇到空值一律視為驗證失敗。
+    public string? PasswordHash { get; set; }
 
     public required string DisplayName { get; set; }
 

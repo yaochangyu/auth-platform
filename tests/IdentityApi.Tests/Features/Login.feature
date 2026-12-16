@@ -38,6 +38,7 @@ Feature: 會員登入、登出與 SSO 會話管理
       | returnUrl          |
       | https://evil.com   |
       | //evil.com          |
+      | /\evil.com          |
 
   Scenario: 待驗證（Pending）會員嘗試登入遭阻擋
     Given 系統已存在一筆狀態為 Pending 的會員，Email 為 "login-pending@1111.com.tw"，密碼為 "P@ssw0rd2026!"

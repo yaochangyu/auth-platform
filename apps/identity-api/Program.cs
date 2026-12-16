@@ -26,6 +26,7 @@ using IdentityApi.Email;
 using IdentityApi.Sms;
 using Microsoft.Extensions.Options;
 using IdentityApi.OAuth;
+using IdentityApi.Social;
 using IdentityApi.Security;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
@@ -390,6 +391,7 @@ builder.Services.AddScoped<IConnectedAppRepository, ConnectedAppRepository>();
 builder.Services.AddScoped<RegisterMemberHandler>();
 builder.Services.AddScoped<VerifyEmailHandler>();
 builder.Services.AddScoped<LoginHandler>();
+builder.Services.AddScoped<SocialLoginHandler>();
 builder.Services.AddScoped<ForgotPasswordHandler>();
 builder.Services.AddScoped<ResetPasswordHandler>();
 builder.Services.AddScoped<IGetMemberProfileHandler, GetMemberProfileHandler>();
@@ -455,6 +457,7 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<SessionStore>();
 builder.Services.AddScoped<ISmsOtpService, SmsOtpService>();
 builder.Services.AddOAuthServer(builder.Configuration, requireHttps);
+builder.Services.AddSocialLogin(builder.Configuration, requireHttps);
 
 var app = builder.Build();
 

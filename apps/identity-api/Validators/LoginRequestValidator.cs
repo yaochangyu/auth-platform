@@ -43,30 +43,5 @@ public class LoginRequestValidator : AbstractValidator<LoginRequest>
         return System.Text.RegularExpressions.Regex.IsMatch(identifier, PhoneNumberValidatorRules.Pattern);
     }
 
-    private bool BeAValidReturnUrl(string? returnUrl)
-    {
-        if (string.IsNullOrEmpty(returnUrl))
-        {
-            return true;
-        }
-
-        if (returnUrl.StartsWith('/') && !returnUrl.StartsWith("//", StringComparison.Ordinal))
-        {
-            return true;
-        }
-
-        if (Uri.TryCreate(returnUrl, UriKind.Absolute, out var uri)
-            && (uri.Scheme == Uri.UriSchemeHttps || (this._allowHttp && uri.Scheme == Uri.UriSchemeHttp)))
-        {
-            if (this._allowHttp && uri.IsLoopback)
-            {
-                return true;
-            }
-
-            return uri.Host.Equals("1111.com.tw", StringComparison.OrdinalIgnoreCase)
-                || uri.Host.EndsWith(".1111.com.tw", StringComparison.OrdinalIgnoreCase);
-        }
-
-        return false;
-    }
+    private bool BeAValidReturnUrl(string? returnUrl) => ReturnUrlPolicy.IsValid(returnUrl, this._allowHttp);
 }
