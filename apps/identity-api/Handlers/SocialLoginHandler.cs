@@ -39,6 +39,13 @@ public class SocialLoginHandler(IdentityApiDbContext dbContext, TimeProvider tim
             return await this.SignInExistingAsync(profile, existing, returnUrl, trustedDeviceToken, cancellationToken);
         }
 
+        // 這個社群帳號曾被會員明確解除綁定：不自動綁回去、也不建立新會員，請先以原方式登入再到會員中心重新綁定。
+        if (await dbContext.ExternalIdentities.IgnoreQueryFilters()
+            .AnyAsync(identity => identity.Provider == profile.Provider && identity.Subject == profile.Subject && identity.UnlinkedAt != null, cancellationToken))
+        {
+            return new SocialLoginResult(SocialLoginOutcome.LinkRequired);
+        }
+
         var email = profile.Email?.Trim();
         if (!IsUsableEmail(email))
         {

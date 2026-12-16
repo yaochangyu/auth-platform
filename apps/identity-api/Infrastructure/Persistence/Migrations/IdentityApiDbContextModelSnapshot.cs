@@ -100,11 +100,20 @@ namespace IdentityApi.Infrastructure.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("subject");
 
+                    b.Property<DateTimeOffset?>("UnlinkedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("unlinked_at");
+
                     b.HasKey("Id")
                         .HasName("pk_external_identities");
 
                     b.HasIndex("MemberId")
                         .HasDatabaseName("ix_external_identities_member_id");
+
+                    b.HasIndex("MemberId", "Provider")
+                        .IsUnique()
+                        .HasDatabaseName("ix_external_identities_member_id_provider")
+                        .HasFilter("unlinked_at IS NULL");
 
                     b.HasIndex("Provider", "Subject")
                         .IsUnique()

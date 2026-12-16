@@ -75,6 +75,7 @@ public partial class SocialLoginSteps
     public Task When寄送(string session) => this.SessionSendAsync(session, HttpMethod.Post, "/api/v1/member/password/set-code", null);
 
     [Given("^以 Session \"([^\"]*)\" 已設定密碼為 \"([^\"]*)\"$")]
+    [When("^以 Session \"([^\"]*)\" 已設定密碼為 \"([^\"]*)\"$")]
     public async Task Given已設定密碼(string session, string password)
     {
         await this.SessionSendAsync(session, HttpMethod.Post, "/api/v1/member/password/set-code", null);

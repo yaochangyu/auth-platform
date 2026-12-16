@@ -128,6 +128,7 @@ public partial class SocialLoginSteps(PostgreSqlTestBase testBase, ScenarioConte
     // ---- 假提供者與完整流程 ----
 
     [Given("^假提供者的使用者為 sub \"([^\"]*)\"、email \"([^\"]*)\"、email 已驗證、name \"([^\"]*)\"$")]
+    [When("^假提供者的使用者為 sub \"([^\"]*)\"、email \"([^\"]*)\"、email 已驗證、name \"([^\"]*)\"$")]
     public void Given假提供者使用者(string subject, string email, string name) => this.SetUser(subject, email, name);
 
     [Given("^假提供者的使用者為 sub \"([^\"]*)\"、email \"([^\"]*)\"、email 未驗證、name \"([^\"]*)\"$")]
@@ -592,6 +593,14 @@ public partial class SocialLoginSteps(PostgreSqlTestBase testBase, ScenarioConte
     private sealed class Browser(string? ip = null, string? userAgent = null)
     {
         private readonly Dictionary<string, string> _cookies = [];
+
+        public void SetCookie(string pair)
+        {
+            var parts = pair.Split('=', 2);
+            this._cookies[parts[0]] = parts.Length > 1 ? parts[1] : string.Empty;
+        }
+
+        public void RemoveCookie(string name) => this._cookies.Remove(name);
 
         public string? Ip { get; set; } = ip;
 

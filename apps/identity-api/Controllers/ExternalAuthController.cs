@@ -29,6 +29,7 @@ public class ExternalAuthController(
     SocialProviderCatalog catalog,
     SocialLoginHandler socialLoginHandler,
     SocialSignupHandler socialSignupHandler,
+    SocialIdentityHandler socialIdentityHandler,
     SessionStore sessionStore,
     LoginAttemptRecorder loginAttemptRecorder,
     IConfiguration configuration) : IdentityApiControllerBase
@@ -80,6 +81,14 @@ public class ExternalAuthController(
         if (!result.Succeeded || principal is null || string.IsNullOrEmpty(subject)
             || !string.Equals(principal.FindFirstValue(Claims.Private.ProviderName), provider, StringComparison.OrdinalIgnoreCase))
         {
+            // 綁定流程失敗（例如在提供者端取消）：回到發起綁定的頁面，而不是登入頁。
+            if (result.Properties?.GetString(SocialIdentitiesController.LinkMemberItem) is not null)
+            {
+                var failedReturn = result.Properties.GetString(ReturnUrlItem);
+                var safeReturn = !string.IsNullOrEmpty(failedReturn) && ReturnUrlPolicy.IsValid(failedReturn, !configuration.GetValue("Auth:RequireHttps", true), allowRelative: false) ? failedReturn : this.MemberHomeUrl();
+                return this.LinkResultRedirect(safeReturn, ("social", "error"), ("code", "failed"));
+            }
+
             return this.LoginPageRedirect(("social", "error"), ("code", "failed"));
         }
 
@@ -94,6 +103,25 @@ public class ExternalAuthController(
         var allowHttp = !configuration.GetValue("Auth:RequireHttps", true);
         var stateReturnUrl = result.Properties?.GetString(ReturnUrlItem);
         var returnUrl = !string.IsNullOrEmpty(stateReturnUrl) && ReturnUrlPolicy.IsValid(stateReturnUrl, allowHttp, allowRelative: false) ? stateReturnUrl : null;
+
+        // 已登入會員發起的「綁定」流程：回呼綁到目前會員，不走登入。
+        if (result.Properties?.GetString(SocialIdentitiesController.LinkMemberItem) is { } linkMemberId)
+        {
+            var linkTarget = returnUrl ?? this.MemberHomeUrl();
+            var currentMember = await this.HttpContext.AuthenticateAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            var currentMemberId = currentMember.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (!currentMember.Succeeded || !Guid.TryParse(currentMemberId, out var sessionMemberId) || !Guid.TryParse(linkMemberId, out var startedMemberId) || sessionMemberId != startedMemberId)
+            {
+                return this.LinkResultRedirect(linkTarget, ("social", "error"), ("code", "failed"));
+            }
+
+            return await socialIdentityHandler.LinkAsync(sessionMemberId, profile, cancellationToken) switch
+            {
+                LinkSocialOutcome.Linked => this.LinkResultRedirect(linkTarget, ("social", "linked"), ("provider", provider)),
+                LinkSocialOutcome.AlreadyLinked => this.LinkResultRedirect(linkTarget, ("social", "error"), ("code", "already-linked")),
+                _ => this.LinkResultRedirect(linkTarget, ("social", "error"), ("code", "failed")),
+            };
+        }
 
         var outcome = await socialLoginHandler.HandleAsync(profile, returnUrl, this.Request.Cookies[TrustedDeviceCookie.Name], cancellationToken);
         switch (outcome.Outcome)
@@ -199,6 +227,9 @@ public class ExternalAuthController(
 
     private string MemberHomeUrl() =>
         new Uri(new Uri(configuration["Auth:MemberLoginUrl"] ?? "https://member.1111.com.tw/login"), "/").ToString();
+
+    private RedirectResult LinkResultRedirect(string target, params (string Key, string Value)[] query) =>
+        this.Redirect(QueryHelpers.AddQueryString(target, query.Select(pair => new KeyValuePair<string, string?>(pair.Key, pair.Value))));
 
     private RedirectResult LoginPageRedirect(params (string Key, string Value)[] query)
     {

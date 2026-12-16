@@ -395,6 +395,7 @@ builder.Services.AddScoped<LoginHandler>();
 builder.Services.AddScoped<LoginChallengeIssuer>();
 builder.Services.AddScoped<SocialLoginHandler>();
 builder.Services.AddScoped<SocialSignupHandler>();
+builder.Services.AddScoped<SocialIdentityHandler>();
 builder.Services.AddScoped<ForgotPasswordHandler>();
 builder.Services.AddScoped<ResetPasswordHandler>();
 builder.Services.AddScoped<IGetMemberProfileHandler, GetMemberProfileHandler>();

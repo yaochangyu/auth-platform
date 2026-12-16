@@ -45,6 +45,9 @@ public class IdentityApiDbContext(DbContextOptions<IdentityApiDbContext> options
         {
             builder.HasIndex(identity => new { identity.Provider, identity.Subject }).IsUnique();
             builder.HasIndex(identity => identity.MemberId);
+            // 同一會員同一提供者只能有一個有效綁定（已解除的不算）。
+            builder.HasIndex(identity => new { identity.MemberId, identity.Provider }).IsUnique().HasFilter("unlinked_at IS NULL");
+            builder.HasQueryFilter(identity => identity.UnlinkedAt == null);
             builder.HasOne<Member>().WithMany().HasForeignKey(identity => identity.MemberId).OnDelete(DeleteBehavior.Cascade);
         });
 

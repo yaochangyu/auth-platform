@@ -15,4 +15,8 @@ public class ExternalIdentity
     public DateTimeOffset LinkedAt { get; set; }
 
     public DateTimeOffset? LastLoginAt { get; set; }
+
+    // 會員解除綁定的時間。解除採軟刪除（全域查詢過濾掉），保留（Provider, Subject）的紀錄：
+    // 同一個社群帳號之後再登入只會得到 link-required，不會被自動綁回去或建立成新會員。
+    public DateTimeOffset? UnlinkedAt { get; set; }
 }

@@ -2658,7 +2658,9 @@ paths:
       description: |
         解除某提供者的綁定；需輸入目前密碼。解除後該社群帳號立即不能再登入本會員。
         - 會員沒有設定密碼時回 400（請先設定密碼）。
-        - 解除後會員將沒有任何登入方式（無密碼且無其他社群綁定）時回 409。
+        - 解除一定要密碼，所以解除後會員必定還能用密碼登入（不會有「唯一登入方式」的情況）。
+        - 解除採軟刪除：同一個社群帳號之後再登入只會得到 `link-required`（不自動綁定、不建立新會員）；要先以原方式登入，再從會員中心重新綁定。
+        - 目前密碼錯誤與其他敏感操作共用失敗計數與鎖定（423）。
         - 未綁定該提供者回 404。
       operationId: unlinkSocialIdentity
       security:
@@ -2692,12 +2694,6 @@ paths:
                 $ref: '#/components/schemas/Member_ProblemDetails'
         '404':
           description: 未綁定該提供者
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Member_ProblemDetails'
-        '409':
-          description: 這是會員唯一的登入方式，不能解除
           content:
             application/problem+json:
               schema:
