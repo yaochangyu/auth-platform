@@ -533,6 +533,14 @@ public partial class SocialLoginSteps(PostgreSqlTestBase testBase, ScenarioConte
             scenarioContext.Set(cookie, "socialSessionCookie");
         }
 
+        // 回呼導到補填頁並帶補填票證時記下來（重放回呼會拿到第二張，第一張另外留著）。
+        if (response.Headers.Location is { Query.Length: > 0 } signupLocation
+            && QueryHelpers.ParseQuery(signupLocation.Query).TryGetValue("ticket", out var signupTicket))
+        {
+            this._firstTicket = this._ticket;
+            this._ticket = signupTicket;
+        }
+
         // 回呼導到登入頁並帶第二步票證時記下來，後續「完成第二步」的步驟才有票證可用。
         if (response.Headers.Location is { Query.Length: > 0 } location
             && QueryHelpers.ParseQuery(location.Query).TryGetValue("challengeToken", out var token))

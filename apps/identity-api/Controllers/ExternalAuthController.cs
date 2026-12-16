@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.WebUtilities;
 using OpenIddict.Client.AspNetCore;
 using static OpenIddict.Abstractions.OpenIddictConstants;
@@ -15,12 +16,19 @@ namespace IdentityApi.Controllers;
 
 public record SocialProviderListResponse(IReadOnlyList<string> Providers);
 
+public record CompleteSocialSignupRequest(string? Ticket, string? Email);
+
+public record VerifySocialSignupRequest(string? Ticket, string? Email, string? Code);
+
+public record SocialSignupResponse(string? ReturnUrl);
+
 [ApiController]
 [AllowAnonymous]
 [Route("api/v1/auth/external")]
 public class ExternalAuthController(
     SocialProviderCatalog catalog,
     SocialLoginHandler socialLoginHandler,
+    SocialSignupHandler socialSignupHandler,
     SessionStore sessionStore,
     LoginAttemptRecorder loginAttemptRecorder,
     IConfiguration configuration) : IdentityApiControllerBase
@@ -104,6 +112,24 @@ public class ExternalAuthController(
                 return this.LoginPageRedirect(("social", "error"), ("code", "locked"));
             case SocialLoginOutcome.MemberSuspended:
                 return this.LoginPageRedirect(("social", "error"), ("code", "suspended"));
+            case SocialLoginOutcome.EmailRequired:
+                var issued = await socialSignupHandler.IssueTicketAsync(profile, returnUrl, cancellationToken);
+                this.Response.Cookies.Append(SocialSignupHandler.NonceCookieName(issued.Ticket), issued.Nonce, new CookieOptions
+                {
+                    HttpOnly = true,
+                    Secure = configuration.GetValue("Auth:RequireHttps", true),
+                    SameSite = SameSiteMode.Lax,
+                    Path = "/api/v1/auth/external",
+                    MaxAge = SocialSignupHandler.TicketLifetime,
+                    IsEssential = true,
+                });
+                var emailRequiredQuery = new List<(string, string)> { ("social", "email-required"), ("ticket", issued.Ticket) };
+                if (returnUrl is not null)
+                {
+                    emailRequiredQuery.Add(("returnUrl", returnUrl));
+                }
+
+                return this.LoginPageRedirect([.. emailRequiredQuery]);
             case SocialLoginOutcome.Failed:
                 return this.LoginPageRedirect(("social", "error"), ("code", "failed"));
         }
@@ -116,6 +142,60 @@ public class ExternalAuthController(
 
         return this.Redirect(returnUrl ?? this.MemberHomeUrl());
     }
+
+    [HttpPost("complete")]
+    [EnableRateLimiting(RateLimitingPolicies.PublicAuth)]
+    [ProducesResponseType(StatusCodes.Status202Accepted)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+    public async Task<IActionResult> CompleteSignup(CompleteSocialSignupRequest request, CancellationToken cancellationToken)
+    {
+        var result = await socialSignupHandler.SendCodeAsync(request.Ticket ?? string.Empty, this.SignupNonce(request.Ticket), request.Email, cancellationToken);
+        switch (result.Outcome)
+        {
+            case SocialSignupOutcome.Ok:
+                return this.Accepted();
+            case SocialSignupOutcome.EmailTaken:
+                return this.Problem(type: "https://auth.1111.com.tw/errors/email-taken", title: "此 Email 已被其他會員使用", statusCode: StatusCodes.Status409Conflict);
+            case SocialSignupOutcome.RateLimited:
+                this.Response.Headers.RetryAfter = result.RetryAfterSeconds.ToString();
+                return this.Problem(type: "https://auth.1111.com.tw/errors/email-otp-rate-limited", title: "Email 驗證碼每分鐘最多寄送 1 封，請稍後再試", statusCode: StatusCodes.Status429TooManyRequests);
+            case SocialSignupOutcome.InvalidEmail:
+                return this.Problem(type: "https://auth.1111.com.tw/errors/invalid-email", title: "Email 格式不正確", statusCode: StatusCodes.Status400BadRequest);
+            default:
+                return this.InvalidTicketProblem();
+        }
+    }
+
+    [HttpPost("complete/verify")]
+    [EnableRateLimiting(RateLimitingPolicies.Login)]
+    [ProducesResponseType(typeof(SocialSignupResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> VerifySignup(VerifySocialSignupRequest request, CancellationToken cancellationToken)
+    {
+        var result = await socialSignupHandler.VerifyAsync(request.Ticket ?? string.Empty, this.SignupNonce(request.Ticket), request.Email, request.Code, cancellationToken);
+        switch (result.Outcome)
+        {
+            case SocialSignupOutcome.Ok:
+                var sessionId = await sessionStore.CreateAsync(result.Member!.Id, cancellationToken);
+                var principal = MemberClaimsFactory.Build(result.Member, CookieAuthenticationDefaults.AuthenticationScheme, sessionId);
+                await SessionCookie.SignInAsync(this.HttpContext, principal);
+                await loginAttemptRecorder.RecordAsync(result.Member.Id, null, sessionId, cancellationToken, result.Provider!);
+                return this.Ok(new SocialSignupResponse(result.ReturnUrl));
+            case SocialSignupOutcome.EmailTaken:
+                return this.Problem(type: "https://auth.1111.com.tw/errors/email-taken", title: "此 Email 或社群帳號已被使用", statusCode: StatusCodes.Status409Conflict);
+            default:
+                return this.InvalidTicketProblem();
+        }
+    }
+
+    private string? SignupNonce(string? ticket) =>
+        string.IsNullOrEmpty(ticket) ? null : this.Request.Cookies[SocialSignupHandler.NonceCookieName(ticket)];
+
+    private ObjectResult InvalidTicketProblem() =>
+        this.Problem(type: "https://auth.1111.com.tw/errors/invalid-signup-ticket", title: "票證或驗證碼無效、已過期或已使用", statusCode: StatusCodes.Status400BadRequest);
 
     private string MemberHomeUrl() =>
         new Uri(new Uri(configuration["Auth:MemberLoginUrl"] ?? "https://member.1111.com.tw/login"), "/").ToString();

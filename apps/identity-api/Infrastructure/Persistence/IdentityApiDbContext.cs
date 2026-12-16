@@ -27,6 +27,8 @@ public class IdentityApiDbContext(DbContextOptions<IdentityApiDbContext> options
 
     public DbSet<LoginAttempt> LoginAttempts => this.Set<LoginAttempt>();
 
+    public DbSet<SocialSignupTicket> SocialSignupTickets => this.Set<SocialSignupTicket>();
+
     public DbSet<ExternalIdentity> ExternalIdentities => this.Set<ExternalIdentity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -44,6 +46,11 @@ public class IdentityApiDbContext(DbContextOptions<IdentityApiDbContext> options
             builder.HasIndex(identity => new { identity.Provider, identity.Subject }).IsUnique();
             builder.HasIndex(identity => identity.MemberId);
             builder.HasOne<Member>().WithMany().HasForeignKey(identity => identity.MemberId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<SocialSignupTicket>(builder =>
+        {
+            builder.HasIndex(ticket => ticket.ExpiresAt);
         });
 
         modelBuilder.Entity<Session>(builder =>

@@ -16,6 +16,7 @@ public enum SocialLoginOutcome
     AccountLocked,
     TwoFactorRequired,
     MemberSuspended,
+    EmailRequired,
     Failed,
 }
 
@@ -39,9 +40,10 @@ public class SocialLoginHandler(IdentityApiDbContext dbContext, TimeProvider tim
         }
 
         var email = profile.Email?.Trim();
-        if (string.IsNullOrEmpty(email) || email.Length > EmailMaxLength || !EmailAttribute.IsValid(email))
+        if (!IsUsableEmail(email))
         {
-            return new SocialLoginResult(SocialLoginOutcome.Failed);
+            // 提供者沒有給可用的 email：不建立會員，請對方補填 Email 並通過驗證碼（SocialSignupHandler）。
+            return new SocialLoginResult(SocialLoginOutcome.EmailRequired);
         }
 
         // 比對不分大小寫：註冊時 Email 沒有正規化，Link@Example.com 與 link@example.com 是同一個人；
@@ -199,7 +201,10 @@ public class SocialLoginHandler(IdentityApiDbContext dbContext, TimeProvider tim
         return null;
     }
 
-    private static string DisplayNameFor(string? name, string email)
+    public static bool IsUsableEmail(string? email) =>
+        !string.IsNullOrEmpty(email) && email.Length <= EmailMaxLength && EmailAttribute.IsValid(email);
+
+    public static string DisplayNameFor(string? name, string email)
     {
         var source = string.IsNullOrWhiteSpace(name) ? email[..email.IndexOf('@')] : name.Trim();
         var builder = new StringBuilder();

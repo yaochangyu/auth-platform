@@ -2441,8 +2441,10 @@ paths:
 
         3. **查無會員且提供者有回 email**：自動建立無密碼會員（email 已驗證才標記已驗證），發行 Session Cookie，302 到 `returnUrl`。
 
-        4. **查無會員且提供者沒有回 email**：302 到登入頁 `social=email-required&ticket=…`；`ticket` 為 15 分鐘、單次使用的加密票證，前端以 `POST
-        /api/v1/auth/external/complete` 補填。
+        4. **查無會員且提供者沒有回可用的 email**（沒有 email、格式不合法或超過 254 字元）：302 到登入頁
+        `social=email-required&ticket=…&returnUrl=…`；`ticket` 為 15 分鐘、單次使用的加密票證，並同時設定綁定該票證的 HttpOnly
+        Cookie（`SocialSignup-…`，Path `/api/v1/auth/external`，15 分鐘），由別的瀏覽器取得票證也不能使用；前端以 `POST
+        /api/v1/auth/external/complete` 補填（須帶 Cookie）。
 
         5. **會員被鎖定或停用**：302 到登入頁 `social=error&code=locked` 或 `code=suspended`，不發 Cookie。
 
@@ -2478,9 +2480,13 @@ paths:
       tags:
         - '[Member] Social Login'
       summary: 補填 Email 並寄送驗證碼 (Complete Social Signup — Send Code)
-      description: |
-        提供者沒有回傳 email 時，以回呼導向時取得的 `ticket` 補填 Email；伺服器寄出 6 位數驗證碼（沿用既有 Email 驗證碼的有效期與寄送限流）。驗證通過前不建立會員。
-        - 該 Email 已屬於其他會員時回 409，不洩漏是否已驗證。
+      description: >
+        提供者沒有回傳可用 email 時，以回呼導向時取得的 `ticket` 補填 Email；伺服器寄出 6 位數驗證碼（10 分鐘有效、錯誤 5 次作廢、新碼取代舊碼）。驗證通過前不建立會員。須帶回呼時設定的票證綁定
+        Cookie，否則視為票證無效。
+
+        - 該 Email 已屬於其他會員（不分大小寫，不洩漏是否已驗證），或此社群帳號已建立過會員時回 409，且不寄信。
+
+        - 寄送限流：同一張票證每分鐘 1 封；同一個目標 Email 不論票證每分鐘 1 封，皆回 429 與 `Retry-After`。
       operationId: completeSocialSignup
       security: []
       requestBody:
@@ -2522,8 +2528,9 @@ paths:
       tags:
         - '[Member] Social Login'
       summary: 驗證補填的 Email 並完成註冊 (Complete Social Signup — Verify)
-      description: |
-        提交驗證碼；通過後建立無密碼會員（Email 已驗證）、綁定該社群身分、發行 Session Cookie。`ticket` 成功使用後作廢。
+      description: >
+        提交驗證碼；通過後建立無密碼會員（Email 已驗證）、綁定該社群身分、發行 Session Cookie，回應帶回發起登入時的 `returnUrl`。`ticket` 成功使用後作廢。驗證碼綁定票證與
+        Email（不分大小寫、忽略前後空白），不能拿 A 信箱的碼驗證 B 信箱。
       operationId: verifySocialSignup
       security: []
       requestBody:
@@ -2539,6 +2546,10 @@ paths:
             Set-Cookie:
               schema:
                 type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member_SocialSignupResponse'
         '400':
           description: ticket 或驗證碼無效、過期、已使用
           content:
@@ -3912,6 +3923,13 @@ components:
         code:
           type: string
           pattern: ^[0-9]{6}$
+    Member_SocialSignupResponse:
+      type: object
+      properties:
+        returnUrl:
+          type: string
+          nullable: true
+          description: 發起社群登入時指定（且通過白名單）的返回網址；沒有指定時為 null，前端導向會員中心首頁
     Member_SetPasswordRequest:
       type: object
       required:

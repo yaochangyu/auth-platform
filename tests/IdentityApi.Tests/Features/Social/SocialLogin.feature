@@ -121,20 +121,6 @@ Feature: 社群登入：Google 首次登入自動建立會員
     And 回應不應發行 Session Cookie
     And 資料庫不應有提供者使用者代號為 "g-1009" 的社群身分
 
-  Scenario Outline: 提供者回傳不可用的 email 時，不建立會員，導回登入頁
-    Given 假提供者的使用者為 sub "g-1008"、email "<email>"、email 已驗證、name "怪 Email 會員"
-    When 瀏覽器以 "google" 社群登入，returnUrl 為 "https://member.1111.com.tw/profile"，並在提供者端同意
-    Then 回應狀態碼應為 302
-    And 導向的網址應為 "https://member.1111.com.tw/login?social=error&code=failed"
-    And 回應不應發行 Session Cookie
-    And 資料庫不應有提供者使用者代號為 "g-1008" 的社群身分
-
-    Examples:
-      | email                      |
-      | not-an-email               |
-      | @example.com               |
-      | 超長 Email（共 300 個字元） |
-
   Scenario Outline: 回呼被竄改或驗證失敗時，導回登入頁，不建立會員也不發行 Session
     Given 假提供者的使用者為 sub "g-evil"、email "attacker@example.com"、email 已驗證、name "攻擊者"
     When 瀏覽器以 "google" 社群登入，但<狀況>

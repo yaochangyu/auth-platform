@@ -1,0 +1,231 @@
+using System.Security.Cryptography;
+using System.Text;
+using IdentityApi.Entities;
+using IdentityApi.Infrastructure.Persistence;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+
+namespace IdentityApi.Handlers;
+
+public enum SocialSignupOutcome
+{
+    Ok,
+    InvalidTicket,
+    InvalidEmail,
+    EmailTaken,
+    RateLimited,
+    InvalidCode,
+}
+
+public sealed record IssuedSignupTicket(string Ticket, string Nonce);
+
+public sealed record SocialSignupResult(SocialSignupOutcome Outcome, int RetryAfterSeconds = 0, Member? Member = null, string? ReturnUrl = null, string? Provider = null);
+
+// 社群登入拿不到可用 email 時的補填流程：發票證 → 寄驗證碼 → 驗證通過才建立「Email 已驗證」的無密碼會員並綁定社群身分。
+public class SocialSignupHandler(IdentityApiDbContext dbContext, TimeProvider timeProvider, IDataProtectionProvider dataProtection)
+{
+    public static readonly TimeSpan TicketLifetime = TimeSpan.FromMinutes(15);
+    public static readonly TimeSpan CodeLifetime = TimeSpan.FromMinutes(10);
+    public static readonly TimeSpan ResendInterval = TimeSpan.FromMinutes(1);
+    public const int MaxFailedAttempts = 5;
+    public const string MailSubject = "社群登入 Email 驗證碼";
+
+    private IDataProtector Protector => dataProtection.CreateProtector("SocialSignup.Ticket");
+
+    // Cookie 名稱由票證字串推得，同一個瀏覽器同時有多張票證也不會互相覆蓋。
+    public static string NonceCookieName(string ticketToken) =>
+        "SocialSignup-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(ticketToken)))[..16];
+
+    public async Task<IssuedSignupTicket> IssueTicketAsync(SocialProfile profile, string? returnUrl, CancellationToken cancellationToken)
+    {
+        var nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        var ticket = new SocialSignupTicket
+        {
+            NonceHash = NonceHashOf(nonce),
+            Id = Guid.NewGuid(),
+            Provider = profile.Provider,
+            Subject = profile.Subject,
+            Name = profile.Name,
+            ReturnUrl = returnUrl,
+            ExpiresAt = timeProvider.GetUtcNow() + TicketLifetime,
+        };
+        dbContext.SocialSignupTickets.Add(ticket);
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return new IssuedSignupTicket(this.Protector.Protect(ticket.Id.ToString("N")), nonce);
+    }
+
+    public async Task<SocialSignupResult> SendCodeAsync(string ticketToken, string? nonce, string? rawEmail, CancellationToken cancellationToken)
+    {
+        var ticket = await this.ResolveAsync(ticketToken, nonce, cancellationToken);
+        if (ticket is null)
+        {
+            return new SocialSignupResult(SocialSignupOutcome.InvalidTicket);
+        }
+
+        var email = rawEmail?.Trim();
+        if (!SocialLoginHandler.IsUsableEmail(email))
+        {
+            return new SocialSignupResult(SocialSignupOutcome.InvalidEmail);
+        }
+
+        // 這個社群帳號已經建立過會員（例如重放回呼拿到第二張票證）：不再寄信。
+        if (await IsEmailTakenAsync(email!, cancellationToken)
+            || await dbContext.ExternalIdentities.AnyAsync(identity => identity.Provider == ticket.Provider && identity.Subject == ticket.Subject, cancellationToken))
+        {
+            return new SocialSignupResult(SocialSignupOutcome.EmailTaken);
+        }
+
+        var now = timeProvider.GetUtcNow();
+
+        // 同一個目標 Email 一分鐘內最多寄一封，不論是哪一張票證：避免拿多張票證對別人的信箱狂寄信。
+        var loweredEmail = email!.ToLowerInvariant();
+        var recentToSameEmail = await dbContext.SocialSignupTickets.AsNoTracking()
+            .Where(candidate => candidate.Id != ticket.Id && candidate.Email != null && candidate.Email.ToLower() == loweredEmail && candidate.CodeSentAt > now - ResendInterval)
+            .MaxAsync(candidate => candidate.CodeSentAt, cancellationToken);
+        if (recentToSameEmail is not null)
+        {
+            return new SocialSignupResult(SocialSignupOutcome.RateLimited, Math.Clamp((int)Math.Ceiling((recentToSameEmail.Value + ResendInterval - now).TotalSeconds), 1, (int)ResendInterval.TotalSeconds));
+        }
+
+        var code = RandomNumberGenerator.GetInt32(1_000_000).ToString("D6");
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+
+        // 條件式更新：並行的寄送請求只有一個能通過一分鐘限制；新碼取代舊碼（舊碼立即失效）。
+        var updated = await dbContext.SocialSignupTickets
+            .Where(candidate => candidate.Id == ticket.Id && candidate.UsedAt == null && (candidate.CodeSentAt == null || candidate.CodeSentAt <= now - ResendInterval))
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(candidate => candidate.Email, email)
+                    .SetProperty(candidate => candidate.CodeHash, Hash(ticket.Id, email!, code))
+                    .SetProperty(candidate => candidate.CodeSentAt, now)
+                    .SetProperty(candidate => candidate.CodeExpiresAt, now + CodeLifetime)
+                    .SetProperty(candidate => candidate.FailedAttempts, 0),
+                cancellationToken);
+        if (updated == 0)
+        {
+            var sentAt = await dbContext.SocialSignupTickets.AsNoTracking().Where(candidate => candidate.Id == ticket.Id).Select(candidate => candidate.CodeSentAt).SingleAsync(cancellationToken);
+            var retryAfter = sentAt is null ? (int)ResendInterval.TotalSeconds : Math.Clamp((int)Math.Ceiling((sentAt.Value + ResendInterval - now).TotalSeconds), 1, (int)ResendInterval.TotalSeconds);
+            return new SocialSignupResult(SocialSignupOutcome.RateLimited, retryAfter);
+        }
+
+        dbContext.OutboxMessages.Add(new OutboxMessage
+        {
+            Id = Guid.NewGuid(),
+            ToEmail = email!,
+            Subject = MailSubject,
+            Body = $"您的 Email 驗證碼為：{code}（10 分鐘內有效，請勿告訴任何人）。若不是您本人操作，請忽略這封信。",
+            CreatedAt = now,
+        });
+        await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return new SocialSignupResult(SocialSignupOutcome.Ok);
+    }
+
+    public async Task<SocialSignupResult> VerifyAsync(string ticketToken, string? nonce, string? rawEmail, string? code, CancellationToken cancellationToken)
+    {
+        var ticket = await this.ResolveAsync(ticketToken, nonce, cancellationToken);
+        if (ticket is null)
+        {
+            return new SocialSignupResult(SocialSignupOutcome.InvalidTicket);
+        }
+
+        var email = rawEmail?.Trim();
+        if (!SocialLoginHandler.IsUsableEmail(email))
+        {
+            return new SocialSignupResult(SocialSignupOutcome.InvalidCode);
+        }
+
+        var now = timeProvider.GetUtcNow();
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+
+        // 核銷：條件式更新，驗證碼雜湊綁定票證與 Email；同一張票證並行送出時只有一個請求能成功。
+        var hash = Hash(ticket.Id, email!, code ?? string.Empty);
+        var consumed = await dbContext.SocialSignupTickets
+            .Where(candidate => candidate.Id == ticket.Id && candidate.UsedAt == null && candidate.ExpiresAt > now
+                && candidate.CodeHash == hash && candidate.CodeExpiresAt > now && candidate.FailedAttempts < MaxFailedAttempts)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(candidate => candidate.UsedAt, now), cancellationToken);
+        if (consumed == 0)
+        {
+            await dbContext.SocialSignupTickets
+                .Where(candidate => candidate.Id == ticket.Id && candidate.UsedAt == null)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(candidate => candidate.FailedAttempts, candidate => candidate.FailedAttempts + 1), cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return new SocialSignupResult(SocialSignupOutcome.InvalidCode);
+        }
+
+        // 驗證期間 Email 被別人先註冊、或社群身分已綁定到別的會員：整個交易回復（票證維持可用），回 409。
+        if (await IsEmailTakenAsync(email!, cancellationToken)
+            || await dbContext.ExternalIdentities.AnyAsync(identity => identity.Provider == ticket.Provider && identity.Subject == ticket.Subject, cancellationToken))
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return new SocialSignupResult(SocialSignupOutcome.EmailTaken);
+        }
+
+        var member = new Member
+        {
+            Id = Guid.NewGuid(),
+            Email = email!,
+            DisplayName = SocialLoginHandler.DisplayNameFor(ticket.Name, email!),
+            Status = MemberStatus.Active,
+            SecurityStamp = Guid.NewGuid().ToString("N"),
+            EmailVerifiedAt = now,
+            CreatedAt = now,
+        };
+        dbContext.Members.Add(member);
+        dbContext.ExternalIdentities.Add(new ExternalIdentity
+        {
+            Id = Guid.NewGuid(),
+            MemberId = member.Id,
+            Provider = ticket.Provider,
+            Subject = ticket.Subject,
+            LinkedAt = now,
+            LastLoginAt = now,
+        });
+
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            return new SocialSignupResult(SocialSignupOutcome.EmailTaken);
+        }
+
+        return new SocialSignupResult(SocialSignupOutcome.Ok, Member: member, ReturnUrl: ticket.ReturnUrl, Provider: ticket.Provider);
+    }
+
+    private Task<bool> IsEmailTakenAsync(string email, CancellationToken cancellationToken)
+    {
+        var lowered = email.ToLowerInvariant();
+        return dbContext.Members.AnyAsync(member => member.Email.ToLower() == lowered, cancellationToken);
+    }
+
+    // 票證必須能解密、存在、未使用、未過期；其餘一律當作無效，不洩漏原因。
+    private async Task<SocialSignupTicket?> ResolveAsync(string ticketToken, string? nonce, CancellationToken cancellationToken)
+    {
+        Guid id;
+        try
+        {
+            if (!Guid.TryParseExact(this.Protector.Unprotect(ticketToken), "N", out id))
+            {
+                return null;
+            }
+        }
+        catch (CryptographicException)
+        {
+            return null;
+        }
+
+        var now = timeProvider.GetUtcNow();
+        var nonceHash = NonceHashOf(nonce ?? string.Empty);
+        return await dbContext.SocialSignupTickets.AsNoTracking()
+            .SingleOrDefaultAsync(ticket => ticket.Id == id && ticket.NonceHash == nonceHash && ticket.UsedAt == null && ticket.ExpiresAt > now, cancellationToken);
+    }
+
+    private static string NonceHashOf(string nonce) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("nonce:" + nonce)));
+
+    private static string Hash(Guid ticketId, string email, string code) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{ticketId:N}:{email.ToLowerInvariant()}:{code}")));
+}

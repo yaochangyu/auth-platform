@@ -28,7 +28,8 @@ public class ExpiredRecordPurgeWorker(IServiceScopeFactory scopeFactory, TimePro
                 var otps = await dbContext.EmailOtps.Where(otp => otp.ExpiresAt < now).ExecuteDeleteAsync(stoppingToken);
                 var smsCutoff = now - SmsOtpRetention;
                 var smsOtps = await dbContext.SmsOtps.Where(otp => otp.CreatedAt < smsCutoff).ExecuteDeleteAsync(stoppingToken);
-                if (devices + otps + smsOtps > 0)
+                var signupTickets = await dbContext.SocialSignupTickets.Where(ticket => ticket.ExpiresAt < now).ExecuteDeleteAsync(stoppingToken);
+                if (devices + otps + smsOtps + signupTickets > 0)
                 {
                     logger.LogInformation("已清除 {Devices} 筆過期的信任裝置、{Otps} 筆過期的 Email 驗證碼與 {SmsOtps} 筆超過保留期限的簡訊驗證碼", devices, otps, smsOtps);
                 }
