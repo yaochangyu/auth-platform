@@ -36,6 +36,7 @@
   - 明確 Props/Emits 型別契約，保持最小原始狀態。
 
 ### 5. 文件、流程圖與整合 HTML 維護規範
+- **詞彙表只維護 `CONTEXT.md`**：新詞與決策寫進它；不要另外建立 `GLOSSARY.md`（`/domain-modeling` skill 預設的檔名在本專案不適用）。
 - **核心鐵律（Markdown + 腳本產出）**：所有**流程圖、狀態機圖與整合 HTML** 一律只能透過「**Markdown + 腳本**」自動產生。**Agent 僅負責產生與維護 Markdown（及 OpenAPI 規格來源檔）**，嚴禁直接手寫或手動修改產出物。
 - **禁止手動編輯產出檔**：`docs/diagrams/*.svg`、`docs/specs/auth-platform-all-v1.yaml`、`docs/auth-platform-spec-guide.html` 皆為腳本自動產出物，嚴禁直接手改。
 - **維護來源檔（Agent 唯一編輯對象）**：

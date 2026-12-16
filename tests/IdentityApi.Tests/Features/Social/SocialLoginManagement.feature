@@ -361,3 +361,11 @@ Feature: 社群帳號綁定管理
     And 假提供者的使用者為 sub "g-7039"、email "mgmt-suspended-g@example.com"、email 已驗證、name "停權"
     When 以 Session "甲" 發起綁定 "google"，returnUrl 為 "https://member.1111.com.tw/security"，並在提供者端同意
     Then 資料庫不應有提供者使用者代號為 "g-7039" 的社群身分
+
+  Scenario: 會員在暫時鎖定（Lockout）期間發起綁定會被拒絕，與社群登入一致
+    Given 已存在一名 Email 已驗證 的 Active 會員，Email 為 "mgmt-lockout@example.com"，密碼為 "P@ssw0rd2026!"
+    And 該會員以密碼 "P@ssw0rd2026!" 登入並記下 Session 為 "甲"
+    And 該會員已進入暫時鎖定
+    When 以 Session "甲" 請求 /api/v1/member/social-identities/google/link?returnUrl=https://member.1111.com.tw/security
+    Then 回應狀態碼應為 423
+    And 回應內容應為符合 RFC 7807 的 LockoutProblemDetails

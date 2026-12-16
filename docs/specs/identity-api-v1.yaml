@@ -1894,6 +1894,7 @@ paths:
         已登入會員導向此端點，經提供者驗證後把該社群身分綁定到**目前會員**，完成後 302 回 `returnUrl`（`social=linked`）。
         - 該社群身分已綁定到其他會員：302 回 `returnUrl` 並帶 `social=error&code=already-linked`，不變更任何資料。
         - 同一會員已綁定同一提供者：同上，`code=already-linked`。
+        - 會員在暫時鎖定（Lockout）期間：回 `423`，與社群登入一致。
       operationId: startLinkSocialIdentity
       security:
         - SessionCookieAuth: []
@@ -1923,6 +1924,12 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '423':
+          description: 會員在暫時鎖定（Lockout）期間
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/LockoutProblemDetails'
         '404':
           description: 提供者不存在或未啟用
           content:

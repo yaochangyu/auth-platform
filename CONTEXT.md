@@ -13,7 +13,7 @@ _避免使用_: User (使用者), Account (帳號), Client (客戶端), Customer
 _避免使用_: UnverifiedUser (未驗證使用者), InactiveAccount (未啟用帳號)
 
 **Member Status (會員狀態)**:
-會員紀錄在系統中的生命週期階段（`Pending` 待驗證、`Active` 已啟用、`Suspended` 停權/鎖定）。
+會員紀錄在系統中的生命週期階段（`Pending` 待驗證、`Active` 已啟用、`Suspended` 停權）。
 _避免使用_: AccountState (帳號狀態), UserStatus (使用者狀態)
 
 **Credential (認證憑據)**:
@@ -50,6 +50,15 @@ _避免使用_: MFA, OTP (動態密碼)
 **Lockout (暫時鎖定)**:
 因連續憑據驗證失敗而對會員施加的暫時性安全限制，在鎖定期間內拒絕所有登入嘗試。
 _避免使用_: Ban (封鎖), Block (封阻), Blacklist (黑名單)
+「鎖定」專指 Lockout；Suspended 一律稱「停權」，兩者不混用。
+
+**Login Lockout Policy (登入鎖定政策)**:
+管理連續登入失敗計數、暫時鎖定與鎖定到期自動解除的領域規則；Lockout 是它施加的結果。
+_避免使用_: RateLimiter (限流器), BlockRule (封阻規則), LockoutService (鎖定服務)
+
+**Member Snapshot (會員快照)**:
+授權中心為了簽發 Token、驗證同意與檢查 Session，從會員中心取得的唯讀、不可變會員資料。
+_避免使用_: UserDto, MemberInfo, MemberRecord
 
 **Outbox Message (發信交易任務)**:
 在同一資料庫交易中持久化儲存、供背景背景服務非同步可靠派發的領域通知事件記錄。
