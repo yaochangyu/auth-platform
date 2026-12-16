@@ -2,6 +2,7 @@
 
 `docker-compose.demo.yml` 另外啟動 `demo-hub`（:8094），模擬第三方站台與開發者，串起端對端旅程。
 
+<!-- diagram: c4-06-demo-hub | Demo Hub 示範環境 -->
 ```mermaid
 C4Container
   title Container Diagram - Demo Hub（示範環境）

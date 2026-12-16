@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 416" role="img" aria-labelledby="c406-title c406-desc" style="min-width:920px;width:100%;height:auto;display:block">
+  <title id="c406-title">Demo Hub 示範環境（選配）</title>
+  <desc id="c406-desc">demo-hub 模擬第三方站台，對 identity-api 走 OAuth、對 developer-api 建立應用、向 Mailpit 讀取驗證信</desc>
+  <defs>
+    <marker id="c406-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="var(--svg-stroke)"/>
+    </marker>
+    <marker id="c406-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="var(--svg-accent)"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="920" height="416" rx="8" fill="var(--svg-paper)"/>
+  <path d="M 172,200 L 232,200" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#c406-arrow)"/>
+  <path d="M 424,170 L 492,170 Q 500,170 500,162 L 500,112 Q 500,104 508,104 L 660,104" fill="none" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#c406-arrow-accent)"/>
+  <path d="M 424,200 L 660,200" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#c406-arrow)"/>
+  <path d="M 424,230 L 492,230 Q 500,230 500,238 L 500,288 Q 500,296 508,296 L 660,296" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#c406-arrow)"/>
+  <rect x="182" y="178" width="40" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="202" y="190" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">操作</text>
+  <rect x="520" y="82" width="120" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="580" y="94" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">OAuth 授權碼流程</text>
+  <rect x="486" y="178" width="112" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="542" y="190" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">建立應用、取金鑰</text>
+  <rect x="542" y="274" width="76" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="580" y="286" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">讀取驗證信</text>
+  <rect x="24" y="174" width="148" height="52" rx="6" fill="var(--svg-paper)"/>
+  <rect x="24" y="174" width="148" height="52" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="98" y="203" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">示範操作者</text>
+  
+  <rect x="232" y="140" width="192" height="120" rx="6" fill="var(--svg-paper)"/>
+  <rect x="232" y="140" width="192" height="120" rx="6" fill="var(--svg-accent-fill)" stroke="var(--svg-accent)" stroke-width="1.6"/>
+  <text x="328" y="198" fill="var(--svg-accent)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">demo-hub</text>
+  <text x="328" y="218" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">ASP.NET Core + Vue :8094</text>
+  <rect x="660" y="78" width="148" height="52" rx="6" fill="var(--svg-paper)"/>
+  <rect x="660" y="78" width="148" height="52" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="734" y="101" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">identity-api</text>
+  <text x="734" y="116" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">OAuth/OIDC :8091</text>
+  <rect x="660" y="174" width="148" height="52" rx="6" fill="var(--svg-paper)"/>
+  <rect x="660" y="174" width="148" height="52" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="734" y="197" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">developer-api</text>
+  <text x="734" y="212" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">應用與金鑰管理</text>
+  <rect x="660" y="270" width="148" height="52" rx="6" fill="var(--svg-paper)"/>
+  <rect x="660" y="270" width="148" height="52" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3"/>
+  <text x="734" y="293" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Mailpit</text>
+  <text x="734" y="308" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">收信 API :8025</text>
+  <rect x="24" y="388" width="24" height="12" rx="3" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="56" y="398" fill="var(--muted)" font-size="11" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif">人員／本系統元件</text>
+  <rect x="176" y="388" width="24" height="12" rx="3" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3"/>
+  <text x="208" y="398" fill="var(--muted)" font-size="11" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif">外部系統</text>
+  <rect x="284" y="388" width="24" height="12" rx="3" fill="var(--svg-accent-fill)" stroke="var(--svg-accent)" stroke-width="1.2"/>
+  <text x="316" y="398" fill="var(--muted)" font-size="11" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif">模擬第三方（焦點）</text>
+</svg>

@@ -1,5 +1,6 @@
 # C4 Level 1：系統脈絡圖（System Context）
 
+<!-- diagram: c4-01-context | 系統脈絡圖（C4 Level 1） -->
 ```mermaid
 C4Context
   title System Context - Auth Platform（統一身分與授權平台）

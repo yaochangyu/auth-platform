@@ -1,5 +1,6 @@
 # C4 Dynamic：第三方應用取得會員 email / nickname
 
+<!-- diagram: c4-04-dynamic-oauth-consent | OAuth 授權碼與 Consent 動態流程 -->
 ```mermaid
 C4Dynamic
   title Dynamic Diagram - OAuth 2.1 授權碼＋Consent 流程

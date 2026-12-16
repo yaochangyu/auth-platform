@@ -1,5 +1,6 @@
 # C4 Level 3：identity-api 元件圖
 
+<!-- diagram: c4-03-components-identity-api | identity-api 元件圖（C4 Level 3） -->
 ```mermaid
 C4Component
   title Component Diagram - identity-api

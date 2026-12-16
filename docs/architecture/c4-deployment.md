@@ -1,5 +1,6 @@
 # C4 Deployment：docker compose 部署
 
+<!-- diagram: c4-05-deployment | docker compose 部署圖 -->
 ```mermaid
 C4Deployment
   title Deployment Diagram - docker compose（開發／示範）

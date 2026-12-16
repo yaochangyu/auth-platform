@@ -2,6 +2,7 @@
 
 auth-server 已依 ADR 0013 併入 `identity-api`，會員 API 與 OAuth 端點在同一程序（8080 / 8091 兩個埠）。
 
+<!-- diagram: c4-02-containers | 容器圖（C4 Level 2） -->
 ```mermaid
 C4Container
   title Container Diagram - Auth Platform
