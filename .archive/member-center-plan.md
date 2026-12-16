@@ -1,7 +1,7 @@
 # 會員中心規劃書 (member-center-plan.md)
 
 **計畫時間**: 2026-09-28 14:43 GMT+8  
-**進度**: [計畫中]
+**進度**: [已完成，已封存]（原始規劃書；`apps/member-api` 已於 #95 改名為 `apps/identity-api`，勾選框未回填，現況以 OpenAPI、ADR 與程式碼為準）  
 
 ---
 
