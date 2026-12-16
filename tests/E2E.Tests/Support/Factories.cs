@@ -26,7 +26,7 @@ public static class E2EDefaults
     public const string ClientIp = "203.0.113.9";
 }
 
-public class IdentityFactory(string connectionString, string keyDirectory, TimeProvider timeProvider)
+public class IdentityFactory(string connectionString, string keyDirectory, TimeProvider timeProvider, IdentityApi.Tests.Support.FakeOidcProvider fakeIdp)
     : WebApplicationFactory<identity::Program>
 {
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -45,14 +45,29 @@ public class IdentityFactory(string connectionString, string keyDirectory, TimeP
         builder.UseSetting("Auth:KeyDirectory", keyDirectory);
         builder.UseSetting("Auth:RequireHttps", "false");
         builder.UseSetting("Auth:Issuer", E2EDefaults.Issuer);
+        // 社群登入：Google 提供者連到行程內的假 OIDC 提供者。
+        builder.UseSetting("Social:Google:Enabled", "true");
+        builder.UseSetting("Social:Google:ClientId", IdentityApi.Tests.Support.FakeOidcProvider.ClientId);
+        builder.UseSetting("Social:Google:ClientSecret", IdentityApi.Tests.Support.FakeOidcProvider.ClientSecret);
+        builder.UseSetting("Social:Google:Issuer", IdentityApi.Tests.Support.FakeOidcProvider.Issuer);
         builder.UseSetting("Auth:MemberLoginUrl", "https://member.1111.com.tw/login");
         builder.UseSetting("Auth:MemberConsentUrl", "https://member.1111.com.tw/oauth/consent");
 
+        fakeIdp.Clock = () => timeProvider.GetUtcNow();
         builder.ConfigureTestServices(services =>
         {
             services.RemoveAll<TimeProvider>();
             services.AddSingleton(timeProvider);
             services.AddTransient<IStartupFilter, FixedClientIpStartupFilter>();
+            // 對提供者的 Discovery、JWKS、換票請求，全部改由假提供者回應。
+            services.PostConfigureAll<Microsoft.Extensions.Http.HttpClientFactoryOptions>(options =>
+                options.HttpMessageHandlerBuilderActions.Add(handler =>
+                {
+                    if (handler.Name?.StartsWith("OpenIddict.Client", StringComparison.Ordinal) == true)
+                    {
+                        handler.PrimaryHandler = fakeIdp;
+                    }
+                }));
         });
     }
 }

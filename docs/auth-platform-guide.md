@@ -93,11 +93,13 @@
 | **Connected App** | 經會員本人授權同意存取特定範疇的第三方應用；會員可於會員中心查看並主動撤銷 | ThirdPartyClient, Integration |
 | **Application Ownership** | 將應用專案綁定建立者 `MemberId` 的資料隔離規則；開發者存取他人專案一律回 `404` | TenantBinding |
 | **Circuit Breaker** | 管理員將應用設為 `Suspended` 時，單一交易鎖定並作廢其所有 API Key、授權紀錄與 Token | Kill Switch, Ban |
+| **External Identity** | 會員在某個社群提供者（Google、Microsoft…）上的（提供者, `sub`）；身分以它為準，不以 Email 為準，解除綁定採軟刪除 | SocialAccount, OAuthLink |
+| **Social Login** | 以社群帳號登入或註冊會員中心；仍須通過會員自己的 2FA，Email 未驗證或拿不到時走補填流程 | SSO, FederatedLogin |
 | **Attribute Completion** | 增量更新未填寫之會員擴充欄位；防弊特徵欄位（如生日）採 **Write-Once** 寫入鎖定 | ProfileOverride |
 
 ---
 
-## 四、使用場景與詳細流程圖（9 大核心情境）
+## 四、使用場景與詳細流程圖（10 大核心情境）
 
 ---
 
@@ -593,6 +595,31 @@ sequenceDiagram
 
 ---
 
+### 場景 10：社群登入、同 Email 綁定規則與無密碼會員（ADR 0014）
+
+會員在登入頁選擇 Google 或 Microsoft。身分以（提供者, `sub`）為準；只有「提供者回報 Email 已驗證」且「本站同 Email 會員的 Email 也已驗證」才會自動綁定（Microsoft 一律視為未驗證）。社群登入仍須通過會員自己的 2FA。
+
+```mermaid
+flowchart TD
+  A[登入頁選擇社群登入] --> B[提供者驗證，回呼 identity-api]
+  B --> C{已有此 提供者+sub 的綁定？}
+  C -- 是 --> L[登入後處理：鎖定、2FA、登入紀錄]
+  C -- 曾被解除 --> R[link-required：先以原方式登入再綁定]
+  C -- 否 --> D{本站有同 Email 會員？}
+  D -- 是，兩邊 Email 皆已驗證 --> L
+  D -- 是，其他情況 --> R
+  D -- 否 --> E{提供者有可用 Email？}
+  E -- 是 --> F[自動建立無密碼會員]
+  F --> L
+  E -- 否 --> G[補填 Email 並驗證]
+  G --> F
+  L --> H[Session Cookie，導回 returnUrl]
+```
+
+無密碼會員做改 Email、改手機、設定或關閉 2FA、登出所有裝置、解除綁定時收到 `password-not-set`，須先以 Email 驗證碼設定密碼。解除綁定需要目前密碼並採軟刪除，同一個社群帳號之後登入只會得到 `link-required`。
+
+---
+
 ## 五、架構決策紀錄（ADR）與規格索引
 
 ### 5.1 ADR 總覽（`docs/adr/`）
@@ -610,6 +637,7 @@ sequenceDiagram
 | **ADR 0009** | 整合標準 SMTP 協議與容器化 Mailpit 攔截開發／測試郵件 | `docs/adr/0009-mailpit-and-smtp-email-delivery.md` |
 | **ADR 0010** | 整合三竹簡訊（Mitake SMS）與容器化虛擬 SMSpit 攔截 6 碼 OTP | `docs/adr/0010-mitake-sms-and-virtual-sms-gateway.md` |
 | **ADR 0011** | 身分核心深度模組化（Deep Modules）與共用程式庫接縫整併（`apps/auth-shared`） | `docs/adr/0011-auth-deep-modules-and-seam-consolidation.md` |
+| **ADR 0014** | 社群登入：身分以（提供者, sub）為準、驗證過才自動綁定（Microsoft 一律未驗證）、無密碼會員先設定密碼、解除綁定採軟刪除 | `docs/adr/0014-social-login-identity-and-linking.md` |
 
 ### 5.2 OpenAPI 規格與細部規格索引（`docs/specs/`）
 

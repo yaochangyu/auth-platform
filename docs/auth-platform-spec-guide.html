@@ -686,7 +686,7 @@
     <section id="view-guide" class="view-panel">
       <div class="guide-shell">
         <aside class="toc-sidebar" id="toc-sidebar" aria-label="文件目錄">
-          <div class="toc-header">章節目錄（含 10 張流程圖）</div>
+          <div class="toc-header">章節目錄（含 11 張流程圖）</div>
           <input type="search" class="toc-filter" id="toc-filter" placeholder="篩選章節或關鍵字…" aria-label="篩選章節" />
           <nav class="toc-nav" id="toc-nav">
             <a class="toc-link toc-depth-2" href="#一平台介紹與核心設計哲學" data-toc-id="一平台介紹與核心設計哲學">一、平台介紹與核心設計哲學</a>
@@ -697,7 +697,7 @@
 <a class="toc-link toc-depth-3" href="#22-內建種子-oauth-clientclientseedercs" data-toc-id="22-內建種子-oauth-clientclientseedercs">2.2 內建種子 OAuth Client（ClientSeeder.cs）</a>
 <a class="toc-link toc-depth-3" href="#23-關鍵共享磁碟區" data-toc-id="23-關鍵共享磁碟區">2.3 關鍵共享磁碟區</a>
 <a class="toc-link toc-depth-2" href="#三統一領域語言速查ubiquitous-language" data-toc-id="三統一領域語言速查ubiquitous-language">三、統一領域語言速查（Ubiquitous Language）</a>
-<a class="toc-link toc-depth-2" href="#四使用場景與詳細流程圖9-大核心情境" data-toc-id="四使用場景與詳細流程圖9-大核心情境">四、使用場景與詳細流程圖（9 大核心情境）</a>
+<a class="toc-link toc-depth-2" href="#四使用場景與詳細流程圖10-大核心情境" data-toc-id="四使用場景與詳細流程圖10-大核心情境">四、使用場景與詳細流程圖（10 大核心情境）</a>
 <a class="toc-link toc-depth-3" href="#場景-1跨站基礎架構協作與安全邊界總覽" data-toc-id="場景-1跨站基礎架構協作與安全邊界總覽">場景 1：跨站基礎架構協作與安全邊界總覽</a>
 <a class="toc-link toc-depth-3" href="#場景-2會員雙軌註冊與啟用email-驗證-手機-sms-otp" data-toc-id="場景-2會員雙軌註冊與啟用email-驗證-手機-sms-otp">場景 2：會員雙軌註冊與啟用（Email 驗證 ＋ 手機 SMS OTP）</a>
 <a class="toc-link toc-depth-3" href="#場景-3雙軌登入暴力破解鎖定與密碼重設security-stamp-秒級撤銷" data-toc-id="場景-3雙軌登入暴力破解鎖定與密碼重設security-stamp-秒級撤銷">場景 3：雙軌登入、暴力破解鎖定與密碼重設（Security Stamp 秒級撤銷）</a>
@@ -707,6 +707,7 @@
 <a class="toc-link toc-depth-3" href="#場景-7開發者後台應用管理與-oauth-雙金鑰平滑輪替" data-toc-id="場景-7開發者後台應用管理與-oauth-雙金鑰平滑輪替">場景 7：開發者後台應用管理與 OAuth 雙金鑰平滑輪替</a>
 <a class="toc-link toc-depth-3" href="#場景-8無固定-ip-伺服器對伺服器s2s-m2m雙模式驗證" data-toc-id="場景-8無固定-ip-伺服器對伺服器s2s-m2m雙模式驗證">場景 8：無固定 IP 伺服器對伺服器（S2S / M2M）雙模式驗證</a>
 <a class="toc-link toc-depth-3" href="#場景-9管理員審核一鍵緊急斷路器與不可篡改稽核日誌" data-toc-id="場景-9管理員審核一鍵緊急斷路器與不可篡改稽核日誌">場景 9：管理員審核、一鍵緊急斷路器與不可篡改稽核日誌</a>
+<a class="toc-link toc-depth-3" href="#場景-10社群登入同-email-綁定規則與無密碼會員adr-0014" data-toc-id="場景-10社群登入同-email-綁定規則與無密碼會員adr-0014">場景 10：社群登入、同 Email 綁定規則與無密碼會員（ADR 0014）</a>
 <a class="toc-link toc-depth-2" href="#五架構決策紀錄adr與規格索引" data-toc-id="五架構決策紀錄adr與規格索引">五、架構決策紀錄（ADR）與規格索引</a>
 <a class="toc-link toc-depth-3" href="#51-adr-總覽docsadr" data-toc-id="51-adr-總覽docsadr">5.1 ADR 總覽（docs/adr/）</a>
 <a class="toc-link toc-depth-3" href="#52-openapi-規格與細部規格索引docsspecs" data-toc-id="52-openapi-規格與細部規格索引docsspecs">5.2 OpenAPI 規格與細部規格索引（docs/specs/）</a>
@@ -725,7 +726,7 @@
           <p class="masthead-summary"><code>auth-platform</code> 是遵循 <strong>OAuth 2.1</strong> 與 <strong>OpenID Connect (OIDC)</strong> 規範建構的多服務身分識別中心（IdP）與授權平台，同時服務 <strong>自然人終端會員 (User-Facing)</strong> 與 <strong>伺服器對伺服器 (S2S / M2M)</strong> 整合場景。</p>
         </div>
         <div class="masthead-actions">
-          <button type="button" class="btn-outline" id="tldr-go-states">檢視狀態機 (10)</button>
+          <button type="button" class="btn-outline" id="tldr-go-states">檢視狀態機 (12)</button>
           <button type="button" class="btn-accent" id="tldr-go-api">瀏覽 API 規格</button>
         </div>
       </div>
@@ -735,15 +736,15 @@
           <div class="metric-label">Docker 編排容器（4 API / 3 Web / PG16 / Mailpit / SMSpit）</div>
         </div>
         <div class="metric-cell">
-          <div class="metric-val">9 / 10</div>
-          <div class="metric-label">使用場景／離線正交 SVG</div>
+          <div class="metric-val">9 / 11</div>
+          <div class="metric-label">核心使用場景／互動流程圖</div>
         </div>
         <div class="metric-cell">
           <div class="metric-val">59 / 66</div>
           <div class="metric-label">整合端點數 / API 操作數</div>
         </div>
         <div class="metric-cell">
-          <div class="metric-val">10 × 30</div>
+          <div class="metric-val">12 × 30</div>
           <div class="metric-label">核心領域狀態機 × 亮暗雙主題</div>
         </div>
       </div>
@@ -1034,6 +1035,16 @@
 <td>Kill Switch, Ban</td>
 </tr>
 <tr>
+<td><strong>External Identity</strong></td>
+<td>會員在某個社群提供者（Google、Microsoft…）上的（提供者, <code>sub</code>）；身分以它為準，不以 Email 為準，解除綁定採軟刪除</td>
+<td>SocialAccount, OAuthLink</td>
+</tr>
+<tr>
+<td><strong>Social Login</strong></td>
+<td>以社群帳號登入或註冊會員中心；仍須通過會員自己的 2FA，Email 未驗證或拿不到時走補填流程</td>
+<td>SSO, FederatedLogin</td>
+</tr>
+<tr>
 <td><strong>Attribute Completion</strong></td>
 <td>增量更新未填寫之會員擴充欄位；防弊特徵欄位（如生日）採 <strong>Write-Once</strong> 寫入鎖定</td>
 <td>ProfileOverride</td>
@@ -1041,7 +1052,7 @@
 </tbody></table>
 </div>
 <hr>
-<h2 id="四使用場景與詳細流程圖9-大核心情境"><a class="anchor-link" href="#四使用場景與詳細流程圖9-大核心情境" aria-label="章節連結">#</a>四、使用場景與詳細流程圖（9 大核心情境）</h2>
+<h2 id="四使用場景與詳細流程圖10-大核心情境"><a class="anchor-link" href="#四使用場景與詳細流程圖10-大核心情境" aria-label="章節連結">#</a>四、使用場景與詳細流程圖（10 大核心情境）</h2>
 <hr>
 <h3 id="場景-1跨站基礎架構協作與安全邊界總覽"><a class="anchor-link" href="#場景-1跨站基礎架構協作與安全邊界總覽" aria-label="章節連結">#</a>場景 1：跨站基礎架構協作與安全邊界總覽</h3>
 <ul>
@@ -2363,6 +2374,35 @@
   DB--&gt;&gt;AA: PostgreSQL Trigger 拒絕並拋出錯誤</pre>
 </figure>
 <hr>
+<h3 id="場景-10社群登入同-email-綁定規則與無密碼會員adr-0014"><a class="anchor-link" href="#場景-10社群登入同-email-綁定規則與無密碼會員adr-0014" aria-label="章節連結">#</a>場景 10：社群登入、同 Email 綁定規則與無密碼會員（ADR 0014）</h3>
+<p>會員在登入頁選擇 Google 或 Microsoft。身分以（提供者, <code>sub</code>）為準；只有「提供者回報 Email 已驗證」且「本站同 Email 會員的 Email 也已驗證」才會自動綁定（Microsoft 一律視為未驗證）。社群登入仍須通過會員自己的 2FA。</p>
+<figure class="diagram-figure" data-diagram-id="guide-11" data-diagram-mode="mermaid-cdn">
+  <div class="diagram-toolbar">
+    <span class="diagram-label">流程圖 #11</span>
+    <div class="diagram-actions">
+      <button type="button" class="btn-subtle btn-viewer" data-diagram-viewer>互動檢視</button>
+      <button type="button" class="btn-subtle" data-diagram-zoom="guide-11">放大檢視</button>
+      <button type="button" class="btn-subtle" data-diagram-source="guide-11">檢視原始碼</button>
+    </div>
+  </div>
+  <div class="mermaid-host" id="mermaid-host-guide-11">載入流程圖中…</div>
+  <pre class="mermaid-src" id="mermaid-src-guide-11" hidden>flowchart TD
+  A[登入頁選擇社群登入] --&gt; B[提供者驗證，回呼 identity-api]
+  B --&gt; C{已有此 提供者+sub 的綁定？}
+  C -- 是 --&gt; L[登入後處理：鎖定、2FA、登入紀錄]
+  C -- 曾被解除 --&gt; R[link-required：先以原方式登入再綁定]
+  C -- 否 --&gt; D{本站有同 Email 會員？}
+  D -- 是，兩邊 Email 皆已驗證 --&gt; L
+  D -- 是，其他情況 --&gt; R
+  D -- 否 --&gt; E{提供者有可用 Email？}
+  E -- 是 --&gt; F[自動建立無密碼會員]
+  F --&gt; L
+  E -- 否 --&gt; G[補填 Email 並驗證]
+  G --&gt; F
+  L --&gt; H[Session Cookie，導回 returnUrl]</pre>
+</figure>
+<p>無密碼會員做改 Email、改手機、設定或關閉 2FA、登出所有裝置、解除綁定時收到 <code>password-not-set</code>，須先以 Email 驗證碼設定密碼。解除綁定需要目前密碼並採軟刪除，同一個社群帳號之後登入只會得到 <code>link-required</code>。</p>
+<hr>
 <h2 id="五架構決策紀錄adr與規格索引"><a class="anchor-link" href="#五架構決策紀錄adr與規格索引" aria-label="章節連結">#</a>五、架構決策紀錄（ADR）與規格索引</h2>
 <h3 id="51-adr-總覽docsadr"><a class="anchor-link" href="#51-adr-總覽docsadr" aria-label="章節連結">#</a>5.1 ADR 總覽（<code>docs/adr/</code>）</h3>
 <div class="table-wrap">
@@ -2428,6 +2468,11 @@
 <td><strong>ADR 0011</strong></td>
 <td>身分核心深度模組化（Deep Modules）與共用程式庫接縫整併（<code>apps/auth-shared</code>）</td>
 <td><code>docs/adr/0011-auth-deep-modules-and-seam-consolidation.md</code></td>
+</tr>
+<tr>
+<td><strong>ADR 0014</strong></td>
+<td>社群登入：身分以（提供者, sub）為準、驗證過才自動綁定（Microsoft 一律未驗證）、無密碼會員先設定密碼、解除綁定採軟刪除</td>
+<td><code>docs/adr/0014-social-login-identity-and-linking.md</code></td>
 </tr>
 </tbody></table>
 </div>
@@ -2538,7 +2583,7 @@ node scripts/build-docs.mjs --theme nord</code></pre>
     <section id="view-states" class="view-panel" hidden>
       <div class="guide-shell">
         <aside class="toc-sidebar" id="states-toc-sidebar" aria-label="狀態機目錄">
-          <div class="toc-header">狀態機目錄（含 10 張狀態機圖）</div>
+          <div class="toc-header">狀態機目錄（含 12 張狀態機圖）</div>
           <input type="search" class="toc-filter" id="states-toc-filter" placeholder="篩選狀態機或關鍵字…" aria-label="篩選狀態機" />
           <nav class="toc-nav" id="states-toc-nav">
             <a class="toc-link toc-depth-2" href="#sm-核心狀態機總覽與實作缺口對照" data-toc-id="sm-核心狀態機總覽與實作缺口對照">核心狀態機總覽與實作缺口對照</a>
@@ -2562,6 +2607,8 @@ node scripts/build-docs.mjs --theme nord</code></pre>
 <a class="toc-link toc-depth-3" href="#sm-狀態轉換表-8" data-toc-id="sm-狀態轉換表-8">狀態轉換表</a>
 <a class="toc-link toc-depth-2" href="#sm-十二階段驗證登入挑戰two-factor-challenge規劃中" data-toc-id="sm-十二階段驗證登入挑戰two-factor-challenge規劃中">十、二階段驗證登入挑戰（Two-Factor Challenge，規劃中）</a>
 <a class="toc-link toc-depth-3" href="#sm-狀態轉換表-9" data-toc-id="sm-狀態轉換表-9">狀態轉換表</a>
+<a class="toc-link toc-depth-2" href="#sm-十一社群身分與補填票證external-identity-social-signup-ticket" data-toc-id="sm-十一社群身分與補填票證external-identity-social-signup-ticket">十一、社群身分與補填票證（External Identity &amp; Social Signup Ticket）</a>
+<a class="toc-link toc-depth-3" href="#sm-狀態轉換表-10" data-toc-id="sm-狀態轉換表-10">狀態轉換表</a>
           </nav>
         </aside>
         <article class="guide-content" id="states-content">
@@ -2580,8 +2627,8 @@ node scripts/build-docs.mjs --theme nord</code></pre>
       </div>
       <div class="tldr-metrics">
         <div class="metric-cell metric-primary">
-          <div class="metric-val">10</div>
-          <div class="metric-label">離線正交狀態機 SVG（支援亮暗與燈箱）</div>
+          <div class="metric-val">12</div>
+          <div class="metric-label">狀態機互動流程圖</div>
         </div>
         <div class="metric-cell">
           <div class="metric-val">12</div>
@@ -2682,6 +2729,14 @@ node scripts/build-docs.mjs --theme nord</code></pre>
 <td><code>Active</code> / <code>Revoked</code> / <code>Expired</code></td>
 <td>每次請求查詢未撤銷；滑動 14 天、絕對上限 30 天；行動端以 <code>sid</code> 對應</td>
 <td>尚未實作，見 ADR 0012 與 <code>member-security-and-devices-spec</code></td>
+</tr>
+<tr>
+<td><strong>十一</strong></td>
+<td>社群身分與補填票證</td>
+<td><code>external_identities</code> + <code>social_signup_tickets</code></td>
+<td>身分：<code>Linked</code> / <code>Unlinked</code>；票證：<code>Issued</code> / <code>CodeSent</code> / <code>Used</code> / <code>Expired</code></td>
+<td>身分以（提供者, sub）為準；解除採軟刪除，已解除的社群帳號不得自動綁回；票證 15 分鐘單次且綁定發起瀏覽器；驗證碼錯 5 次作廢</td>
+<td>解除需目前密碼；已登入會員可重新啟用或轉移已解除的身分</td>
 </tr>
 <tr>
 <td><strong>十</strong>（規劃）</td>
@@ -4260,6 +4315,108 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
 <td>—</td>
 <td><code>Expired</code></td>
 <td>須重新輸入密碼取得新票證</td>
+</tr>
+</tbody></table>
+</div>
+<hr>
+<h2 id="sm-十一社群身分與補填票證external-identity-social-signup-ticket"><a class="anchor-link" href="#sm-十一社群身分與補填票證external-identity-social-signup-ticket" aria-label="章節連結">#</a>十一、社群身分與補填票證（External Identity &amp; Social Signup Ticket）</h2>
+<blockquote>
+<p>依據 ADR 0014。外部身分以（提供者, <code>sub</code>）為準；解除採軟刪除。</p>
+</blockquote>
+<figure class="diagram-figure" data-diagram-id="sm-11" data-diagram-mode="mermaid-cdn">
+  <div class="diagram-toolbar">
+    <span class="diagram-label">流程圖 #11</span>
+    <div class="diagram-actions">
+      <button type="button" class="btn-subtle btn-viewer" data-diagram-viewer>互動檢視</button>
+      <button type="button" class="btn-subtle" data-diagram-zoom="sm-11">放大檢視</button>
+      <button type="button" class="btn-subtle" data-diagram-source="sm-11">檢視原始碼</button>
+    </div>
+  </div>
+  <div class="mermaid-host" id="mermaid-host-sm-11">載入流程圖中…</div>
+  <pre class="mermaid-src" id="mermaid-src-sm-11" hidden>stateDiagram-v2
+  [*] --&gt; Linked: 登入自動綁定、新會員建立、或已登入會員綁定
+  Linked --&gt; Unlinked: 會員輸入目前密碼解除
+  Unlinked --&gt; Linked: 已登入會員重新綁定或轉移
+  Unlinked --&gt; Unlinked: 社群登入 → link-required，不綁回</pre>
+</figure>
+<figure class="diagram-figure" data-diagram-id="sm-12" data-diagram-mode="mermaid-cdn">
+  <div class="diagram-toolbar">
+    <span class="diagram-label">流程圖 #12</span>
+    <div class="diagram-actions">
+      <button type="button" class="btn-subtle btn-viewer" data-diagram-viewer>互動檢視</button>
+      <button type="button" class="btn-subtle" data-diagram-zoom="sm-12">放大檢視</button>
+      <button type="button" class="btn-subtle" data-diagram-source="sm-12">檢視原始碼</button>
+    </div>
+  </div>
+  <div class="mermaid-host" id="mermaid-host-sm-12">載入流程圖中…</div>
+  <pre class="mermaid-src" id="mermaid-src-sm-12" hidden>stateDiagram-v2
+  [*] --&gt; Issued: 拿不到可用 Email，發 15 分鐘票證與瀏覽器 Cookie
+  Issued --&gt; CodeSent: 補填 Email 並寄驗證碼（每票證、每 Email 每分鐘 1 次）
+  CodeSent --&gt; CodeSent: 驗證碼錯誤，未滿 5 次
+  CodeSent --&gt; Used: 驗證碼正確，建立會員並登入
+  CodeSent --&gt; Expired: 錯 5 次作廢，或票證逾時
+  Issued --&gt; Expired: 票證逾時</pre>
+</figure>
+<h3 id="sm-狀態轉換表-10"><a class="anchor-link" href="#sm-狀態轉換表-10" aria-label="章節連結">#</a>狀態轉換表</h3>
+<div class="table-wrap">
+<table>
+<thead>
+<tr>
+<th>起點狀態</th>
+<th>觸發事件</th>
+<th>前置條件</th>
+<th>目標狀態</th>
+<th>副作用</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>[*]</code></td>
+<td>社群登入成功且需綁定</td>
+<td>無此（提供者, sub）紀錄，且符合自動綁定規則或為新會員</td>
+<td><code>Linked</code></td>
+<td>新增 <code>external_identities</code>；新會員為無密碼會員</td>
+</tr>
+<tr>
+<td><code>Linked</code></td>
+<td>會員解除綁定</td>
+<td>輸入目前密碼正確（無密碼回 400）</td>
+<td><code>Unlinked</code></td>
+<td>寫入 <code>unlinked_at</code>；該社群帳號立即不能登入</td>
+</tr>
+<tr>
+<td><code>Unlinked</code></td>
+<td>社群登入</td>
+<td>—</td>
+<td><code>Unlinked</code></td>
+<td>回 <code>link-required</code>，不建立會員、不自動綁定</td>
+</tr>
+<tr>
+<td><code>Unlinked</code></td>
+<td>已登入會員綁定同一社群帳號</td>
+<td>登入會員與發起者相同</td>
+<td><code>Linked</code></td>
+<td>重新啟用或轉移擁有者</td>
+</tr>
+<tr>
+<td><code>Issued</code></td>
+<td>補填 Email</td>
+<td>瀏覽器帶綁定 Cookie；Email 未被使用</td>
+<td><code>CodeSent</code></td>
+<td>寄 6 碼驗證碼</td>
+</tr>
+<tr>
+<td><code>CodeSent</code></td>
+<td>驗證碼正確</td>
+<td>未過期、未用過</td>
+<td><code>Used</code></td>
+<td>建立會員（Email 已驗證）、發 Session</td>
+</tr>
+<tr>
+<td><code>CodeSent</code></td>
+<td>驗證碼連錯 5 次</td>
+<td>—</td>
+<td><code>Expired</code></td>
+<td>票證作廢</td>
 </tr>
 </tbody></table>
 </div>

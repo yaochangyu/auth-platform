@@ -55,6 +55,8 @@ public sealed class E2EWorld : IAsyncDisposable
     private DeveloperFactory? _developer;
     private AdminFactory? _admin;
 
+    public IdentityApi.Tests.Support.FakeOidcProvider FakeIdp { get; } = new();
+
     public FakeTimeProvider Time { get; } = new(DateTimeOffset.UtcNow);
     public HttpClient IdentityClient { get; private set; } = null!;
     public HttpClient DeveloperClient { get; private set; } = null!;
@@ -82,7 +84,7 @@ public sealed class E2EWorld : IAsyncDisposable
 
         var connection = TestRunHooks.ConnectionString;
         // 先啟動 identity-api：它會產生簽章金鑰，另外兩個服務再用同一個目錄載入同一把金鑰。
-        this._identity = new IdentityFactory(connection, this._keyDirectory, this.Time);
+        this._identity = new IdentityFactory(connection, this._keyDirectory, this.Time, this.FakeIdp);
         this.IdentityClient = this._identity.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = false });
         this._developer = new DeveloperFactory(connection, this._keyDirectory, this.Time);
         this.DeveloperClient = this._developer.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
@@ -118,6 +120,30 @@ public sealed class E2EWorld : IAsyncDisposable
         await db.SaveChangesAsync();
 
         var person = new Person { Name = name, Id = member.Id, Email = actualEmail };
+        this.People[name] = person;
+        return person;
+    }
+
+    // 社群登入：瀏覽器走發起 → 提供者同意 → 回呼；回傳回呼的回應與取得的 Session Cookie（瀏覽器端的關聯 Cookie 自行攜帶）。
+    public async Task<HttpResponseMessage> SocialLoginAsync(string provider, string? returnUrl, bool consent = true)
+    {
+        var path = $"/api/v1/auth/external/{provider}/login" + (returnUrl is null ? string.Empty : $"?returnUrl={Uri.EscapeDataString(returnUrl)}");
+        var start = await this.SendAsync(this.IdentityClient, HttpMethod.Get, path);
+        Assert.Equal(302, (int)start.StatusCode);
+        var cookies = CookiePairs(start);
+        var callback = this.FakeIdp.Authorize(start.Headers.Location!, consent);
+        return await this.SendAsync(this.IdentityClient, HttpMethod.Get, callback.PathAndQuery, cookie: cookies);
+    }
+
+    public static string CookiePairs(HttpResponseMessage response) =>
+        response.Headers.TryGetValues("Set-Cookie", out var values) ? string.Join("; ", values.Select(value => value.Split(';')[0])) : string.Empty;
+
+    public async Task<Person> RegisterSocialMemberAsync(string name, string email, string cookie)
+    {
+        using var scope = this._identity!.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var member = await db.Members.AsNoTracking().SingleAsync(candidate => candidate.Email == email);
+        var person = new Person { Name = name, Id = member.Id, Email = email, Cookie = cookie };
         this.People[name] = person;
         return person;
     }

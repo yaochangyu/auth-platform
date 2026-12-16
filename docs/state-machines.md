@@ -17,6 +17,7 @@
 | **七** | Transactional Outbox 寄信 | `outbox_messages`（`OutboxMessage`） | `Pending` / `Retrying` / `Processed` / `Exhausted` | 與業務請求同 DB 交易原子寫入；最多 5 次指數退避 `2^n` 秒 | 達 `MaxRetries = 5` 後 Worker 停止撈取，不自動刪除 |
 | **八** | Consent Ticket ＋ 已連結授權 | Data Protection + `_consumed`；`member_grants` | Ticket: `Issued` / `Approved` / `Denied` / `Expired`；Grant: `Active` / `Revoked` | Consent Ticket 效期 5 分鐘且 `TryConsume` 記憶體單次消費 | `DELETE connected-apps` 僅軟刪除 `member_grants.revoked_at`，尚未連動撤銷 OpenIddict Token |
 | **九**（規劃） | 登入會話 | `sessions`（`Session`，規劃新增） | `Active` / `Revoked` / `Expired` | 每次請求查詢未撤銷；滑動 14 天、絕對上限 30 天；行動端以 `sid` 對應 | 尚未實作，見 ADR 0012 與 `member-security-and-devices-spec` |
+| **十一** | 社群身分與補填票證 | `external_identities` + `social_signup_tickets` | 身分：`Linked` / `Unlinked`；票證：`Issued` / `CodeSent` / `Used` / `Expired` | 身分以（提供者, sub）為準；解除採軟刪除，已解除的社群帳號不得自動綁回；票證 15 分鐘單次且綁定發起瀏覽器；驗證碼錯 5 次作廢 | 解除需目前密碼；已登入會員可重新啟用或轉移已解除的身分 |
 | **十**（規劃） | 2FA 登入挑戰 | 待驗證票證（規劃） | `Challenge Pending` / `Session Issued` / `Locked` / `Expired` | 密碼通過前後皆不發登入狀態；失敗計數以會員為單位，連錯 5 次鎖定 | 尚未實作，見 ADR 0012 |
 
 ---
@@ -352,3 +353,39 @@ stateDiagram-v2
 | `Challenge Pending` | 第二因子正確（TOTP、Email 驗證碼或復原碼） | 驗證碼未過期、未重複使用 | `Session Issued` | 建立 Session；若勾選信任裝置則寫入伺服器端記錄；復原碼用過即作廢 |
 | `Challenge Pending` | 連錯 5 次 | 沿用既有鎖定政策 | `Locked` | 暫時鎖定，鎖定期間拒絕所有登入嘗試 |
 | `Challenge Pending` | 票證逾時 | — | `Expired` | 須重新輸入密碼取得新票證 |
+
+---
+
+## 十一、社群身分與補填票證（External Identity & Social Signup Ticket）
+
+> 依據 ADR 0014。外部身分以（提供者, `sub`）為準；解除採軟刪除。
+
+```mermaid
+stateDiagram-v2
+  [*] --> Linked: 登入自動綁定、新會員建立、或已登入會員綁定
+  Linked --> Unlinked: 會員輸入目前密碼解除
+  Unlinked --> Linked: 已登入會員重新綁定或轉移
+  Unlinked --> Unlinked: 社群登入 → link-required，不綁回
+```
+
+```mermaid
+stateDiagram-v2
+  [*] --> Issued: 拿不到可用 Email，發 15 分鐘票證與瀏覽器 Cookie
+  Issued --> CodeSent: 補填 Email 並寄驗證碼（每票證、每 Email 每分鐘 1 次）
+  CodeSent --> CodeSent: 驗證碼錯誤，未滿 5 次
+  CodeSent --> Used: 驗證碼正確，建立會員並登入
+  CodeSent --> Expired: 錯 5 次作廢，或票證逾時
+  Issued --> Expired: 票證逾時
+```
+
+### 狀態轉換表
+
+| 起點狀態 | 觸發事件 | 前置條件 | 目標狀態 | 副作用 |
+|---|---|---|---|---|
+| `[*]` | 社群登入成功且需綁定 | 無此（提供者, sub）紀錄，且符合自動綁定規則或為新會員 | `Linked` | 新增 `external_identities`；新會員為無密碼會員 |
+| `Linked` | 會員解除綁定 | 輸入目前密碼正確（無密碼回 400） | `Unlinked` | 寫入 `unlinked_at`；該社群帳號立即不能登入 |
+| `Unlinked` | 社群登入 | — | `Unlinked` | 回 `link-required`，不建立會員、不自動綁定 |
+| `Unlinked` | 已登入會員綁定同一社群帳號 | 登入會員與發起者相同 | `Linked` | 重新啟用或轉移擁有者 |
+| `Issued` | 補填 Email | 瀏覽器帶綁定 Cookie；Email 未被使用 | `CodeSent` | 寄 6 碼驗證碼 |
+| `CodeSent` | 驗證碼正確 | 未過期、未用過 | `Used` | 建立會員（Email 已驗證）、發 Session |
+| `CodeSent` | 驗證碼連錯 5 次 | — | `Expired` | 票證作廢 |

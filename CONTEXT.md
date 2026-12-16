@@ -145,5 +145,15 @@ _避免使用_: MixedAuth (混合驗證), HybridLogin (混合登入)
 客戶端或授權中心依據 RFC 7009 主動向授權伺服器發出通知，立即使指定之 Refresh Token 失效並連帶終止其換票能力的安全生命週期動作。
 _避免使用_: TokenDelete (權杖刪除), ExpireToken (過期權杖)
 
+**External Identity (外部身分)**:
+會員在某個社群登入提供者（Google、Microsoft…）上的（提供者, `sub`）識別；身分以它為準，不以 Email 為準。解除綁定採軟刪除，已解除的社群帳號不會被自動綁回。
+_避免使用_: SocialAccount (社群帳號), OAuthLink (OAuth 連結), FederatedUser (聯合使用者)
 
+**Social Login (社群登入)**:
+會員以外部身分提供者驗證後登入會員中心。只有提供者與本站的 Email 都已驗證才會自動綁定同 Email 會員；仍須通過會員自己的二階段驗證。
+_避免使用_: SSO (單一登入), ThirdPartyLogin (第三方登入)
+
+**Passwordless Member (無密碼會員)**:
+以社群登入建立、尚未設定密碼的會員。需要目前密碼的敏感操作回 `password-not-set`，須先以 Email 驗證碼設定密碼。
+_避免使用_: SocialUser (社群使用者)
 
