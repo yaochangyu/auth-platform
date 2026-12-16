@@ -181,3 +181,15 @@ export interface SocialCallbackState {
   challengeToken?: string
   ticket?: string
 }
+
+// 會員中心「已綁定的社群帳號」。
+export interface SocialIdentity {
+  provider: SocialProviderName
+  linkedAt: string
+  lastLoginAt: string | null
+}
+
+export interface SocialIdentityList {
+  items: SocialIdentity[]
+  hasPassword: boolean
+}

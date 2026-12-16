@@ -53,6 +53,9 @@ onMounted(() => {
         <RouterLink to="/login-history" class="block text-sm text-muted-foreground hover:underline">
           查看登入紀錄 →
         </RouterLink>
+        <RouterLink to="/social-identities" class="block text-sm text-muted-foreground hover:underline">
+          已綁定的社群帳號與密碼設定 →
+        </RouterLink>
         <RouterLink to="/connected-apps" class="text-sm text-muted-foreground hover:underline">
           管理已連結的應用程式 →
         </RouterLink>

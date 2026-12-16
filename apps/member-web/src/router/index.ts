@@ -42,6 +42,11 @@ export const router = createRouter({
       meta: { requiresAuth: true },
     },
     {
+      path: '/social-identities',
+      component: () => import('@/views/SocialIdentitiesView.vue'),
+      meta: { requiresAuth: true },
+    },
+    {
       path: '/connected-apps',
       component: () => import('@/views/ConnectedAppsView.vue'),
       meta: { requiresAuth: true },

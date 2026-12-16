@@ -5,6 +5,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useChangePassword } from '@/composables/useChangePassword'
 
+// 沒有密碼的社群會員做需要密碼的操作時，後端回這個錯誤類型。
+const PASSWORD_NOT_SET_TYPE = 'https://auth.1111.com.tw/errors/password-not-set'
 const form = reactive({
   currentPassword: '',
   newPassword: '',
@@ -41,7 +43,10 @@ function onSubmit() {
       </p>
     </div>
 
-    <p v-if="error && !error.errors" class="text-sm text-destructive">{{ error.title }}</p>
+    <p v-if="error && !error.errors" class="text-sm text-destructive">
+      {{ error.title }}
+      <RouterLink v-if="error.type === PASSWORD_NOT_SET_TYPE" to="/social-identities" class="underline">前往設定密碼</RouterLink>
+    </p>
 
     <Button type="submit" class="w-full" :disabled="isSubmitting">
       {{ isSubmitting ? '送出中...' : '更新密碼' }}
