@@ -5,7 +5,8 @@
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
     "docs:diagrams": "node scripts/generate-guide-diagrams.mjs && node scripts/generate-state-diagrams.mjs",
-    "docs:build": "npm run docs:diagrams && node scripts/build-docs.mjs"
+    "docs:build": "npm run docs:diagrams && node scripts/build-docs.mjs",
+    "docs:interactive": "node scripts/generate-interactive-diagrams.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.55.0",

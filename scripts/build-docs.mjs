@@ -14,6 +14,7 @@ const SPECS_DIR = path.join(DOCS_DIR, 'specs');
 const GUIDE_MD_PATH = path.join(DOCS_DIR, 'auth-platform-guide.md');
 const STATE_MACHINES_MD_PATH = path.join(DOCS_DIR, 'state-machines.md');
 const C4_DIR = path.join(DOCS_DIR, 'architecture');
+const INTERACTIVE_DIR = path.join(DOCS_DIR, 'diagrams-interactive');
 const C4_FILES = [
   'c4-context.md',
   'c4-containers.md',
@@ -308,7 +309,7 @@ function extractLeadBlock(mdSource) {
 }
 
 function renderGuideMarkdown(mdSource, options = {}) {
-  const { slugPrefix = '', idPrefix = 'guide' } = options;
+  const { slugPrefix = '', idPrefix = 'guide', interactive = [] } = options;
   const toc = [];
   const usedSlugs = new Map();
   let diagramCount = 0;
@@ -371,6 +372,12 @@ function renderGuideMarkdown(mdSource, options = {}) {
       const hint = diagramHints[idx - 1];
       const svgFile = hint ? path.join(DIAGRAMS_DIR, `${hint.id}.svg`) : null;
       const labelText = hint && hint.caption ? `圖 ${idx} · ${hint.caption}` : `流程圖 #${idx}`;
+      // 有 archify 產出的互動 HTML 時，「互動檢視」開新分頁；否則使用內建縮放檢視器。
+      const interactiveName = interactive[idx - 1];
+      const hasInteractive = interactiveName && fs.existsSync(path.join(INTERACTIVE_DIR, `${interactiveName}.html`));
+      const viewerButton = hasInteractive
+        ? `<a class="btn-subtle btn-viewer" href="diagrams-interactive/${escapeHtml(interactiveName)}.html" target="_blank" rel="noopener">互動檢視（archify）</a>`
+        : `<button type="button" class="btn-subtle btn-viewer" data-diagram-viewer>互動檢視</button>`;
 
       if (svgFile && fs.existsSync(svgFile)) {
         embeddedDiagramCount += 1;
@@ -380,7 +387,7 @@ function renderGuideMarkdown(mdSource, options = {}) {
           `  <div class="diagram-toolbar">`,
           `    <span class="diagram-label">${escapeHtml(labelText)}</span>`,
           `    <div class="diagram-actions">`,
-          `      <button type="button" class="btn-subtle btn-viewer" data-diagram-viewer>互動檢視</button>`,
+          `      ${viewerButton}`,
 `      <button type="button" class="btn-subtle" data-diagram-zoom="${escapeHtml(domKey)}">放大檢視</button>`,
           `      <button type="button" class="btn-subtle" data-diagram-source="${escapeHtml(domKey)}">檢視 Mermaid</button>`,
           `    </div>`,
@@ -397,7 +404,7 @@ function renderGuideMarkdown(mdSource, options = {}) {
         `  <div class="diagram-toolbar">`,
         `    <span class="diagram-label">${escapeHtml(labelText)}</span>`,
         `    <div class="diagram-actions">`,
-        `      <button type="button" class="btn-subtle btn-viewer" data-diagram-viewer>互動檢視</button>`,
+        `      ${viewerButton}`,
 `      <button type="button" class="btn-subtle" data-diagram-zoom="${escapeHtml(domKey)}">放大檢視</button>`,
         `      <button type="button" class="btn-subtle" data-diagram-source="${escapeHtml(domKey)}">檢視原始碼</button>`,
         `    </div>`,
@@ -2143,6 +2150,8 @@ function buildHtmlDocument({
       padding: 3px 9px;
       border-radius: 4px;
       cursor: pointer;
+      text-decoration: none;
+      display: inline-block;
     }
     .btn-subtle:hover { color: var(--ink); border-color: var(--accent); }
     .diagram-svg-host,
@@ -2499,7 +2508,7 @@ function main() {
     '# Auth Platform C4 架構模型\n\n' +
     '> **一句話定位**：以 C4 model 呈現 Auth Platform 的系統脈絡、容器、`identity-api` 元件、OAuth 授權動態流程與 docker compose 部署；來源為 `docs/architecture/c4-*.md`。\n\n' +
     c4Parts.join('\n\n');
-  const c4Res = renderGuideMarkdown(c4MdSource, { slugPrefix: 'c4-', idPrefix: 'c4' });
+  const c4Res = renderGuideMarkdown(c4MdSource, { slugPrefix: 'c4-', idPrefix: 'c4', interactive: C4_FILES.map((f) => f.replace(/\.md$/, '')) });
 
   const { totalPaths, totalOps } = countSpecStats(mergedSpec);
 

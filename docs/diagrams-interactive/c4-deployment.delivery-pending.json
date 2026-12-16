@@ -1,8 +1,0 @@
-{
-  "schemaVersion": 1,
-  "command": "deliver",
-  "status": "pending",
-  "receiptId": "9e62eab6-a691-4a40-9bef-20aed6393789",
-  "input": "/home/yao/projects/auth-platform/docs/architecture/archify/c4-deployment.json",
-  "output": "/home/yao/projects/auth-platform/docs/diagrams-interactive/c4-deployment.html"
-}

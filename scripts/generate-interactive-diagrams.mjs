@@ -16,6 +16,16 @@ if (!fs.existsSync(ARCHIFY)) {
   process.exit(1);
 }
 
+// archify 的瀏覽器檢查需要 Chrome/Chromium；未指定時改用 Playwright 已下載的 Chromium。
+if (!process.env.ARCHIFY_CHROME) {
+  const base = path.join(os.homedir(), '.cache', 'ms-playwright');
+  const dirs = fs.existsSync(base) ? fs.readdirSync(base).filter((d) => /^chromium-\d+$/.test(d)).sort().reverse() : [];
+  for (const d of dirs) {
+    const exe = path.join(base, d, 'chrome-linux64', 'chrome');
+    if (fs.existsSync(exe)) { process.env.ARCHIFY_CHROME = exe; break; }
+  }
+}
+
 let failed = 0;
 for (const file of fs.readdirSync(SRC_DIR).filter((f) => f.endsWith('.json')).sort()) {
   const src = path.join(SRC_DIR, file);
