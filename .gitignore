@@ -53,3 +53,6 @@ blob-report/
 # archify 互動圖：只保留 html，收據與暫存不入版控
 docs/diagrams-interactive/*.json
 docs/diagrams-interactive/.archify-*
+
+# #108：member-web 原始碼只有 .ts／.vue，避免編譯產物再被提交
+apps/member-web/src/**/*.js
