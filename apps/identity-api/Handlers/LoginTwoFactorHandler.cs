@@ -1,5 +1,4 @@
 using IdentityApi.Contracts;
-using IdentityApi.Domain;
 using IdentityApi.Entities;
 using IdentityApi.Infrastructure.Persistence;
 using IdentityApi.Repositories;
@@ -13,27 +12,26 @@ public enum LoginTwoFactorOutcome
     Success,
     InvalidChallenge,
     InvalidCode,
-    Locked,
     EmailOtpNotEnabled,
     RateLimited,
 }
 
-public record LoginTwoFactorResult(LoginTwoFactorOutcome Outcome, Member? Member = null, LoginResponse? Response = null, LoginLockoutState? Lockout = null, int? RetryAfterSeconds = null, string? TrustedDeviceToken = null);
+public record LoginTwoFactorResult(LoginTwoFactorOutcome Outcome, Member? Member = null, LoginResponse? Response = null, int? RetryAfterSeconds = null, string? TrustedDeviceToken = null);
 
-// ADR-0012：登入第二步。票證有效才比對第二因子；失敗計數以會員為單位，與密碼登入共用。
+// ADR-0012：登入第二步。票證有效才比對第二因子；退避與帳號累計與密碼登入共用（LoginGuard）。
 public class LoginTwoFactorHandler(
     IdentityApiDbContext dbContext,
     IMemberRepository memberRepository,
     TwoFactorHandler twoFactorHandler,
     EmailOtpHandler emailOtpHandler,
     TimeProvider timeProvider,
-    LoginAttemptRecorder loginAttemptRecorder)
+    LoginGuard loginGuard)
 {
     public static readonly TimeSpan ChallengeLifetime = TimeSpan.FromMinutes(5);
     public const string MethodName = "two-factor";
     public const string RecoveryUsedSubject = "已使用復原碼登入";
 
-    // 登入寄碼：票證有效、未鎖定、已綁定 Email 驗證碼才寄；寄碼不消耗票證，也不計失敗次數。
+    // 登入寄碼：票證有效、不在等待或暫停中、已綁定 Email 驗證碼才寄；寄碼不消耗票證，也不計失敗次數。
     public async Task<LoginTwoFactorResult> SendEmailOtpAsync(string challengeToken, CancellationToken cancellationToken)
     {
         var resolved = await this.ResolveAsync(challengeToken, cancellationToken);
@@ -43,10 +41,7 @@ public class LoginTwoFactorHandler(
         }
 
         var (_, member) = resolved.Value;
-        if (LoginLockoutPolicy.IsLocked(member.Lockout, timeProvider.GetUtcNow()))
-        {
-            return new(LoginTwoFactorOutcome.Locked, member, Lockout: member.Lockout);
-        }
+        await loginGuard.EnsureSecondFactorAllowedAsync(member.Id, cancellationToken);
 
         if (!(await twoFactorHandler.EnabledMethodsAsync(member.Id, cancellationToken)).EmailOtp)
         {
@@ -68,30 +63,16 @@ public class LoginTwoFactorHandler(
 
         var (token, member) = resolved.Value;
 
-        if (LoginLockoutPolicy.IsLocked(member.Lockout, now))
-        {
-            await loginAttemptRecorder.RecordAsync(member.Id, LoginFailureReasons.AccountLocked, null, cancellationToken, MethodName);
-            return new(LoginTwoFactorOutcome.Locked, member, Lockout: member.Lockout);
-        }
-
-        // 鎖定判斷、驗證、計數在同一把列鎖內完成：並行猜測不會超過鎖定門檻（#89）。
-        var attempt = await memberRepository.AttemptSecondFactorAsync(
+        var verified = await loginGuard.SecondFactorAsync(
             member.Id,
+            MethodName,
+            // 並行的另一個請求可能剛讓帳號停用並作廢票證：取得列鎖後重新確認。
+            () => dbContext.VerificationTokens.AnyAsync(candidate => candidate.Id == token.Id && candidate.UsedAt == null, cancellationToken),
             async () => await twoFactorHandler.ConsumeForLoginAsync(member.Id, request.Code, request.RecoveryCode, request.EmailCode, now, cancellationToken) == true,
-            now,
             cancellationToken);
-        if (attempt.Outcome != PasswordAttemptOutcome.Verified)
+        if (verified != true)
         {
-            member.ApplyLockout(attempt.Lockout);
-            await loginAttemptRecorder.RecordAsync(
-                member.Id,
-                attempt.Outcome == PasswordAttemptOutcome.Locked ? LoginFailureReasons.AccountLocked : LoginFailureReasons.InvalidSecondFactor,
-                null,
-                cancellationToken,
-                MethodName);
-            return LoginLockoutPolicy.IsLocked(attempt.Lockout, now)
-                ? new(LoginTwoFactorOutcome.Locked, member, Lockout: attempt.Lockout)
-                : new(LoginTwoFactorOutcome.InvalidCode, member);
+            return verified is null ? new(LoginTwoFactorOutcome.InvalidChallenge) : new(LoginTwoFactorOutcome.InvalidCode, member);
         }
 
         // 票證只能成功使用一次：條件式更新，並行的兩個請求只有一個能完成登入。
@@ -103,7 +84,6 @@ public class LoginTwoFactorHandler(
             return new(LoginTwoFactorOutcome.InvalidChallenge);
         }
 
-        member.ApplyLockout(LoginLockoutPolicy.Cleared);
         if (!string.IsNullOrEmpty(request.RecoveryCode))
         {
             var remaining = await dbContext.RecoveryCodes.CountAsync(code => code.MemberId == member.Id && code.UsedAt == null, cancellationToken);

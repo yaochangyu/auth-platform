@@ -25,7 +25,7 @@ public enum FirstAdminOutcome
 
 public record FirstAdminResult(FirstAdminOutcome Outcome, CreateFirstAdminResponse? Response = null, ValidationResult? Validation = null);
 
-// 首次啟動建立第一位平台管理員（#107）。鎖定中丟 AccountLockedException，由全域 Filter 轉成 423。
+// 首次啟動建立第一位平台管理員（#107）。退避與停用由 LoginGuard 丟例外，全域 Filter 轉成 429／403。
 public class FirstAdminSetupHandler(
     IdentityApiDbContext dbContext,
     IMemberRepository memberRepository,
@@ -79,7 +79,7 @@ public class FirstAdminSetupHandler(
                 return new(FirstAdminOutcome.WeakPassword, Validation: validation);
             }
         }
-        // 與登入共用失敗計數、鎖定與成功歸零（PasswordReentryGuard）；它自帶交易，不可包在建立管理員的交易內。
+        // 與登入共用退避、累計與成功歸零（PasswordReentryGuard）；它自帶交易，不可包在建立管理員的交易內。
         // 社群登入會員沒有密碼：不可直接升級，也不計入失敗次數（不讓 guard 回 password-not-set）。
         else if (string.IsNullOrEmpty(member.PasswordHash) || !await passwordGuard.VerifyAsync(member, request.Password, cancellationToken))
         {

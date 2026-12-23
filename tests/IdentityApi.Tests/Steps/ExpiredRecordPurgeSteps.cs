@@ -142,7 +142,7 @@ public partial class IdentityEditSteps
                 this.PurgeClock.Advance(ExpiredRecordPurgeWorker.Interval + TimeSpan.FromMinutes(1));
                 await Task.Delay(100);
                 if (await this.PurgeExpiredRowsRemainAsync() == 0 && await this.PurgeOldSmsRemainAsync() == 0
-                    && await this.PurgeOldCooldownsRemainAsync() == 0)
+                    && await this.PurgeOldCooldownsRemainAsync() == 0 && await this.PurgeStaleLoginRowsRemainAsync() == 0)
                 {
                     break;
                 }
@@ -152,6 +152,17 @@ public partial class IdentityEditSteps
         {
             await worker.StopAsync(CancellationToken.None);
         }
+    }
+
+    private async Task<int> PurgeStaleLoginRowsRemainAsync()
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var now = this.PurgeClock.GetUtcNow();
+        var throttleCutoff = now - IdentityApi.Domain.LoginBackoffPolicy.UnknownAccountRetention;
+        var backoffCutoff = now - IdentityApi.Domain.LoginBackoffPolicy.IdleReset - ExpiredRecordPurgeWorker.Interval;
+        return await db.LoginThrottles.CountAsync(row => row.AccountKey.StartsWith("u:") && row.DisabledAt == null && row.LastFailureAt < throttleCutoff)
+            + await db.LoginBackoffs.CountAsync(row => row.LastFailureAt < backoffCutoff);
     }
 
     private async Task<int> PurgeOldSmsRemainAsync()

@@ -316,3 +316,18 @@ Feature: 管理員指派與撤銷
     And 錯誤類型應為 "https://auth.1111.com.tw/errors/audit-not-ready"
     And 會員 "amy@1111.com.tw" 的角色應為 "member"
     And 不應寄出任何管理員通知信
+
+  Scenario Outline: 撤銷管理員的密碼錯誤同樣退避，累計達上限即停用
+    Given 管理員 "root@1111.com.tw" 已指派 "amy@1111.com.tw"
+    When 管理員 "root@1111.com.tw" 以錯誤密碼<操作> "amy@1111.com.tw" 4 次
+    And 管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" <操作> "amy@1111.com.tw"
+    Then 回應狀態碼應為 429
+    Given "root@1111.com.tw" 帳號累計已連續失敗 99 次
+    When 時間經過 5 秒
+    And 管理員 "root@1111.com.tw" 以密碼 "Wrong-P@ssw0rd!" <操作> "amy@1111.com.tw"
+    Then 回應狀態碼應為 403
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/password-login-disabled"
+
+    Examples:
+      | 操作 |
+      | 撤銷 |

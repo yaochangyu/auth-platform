@@ -119,6 +119,7 @@ Feature: 社群登入：同 email 會員的綁定規則與 Microsoft
     When 瀏覽器以 "google" 社群登入，returnUrl 為 "https://member.1111.com.tw/profile"，並在提供者端同意
     Then 導向的網址應為 "https://member.1111.com.tw/profile"
     And 回應應發行 Session Cookie
+    And Email 為 "link-locked@example.com" 的會員應綁定 "google" 社群身分，提供者使用者代號為 "g-4009"
     And 該會員的密碼登入應仍為停用
 
   Scenario: 會員已綁定同一提供者的另一個帳號時，同 Email 的新帳號不能再綁定（防止 Email 回收後被接管）

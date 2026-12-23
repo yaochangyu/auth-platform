@@ -268,7 +268,7 @@ public class FirstAdminSetupSteps(PostgreSqlTestBase testBase)
     public async Task Then角色(string email, string role) => Assert.Equal(role, (await this.MemberAsync(email)).Role);
 
     [Then("^會員 \"([^\"]*)\" 的登入失敗次數應為 (\\d+)$")]
-    public async Task Then失敗次數(string email, int count) => Assert.Equal(count, (await this.MemberAsync(email)).FailedLoginAttempts);
+    public async Task Then失敗次數(string email, int count) => Assert.Equal(count, await LoginThrottleData.FailedCountAsync(testBase.Factory, email));
 
     [Then("^Email 不分大小寫為 \"([^\"]*)\" 的會員應只有 (\\d+) 位$")]
     public async Task Then不分大小寫(string email, int count)

@@ -22,6 +22,13 @@ public class SessionSteps(PostgreSqlTestBase testBase, ScenarioContext scenarioC
 {
     private const string CookieName = ".AspNetCore.Cookies";
 
+    [When("使用者以錯誤密碼呼叫登入 API")]
+    public async Task When錯誤密碼登入()
+    {
+        testBase.LastResponse = await testBase.Client.PostAsJsonAsync("/api/v1/auth/login",
+            new IdentityApi.Contracts.LoginRequest(scenarioContext.Get<string>("email"), "Wrong-P@ssw0rd!", null));
+    }
+
     [Given("時間經過 (\\d+) 天")]
     [When("時間經過 (\\d+) 天")]
     public void 時間經過天(int days) => testBase.TimeProvider.Advance(TimeSpan.FromDays(days));

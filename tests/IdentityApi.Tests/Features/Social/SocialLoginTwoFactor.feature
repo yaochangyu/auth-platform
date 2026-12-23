@@ -92,3 +92,27 @@ Feature: 社群登入：二階段驗證
     And 回應應要求等待 5 秒
     When 瀏覽器連續 1 次以錯誤的驗證碼完成第二步
     Then 回應狀態碼應為 429
+
+  Scenario: 停用期間第二步跨 IP 累計失敗 10 次即暫停，新票證與寄碼也被拒
+    Given 假提供者的使用者為 sub "g-3012"、email "tfa-suspend@example.com"、email 已驗證、name "停用會員"
+    And 瀏覽器已以 "google" 社群登入並在提供者端同意
+    And 瀏覽器以 "google" 社群登入，returnUrl 為 "https://member.1111.com.tw/profile"，並在提供者端同意
+    And 該會員已啟用 Authenticator 第二因子
+    And 該會員已啟用 Email 驗證碼第二因子
+    And 該會員的密碼登入已停用
+    When 瀏覽器以 "google" 社群登入，returnUrl 為 "https://member.1111.com.tw/profile"，並在提供者端同意
+    Then 登入頁網址應帶有 social 為 "two-factor" 與 challengeToken，且 returnUrl 為 "https://member.1111.com.tw/profile"
+    When 瀏覽器從 9 個不同 IP 各以錯誤的驗證碼完成第二步
+    Then 每次回應狀態碼皆為 400
+    When 瀏覽器從 IP "203.0.113.160" 以錯誤的驗證碼完成第二步
+    Then 回應狀態碼應為 403
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/password-login-disabled"
+    When 瀏覽器以 Authenticator 目前的驗證碼完成第二步
+    Then 回應狀態碼應為 401
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/two-factor-challenge-invalid"
+    When 瀏覽器以 "google" 社群登入，returnUrl 為 "https://member.1111.com.tw/profile"，並在提供者端同意
+    And 瀏覽器以 Authenticator 目前的驗證碼完成第二步
+    Then 回應狀態碼應為 403
+    And 回應不應發行 Session Cookie
+    When 瀏覽器要求寄送 Email 驗證碼
+    Then 回應狀態碼應為 403

@@ -154,17 +154,14 @@ public partial class IdentityEditSteps
         }
     }
 
-    [Given("^會員 \"([^\"]*)\" 以密碼 \"([^\"]*)\" 與驗證碼 \"([^\"]*)\" 連續 5 次關閉二階段驗證但第 5 次預期被鎖定$")]
-    public async Task Given連續關閉直到鎖定(string email, string password, string code)
+    [Given("^會員 \"([^\"]*)\" 以密碼 \"([^\"]*)\" 與驗證碼 \"([^\"]*)\" 連續 4 次關閉二階段驗證$")]
+    public async Task Given連續關閉(string email, string password, string code)
     {
         for (var i = 0; i < 4; i++)
         {
             await this.DisableAsync(email, password, code, null);
             Assert.Equal(HttpStatusCode.BadRequest, testBase.LastResponse!.StatusCode);
         }
-
-        await this.DisableAsync(email, password, code, null);
-        Assert.Equal((HttpStatusCode)423, testBase.LastResponse!.StatusCode);
     }
 
     [When("^會員 \"([^\"]*)\" 以密碼 \"([^\"]*)\" 呼叫 \"([A-Z]+) ([^\"]*)\"$")]
@@ -291,7 +288,7 @@ public partial class IdentityEditSteps
     }
 
     [Then("^會員 \"([^\"]*)\" 的失敗次數應為 (\\d+)$")]
-    public async Task Then失敗次數(string email, int expected) => Assert.Equal(expected, (await this.MemberAsync(email)).FailedLoginAttempts);
+    public async Task Then失敗次數(string email, int expected) => Assert.Equal(expected, await LoginThrottleData.FailedCountAsync(testBase.Factory, this.A(email)));
 
     // ---- 內部 ----
 

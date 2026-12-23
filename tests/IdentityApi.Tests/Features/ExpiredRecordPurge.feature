@@ -46,3 +46,15 @@ Feature: 清除過期的信任裝置與 Email 驗證碼
     When 過期資料清除作業的排程時間到來
     Then Email "purge-cooldown@example.com" 應只剩 1 小時前的那筆忘記密碼冷卻紀錄
 
+  # #112：退避閒置滿 24 小時清除；不存在帳號的累計閒置滿 30 天清除，已停用與會員的紀錄保留。
+  Scenario: 退避與不存在帳號的累計依閒置時間清除
+    Given 有下列閒置的帳號累計紀錄
+      | 名稱           | 類型   | 閒置天數 | 停用 |
+      | idle-ghost     | 不存在 | 31       | 否   |
+      | recent-ghost   | 不存在 | 29       | 否   |
+      | disabled-ghost | 不存在 | 31       | 是   |
+      | idle-member    | 會員   | 31       | 否   |
+    And 有閒置 25 小時的退避紀錄 "idle-backoff" 與閒置 12 小時的退避紀錄 "recent-backoff"
+    When 過期資料清除作業的排程時間到來
+    Then 仍保留的帳號累計紀錄應為 "disabled-ghost,idle-member,recent-ghost"
+    And 仍保留的退避紀錄應為 "recent-backoff"

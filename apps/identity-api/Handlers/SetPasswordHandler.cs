@@ -23,6 +23,7 @@ public sealed record SetPasswordResult(SetPasswordOutcome Outcome, int RetryAfte
 // 社群登入建立的無密碼會員，以寄到 Email 的 6 位數驗證碼設定密碼（不需要舊密碼）。
 // 驗證碼存在 VerificationToken（只存雜湊；Payload 記錄錯誤次數），每位會員同時只有一個有效碼。
 public class SetPasswordHandler(
+    LoginGuard loginGuard,
     IMemberRepository memberRepository,
     IConnectedAppRepository connectedApps,
     IPasswordHasher<Member> passwordHasher,
@@ -154,6 +155,7 @@ public class SetPasswordHandler(
         await connectedApps.RevokeAllTokensAsync(member.Id, cancellationToken);
         await memberRepository.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        await loginGuard.ClearAsync(member.Id, cancellationToken);
         return new SetPasswordResult(SetPasswordOutcome.Ok, Member: member);
     }
 

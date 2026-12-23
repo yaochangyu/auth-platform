@@ -4,7 +4,7 @@ using Reqnroll;
 
 namespace IdentityApi.Tests.Steps;
 
-// 重新輸入密碼的敏感操作：輸錯密碼計入鎖定並限流（#79）。
+// 重新輸入密碼的敏感操作：輸錯密碼的退避與限流（#79、#112）。
 public partial class IdentityEditSteps
 {
     private const string ReentryOperations = "改密碼|登出所有裝置|變更手機|申請變更 Email|綁定 Authenticator|寄出 Email 驗證碼|關閉二階段驗證|重新產生復原碼|解除 Email 驗證碼";
@@ -21,16 +21,6 @@ public partial class IdentityEditSteps
 
     [When("^會員 \"([^\"]*)\" 以正確密碼呼叫 \"(" + ReentryOperations + ")\"$")]
     public Task When以正確密碼呼叫(string email, string operation) => this.CallReentryAsync(email, operation, "P@ssw0rd2026!");
-
-    [Given("^以 Email \"([^\"]*)\" 與密碼 \"([^\"]*)\" 登入 (\\d+) 次$")]
-    public async Task Given登入多次(string email, string password, int times)
-    {
-        for (var i = 0; i < times; i++)
-        {
-            using var response = await testBase.Client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest(this.A(email), password, null));
-            Assert.Equal(401, (int)response.StatusCode);
-        }
-    }
 
     private readonly List<int> _reentryConcurrentStatuses = new();
 

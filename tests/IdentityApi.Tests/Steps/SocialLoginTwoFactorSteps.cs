@@ -87,6 +87,26 @@ public partial class SocialLoginSteps
         }
     }
 
+    [When("^瀏覽器從 (\\d+) 個不同 IP 各以錯誤的驗證碼完成第二步$")]
+    public async Task When多IP錯誤(int count)
+    {
+        testBase.Batch.Clear();
+        for (var i = 0; i < count; i++)
+        {
+            await this.When從IP錯誤($"203.0.113.{140 + i}");
+            testBase.Batch.Add(((int)testBase.LastResponse!.StatusCode, false));
+        }
+    }
+
+    [When("^瀏覽器從 IP \"([^\"]*)\" 以錯誤的驗證碼完成第二步$")]
+    public async Task When從IP錯誤(string ip)
+    {
+        var original = this._main.Ip;
+        this._main.Ip = ip;
+        await this.When以錯誤驗證碼完成第二步();
+        this._main.Ip = original;
+    }
+
     [When("^瀏覽器要求寄送 Email 驗證碼$")]
     public async Task When要求寄送EmailOtp()
     {

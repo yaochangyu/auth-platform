@@ -135,3 +135,24 @@ Feature: 重新輸入密碼的敏感操作，套用同一套失敗退避並限�
   Scenario: 重新輸入密碼成功不寫登入紀錄
     When 會員 "reentry@example.com" 以正確密碼呼叫 "登出所有裝置"
     Then 會員 "reentry@example.com" 的登入紀錄中應有 0 筆成功且登入方式為 "reentry" 的紀錄
+
+  Scenario: 同一 IP 同時打登入與敏感操作，合計只比對 4 次
+    When 對 "reentry@example.com" 並行以錯誤密碼呼叫登入與 "登出所有裝置" 各 5 次
+    Then 並行的回應中狀態碼 401 應有 4 次
+    And 並行的回應中狀態碼 429 應有 6 次
+    And 會員 "reentry@example.com" 的失敗次數應為 4
+
+  Scenario Outline: 停用後需要第二因子的敏感操作回 403
+    Given 會員 "reentry@example.com" 的第二因子設定為 "兩者皆有"
+    And "reentry@example.com" 帳號累計已連續失敗 99 次
+    When 會員 "reentry@example.com" 以錯誤密碼呼叫 "<操作>" 1 次
+    Then 回應狀態碼應為 403
+    When 會員 "reentry@example.com" 以正確密碼呼叫 "<操作>"
+    Then 回應狀態碼應為 403
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/password-login-disabled"
+
+    Examples:
+      | 操作              |
+      | 關閉二階段驗證    |
+      | 重新產生復原碼    |
+      | 解除 Email 驗證碼 |

@@ -194,6 +194,65 @@ namespace IdentityApi.Infrastructure.Persistence.Migrations
                     b.ToTable("login_attempts", (string)null);
                 });
 
+            modelBuilder.Entity("IdentityApi.Entities.LoginBackoff", b =>
+                {
+                    b.Property<string>("AccountKey")
+                        .HasColumnType("text")
+                        .HasColumnName("account_key");
+
+                    b.Property<string>("Ip")
+                        .HasColumnType("text")
+                        .HasColumnName("ip");
+
+                    b.Property<int>("FailedCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("failed_count");
+
+                    b.Property<DateTimeOffset>("LastFailureAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_failure_at");
+
+                    b.Property<DateTimeOffset>("RetryAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("retry_at");
+
+                    b.HasKey("AccountKey", "Ip")
+                        .HasName("pk_login_backoffs");
+
+                    b.HasIndex("LastFailureAt")
+                        .HasDatabaseName("ix_login_backoffs_last_failure_at");
+
+                    b.ToTable("login_backoffs", (string)null);
+                });
+
+            modelBuilder.Entity("IdentityApi.Entities.LoginThrottle", b =>
+                {
+                    b.Property<string>("AccountKey")
+                        .HasColumnType("text")
+                        .HasColumnName("account_key");
+
+                    b.Property<DateTimeOffset?>("DisabledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("disabled_at");
+
+                    b.Property<int>("FailedCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("failed_count");
+
+                    b.Property<DateTimeOffset>("LastFailureAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_failure_at");
+
+                    b.Property<int>("SecondFactorFailures")
+                        .HasColumnType("integer")
+                        .HasColumnName("second_factor_failures");
+
+                    b.HasKey("AccountKey")
+                        .HasName("pk_login_throttles");
+
+                    b.ToTable("login_throttles", (string)null);
+                });
+
             modelBuilder.Entity("IdentityApi.Entities.Member", b =>
                 {
                     b.Property<Guid>("Id")
@@ -231,17 +290,9 @@ namespace IdentityApi.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("email_verified_at");
 
-                    b.Property<int>("FailedLoginAttempts")
-                        .HasColumnType("integer")
-                        .HasColumnName("failed_login_attempts");
-
                     b.Property<string>("JobTitle")
                         .HasColumnType("text")
                         .HasColumnName("job_title");
-
-                    b.Property<DateTimeOffset?>("LockoutEndAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("lockout_end_at");
 
                     b.Property<string>("PasswordHash")
                         .HasColumnType("text")

@@ -1,3 +1,4 @@
+using IdentityApi.Domain;
 using IdentityApi.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -35,6 +36,13 @@ public class ExpiredRecordPurgeWorker(IServiceScopeFactory scopeFactory, TimePro
                 var signupTickets = await dbContext.SocialSignupTickets.Where(ticket => ticket.ExpiresAt < now).ExecuteDeleteAsync(stoppingToken);
                 var cooldownCutoff = now - PasswordResetCooldownRetention;
                 await dbContext.PasswordResetCooldowns.Where(cooldown => cooldown.RequestedAt < cooldownCutoff).ExecuteDeleteAsync(stoppingToken);
+                var backoffCutoff = now - LoginBackoffPolicy.IdleReset;
+                await dbContext.LoginBackoffs.Where(backoff => backoff.LastFailureAt <= backoffCutoff).ExecuteDeleteAsync(stoppingToken);
+                // 只清不存在帳號且未停用的累計；已停用的若清掉，403 變回 401 就能分辨帳號是否存在。
+                var throttleCutoff = now - LoginBackoffPolicy.UnknownAccountRetention;
+                await dbContext.LoginThrottles
+                    .Where(throttle => throttle.AccountKey.StartsWith("u:") && throttle.DisabledAt == null && throttle.LastFailureAt < throttleCutoff)
+                    .ExecuteDeleteAsync(stoppingToken);
                 if (devices + otps + smsOtps + signupTickets > 0)
                 {
                     logger.LogInformation("已清除 {Devices} 筆過期的信任裝置、{Otps} 筆過期的 Email 驗證碼與 {SmsOtps} 筆超過保留期限的簡訊驗證碼", devices, otps, smsOtps);

@@ -19,7 +19,6 @@ public enum TwoFactorOutcome
     NotEnabled,
     SetupNotStarted,
     InvalidCode,
-    Locked,
     RateLimited,
 }
 
@@ -30,7 +29,7 @@ public enum SecondFactorTarget
     EmailOtp,
 }
 
-public record TwoFactorResult<T>(TwoFactorOutcome Outcome, T? Value = default, LoginLockoutState? Lockout = null);
+public record TwoFactorResult<T>(TwoFactorOutcome Outcome, T? Value = default);
 
 // ADR-0012：Authenticator（TOTP）與復原碼。密鑰以 Data Protection 加密，復原碼只存雜湊。
 public class TwoFactorHandler(
@@ -41,7 +40,8 @@ public class TwoFactorHandler(
     TimeProvider timeProvider,
     IConfiguration configuration,
     EmailOtpHandler emailOtpHandler,
-    PasswordReentryGuard passwordGuard)
+    PasswordReentryGuard passwordGuard,
+    LoginGuard loginGuard)
 {
     public const string SecretPurpose = "IdentityApi.TwoFactor.TotpSecret.v1";
     public const string EnabledSubject = "已啟用二階段驗證";
@@ -140,7 +140,7 @@ public class TwoFactorHandler(
         var step = Totp.Validate(this.Protector.Unprotect(credential.ProtectedSecret), code, now, credential.LastUsedTimeStep);
         if (step is null)
         {
-            // 只作廢待啟用的密鑰，不計入帳號鎖定（驗證碼錯誤只作廢待啟用的設定，不累計失敗次數）。
+            // 只作廢待啟用的密鑰，不計入退避（驗證碼錯誤只作廢待啟用的設定，不累計失敗次數）。
             credential.FailedEnableAttempts++;
             await dbContext.SaveChangesAsync(cancellationToken);
             return new(TwoFactorOutcome.InvalidCode);
@@ -175,12 +175,6 @@ public class TwoFactorHandler(
         if (member is null)
         {
             return new(TwoFactorOutcome.InvalidPassword);
-        }
-
-        var now = timeProvider.GetUtcNow();
-        if (LoginLockoutPolicy.IsLocked(member.Lockout, now))
-        {
-            return new(TwoFactorOutcome.Locked, Lockout: member.Lockout);
         }
 
         if (!await passwordGuard.VerifyAsync(member, password, cancellationToken))
@@ -228,7 +222,7 @@ public class TwoFactorHandler(
         if (!await emailOtpHandler.TryConsumeAsync(memberId, code, now, cancellationToken))
         {
             await transaction.RollbackAsync(cancellationToken);
-            // 只作廢該碼，不計入帳號鎖定（驗證碼錯誤只作廢待啟用的設定，不累計失敗次數）。
+            // 只作廢該碼，不計入退避（驗證碼錯誤只作廢待啟用的設定，不累計失敗次數）。
             await emailOtpHandler.RegisterFailedAttemptAsync(memberId, now, cancellationToken);
             return new(TwoFactorOutcome.InvalidCode);
         }
@@ -253,17 +247,16 @@ public class TwoFactorHandler(
 
     public async Task<TwoFactorResult<RecoveryCodesResponse>> RegenerateRecoveryCodesAsync(Guid memberId, SecondFactorRequest request, CancellationToken cancellationToken)
     {
-        var (outcome, member, lockout) = await this.VerifySecondFactorAsync(memberId, request, SecondFactorTarget.Any, cancellationToken);
+        var (outcome, member) = await this.VerifySecondFactorAsync(memberId, request, SecondFactorTarget.Any, cancellationToken);
         if (outcome != TwoFactorOutcome.Success)
         {
-            return new(outcome, Lockout: lockout);
+            return new(outcome);
         }
 
         var now = timeProvider.GetUtcNow();
         dbContext.RecoveryCodes.RemoveRange(await dbContext.RecoveryCodes.Where(c => c.MemberId == memberId).ToListAsync(cancellationToken));
         var codes = this.StageNewRecoveryCodes(memberId, now);
         this.StageNotification(member!, RecoveryRegeneratedSubject, "您的二階段驗證復原碼已重新產生，舊的復原碼全部失效。若不是您本人操作，請立即變更密碼並聯絡客服。", now);
-        member!.ApplyLockout(LoginLockoutPolicy.Cleared);
         await dbContext.SaveChangesAsync(cancellationToken);
 
         return new(TwoFactorOutcome.Success, new RecoveryCodesResponse(codes));
@@ -278,10 +271,10 @@ public class TwoFactorHandler(
 
     private async Task<TwoFactorResult<object>> DisableFactorAsync(Guid memberId, SecondFactorRequest request, SecondFactorTarget target, CancellationToken cancellationToken)
     {
-        var (outcome, member, lockout) = await this.VerifySecondFactorAsync(memberId, request, target, cancellationToken);
+        var (outcome, member) = await this.VerifySecondFactorAsync(memberId, request, target, cancellationToken);
         if (outcome != TwoFactorOutcome.Success)
         {
-            return new(outcome, Lockout: lockout);
+            return new(outcome);
         }
 
         var now = timeProvider.GetUtcNow();
@@ -318,31 +311,24 @@ public class TwoFactorHandler(
         }
 
         this.StageNotification(member!, subject, "您的帳號已關閉" + (otherRemains ? (target == SecondFactorTarget.Totp ? " Authenticator " : " Email 驗證碼 ") : string.Empty) + "二階段驗證。若不是您本人操作，請立即變更密碼並聯絡客服。", now);
-        member!.ApplyLockout(LoginLockoutPolicy.Cleared);
         await dbContext.SaveChangesAsync(cancellationToken);
 
         return new(TwoFactorOutcome.Success);
     }
 
-    // 順序：鎖定 → 密碼 → 目標因子已啟用 → 第二因子。第二因子錯誤與密碼登入失敗共用同一組計數與鎖定政策。
-    public async Task<(TwoFactorOutcome Outcome, Member? Member, LoginLockoutState? Lockout)> VerifySecondFactorAsync(
+    // 順序：停用／等待 → 密碼 → 目標因子已啟用 → 第二因子。第二因子錯誤與密碼登入失敗共用同一組退避與帳號累計。
+    public async Task<(TwoFactorOutcome Outcome, Member? Member)> VerifySecondFactorAsync(
         Guid memberId, SecondFactorRequest request, SecondFactorTarget target, CancellationToken cancellationToken)
     {
         var member = await memberRepository.FindByIdAsync(memberId, cancellationToken);
         if (member is null)
         {
-            return (TwoFactorOutcome.InvalidPassword, null, null);
-        }
-
-        var now = timeProvider.GetUtcNow();
-        if (LoginLockoutPolicy.IsLocked(member.Lockout, now))
-        {
-            return (TwoFactorOutcome.Locked, member, member.Lockout);
+            return (TwoFactorOutcome.InvalidPassword, null);
         }
 
         if (!await passwordGuard.VerifyAsync(member, request.CurrentPassword, cancellationToken))
         {
-            return (TwoFactorOutcome.InvalidPassword, member, null);
+            return (TwoFactorOutcome.InvalidPassword, member);
         }
 
         var (totp, emailOtp) = await this.EnabledMethodsAsync(memberId, cancellationToken);
@@ -354,24 +340,17 @@ public class TwoFactorHandler(
         };
         if (!targetEnabled)
         {
-            return (TwoFactorOutcome.NotEnabled, member, null);
+            return (TwoFactorOutcome.NotEnabled, member);
         }
 
-        // 鎖定判斷、驗證、計數在同一把列鎖內完成（#89）。
-        var attempt = await memberRepository.AttemptSecondFactorAsync(
+        var now = timeProvider.GetUtcNow();
+        var verified = await loginGuard.SecondFactorAsync(
             memberId,
+            null,
+            null,
             () => this.ConsumeSecondFactorAsync(memberId, totp, emailOtp, request.Code, request.RecoveryCode, request.EmailCode, now, cancellationToken),
-            now,
             cancellationToken);
-        if (attempt.Outcome == PasswordAttemptOutcome.Verified)
-        {
-            return (TwoFactorOutcome.Success, member, null);
-        }
-
-        member.ApplyLockout(attempt.Lockout);
-        return LoginLockoutPolicy.IsLocked(attempt.Lockout, now)
-            ? (TwoFactorOutcome.Locked, member, attempt.Lockout)
-            : (TwoFactorOutcome.InvalidCode, member, null);
+        return (verified == true ? TwoFactorOutcome.Success : TwoFactorOutcome.InvalidCode, member);
     }
 
     // 只接受已啟用的因子：沒啟用的因子送來的碼一律視為錯誤。

@@ -7,7 +7,7 @@ Feature: 登入時的二階段驗證挑戰
   #       → POST login/two-factor（票證＋TOTP 碼或復原碼）→ 成功才建立 Session 並發 Cookie。
   # 票證：5 分鐘有效、成功使用一次後作廢、綁定會員與當初的 returnUrl；新票證發出時，該會員先前未使用的票證作廢。
   # 失敗計數：以會員為單位，與密碼失敗共用（重新輸入密碼不歸零）；第 4 次起依指數退避，等待中回 429（不比對第二因子），見 login-backoff.md；第二因子成功後歸零。
-  # 登入紀錄：第二步的成功與失敗都記錄，登入方式為 two-factor；失敗原因為 invalid-second-factor 或 account-locked。
+  # 登入紀錄：第二步的成功與失敗都記錄，登入方式為 two-factor；失敗原因為 invalid-second-factor 或 password-disabled。
   # 復原碼用過即作廢（#73 留下的驗證項目）。
   # OAuth 授權流程如何銜接 2FA 留給 #77；信任裝置免第二因子留給 #76。
 
@@ -283,3 +283,12 @@ Feature: 登入時的二階段驗證挑戰
     When 會員 "login-tfa@example.com" 以票證與目前的驗證碼完成登入
     Then 回應狀態碼應為 401
     And 錯誤類型應為 "https://auth.1111.com.tw/errors/two-factor-challenge-invalid"
+
+  Scenario: 多個 IP 並行送出同一張票證，也不能超過帳號累計上限
+    Given 會員 "login-tfa@example.com" 以密碼 "P@ssw0rd2026!" 登入第一步
+    And "login-tfa@example.com" 帳號累計已連續失敗 95 次
+    When 會員 "login-tfa@example.com" 以同一張票證從 10 個不同 IP 並行送出錯誤的驗證碼完成登入
+    Then 並行的回應中狀態碼 400 應有 4 次
+    And 並行的回應中狀態碼 403 應有 1 次
+    And 並行的回應中狀態碼 401 應有 5 次
+    And "login-tfa@example.com" 的帳號累計失敗次數應為 100

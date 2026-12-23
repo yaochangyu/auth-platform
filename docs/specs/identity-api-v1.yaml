@@ -200,7 +200,8 @@ paths:
         以登入第一步取得的待驗證票證與第二因子（`code`：Authenticator 6 碼、`emailCode`：Email 驗證碼，或 `recoveryCode`：復原碼，擇一；`emailCode` 須先呼叫 `POST /api/v1/auth/login/two-factor/email-otp` 寄碼）完成登入。
         - 成功：建立 Session 並發行 Session Cookie，回應內容與 `POST /api/v1/auth/login` 成功時相同（含當初的 `returnUrl`）；票證作廢；登入紀錄的登入方式為 `two-factor`（新位置通知也在此時才判斷）；失敗計數歸零。復原碼用過即作廢，且用復原碼登入成功時另寄「已使用復原碼登入」通知信（含剩餘組數，不含復原碼）。請求中的 `returnUrl` 不採用，沿用第一步綁定的值。
         - 票證不存在、已逾時（5 分鐘）、已使用、不是登入票證，或該會員已不再啟用 2FA／已非 Active：回 `401`（`…/errors/two-factor-challenge-invalid`），須重新輸入密碼。
-        - 第二因子錯誤：回 `400`（`…/errors/invalid-two-factor-code`），票證仍可再試；失敗與密碼登入**共用同一組退避與帳號累計**（重新輸入密碼不會歸零）；等待中回 `429`（`…/errors/login-backoff`，不比對第二因子），造成等待的失敗回應帶 `retryAfterSeconds`。帳號累計達上限時本次回 `403`（`…/errors/password-login-disabled`），該會員尚未使用的登入票證一併作廢。
+        - 第二因子錯誤：回 `400`（`…/errors/invalid-two-factor-code`），票證仍可再試；失敗與密碼登入**共用同一組退避與帳號累計**（重新輸入密碼不會歸零）；等待中回 `429`（`…/errors/login-backoff`，不比對第二因子），造成等待的失敗回應帶 `retryAfterSeconds`。帳號累計達上限時本次回 `403`（`…/errors/password-login-disabled`），該會員尚未使用的登入票證一併作廢。取得列鎖後重新確認票證，已作廢者回 `401`。
+        - 密碼登入停用期間，社群登入發的票證仍可驗證，但跨 IP 另計第二因子失敗；滿 10 次回 `403`、作廢全部票證並暫停第二步（寄碼與驗證一律 `403`），直到重設密碼。
         - 同一個時間區間的 Authenticator 驗證碼不可重複使用。
         - **信任此裝置**：`trustDevice` 為 `true` 且驗證成功時，另在伺服器端建立一筆信任記錄（只存雜湊），並發行獨立的 `trusted_device` Cookie（HttpOnly、SameSite=Lax、Path=`/api/v1/auth`、不設 Domain＝只送回發出它的主機、效期 30 天，不續期）；以信任 Cookie 登入時登入紀錄的登入方式為 `trusted-device`。30 天內以該 Cookie 登入第一步不必再輸入第二因子；改密碼、重設密碼、登出所有裝置、最後一種第二因子解除（2FA 完全關閉）時，該會員全部信任記錄一併清除。只解除其中一種、另一種仍在時不清除。
         - 紀錄：比對過的第二因子錯誤記 `invalid-second-factor`，等待中被擋下的請求記 `backoff`（登入方式皆為 `two-factor`）。關閉 2FA 時，該會員尚未使用的登入票證一併作廢。
@@ -226,16 +227,21 @@ paths:
                 $ref: '#/components/schemas/LoginResponse'
         '400':
           description: 參數驗證失敗（`challengeToken` 必填，`code`、`recoveryCode`、`emailCode` 須擇一），或第二因子不正確
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/ValidationProblemDetails'
+                $ref: '#/components/schemas/BackoffValidationProblemDetails'
         '401':
           description: 票證無效或已逾時，須重新輸入密碼
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/BackoffProblemDetails'
+                $ref: '#/components/schemas/ProblemDetails'
         '403':
           $ref: '#/components/responses/PasswordLoginDisabled'
         '429':
@@ -274,6 +280,8 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          $ref: '#/components/responses/PasswordLoginDisabled'
         '409':
           description: Email 驗證碼尚未綁定
           content:
@@ -411,6 +419,11 @@ paths:
                 $ref: '#/components/schemas/ValidationProblemDetails'
         '401':
           description: 認證憑據錯誤（Email 或密碼不正確）
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema:
@@ -793,10 +806,15 @@ paths:
                 $ref: '#/components/schemas/ValidationProblemDetails'
         '401':
           description: 目前舊密碼錯誤或未通過會話認證
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/ProblemDetails'
+                $ref: '#/components/schemas/BackoffProblemDetails'
         '403':
           description: 權限不足，高敏感密碼變更操作僅限第一方瀏覽器會話 (Cookie) 存取；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
           content:
@@ -872,10 +890,15 @@ paths:
                 $ref: '#/components/schemas/ValidationProblemDetails'
         '401':
           description: 未登入（或目前密碼不正確，type 為 `…/errors/invalid-credentials`）
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/ProblemDetails'
+                $ref: '#/components/schemas/BackoffProblemDetails'
         '403':
           description: 非第一方 Cookie 呼叫；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
           content:
@@ -975,10 +998,15 @@ paths:
                 $ref: '#/components/schemas/ValidationProblemDetails'
         '401':
           description: 未登入（或目前密碼不正確，type 為 `…/errors/invalid-credentials`）
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/ProblemDetails'
+                $ref: '#/components/schemas/BackoffProblemDetails'
         '403':
           description: 非第一方 Cookie 呼叫；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
           content:
@@ -1077,16 +1105,26 @@ paths:
           description: 已解除
         '400':
           description: 參數驗證失敗，或第二因子不正確
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/ValidationProblemDetails'
+                $ref: '#/components/schemas/BackoffValidationProblemDetails'
         '401':
           description: 未登入（或目前密碼不正確）
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/ProblemDetails'
+                $ref: '#/components/schemas/BackoffProblemDetails'
         '403':
           description: 非第一方 Cookie 呼叫；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
           content:
@@ -1131,16 +1169,26 @@ paths:
                 $ref: '#/components/schemas/RecoveryCodesResponse'
         '400':
           description: 參數驗證失敗
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/ValidationProblemDetails'
+                $ref: '#/components/schemas/BackoffValidationProblemDetails'
         '401':
           description: 未登入（或目前密碼不正確，type 為 `…/errors/invalid-credentials`）
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/ProblemDetails'
+                $ref: '#/components/schemas/BackoffProblemDetails'
         '403':
           description: 非第一方 Cookie 呼叫；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
           content:
@@ -1183,16 +1231,26 @@ paths:
           description: 已關閉
         '400':
           description: 參數驗證失敗（`code` 與 `recoveryCode` 須擇一），或第二因子不正確
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/ValidationProblemDetails'
+                $ref: '#/components/schemas/BackoffValidationProblemDetails'
         '401':
           description: 未登入（或目前密碼不正確，type 為 `…/errors/invalid-credentials`）
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/ProblemDetails'
+                $ref: '#/components/schemas/BackoffProblemDetails'
         '403':
           description: 非第一方 Cookie 呼叫；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
           content:
@@ -1248,10 +1306,15 @@ paths:
                 $ref: '#/components/schemas/ValidationProblemDetails'
         '401':
           description: 未登入，或目前密碼不正確（type 為 `…/errors/invalid-credentials`）
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/ProblemDetails'
+                $ref: '#/components/schemas/BackoffProblemDetails'
         '403':
           description: 非第一方 Cookie 呼叫；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
           content:
@@ -1301,16 +1364,26 @@ paths:
                 $ref: '#/components/schemas/RequestEmailChangeResponse'
         '400':
           description: 參數驗證失敗；新 Email 與目前 Email 相同（`…/errors/email-unchanged`）；已啟用 2FA 卻缺少第二因子（`…/errors/two-factor-required`）；第二因子錯誤（`…/errors/invalid-two-factor-code`）
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/ValidationProblemDetails'
+                $ref: '#/components/schemas/BackoffValidationProblemDetails'
         '401':
           description: 未登入，或目前密碼不正確（type 為 `…/errors/invalid-credentials`）
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/ProblemDetails'
+                $ref: '#/components/schemas/BackoffProblemDetails'
         '403':
           description: 非第一方 Cookie 呼叫；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
           content:
@@ -1458,10 +1531,15 @@ paths:
                 $ref: '#/components/schemas/ValidationProblemDetails'
         '401':
           description: 目前密碼錯誤或未通過會話認證
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/ProblemDetails'
+                $ref: '#/components/schemas/BackoffProblemDetails'
         '403':
           description: 權限不足，僅限第一方瀏覽器會話 (Cookie) 存取；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
           content:
@@ -1858,22 +1936,31 @@ paths:
           description: 已解除綁定
         '400':
           description: 目前密碼錯誤，或會員尚未設定密碼
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/ProblemDetails'
+                $ref: '#/components/schemas/BackoffProblemDetails'
         '401':
           description: 未登入或會話已逾期
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          $ref: '#/components/responses/PasswordLoginDisabled'
         '404':
           description: 未綁定該提供者
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          $ref: '#/components/responses/TooManyAttempts'
 
   /api/v1/member/password/set-code:
     post:
@@ -2012,9 +2099,14 @@ paths:
                   promoted: { type: boolean, description: true 表示由既有會員升級 }
         '400':
           description: 欄位驗證失敗、新帳號密碼強度不足，或既有會員密碼錯誤／尚未設定密碼（errors/setup-credentials-invalid）
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
-              schema: { $ref: '#/components/schemas/ProblemDetails' }
+              schema: { $ref: '#/components/schemas/BackoffProblemDetails' }
         '403':
           description: 啟動權杖錯誤（errors/setup-token-invalid），或既有會員已停權（errors/member-suspended）；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
           content:
@@ -2090,9 +2182,14 @@ paths:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '401':
           description: 未帶、無效或過期的 Access Token，或 sid 指向的 Session 已失效（只帶 Cookie 也回 401）
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
-              schema: { $ref: '#/components/schemas/ProblemDetails' }
+              schema: { $ref: '#/components/schemas/BackoffProblemDetails' }
         '403':
           description: 缺少 admin_api 範疇、role 不是 admin、沒有 sid、sub 不是會員識別碼，或該會員目前不是啟用中的管理員；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
           content:
@@ -2187,9 +2284,14 @@ paths:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '401':
           description: 未帶、無效或過期的 Access Token，或 sid 指向的 Session 已失效（只帶 Cookie 也回 401）
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
-              schema: { $ref: '#/components/schemas/ProblemDetails' }
+              schema: { $ref: '#/components/schemas/BackoffProblemDetails' }
         '403':
           description: 缺少 admin_api 範疇、role 不是 admin、沒有 sid、sub 不是會員識別碼，或該會員目前不是啟用中的管理員；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
           content:
@@ -2441,6 +2543,16 @@ components:
                   - "Email 格式無效。"
                 password:
                   - "密碼長度至少需 8 碼，且必須包含英文字母與數字。"
+
+    BackoffValidationProblemDetails:
+      description: 輸入驗證失敗，或第二因子不正確（造成等待時帶 retryAfterSeconds）
+      allOf:
+        - $ref: '#/components/schemas/ValidationProblemDetails'
+        - type: object
+          properties:
+            retryAfterSeconds:
+              type: integer
+              minimum: 1
 
     BackoffProblemDetails:
       description: 退避等待中（429），或造成等待的那次驗證失敗（401／400）

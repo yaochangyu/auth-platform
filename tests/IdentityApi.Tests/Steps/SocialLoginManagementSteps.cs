@@ -190,17 +190,6 @@ public partial class SocialLoginSteps
         await db.Members.Where(member => member.Email == this._currentEmail).ExecuteUpdateAsync(setters => setters.SetProperty(member => member.Status, IdentityApi.Entities.MemberStatus.Suspended));
     }
 
-    [Given("^該會員已進入暫時鎖定$")]
-    public async Task Given已進入暫時鎖定()
-    {
-        using var scope = testBase.Factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
-        var lockoutEnd = testBase.TimeProvider.GetUtcNow().AddMinutes(15);
-        await db.Members.Where(member => member.Email == this._currentEmail).ExecuteUpdateAsync(setters => setters
-            .SetProperty(member => member.FailedLoginAttempts, 5)
-            .SetProperty(member => member.LockoutEndAt, lockoutEnd));
-    }
-
     [Then("^提供者使用者代號為 \"([^\"]*)\" 的社群身分應只有 1 筆$")]
     public async Task Then身分只有一筆(string subject)
     {

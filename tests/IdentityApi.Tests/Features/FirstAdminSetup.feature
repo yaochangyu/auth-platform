@@ -262,3 +262,13 @@ Feature: 首次啟動建立第一位平台管理員
     And 管理員應只有 0 位
     When 查詢初始設定狀態
     Then 初始設定狀態應為需要
+
+  Scenario: 密碼登入停用的既有會員不能以啟動權杖升級
+    Given 全新資料庫上啟動的測試伺服器
+    And 初始設定資料庫有一位一般會員 "member@1111.com.tw"，密碼為 "P@ssw0rd2026!"
+    And "member@1111.com.tw" 帳號累計已連續失敗 99 次
+    When 再以錯誤密碼嘗試升級 "member@1111.com.tw" 1 次
+    Then 回應狀態碼應為 403
+    When 以啟動權杖建立第一位管理員 "member@1111.com.tw"，密碼為 "P@ssw0rd2026!"
+    Then 回應狀態碼應為 403
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/password-login-disabled"

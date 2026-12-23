@@ -218,7 +218,7 @@ public class MemberController(
         }
 
         var result = await twoFactorHandler.SetupAsync(this.CurrentMemberId(), request.CurrentPassword, cancellationToken);
-        return result.Outcome == TwoFactorOutcome.Success ? this.Ok(result.Value) : this.TwoFactorProblem(result.Outcome, result.Lockout);
+        return result.Outcome == TwoFactorOutcome.Success ? this.Ok(result.Value) : this.TwoFactorProblem(result.Outcome);
     }
 
     [HttpPost("two-factor/totp/enable")]
@@ -233,7 +233,7 @@ public class MemberController(
         }
 
         var result = await twoFactorHandler.EnableAsync(this.CurrentMemberId(), request.Code, cancellationToken);
-        return result.Outcome == TwoFactorOutcome.Success ? this.Ok(result.Value) : this.TwoFactorProblem(result.Outcome, result.Lockout);
+        return result.Outcome == TwoFactorOutcome.Success ? this.Ok(result.Value) : this.TwoFactorProblem(result.Outcome);
     }
 
     [HttpPost("two-factor/email-otp/send")]
@@ -255,7 +255,7 @@ public class MemberController(
             return this.Problem(type: "https://auth.1111.com.tw/errors/email-otp-rate-limited", title: "Email 驗證碼每分鐘最多寄送 1 封，請稍後再試", statusCode: StatusCodes.Status429TooManyRequests);
         }
 
-        return result.Outcome == TwoFactorOutcome.Success ? this.NoContent() : this.TwoFactorProblem(result.Outcome, result.Lockout);
+        return result.Outcome == TwoFactorOutcome.Success ? this.NoContent() : this.TwoFactorProblem(result.Outcome);
     }
 
     [HttpPost("two-factor/email-otp/enable")]
@@ -270,7 +270,7 @@ public class MemberController(
         }
 
         var result = await twoFactorHandler.EnableEmailOtpAsync(this.CurrentMemberId(), request.Code, cancellationToken);
-        return result.Outcome == TwoFactorOutcome.Success ? this.Ok(result.Value) : this.TwoFactorProblem(result.Outcome, result.Lockout);
+        return result.Outcome == TwoFactorOutcome.Success ? this.Ok(result.Value) : this.TwoFactorProblem(result.Outcome);
     }
 
     [HttpPost("two-factor/email-otp/disable")]
@@ -286,7 +286,7 @@ public class MemberController(
         }
 
         var result = await twoFactorHandler.DisableEmailOtpAsync(this.CurrentMemberId(), request, cancellationToken);
-        return result.Outcome == TwoFactorOutcome.Success ? this.NoContent() : this.TwoFactorProblem(result.Outcome, result.Lockout);
+        return result.Outcome == TwoFactorOutcome.Success ? this.NoContent() : this.TwoFactorProblem(result.Outcome);
     }
 
     [HttpPost("two-factor/recovery-codes")]
@@ -302,7 +302,7 @@ public class MemberController(
         }
 
         var result = await twoFactorHandler.RegenerateRecoveryCodesAsync(this.CurrentMemberId(), request, cancellationToken);
-        return result.Outcome == TwoFactorOutcome.Success ? this.Ok(result.Value) : this.TwoFactorProblem(result.Outcome, result.Lockout);
+        return result.Outcome == TwoFactorOutcome.Success ? this.Ok(result.Value) : this.TwoFactorProblem(result.Outcome);
     }
 
     [HttpPost("two-factor/disable")]
@@ -318,10 +318,10 @@ public class MemberController(
         }
 
         var result = await twoFactorHandler.DisableAsync(this.CurrentMemberId(), request, cancellationToken);
-        return result.Outcome == TwoFactorOutcome.Success ? this.NoContent() : this.TwoFactorProblem(result.Outcome, result.Lockout);
+        return result.Outcome == TwoFactorOutcome.Success ? this.NoContent() : this.TwoFactorProblem(result.Outcome);
     }
 
-    private IActionResult TwoFactorProblem(TwoFactorOutcome outcome, LoginLockoutState? lockout) => outcome switch
+    private IActionResult TwoFactorProblem(TwoFactorOutcome outcome) => outcome switch
     {
         TwoFactorOutcome.InvalidPassword => this.Problem(type: "https://auth.1111.com.tw/errors/invalid-credentials", title: "目前密碼不正確", statusCode: StatusCodes.Status401Unauthorized),
         TwoFactorOutcome.MemberNotActive => this.Problem(type: "https://auth.1111.com.tw/errors/member-not-active", title: "會員狀態非啟用，無法設定二階段驗證", statusCode: StatusCodes.Status409Conflict),
@@ -329,14 +329,6 @@ public class MemberController(
         TwoFactorOutcome.NotEnabled => this.Problem(type: "https://auth.1111.com.tw/errors/two-factor-not-enabled", title: "尚未啟用二階段驗證", statusCode: StatusCodes.Status409Conflict),
         TwoFactorOutcome.SetupNotStarted => this.Problem(type: "https://auth.1111.com.tw/errors/two-factor-setup-not-started", title: "沒有可用的待啟用設定，請重新開始綁定", statusCode: StatusCodes.Status409Conflict),
         TwoFactorOutcome.InvalidCode => this.Problem(type: "https://auth.1111.com.tw/errors/invalid-two-factor-code", title: "驗證碼不正確", statusCode: StatusCodes.Status400BadRequest),
-        TwoFactorOutcome.Locked => new ObjectResult(new LockoutProblemDetails
-        {
-            Type = "https://auth.1111.com.tw/errors/account-locked",
-            Title = "帳號已因連續驗證失敗遭暫時鎖定",
-            Status = StatusCodes.Status423Locked,
-            FailedLoginAttempts = lockout?.FailedLoginAttempts ?? 0,
-            LockoutEndAt = lockout?.LockoutEndAt,
-        }) { StatusCode = StatusCodes.Status423Locked },
         _ => throw new InvalidOperationException($"未知的結果: {outcome}"),
     };
 
@@ -412,7 +404,7 @@ public class MemberController(
             return this.ToValidationProblem(validationResult, "請求參數驗證失敗");
         }
 
-        var (outcome, lockout) = await emailChangeHandler.RequestAsync(this.CurrentMemberId(), request, cancellationToken);
+        var outcome = await emailChangeHandler.RequestAsync(this.CurrentMemberId(), request, cancellationToken);
         switch (outcome)
         {
             case RequestEmailChangeOutcome.Accepted:
@@ -438,18 +430,6 @@ public class MemberController(
                         type: "https://auth.1111.com.tw/errors/invalid-two-factor-code",
                         title: "驗證碼不正確",
                         statusCode: StatusCodes.Status400BadRequest),
-                    RequestEmailChangeOutcome.Locked => new ObjectResult(new LockoutProblemDetails
-                    {
-                        Type = "https://auth.1111.com.tw/errors/account-locked",
-                        Title = "帳號已因連續驗證失敗遭暫時鎖定",
-                        Status = StatusCodes.Status423Locked,
-                        FailedLoginAttempts = lockout?.FailedLoginAttempts ?? 0,
-                        LockoutEndAt = lockout?.LockoutEndAt,
-                    })
-                    {
-                        StatusCode = StatusCodes.Status423Locked,
-                        ContentTypes = { "application/problem+json" },
-                    },
                     RequestEmailChangeOutcome.MemberNotActive => this.Problem(
                         type: "https://auth.1111.com.tw/errors/member-not-active",
                         title: "會員狀態非啟用，無法變更 Email",

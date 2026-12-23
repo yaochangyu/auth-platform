@@ -1,5 +1,4 @@
 using IdentityApi.Contracts;
-using IdentityApi.Domain;
 using IdentityApi.Entities;
 using IdentityApi.Repositories;
 using IdentityApi.Security;
@@ -8,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace IdentityApi.Handlers;
 
-public enum RequestEmailChangeOutcome { Accepted, InvalidPassword, MemberNotActive, EmailUnchanged, EmailInUse, RateLimited, SecondFactorRequired, InvalidSecondFactor, Locked }
+public enum RequestEmailChangeOutcome { Accepted, InvalidPassword, MemberNotActive, EmailUnchanged, EmailInUse, RateLimited, SecondFactorRequired, InvalidSecondFactor }
 
 public enum ConfirmEmailChangeOutcome { Confirmed, TokenNotFound, TokenExpiredOrUsed, MemberNotActive, EmailInUse }
 
@@ -27,12 +26,12 @@ public class EmailChangeHandler(
     private static readonly TimeSpan Cooldown = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan TokenLifetime = TimeSpan.FromHours(24);
 
-    public async Task<(RequestEmailChangeOutcome Outcome, LoginLockoutState? Lockout)> RequestAsync(Guid memberId, RequestEmailChangeRequest request, CancellationToken cancellationToken)
+    public async Task<RequestEmailChangeOutcome> RequestAsync(Guid memberId, RequestEmailChangeRequest request, CancellationToken cancellationToken)
     {
         var member = await memberRepository.FindByIdAsync(memberId, cancellationToken);
         if (member is null)
         {
-            return (RequestEmailChangeOutcome.InvalidPassword, null);
+            return RequestEmailChangeOutcome.InvalidPassword;
         }
 
         var now = timeProvider.GetUtcNow();
@@ -40,62 +39,54 @@ public class EmailChangeHandler(
         // 先做不消耗第二因子的檢查，避免復原碼、TOTP 區間、Email 驗證碼白白作廢。
         if (member.Status != MemberStatus.Active)
         {
-            return (RequestEmailChangeOutcome.MemberNotActive, null);
+            return RequestEmailChangeOutcome.MemberNotActive;
         }
 
         if (request.NewEmail == member.Email)
         {
-            return (RequestEmailChangeOutcome.EmailUnchanged, null);
+            return RequestEmailChangeOutcome.EmailUnchanged;
         }
 
         var latest = await memberRepository.FindLatestVerificationTokenAsync(member.Id, VerificationTokenPurpose.EmailChange, cancellationToken);
         if (latest is not null && now - latest.CreatedAt < Cooldown)
         {
-            return (RequestEmailChangeOutcome.RateLimited, null);
+            return RequestEmailChangeOutcome.RateLimited;
         }
 
-        // 已啟用 2FA 時，除密碼外還要通過第二因子（與登入密碼錯誤、關閉 2FA 共用鎖定計數）。
+        // 已啟用 2FA 時，除密碼外還要通過第二因子（與登入密碼錯誤、關閉 2FA 共用退避與累計）。
         // 這一步在改信箱之前，Email 驗證碼寄到「目前」信箱，所以僅憑密碼無法把驗證碼轉到他人信箱。
         if (await twoFactorHandler.IsEnabledAsync(memberId, cancellationToken))
         {
             if (string.IsNullOrEmpty(request.Code) && string.IsNullOrEmpty(request.RecoveryCode) && string.IsNullOrEmpty(request.EmailCode))
             {
-                if (LoginLockoutPolicy.IsLocked(member.Lockout, now))
-                {
-                    return (RequestEmailChangeOutcome.Locked, member.Lockout);
-                }
-
                 return !await passwordGuard.VerifyAsync(member, request.CurrentPassword, cancellationToken)
-                    ? (RequestEmailChangeOutcome.InvalidPassword, null)
-                    : (RequestEmailChangeOutcome.SecondFactorRequired, null);
+                    ? RequestEmailChangeOutcome.InvalidPassword
+                    : RequestEmailChangeOutcome.SecondFactorRequired;
             }
 
-            var (verified, _, lockout) = await twoFactorHandler.VerifySecondFactorAsync(
+            var (verified, _) = await twoFactorHandler.VerifySecondFactorAsync(
                 memberId, new SecondFactorRequest(request.CurrentPassword, request.Code, request.RecoveryCode, request.EmailCode), SecondFactorTarget.Any, cancellationToken);
             switch (verified)
             {
                 case TwoFactorOutcome.Success:
-                    member.ApplyLockout(LoginLockoutPolicy.Cleared);
                     break;
-                case TwoFactorOutcome.Locked:
-                    return (RequestEmailChangeOutcome.Locked, lockout);
                 case TwoFactorOutcome.InvalidCode:
-                    return (RequestEmailChangeOutcome.InvalidSecondFactor, null);
+                    return RequestEmailChangeOutcome.InvalidSecondFactor;
                 case TwoFactorOutcome.NotEnabled:
                     // 並行關閉了 2FA：視為密碼已驗證（VerifySecondFactorAsync 先驗密碼），照未啟用流程繼續。
                     break;
                 default:
-                    return (RequestEmailChangeOutcome.InvalidPassword, null);
+                    return RequestEmailChangeOutcome.InvalidPassword;
             }
         }
         else if (!await passwordGuard.VerifyAsync(member, request.CurrentPassword, cancellationToken))
         {
-            return (RequestEmailChangeOutcome.InvalidPassword, null);
+            return RequestEmailChangeOutcome.InvalidPassword;
         }
 
         if (await memberRepository.FindByEmailAsync(request.NewEmail, cancellationToken) is not null)
         {
-            return (RequestEmailChangeOutcome.EmailInUse, null);
+            return RequestEmailChangeOutcome.EmailInUse;
         }
 
         // 同一會員同時只有一個有效的變更權杖。
@@ -124,7 +115,7 @@ public class EmailChangeHandler(
         });
         await memberRepository.SaveChangesAsync(cancellationToken);
 
-        return (RequestEmailChangeOutcome.Accepted, null);
+        return RequestEmailChangeOutcome.Accepted;
     }
 
     public async Task<(ConfirmEmailChangeOutcome Outcome, ConfirmEmailChangeResponse? Response)> ConfirmAsync(string rawToken, CancellationToken cancellationToken)

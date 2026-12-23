@@ -22,7 +22,7 @@ public enum AdministratorOutcome
 
 public record AdministratorResult(AdministratorOutcome Outcome, AdministratorResponse? Member = null);
 
-// 管理員的清單、指派與撤銷（#111）。鎖定中丟 AccountLockedException，由全域 Filter 轉成 423。
+// 管理員的清單、指派與撤銷（#111）。退避與停用由 LoginGuard 丟例外，全域 Filter 轉成 429／403。
 public class AdministratorHandler(
     IdentityApiDbContext dbContext,
     TimeProvider timeProvider,

@@ -254,7 +254,7 @@ public partial class IdentityEditSteps(PostgreSqlTestBase testBase)
     {
         using var scope = testBase.Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
-        var to = this.A(recipient);
+        var to = await this.ResolveAsync(recipient);
         var messages = await db.OutboxMessages.AsNoTracking().Where(message => message.ToEmail == to && message.Subject == subject).ToListAsync();
         Assert.Equal(count, messages.Count);
         this._lastMailBody = count == 1 ? messages.Single().Body : string.Empty;
@@ -280,10 +280,10 @@ public partial class IdentityEditSteps(PostgreSqlTestBase testBase)
     public void Then回應Email(string expected) =>
         Assert.Equal(this.A(expected), JsonDocument.Parse(this._lastRawBody).RootElement.GetProperty("email").GetString());
 
-    [Then("^以 Email \"([^\"]*)\" 與密碼 \"([^\"]*)\" 登入應回應 (\\d+)$")]
+    [StepDefinition("^以 Email \"([^\"]*)\" 與密碼 \"([^\"]*)\" 登入應回應 (\\d+)$")]
     public async Task Then登入狀態(string email, string password, int status)
     {
-        using var response = await testBase.Client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest(this.A(email), password, null));
+        using var response = await testBase.Client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest(await this.ResolveAsync(email), password, null));
         Assert.Equal(status, (int)response.StatusCode);
     }
 
@@ -337,6 +337,7 @@ public partial class IdentityEditSteps(PostgreSqlTestBase testBase)
     }
 
     [Given("^會員 \"([^\"]*)\" 已綁定手機 \"([^\"]*)\"$")]
+    [Given("^會員 \"([^\"]*)\" 有已驗證的手機 \"([^\"]*)\"$")]
     public Task Given已綁定手機(string email, string phone) =>
         this.UpdateMemberAsync(this.A(email), member =>
         {

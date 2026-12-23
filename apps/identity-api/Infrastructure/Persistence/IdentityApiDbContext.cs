@@ -33,6 +33,10 @@ public class IdentityApiDbContext(DbContextOptions<IdentityApiDbContext> options
 
     public DbSet<ExternalIdentity> ExternalIdentities => this.Set<ExternalIdentity>();
 
+    public DbSet<LoginThrottle> LoginThrottles => this.Set<LoginThrottle>();
+
+    public DbSet<LoginBackoff> LoginBackoffs => this.Set<LoginBackoff>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Member>(builder =>
@@ -41,6 +45,13 @@ public class IdentityApiDbContext(DbContextOptions<IdentityApiDbContext> options
             // 只有「已驗證」的手機才獨占：註冊時填寫但未驗證的號碼不得擋住真正的擁有者（#86）。
             builder.HasIndex(member => member.PhoneNumber).IsUnique().HasFilter("phone_verified_at IS NOT NULL");
             builder.Property(member => member.Role).HasDefaultValue("member");
+        });
+
+        modelBuilder.Entity<LoginThrottle>().HasKey(throttle => throttle.AccountKey);
+        modelBuilder.Entity<LoginBackoff>(builder =>
+        {
+            builder.HasKey(backoff => new { backoff.AccountKey, backoff.Ip });
+            builder.HasIndex(backoff => backoff.LastFailureAt);
         });
 
         modelBuilder.Entity<ExternalIdentity>(builder =>

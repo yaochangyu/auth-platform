@@ -74,8 +74,8 @@ public class MemberDirectorySteps(AuthServerTestBase testBase)
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();
         command.CommandText =
-            "insert into members (id, security_stamp, email, display_name, email_verified_at, updated_at, created_at, role, password_hash, status, failed_login_attempts) "
-            + "values (@id, @stamp, @email, '目錄測試會員', @verifiedAt, @updatedAt, @createdAt, @role, 'x', 1, 0)";
+            "insert into members (id, security_stamp, email, display_name, email_verified_at, updated_at, created_at, role, password_hash, status) "
+            + "values (@id, @stamp, @email, '目錄測試會員', @verifiedAt, @updatedAt, @createdAt, @role, 'x', 1)";
         command.Parameters.AddWithValue("id", this._memberId);
         command.Parameters.AddWithValue("stamp", this._stamp);
         command.Parameters.AddWithValue("email", $"{this._memberId:N}@example.com");

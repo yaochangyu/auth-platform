@@ -13,6 +13,6 @@ public class EmailOtp
 
     public DateTimeOffset? UsedAt { get; set; }
 
-    // 綁定時輸入錯誤的次數；達上限即作廢該碼（不計入帳號鎖定）。
+    // 綁定時輸入錯誤的次數；達上限即作廢該碼（不計入退避）。
     public int FailedAttempts { get; set; }
 }

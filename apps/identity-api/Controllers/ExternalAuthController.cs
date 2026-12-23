@@ -136,8 +136,6 @@ public class ExternalAuthController(
                 return this.LoginPageRedirect([.. query]);
             case SocialLoginOutcome.LinkRequired:
                 return this.LoginPageRedirect(("social", "link-required"), ("provider", provider));
-            case SocialLoginOutcome.AccountLocked:
-                return this.LoginPageRedirect(("social", "error"), ("code", "locked"));
             case SocialLoginOutcome.MemberSuspended:
                 return this.LoginPageRedirect(("social", "error"), ("code", "suspended"));
             case SocialLoginOutcome.EmailRequired:

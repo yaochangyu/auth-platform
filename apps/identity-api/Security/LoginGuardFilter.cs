@@ -1,0 +1,60 @@
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Filters;
+
+namespace IdentityApi.Security;
+
+// 把 LoginGuard 的結果轉成 HTTP 回應：停用 403、等待中 429、造成等待的失敗補上 Retry-After 與 retryAfterSeconds。
+public class LoginGuardFilter : IExceptionFilter, IAlwaysRunResultFilter
+{
+    public void OnException(ExceptionContext context)
+    {
+        var problem = context.Exception switch
+        {
+            PasswordNotSetException => new ProblemDetails
+            {
+                Type = "https://auth.1111.com.tw/errors/password-not-set",
+                Title = "請先設定密碼",
+                Detail = "此操作需要目前密碼，但您的帳號尚未設定密碼，請先設定密碼。",
+                Status = StatusCodes.Status400BadRequest,
+            },
+            PasswordLoginDisabledException => new ProblemDetails
+            {
+                Type = "https://auth.1111.com.tw/errors/password-login-disabled",
+                Title = "密碼登入已停用，請使用忘記密碼重設",
+                Status = StatusCodes.Status403Forbidden,
+            },
+            LoginBackoffException => new ProblemDetails
+            {
+                Type = "https://auth.1111.com.tw/errors/login-backoff",
+                Title = "嘗試次數過多，請稍後再試",
+                Status = StatusCodes.Status429TooManyRequests,
+            },
+            _ => null,
+        };
+        if (problem is null)
+        {
+            return;
+        }
+
+        if (context.Exception is LoginBackoffException backoff)
+        {
+            context.HttpContext.Items[LoginGuard.RetryAfterItem] = backoff.RetryAfterSeconds;
+        }
+
+        context.Result = new ObjectResult(problem) { StatusCode = problem.Status, ContentTypes = { "application/problem+json" } };
+        context.ExceptionHandled = true;
+    }
+
+    public void OnResultExecuting(ResultExecutingContext context)
+    {
+        if (context.HttpContext.Items[LoginGuard.RetryAfterItem] is int seconds && context.Result is ObjectResult { Value: ProblemDetails problem })
+        {
+            problem.Extensions["retryAfterSeconds"] = seconds;
+            context.HttpContext.Response.Headers.RetryAfter = seconds.ToString();
+        }
+    }
+
+    public void OnResultExecuted(ResultExecutedContext context)
+    {
+    }
+}

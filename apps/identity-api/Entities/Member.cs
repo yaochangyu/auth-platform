@@ -1,5 +1,3 @@
-using IdentityApi.Domain;
-
 namespace IdentityApi.Entities;
 
 public class Member
@@ -14,10 +12,6 @@ public class Member
     public required string DisplayName { get; set; }
 
     public MemberStatus Status { get; set; }
-
-    public int FailedLoginAttempts { get; set; }
-
-    public DateTimeOffset? LockoutEndAt { get; set; }
 
     // ADR-0002：密碼變更/重設時刷新，Cookie 驗證中介層比對此值以立即註銷舊裝置的歷史 Session
     public required string SecurityStamp { get; set; }
@@ -45,12 +39,4 @@ public class Member
     public string? PhoneNumber { get; set; }
 
     public DateTimeOffset? PhoneVerifiedAt { get; set; }
-
-    public LoginLockoutState Lockout => new(this.FailedLoginAttempts, this.LockoutEndAt);
-
-    public void ApplyLockout(LoginLockoutState state)
-    {
-        this.FailedLoginAttempts = state.FailedLoginAttempts;
-        this.LockoutEndAt = state.LockoutEndAt;
-    }
 }

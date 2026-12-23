@@ -150,7 +150,6 @@ public class AuthController(
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
-    [ProducesResponseType(typeof(LockoutProblemDetails), StatusCodes.Status423Locked)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> Login(LoginRequest request, CancellationToken cancellationToken)
     {
@@ -167,19 +166,6 @@ public class AuthController(
                 type: "https://auth.1111.com.tw/errors/invalid-credentials",
                 title: "Email 或密碼不正確",
                 statusCode: StatusCodes.Status401Unauthorized);
-        }
-
-        if (result.Outcome == LoginOutcome.AccountLocked)
-        {
-            var lockoutProblem = new LockoutProblemDetails
-            {
-                Type = "https://auth.1111.com.tw/errors/account-locked",
-                Title = "帳號已因連續登入失敗遭暫時鎖定",
-                Status = StatusCodes.Status423Locked,
-                FailedLoginAttempts = result.FailedLoginAttempts!.Value,
-                LockoutEndAt = result.LockoutEndAt,
-            };
-            return new ObjectResult(lockoutProblem) { StatusCode = StatusCodes.Status423Locked };
         }
 
         if (result.Outcome == LoginOutcome.MemberPending)
@@ -216,8 +202,8 @@ public class AuthController(
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
-    [ProducesResponseType(typeof(LockoutProblemDetails), StatusCodes.Status423Locked)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> SendLoginEmailOtp(EmailOtpLoginSendRequest request, CancellationToken cancellationToken)
     {
@@ -242,22 +228,12 @@ public class AuthController(
                     type: "https://auth.1111.com.tw/errors/two-factor-not-enabled",
                     title: "尚未綁定 Email 驗證碼",
                     statusCode: StatusCodes.Status409Conflict);
-            case LoginTwoFactorOutcome.RateLimited:
+            default:
                 this.Response.Headers.RetryAfter = result.RetryAfterSeconds.ToString();
                 return this.Problem(
                     type: "https://auth.1111.com.tw/errors/email-otp-rate-limited",
                     title: "Email 驗證碼每分鐘最多寄送 1 封，請稍後再試",
                     statusCode: StatusCodes.Status429TooManyRequests);
-            default:
-                var lockoutProblem = new LockoutProblemDetails
-                {
-                    Type = "https://auth.1111.com.tw/errors/account-locked",
-                    Title = "帳號已因連續登入失敗遭暫時鎖定",
-                    Status = StatusCodes.Status423Locked,
-                    FailedLoginAttempts = result.Lockout!.FailedLoginAttempts,
-                    LockoutEndAt = result.Lockout.LockoutEndAt,
-                };
-                return new ObjectResult(lockoutProblem) { StatusCode = StatusCodes.Status423Locked };
         }
     }
 
@@ -266,7 +242,6 @@ public class AuthController(
     [ProducesResponseType(typeof(LoginResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(typeof(LockoutProblemDetails), StatusCodes.Status423Locked)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> LoginTwoFactor(TwoFactorLoginRequest request, CancellationToken cancellationToken)
     {
@@ -289,16 +264,6 @@ public class AuthController(
                     type: "https://auth.1111.com.tw/errors/invalid-two-factor-code",
                     title: "驗證碼或復原碼不正確",
                     statusCode: StatusCodes.Status400BadRequest);
-            case LoginTwoFactorOutcome.Locked:
-                var lockoutProblem = new LockoutProblemDetails
-                {
-                    Type = "https://auth.1111.com.tw/errors/account-locked",
-                    Title = "帳號已因連續登入失敗遭暫時鎖定",
-                    Status = StatusCodes.Status423Locked,
-                    FailedLoginAttempts = result.Lockout!.FailedLoginAttempts,
-                    LockoutEndAt = result.Lockout.LockoutEndAt,
-                };
-                return new ObjectResult(lockoutProblem) { StatusCode = StatusCodes.Status423Locked };
         }
 
         var sessionId = await sessionStore.CreateAsync(result.Member!.Id, cancellationToken);

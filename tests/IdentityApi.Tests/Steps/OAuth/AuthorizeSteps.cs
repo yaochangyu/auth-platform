@@ -343,7 +343,7 @@ public class AuthorizeSteps(AuthServerTestBase testBase)
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();
         command.CommandText = insert
-            ? "insert into members (id, security_stamp, email, display_name, email_verified_at, created_at, password_hash, status, failed_login_attempts) values (@id, @stamp, @email, @name, @verifiedAt, @createdAt, 'x', 1, 0) on conflict (id) do nothing"
+            ? "insert into members (id, security_stamp, email, display_name, email_verified_at, created_at, password_hash, status) values (@id, @stamp, @email, @name, @verifiedAt, @createdAt, 'x', 1) on conflict (id) do nothing"
             : "update members set security_stamp = @stamp where id = @id";
         command.Parameters.AddWithValue("id", memberId);
         command.Parameters.AddWithValue("stamp", stamp);

@@ -10,7 +10,8 @@ namespace IdentityApi.Security;
 public static class LoginFailureReasons
 {
     public const string InvalidPassword = "invalid-password";
-    public const string AccountLocked = "account-locked";
+    public const string Backoff = "backoff";
+    public const string PasswordDisabled = "password-disabled";
     public const string MemberNotActive = "member-not-active";
     public const string MemberSuspended = "member-suspended";
     public const string InvalidSecondFactor = "invalid-second-factor";
@@ -37,7 +38,7 @@ public class LoginAttemptRecorder(
         var location = address is null ? null : geoIpLookup.Lookup(address);
         var device = UserAgentParser.Parse(httpContext?.Request.Headers.UserAgent.ToString());
 
-        // 用獨立的 DbContext 寫入：呼叫端的 DbContext 可能正追蹤著會員（含鎖定計數），不能被這裡的 SaveChanges 順帶寫入而覆蓋並行請求的結果。
+        // 用獨立的 DbContext 寫入：呼叫端的 DbContext 可能正追蹤著會員，不能被這裡的 SaveChanges 順帶寫入而覆蓋並行請求的結果。
         using var scope = scopeFactory.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
         var now = timeProvider.GetUtcNow();

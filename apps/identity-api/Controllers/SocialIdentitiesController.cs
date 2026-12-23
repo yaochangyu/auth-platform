@@ -30,7 +30,6 @@ public class SocialIdentitiesController(
     SocialIdentityHandler socialIdentityHandler,
     PasswordReentryGuard passwordGuard,
     IdentityApiDbContext dbContext,
-    TimeProvider timeProvider,
     IConfiguration configuration) : IdentityApiControllerBase
 {
     public const string LinkMemberItem = "linkMemberId";
@@ -53,8 +52,7 @@ public class SocialIdentitiesController(
     [ProducesResponseType(StatusCodes.Status302Found)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
-    [ProducesResponseType(typeof(LockoutProblemDetails), StatusCodes.Status423Locked)]
-    public async Task<IActionResult> StartLink(string provider, [FromQuery] string? returnUrl)
+    public IActionResult StartLink(string provider, [FromQuery] string? returnUrl)
     {
         var registered = catalog.Find(provider);
         if (registered is null)
@@ -65,23 +63,6 @@ public class SocialIdentitiesController(
         if (!ReturnUrlPolicy.IsValid(returnUrl, !configuration.GetValue("Auth:RequireHttps", true), allowRelative: false))
         {
             return this.Problem(type: "https://auth.1111.com.tw/errors/invalid-return-url", title: "returnUrl 須為 .1111.com.tw 網域下的絕對網址", statusCode: StatusCodes.Status400BadRequest);
-        }
-
-        // 與社群登入一致：暫時鎖定（Lockout）期間不能發起綁定。
-        var lockout = await dbContext.Members.AsNoTracking()
-            .Where(member => member.Id == this.CurrentMemberId())
-            .Select(member => new LoginLockoutState(member.FailedLoginAttempts, member.LockoutEndAt))
-            .SingleAsync();
-        if (LoginLockoutPolicy.IsLocked(lockout, timeProvider.GetUtcNow()))
-        {
-            return this.StatusCode(StatusCodes.Status423Locked, new LockoutProblemDetails
-            {
-                Type = "https://auth.1111.com.tw/errors/account-locked",
-                Title = "帳號已因連續驗證失敗遭暫時鎖定",
-                Status = StatusCodes.Status423Locked,
-                FailedLoginAttempts = lockout.FailedLoginAttempts,
-                LockoutEndAt = lockout.LockoutEndAt,
-            });
         }
 
         // 發起綁定的會員放進（加密簽章的）state；回呼時必須仍是同一位會員登入中，才會綁定。
@@ -101,7 +82,7 @@ public class SocialIdentitiesController(
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Unlink(string provider, UnlinkSocialIdentityRequest request, CancellationToken cancellationToken)
     {
-        // 需要目前密碼：沒有密碼丟 PasswordNotSetException（400）、輸錯與其他敏感操作共用失敗計數與鎖定（423）。
+        // 需要目前密碼：沒有密碼丟 PasswordNotSetException（400）、輸錯與其他敏感操作共用退避（429）與帳號累計（403）。
         var member = await dbContext.Members.SingleOrDefaultAsync(candidate => candidate.Id == this.CurrentMemberId(), cancellationToken);
         if (!await passwordGuard.VerifyAsync(member, request.CurrentPassword ?? string.Empty, cancellationToken))
         {

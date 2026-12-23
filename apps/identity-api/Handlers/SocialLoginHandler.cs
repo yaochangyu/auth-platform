@@ -1,7 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text;
 using IdentityApi.Contracts;
-using IdentityApi.Domain;
 using IdentityApi.Entities;
 using IdentityApi.Infrastructure.Persistence;
 using IdentityApi.Security;
@@ -13,7 +12,6 @@ public enum SocialLoginOutcome
 {
     SignedIn,
     LinkRequired,
-    AccountLocked,
     TwoFactorRequired,
     MemberSuspended,
     EmailRequired,
@@ -25,7 +23,7 @@ public sealed record SocialLoginResult(SocialLoginOutcome Outcome, Member? Membe
 // 提供者回傳的資料一律視為不可信輸入：email 驗證格式與長度，名稱截斷到顯示名稱上限。
 public sealed record SocialProfile(string Provider, string Subject, string? Email, bool EmailVerified, string? Name);
 
-public class SocialLoginHandler(IdentityApiDbContext dbContext, TimeProvider timeProvider, LoginAttemptRecorder loginAttemptRecorder, LoginChallengeIssuer challengeIssuer)
+public class SocialLoginHandler(IdentityApiDbContext dbContext, TimeProvider timeProvider, LoginAttemptRecorder loginAttemptRecorder, LoginChallengeIssuer challengeIssuer, LoginGuard loginGuard)
 {
     private const int DisplayNameMaxLength = 50;
     private const int EmailMaxLength = 254;
@@ -80,7 +78,7 @@ public class SocialLoginHandler(IdentityApiDbContext dbContext, TimeProvider tim
                 return new SocialLoginResult(SocialLoginOutcome.LinkRequired);
             }
 
-            // 不能登入的會員（鎖定、停權、未啟用）先拒絕，不寫入綁定。
+            // 不能登入的會員（停權、未啟用）先拒絕，不寫入綁定。
             if (await this.RejectIfNotAllowedAsync(profile, sameEmail, cancellationToken) is { } rejected)
             {
                 return rejected;
@@ -151,7 +149,7 @@ public class SocialLoginHandler(IdentityApiDbContext dbContext, TimeProvider tim
             .Join(dbContext.Members, identity => identity.MemberId, member => member.Id, (_, member) => member)
             .SingleOrDefaultAsync(cancellationToken);
 
-    // 與密碼登入同一組規則：鎖定中、停權、未啟用都拒絕並留下失敗紀錄（登入方式為提供者）；通過才更新最後登入時間。
+    // 與密碼登入同一組狀態規則（密碼退避與停用不影響社群登入）：停權、未啟用都拒絕並留下失敗紀錄（登入方式為提供者）；通過才更新最後登入時間。
     private async Task<SocialLoginResult> SignInExistingAsync(SocialProfile profile, Member member, string? returnUrl, string? trustedDeviceToken, CancellationToken cancellationToken)
     {
         if (await this.RejectIfNotAllowedAsync(profile, member, cancellationToken) is { } rejected)
@@ -175,24 +173,14 @@ public class SocialLoginHandler(IdentityApiDbContext dbContext, TimeProvider tim
         }
 
         // 與密碼登入一致：不須第二步的成功登入清除失敗計數；須第二步時留待第二步成功後再清。
-        if (member.FailedLoginAttempts > 0 || member.LockoutEndAt is not null)
-        {
-            member.ApplyLockout(LoginLockoutPolicy.Cleared);
-            await dbContext.SaveChangesAsync(cancellationToken);
-        }
+        await loginGuard.SucceededAsync(member.Id, cancellationToken);
 
         return new SocialLoginResult(SocialLoginOutcome.SignedIn, member);
     }
 
-    // 鎖定中、停權、未啟用：拒絕並留下失敗紀錄（登入方式為提供者）；可以登入則回傳 null。
+    // 停權、未啟用：拒絕並留下失敗紀錄（登入方式為提供者）；可以登入則回傳 null。
     private async Task<SocialLoginResult?> RejectIfNotAllowedAsync(SocialProfile profile, Member member, CancellationToken cancellationToken)
     {
-        if (LoginLockoutPolicy.IsLocked(member.Lockout, timeProvider.GetUtcNow()))
-        {
-            await loginAttemptRecorder.RecordAsync(member.Id, LoginFailureReasons.AccountLocked, null, cancellationToken, profile.Provider);
-            return new SocialLoginResult(SocialLoginOutcome.AccountLocked, member);
-        }
-
         if (member.Status == MemberStatus.Suspended)
         {
             await loginAttemptRecorder.RecordAsync(member.Id, LoginFailureReasons.MemberSuspended, null, cancellationToken, profile.Provider);

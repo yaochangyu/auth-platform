@@ -46,14 +46,15 @@ Feature: 社群登入：回訪登入與登入安全
     Given 假提供者的使用者為 sub "<sub>"、email "<email>"、email 已驗證、name "受限會員"
     And 瀏覽器已以 "google" 社群登入並在提供者端同意
     And <狀態>
+    And 以該會員的 Email 與密碼自瀏覽器所用的 IP 登入應回應 <密碼登入>
     When 瀏覽器以 "google" 社群登入，returnUrl 為 "https://member.1111.com.tw/profile"，並在提供者端同意
     Then 導向的網址應為 "https://member.1111.com.tw/profile"
     And 回應應發行 Session Cookie
 
     Examples:
-      | sub    | email                | 狀態                   |
-      | g-2003 | locked@example.com   | 該會員正在登入退避中   |
-      | g-2004 | disabled@example.com | 該會員的密碼登入已停用 |
+      | sub    | email                | 狀態                   | 密碼登入 |
+      | g-2003 | locked@example.com   | 該會員正在登入退避中   | 429      |
+      | g-2004 | disabled@example.com | 該會員的密碼登入已停用 | 403      |
 
   Scenario: 社群登入成功不解除密碼登入停用
     Given 假提供者的使用者為 sub "g-2014"、email "still-disabled@example.com"、email 已驗證、name "停用會員"

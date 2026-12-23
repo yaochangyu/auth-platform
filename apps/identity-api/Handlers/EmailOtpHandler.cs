@@ -83,7 +83,7 @@ public class EmailOtpHandler(IdentityApiDbContext dbContext, IMemberRepository m
     public async Task StageDiscardAsync(Guid memberId, CancellationToken cancellationToken) =>
         dbContext.EmailOtps.RemoveRange(await dbContext.EmailOtps.Where(otp => otp.MemberId == memberId).ToListAsync(cancellationToken));
 
-    // 輸入錯誤（綁定、登入、管理操作皆同）：累計次數，達上限即作廢該碼，避免並行請求在帳號鎖定生效前無限猜測。
+    // 輸入錯誤（綁定、登入、管理操作皆同）：累計次數，達上限即作廢該碼，避免並行請求在退避生效前無限猜測。
     public async Task RegisterFailedAttemptAsync(Guid memberId, DateTimeOffset now, CancellationToken cancellationToken)
     {
         await dbContext.EmailOtps

@@ -174,12 +174,12 @@ public class AdministratorSteps(PostgreSqlTestBase testBase, FirstAdminSetupStep
         await testBase.SendAndRecordAsync(request);
     }
 
-    [When("^管理員 \"([^\"]*)\" 以錯誤密碼指派 \"([^\"]*)\" (\\d+) 次$")]
-    public async Task When連續錯誤密碼(string actor, string target, int times)
+    [When("^管理員 \"([^\"]*)\" 以錯誤密碼(指派|撤銷) \"([^\"]*)\" (\\d+) 次$")]
+    public async Task When連續錯誤密碼(string actor, string action, string target, int times)
     {
         for (var attempt = 0; attempt < times; attempt++)
         {
-            await this.When指派或撤銷(actor, WrongPassword, "指派", target);
+            await this.When指派或撤銷(actor, WrongPassword, action, target);
         }
     }
 

@@ -12,7 +12,7 @@ public class LoginAttempt
 
     public bool Succeeded { get; set; }
 
-    // 成功時為 null；其餘為 invalid-password、account-locked、member-not-active、member-suspended。
+    // 成功時為 null；其餘為 invalid-password、invalid-second-factor、backoff、password-disabled、member-not-active、member-suspended。
     public string? FailureReason { get; set; }
 
     // 登入方式，目前僅 password；之後的 2FA、OAuth 登入沿用。

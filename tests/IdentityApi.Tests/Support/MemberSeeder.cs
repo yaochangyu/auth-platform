@@ -27,9 +27,10 @@ public static class MemberSeeder
             existing.Status = status;
             existing.PasswordHash = hasher.HashPassword(existing, password);
             existing.SecurityStamp = Guid.NewGuid().ToString("N");
-            existing.FailedLoginAttempts = 0;
-            existing.LockoutEndAt = null;
             await dbContext.SaveChangesAsync();
+            var key = IdentityApi.Security.LoginSubject.Member(existing.Id).Key;
+            await dbContext.LoginThrottles.Where(row => row.AccountKey == key).ExecuteDeleteAsync();
+            await dbContext.LoginBackoffs.Where(row => row.AccountKey == key).ExecuteDeleteAsync();
             return existing;
         }
 

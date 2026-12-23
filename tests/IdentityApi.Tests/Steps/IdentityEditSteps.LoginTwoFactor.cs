@@ -90,7 +90,7 @@ public partial class IdentityEditSteps
         for (var i = 0; i < times; i++)
         {
             await this.LoginFirstStepAsync(email, this.A(email), "Wrong-P@ssw0rd!", null, null);
-            Assert.Contains((int)testBase.LastResponse!.StatusCode, new[] { 401, 423 });
+            Assert.Contains((int)testBase.LastResponse!.StatusCode, new[] { 401 });
         }
     }
 

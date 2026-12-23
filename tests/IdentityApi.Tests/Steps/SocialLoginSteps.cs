@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using IdentityApi.Domain;
 using IdentityApi.Entities;
 using IdentityApi.Infrastructure.Persistence;
 using IdentityApi.Tests.Support;
@@ -162,8 +163,6 @@ public partial class SocialLoginSteps(PostgreSqlTestBase testBase, ScenarioConte
         Assert.Equal(before.EmailVerifiedAt?.ToUnixTimeMilliseconds(), after.EmailVerifiedAt?.ToUnixTimeMilliseconds());
         Assert.Equal(before.SecurityStamp, after.SecurityStamp);
         Assert.Equal(before.Role, after.Role);
-        Assert.Equal(before.FailedLoginAttempts, after.FailedLoginAttempts);
-        Assert.Equal(before.LockoutEndAt, after.LockoutEndAt);
         Assert.Equal(before.PhoneNumber, after.PhoneNumber);
         Assert.Equal(before.UpdatedAt?.ToUnixTimeMilliseconds(), after.UpdatedAt?.ToUnixTimeMilliseconds());
     }
@@ -405,15 +404,52 @@ public partial class SocialLoginSteps(PostgreSqlTestBase testBase, ScenarioConte
     }
 
     [Given("^該會員已累積 (\\d+) 次失敗登入$")]
-    public Task Given累積失敗(int count) => this.UpdateMemberAsync(member => member.FailedLoginAttempts = count);
+    public Task Given累積失敗(int count) => LoginThrottleData.SetAsync(testBase.Factory, this._currentEmail, count);
 
     [Then("^該會員的失敗登入次數應為 (\\d+)$")]
-    public async Task Then失敗次數(int count)
+    public async Task Then失敗次數(int count) =>
+        Assert.Equal(count, await LoginThrottleData.FailedCountAsync(testBase.Factory, this._currentEmail));
+
+    [Given("^該會員的密碼登入已停用$")]
+    public Task Given密碼登入停用() => LoginThrottleData.SetAsync(testBase.Factory, this._currentEmail, LoginBackoffPolicy.DisableThreshold, disabled: true);
+
+    [Given("^該會員正在登入退避中$")]
+    public async Task Given退避中()
     {
-        var member = await this.FindMemberAsync(this._currentEmail);
-        Assert.Equal(count, member.FailedLoginAttempts);
-        Assert.Null(member.LockoutEndAt);
+        var key = await LoginThrottleData.KeyAsync(testBase.Factory, this._currentEmail);
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var now = testBase.TimeProvider.GetUtcNow();
+        db.LoginBackoffs.Add(new LoginBackoff
+        {
+            AccountKey = key,
+            Ip = LoginBackoffPolicy.IpKey(System.Net.IPAddress.Parse(this._main.Ip ?? IdentityApiWebApplicationFactory.TrustedProxyIp)),
+            FailedCount = 6,
+            LastFailureAt = now,
+            RetryAt = now.AddMinutes(5),
+        });
+        await db.SaveChangesAsync();
     }
+
+    [StepDefinition("^以該會員的 Email 與密碼自瀏覽器所用的 IP 登入應回應 (\\d+)$")]
+    public async Task Then同IP登入(int status)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/login")
+        {
+            Content = JsonContent.Create(new { email = this._currentEmail, password = "Any@Passw0rd1" }),
+        };
+        if (this._main.Ip is not null)
+        {
+            request.Headers.Add("X-Forwarded-For", this._main.Ip);
+        }
+
+        using var response = await testBase.Client.SendAsync(request);
+        Assert.Equal(status, (int)response.StatusCode);
+    }
+
+    // 以實際登入得到 403 驗證，不只查資料庫欄位。
+    [Then("^該會員的密碼登入應仍為停用$")]
+    public Task Then仍停用() => this.Then同IP登入(403);
 
     [When("^該會員以目前密碼 \"([^\"]*)\" 與新密碼 \"([^\"]*)\" 呼叫修改密碼 API$")]
     public async Task When修改密碼(string current, string next)
@@ -435,13 +471,6 @@ public partial class SocialLoginSteps(PostgreSqlTestBase testBase, ScenarioConte
         this._main.Ip = ip;
         this._main.UserAgent = TestUserAgents.ByAlias[browserAlias];
     }
-
-    [Given("^該會員因連續登入失敗而被鎖定$")]
-    public Task Given該會員被鎖定() => this.UpdateMemberAsync(member =>
-    {
-        member.FailedLoginAttempts = 5;
-        member.LockoutEndAt = testBase.TimeProvider.GetUtcNow().AddMinutes(15);
-    });
 
     [Given("^該會員已被停權$")]
     public Task Given該會員被停權() => this.UpdateMemberAsync(member => member.Status = MemberStatus.Suspended);

@@ -23,6 +23,9 @@ public class PostgreSqlTestBase
 
     public ProblemDetailsPayload? LastProblemDetails { get; set; }
 
+    // 最近一批重複請求的結果（狀態碼、是否要求等待），供「每次回應…」使用。
+    public List<(int Status, bool Wait)> Batch { get; } = [];
+
     public Task StartAsync(Action<IdentityApiWebApplicationFactory>? configure = null, string? connectionString = null)
     {
         this._factory = new IdentityApiWebApplicationFactory(connectionString ?? TestRunHooks.ConnectionString);
@@ -44,6 +47,7 @@ public class PostgreSqlTestBase
     public async Task RecordAsync(HttpResponseMessage response)
     {
         this.LastResponse = response;
+        this.LastProblemDetails = null;
 
         var raw = await response.Content.ReadAsStringAsync();
         if (!string.IsNullOrWhiteSpace(raw))

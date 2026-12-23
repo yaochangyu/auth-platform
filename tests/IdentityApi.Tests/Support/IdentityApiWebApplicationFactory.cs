@@ -49,6 +49,11 @@ public class IdentityApiWebApplicationFactory(string connectionString) : WebAppl
 
     public ConcurrentQueue<(EventId Id, string Message)> Logs { get; } = new();
 
+    private int _passwordVerifications;
+
+    // 密碼雜湊比對次數：驗證「帳號存在與否、有沒有密碼都恰好比對一次」，不必量時間。
+    public int PasswordVerifications => this._passwordVerifications;
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         foreach (var (key, value) in this.Settings)
@@ -104,6 +109,7 @@ public class IdentityApiWebApplicationFactory(string connectionString) : WebAppl
 
         builder.ConfigureTestServices(services =>
         {
+            services.AddScoped<Microsoft.AspNetCore.Identity.IPasswordHasher<IdentityApi.Entities.Member>>(_ => new CountingPasswordHasher(this));
             services.RemoveAll<IdentityApi.Infrastructure.GeoIp.IGeoIpLookup>();
             services.AddSingleton<IdentityApi.Infrastructure.GeoIp.IGeoIpLookup>(this.GeoIp);
             services.AddTransient<IStartupFilter>(_ => new FixedClientIpStartupFilter(this));
@@ -133,6 +139,18 @@ public class IdentityApiWebApplicationFactory(string connectionString) : WebAppl
                     options.ConfigurationManager = new Microsoft.IdentityModel.Protocols.StaticConfigurationManager<Microsoft.IdentityModel.Protocols.OpenIdConnect.OpenIdConnectConfiguration>(configuration);
                 });
         });
+    }
+
+    private sealed class CountingPasswordHasher(IdentityApiWebApplicationFactory factory)
+        : Microsoft.AspNetCore.Identity.PasswordHasher<IdentityApi.Entities.Member>,
+            Microsoft.AspNetCore.Identity.IPasswordHasher<IdentityApi.Entities.Member>
+    {
+        Microsoft.AspNetCore.Identity.PasswordVerificationResult Microsoft.AspNetCore.Identity.IPasswordHasher<IdentityApi.Entities.Member>.VerifyHashedPassword(
+            IdentityApi.Entities.Member user, string hashedPassword, string providedPassword)
+        {
+            Interlocked.Increment(ref factory._passwordVerifications);
+            return this.VerifyHashedPassword(user, hashedPassword, providedPassword);
+        }
     }
 
     private sealed class CapturingLoggerProvider(ConcurrentQueue<(EventId, string)> logs) : ILoggerProvider, ILogger

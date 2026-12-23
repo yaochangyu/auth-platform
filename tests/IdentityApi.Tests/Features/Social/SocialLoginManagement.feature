@@ -197,6 +197,17 @@ Feature: 社群帳號綁定管理
     When 使用者以 Email "mgmt-lock@example.com" 密碼 "N3wP@ssw0rd2026!" 呼叫登入 API
     Then 回應狀態碼應為 429
 
+  Scenario: 密碼登入停用中不能解除綁定
+    Given 假提供者的使用者為 sub "g-7026"、email "mgmt-disabled@example.com"、email 已驗證、name "停用中"
+    And 瀏覽器已以 "google" 社群登入並在提供者端同意
+    And 記下目前的社群 Session 為 "甲"
+    And 以 Session "甲" 已設定密碼為 "N3wP@ssw0rd2026!"
+    And 該會員的密碼登入已停用
+    When 以 Session "甲" 解除綁定 "google"，目前密碼為 "N3wP@ssw0rd2026!"
+    Then 回應狀態碼應為 403
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/password-login-disabled"
+    And Email 為 "mgmt-disabled@example.com" 的會員應只綁定 1 個社群身分
+
   Scenario: 沒有密碼的會員不能解除綁定，提示先設定密碼
     Given 假提供者的使用者為 sub "g-7017"、email "mgmt-nopw@example.com"、email 已驗證、name "沒密碼"
     And 瀏覽器已以 "google" 社群登入並在提供者端同意
