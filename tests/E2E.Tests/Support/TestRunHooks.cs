@@ -7,6 +7,7 @@ using developer::DeveloperApi.Infrastructure;
 using identity::IdentityApi.Infrastructure.Persistence;
 using identity::IdentityApi.OAuth;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Reqnroll;
 using Testcontainers.PostgreSql;
 
@@ -31,14 +32,34 @@ public static class TestRunHooks
             .Build();
         await _container.StartAsync();
         ConnectionString = _container.GetConnectionString();
+        await MigrateAsync(ConnectionString);
+    }
 
+    // 需要「沒有任何管理員」的情境用自己的資料庫。
+    public static async Task<string> CreateIsolatedDatabaseAsync()
+    {
+        var name = $"e2e_{Guid.NewGuid():N}";
+        await using (var connection = new NpgsqlConnection(ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var command = new NpgsqlCommand($"create database {name}", connection);
+            await command.ExecuteNonQueryAsync();
+        }
+
+        var connectionString = new NpgsqlConnectionStringBuilder(ConnectionString) { Database = name }.ConnectionString;
+        await MigrateAsync(connectionString);
+        return connectionString;
+    }
+
+    private static async Task MigrateAsync(string connectionString)
+    {
         await using var identityDb = new IdentityApiDbContext(
-            new DbContextOptionsBuilder<IdentityApiDbContext>().UseNpgsql(ConnectionString).UseSnakeCaseNamingConvention().Options);
+            new DbContextOptionsBuilder<IdentityApiDbContext>().UseNpgsql(connectionString).UseSnakeCaseNamingConvention().Options);
         await identityDb.Database.MigrateAsync();
 
         await using var oauthDb = new AuthServerDbContext(
             new DbContextOptionsBuilder<AuthServerDbContext>()
-                .UseNpgsql(ConnectionString, npgsql => npgsql.MigrationsHistoryTable(AuthServerDbContext.MigrationsHistoryTable))
+                .UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable(AuthServerDbContext.MigrationsHistoryTable))
                 .UseSnakeCaseNamingConvention()
                 .UseOpenIddict()
                 .Options);
@@ -46,14 +67,14 @@ public static class TestRunHooks
 
         await using var developerDb = new DeveloperApiDbContext(
             new DbContextOptionsBuilder<DeveloperApiDbContext>()
-                .UseNpgsql(ConnectionString, npgsql => npgsql.MigrationsHistoryTable(DeveloperApiDbContext.MigrationsHistoryTable))
+                .UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable(DeveloperApiDbContext.MigrationsHistoryTable))
                 .UseSnakeCaseNamingConvention()
                 .Options);
         await developerDb.Database.MigrateAsync();
 
         await using var adminDb = new AdminApiDbContext(
             new DbContextOptionsBuilder<AdminApiDbContext>()
-                .UseNpgsql(ConnectionString, npgsql => npgsql.MigrationsHistoryTable(AdminApiDbContext.MigrationsHistoryTable))
+                .UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable(AdminApiDbContext.MigrationsHistoryTable))
                 .UseSnakeCaseNamingConvention()
                 .Options);
         await adminDb.Database.MigrateAsync();

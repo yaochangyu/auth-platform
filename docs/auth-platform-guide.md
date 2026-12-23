@@ -532,7 +532,7 @@ sequenceDiagram
 ### 場景 9：管理員審核、一鍵緊急斷路器與不可篡改稽核日誌
 
 - **適用角色**：平台管理員（資料庫 `members.role = 'admin'`）
-- **前置條件**：由營運透過資料庫賦予管理員角色（無自助升級管道）；管理員透過 `admin-web` 登入取得含 `admin_api` scope 的 Token（`identity-api`（OAuth 端點） 於換票當下讀取最新 `role` claim，因此若管理員被降級，下次換票立即失去權限）。
+- **前置條件**：第一位管理員於首次啟動以啟動權杖在 `admin-web` 初始設定頁建立（`POST /api/v1/setup/admin`，寫入稽核 `admin.bootstrap`），之後由營運透過資料庫賦予管理員角色（無自助升級管道）；管理員透過 `admin-web` 登入取得含 `admin_api` scope 的 Token（`identity-api`（OAuth 端點） 於換票當下讀取最新 `role` claim，因此若管理員被降級，下次換票立即失去權限）。
 - **狀態轉換與斷路拆解**：
   1. **應用四狀態審核工作流（已對齊 `fcaf367`）**：新應用專案起始為 `PendingReview`（並寫入 OAuth Client 屬性 `pending_approval = true`，開發者編輯與重送全面鎖定回 `409`）；管理員可選擇：
      - **核准（`Active`）**：清除 `pending_approval` 與 `suspended`，記錄 `application.approve` 稽核日誌並寄發核准通知信（**僅 `Active` 狀態可發行 Client Secret 與 API Key**）；

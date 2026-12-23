@@ -26,6 +26,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\apps\identity-api\IdentityApi.csproj" />
     <ProjectReference Include="..\..\apps\auth-shared\AuthShared.csproj" />
+    <!-- audit_logs 用 admin-api 的真正 migration 建立；入口類別同名 Program，以 extern alias 區分。 -->
+    <ProjectReference Include="..\..\apps\admin-api\AdminApi.csproj" Aliases="admin" />
   </ItemGroup>
 
 </Project>

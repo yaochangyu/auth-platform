@@ -16,8 +16,6 @@ services:
     environment:
       Auth__CookieDomain: ""
       Auth__PublicBaseUrl: http://localhost:8080
-      Auth__SeedAdminEmail: admin@demo.local
-      Auth__SeedAdminPassword: AdminDemo123!
       Auth__Issuer: http://localhost:8091
       Auth__MemberLoginUrl: http://localhost:8080/login
       Auth__MemberConsentUrl: http://localhost:8080/oauth/consent

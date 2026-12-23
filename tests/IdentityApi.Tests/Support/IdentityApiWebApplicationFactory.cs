@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -43,8 +44,19 @@ public class IdentityApiWebApplicationFactory(string connectionString) : WebAppl
 
     public int SmsGlobalDailyLimit { get; set; } = 100000;
 
+    // 需在 Program.cs 開頭就讀取的設定（限流等），建立 Client 前放入。
+    public Dictionary<string, string> Settings { get; } = [];
+
+    public ConcurrentQueue<(EventId Id, string Message)> Logs { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        foreach (var (key, value) in this.Settings)
+        {
+            builder.UseSetting(key, value);
+        }
+
+        builder.ConfigureLogging(logging => logging.AddProvider(new CapturingLoggerProvider(this.Logs)));
         // ponytail: 停用 appsettings 熱重載監看，測試環境不需要，且可避免大量情境併發啟動時耗盡 inotify watcher 上限
         builder.UseSetting("hostBuilder:reloadConfigOnChange", "false");
 
@@ -121,6 +133,22 @@ public class IdentityApiWebApplicationFactory(string connectionString) : WebAppl
                     options.ConfigurationManager = new Microsoft.IdentityModel.Protocols.StaticConfigurationManager<Microsoft.IdentityModel.Protocols.OpenIdConnect.OpenIdConnectConfiguration>(configuration);
                 });
         });
+    }
+
+    private sealed class CapturingLoggerProvider(ConcurrentQueue<(EventId, string)> logs) : ILoggerProvider, ILogger
+    {
+        public ILogger CreateLogger(string categoryName) => this;
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            logs.Enqueue((eventId, formatter(state, exception)));
+
+        public void Dispose()
+        {
+        }
     }
 
     private sealed class FixedClientIpStartupFilter(IdentityApiWebApplicationFactory factory) : IStartupFilter

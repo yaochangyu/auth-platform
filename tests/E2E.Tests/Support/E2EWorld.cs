@@ -75,14 +75,14 @@ public sealed class E2EWorld : IAsyncDisposable
 
     public bool Started => this._identity is not null;
 
-    public void Start()
+    public void Start(string? connectionString = null)
     {
         if (this.Started)
         {
             return;
         }
 
-        var connection = TestRunHooks.ConnectionString;
+        var connection = connectionString ?? TestRunHooks.ConnectionString;
         // 先啟動 identity-api：它會產生簽章金鑰，另外兩個服務再用同一個目錄載入同一把金鑰。
         this._identity = new IdentityFactory(connection, this._keyDirectory, this.Time, this.FakeIdp);
         this.IdentityClient = this._identity.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = false });
@@ -122,6 +122,17 @@ public sealed class E2EWorld : IAsyncDisposable
         var person = new Person { Name = name, Id = member.Id, Email = actualEmail };
         this.People[name] = person;
         return person;
+    }
+
+    // 以啟動權杖走初始設定 API 建立第一位管理員（#107）。
+    public async Task BootstrapAdminAsync(string name)
+    {
+        var token = this._identity!.Services.GetRequiredService<identity::IdentityApi.Security.SetupToken>().Value;
+        var email = $"{name.ToLowerInvariant()}@example.com";
+        var response = await this.SendAsync(this.IdentityClient, HttpMethod.Post, "/api/v1/setup/admin",
+            json: new { token, email, password = Password, confirmPassword = Password, displayName = name });
+        Assert.Equal(System.Net.HttpStatusCode.Created, response.StatusCode);
+        this.People[name] = new Person { Name = name, Id = this.Json().GetProperty("memberId").GetGuid(), Email = email };
     }
 
     // 社群登入：瀏覽器走發起 → 提供者同意 → 回呼；回傳回呼的回應與取得的 Session Cookie（瀏覽器端的關聯 Cookie 自行攜帶）。

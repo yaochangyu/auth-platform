@@ -415,6 +415,8 @@ servers:
 tags:
   - name: '[System] Health'
     description: 各微服務統一健康檢查端點（/health）
+  - name: '[Member] Setup'
+    description: 首次啟動建立第一位平台管理員
   - name: '[Member] Authentication'
     description: 會員認證與會員生命週期（註冊、信箱驗證、登入、登出、忘記密碼、重設密碼）
   - name: '[Member] Member Profile'
@@ -2798,6 +2800,137 @@ paths:
                 $ref: '#/components/schemas/Member_ProblemDetails'
         '409':
           description: 會員已設定密碼
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+    servers:
+      - url: http://member.1111.com.tw:8080
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://member.1111.com.tw
+        description: 正式營運環境 (Production)
+      - url: https://auth-staging.1111.com.tw
+        description: 測試/預發環境 (Staging)
+  /api/v1/setup:
+    get:
+      tags:
+        - '[Member] Setup'
+      summary: 查詢是否需要初始設定
+      description: 資料庫沒有任何 role=admin 的會員，且本次啟動已產生啟動權杖時 required 為 true。
+      operationId: getSetupStatus
+      responses:
+        '200':
+          description: 查詢成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - required
+                properties:
+                  required:
+                    type: boolean
+    servers:
+      - url: http://member.1111.com.tw:8080
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://member.1111.com.tw
+        description: 正式營運環境 (Production)
+      - url: https://auth-staging.1111.com.tw
+        description: 測試/預發環境 (Staging)
+  /api/v1/setup/admin:
+    post:
+      tags:
+        - '[Member] Setup'
+      summary: 建立第一位平台管理員
+      description: |
+        以啟動權杖建立第一位平台管理員。啟動權杖於無管理員時每次啟動重新產生、印在 identity-api 日誌、只存記憶體，成功後失效（僅支援單一實例）。
+        Email 未註冊時建立 Active 且 Email 已驗證的會員；已註冊時須提供該會員的現有密碼（不覆蓋密碼、不套用強度規則），驗證通過後升級為 admin。
+        Email 比對不分大小寫。升級時刷新 SecurityStamp 並撤銷該會員所有既有 Session，須重新登入。
+        密碼錯誤與登入共用失敗計數與鎖定政策。不自動登入。
+        成功時在同一交易寫入 audit_logs：action=admin.bootstrap、occurred_at、client_ip、actor_member_id 與 target_id 為該會員、
+        target_type=member、details 含 email 與 method（created｜promoted）；不含啟動權杖與密碼。
+      operationId: createFirstAdmin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - token
+                - email
+                - password
+                - confirmPassword
+                - displayName
+              properties:
+                token:
+                  type: string
+                email:
+                  type: string
+                  format: email
+                  maxLength: 254
+                password:
+                  type: string
+                  format: password
+                confirmPassword:
+                  type: string
+                  format: password
+                displayName:
+                  type: string
+                  maxLength: 50
+                  description: 升級既有會員時忽略
+      responses:
+        '201':
+          description: 第一位管理員已建立或升級
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - memberId
+                  - email
+                  - promoted
+                properties:
+                  memberId:
+                    type: string
+                    format: uuid
+                  email:
+                    type: string
+                  promoted:
+                    type: boolean
+                    description: true 表示由既有會員升級
+        '400':
+          description: 欄位驗證失敗、新帳號密碼強度不足，或既有會員密碼錯誤／尚未設定密碼（errors/setup-credentials-invalid）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '403':
+          description: 啟動權杖錯誤（errors/setup-token-invalid），或既有會員已停權（errors/member-suspended）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '409':
+          description: 初始設定已關閉（errors/setup-closed）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '423':
+          description: 既有會員帳號鎖定中
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_LockoutProblemDetails'
+        '429':
+          description: 請求頻率過高
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '503':
+          description: 稽核資料表尚未建立（admin-api 尚未就緒），未建立任何資料（errors/setup-not-ready）
           content:
             application/problem+json:
               schema:

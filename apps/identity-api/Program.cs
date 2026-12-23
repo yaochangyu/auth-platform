@@ -460,6 +460,9 @@ builder.Services.AddTransient<ISmsSender>(sp =>
 });
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<SessionStore>();
+builder.Services.AddSingleton<SetupToken>();
+builder.Services.AddScoped<FirstAdminSetupHandler>();
+builder.Services.AddScoped<IValidator<CreateFirstAdminRequest>, CreateFirstAdminRequestValidator>();
 builder.Services.AddScoped<ISmsOtpService, SmsOtpService>();
 builder.Services.AddOAuthServer(builder.Configuration, requireHttps);
 builder.Services.AddSocialLogin(builder.Configuration, requireHttps);
@@ -491,7 +494,15 @@ using (var scope = app.Services.CreateScope())
 {
     await scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>().Database.MigrateAsync();
     await scope.ServiceProvider.MigrateAndSeedOAuthAsync(builder.Configuration);
-    await DemoAdminSeeder.SeedAsync(scope.ServiceProvider);
+
+    // #107：沒有任何管理員時，每次啟動發一把新的啟動權杖並印在日誌。
+    if (!await scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>().Members.AnyAsync(member => member.Role == "admin"))
+    {
+        app.Logger.LogWarning(
+            new EventId(1070, "SetupTokenIssued"),
+            "尚無平台管理員。請至管理後台的初始設定頁，以啟動權杖建立第一位管理員：{SetupToken}",
+            app.Services.GetRequiredService<SetupToken>().Issue());
+    }
 }
 
 app.Run();

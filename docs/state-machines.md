@@ -28,7 +28,7 @@
 1. **帳號生命週期（`MemberStatus`）**：追蹤電子郵件註冊與驗證狀態（`Pending = 0` → `Active = 1` → `Suspended = 2`）。同一未驗證 Email 重複註冊會維持 `Pending` 並靜默重寄驗證信，避免洩漏帳號存在與否。
 2. **登入防暴力破解鎖定（`LoginLockoutPolicy`）**：利用 `members.failed_login_attempts` 與 `members.lockout_end_at` 搭配資料庫列級鎖定 `SELECT ... FOR UPDATE` 原子更新，防止併發競爭繞過 5 次失敗限制。
 
-> **實作缺口註記**：`MemberStatus.Suspended` 雖已定義於 Enum 與 `LoginHandler` 攔截檢查（回 `403 member-suspended`），目前後端**尚無管理員停權／復權會員的 API 端點**，僅在測試資料種子（`MemberSeeder`）寫入；`DemoAdminSeeder` 則僅於開發／演示環境直接建立 `Active` 管理員帳號。
+> **實作缺口註記**：`MemberStatus.Suspended` 雖已定義於 Enum 與 `LoginHandler` 攔截檢查（回 `403 member-suspended`），目前後端**尚無管理員停權／復權會員的 API 端點**，僅在測試資料種子（`MemberSeeder`）寫入；首次啟動的初始設定（`FirstAdminSetupHandler`）可直接建立 `Active` 管理員，或把 `Pending` 會員升級並啟用。
 
 <!-- diagram: sm-01-member-account-lockout | 會員帳號生命週期與登入鎖定狀態機 -->
 ```mermaid
@@ -37,7 +37,8 @@ stateDiagram-v2
     [*] --> Pending: POST /api/v1/auth/register
     Pending --> Pending: 同 Email 重複註冊 (靜默重寄驗證信)
     Pending --> Active: POST /api/v1/auth/verify-email
-    [*] --> Active: DemoAdminSeeder (僅開發/演示環境)
+    [*] --> Active: POST /api/v1/setup/admin (第一位管理員)
+    Pending --> Active: POST /api/v1/setup/admin (升級既有會員)
     Active --> Suspended: 尚無停權 API (僅 LoginHandler 攔截 403)
   }
 
@@ -60,7 +61,7 @@ stateDiagram-v2
 | `MemberStatus` | `[*]` | `POST /api/v1/auth/register` | Email 尚未存在（若已為 `Active`/`Suspended` 回 `409`） | `Pending` (`0`) | 建立 `VerificationToken`（24h）＋同交易寫入 `OutboxMessage` | `apps/identity-api/Handlers/RegisterMemberHandler.cs:31-85` |
 | `MemberStatus` | `Pending` | `POST /api/v1/auth/register` | 既有帳號仍為 `Pending` | `Pending` (`0`) | 舊未使用驗證權杖設 `UsedAt=now`，產生新權杖並靜默重寄 | `apps/identity-api/Handlers/RegisterMemberHandler.cs:31-75` |
 | `MemberStatus` | `Pending` | `POST /api/v1/auth/verify-email` | Token 存在、未使用、未過期（非 `Pending` 回 `409`） | `Active` (`1`) | 寫入 `EmailVerifiedAt = now` 並核銷 Token | `apps/identity-api/Handlers/VerifyEmailHandler.cs:26-34` |
-| `MemberStatus` | `[*]` | `DemoAdminSeeder.SeedAsync` | 開發 / 演示環境啟動 | `Active` (`1`) | 直接寫入 `Role = "admin"` 種子管理員 | `apps/identity-api/Infrastructure/Persistence/DemoAdminSeeder.cs:38` |
+| `MemberStatus` | `[*]` / `Pending` / `Active` | `POST /api/v1/setup/admin` | 沒有任何管理員且啟動權杖正確；既有會員須通過密碼驗證且未停權 | `Active` (`1`) | 寫入 `Role = "admin"`、`audit_logs`（`admin.bootstrap`）；升級時刷新 `SecurityStamp` 並撤銷全部 Session | `apps/identity-api/Handlers/FirstAdminSetupHandler.cs` |
 | `MemberStatus` | `Active` / `Pending` | 尚無 API 入口 | 登入檢核觸發 `403 member-suspended` | `Suspended` (`2`) | 無轉換 API；目前僅 `LoginHandler` 讀取阻擋 | `apps/identity-api/Handlers/LoginHandler.cs:52` |
 | `LoginLockout` | `Normal` / `Counting` | `POST /api/v1/auth/login`（密碼錯誤） | 累計失敗 `< 5` 次（鎖定中直接回 `423` 不比對密碼） | `Counting` | `MemberRepository` 使用 `SELECT ... FOR UPDATE` 原子遞增 `FailedLoginAttempts` | `apps/identity-api/Domain/LoginLockoutPolicy.cs:3-30`, `MemberRepository.cs:63-83` |
 | `LoginLockout` | `Counting` | `POST /api/v1/auth/login`（第 5 次錯誤） | `FailedLoginAttempts + 1 >= 5` | `Locked` | 寫入 `LockoutEndAt = now + 15m`；回傳 `423 Locked` | `apps/identity-api/Handlers/LoginHandler.cs:24-44` |

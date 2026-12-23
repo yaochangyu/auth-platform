@@ -4,7 +4,6 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
-  Copy,
   ExternalLink,
   Inbox,
   KeyRound,
@@ -39,25 +38,10 @@ const emit = defineEmits<{
 
 const collapsed = ref(localStorage.getItem(GUIDE_COLLAPSED_STORAGE_KEY) === '1')
 const activeRoute = ref<'member' | 'lifecycle'>('member')
-const copiedField = ref<string | null>(null)
 
 function toggleCollapsed() {
   collapsed.value = !collapsed.value
   localStorage.setItem(GUIDE_COLLAPSED_STORAGE_KEY, collapsed.value ? '1' : '0')
-}
-
-async function copyCredential(field: string, value: string) {
-  try {
-    await navigator.clipboard.writeText(value)
-    copiedField.value = field
-    setTimeout(() => {
-      if (copiedField.value === field) {
-        copiedField.value = null
-      }
-    }, 1800)
-  } catch {
-    // 瀏覽器不允許剪貼簿時靜默忽略
-  }
 }
 
 const shopSite = computed(
@@ -501,36 +485,16 @@ const route2CurrentStep = computed(() => {
               <span class="font-mono text-[11px] text-[var(--muted)]">管理後台</span>
             </div>
             <p class="mt-1 text-xs text-[var(--ink-2)]">
-              審核第三方應用申請（核准、退件或停用）。本機測試帳號：
+              審核第三方應用申請（核准、退件或停用）。首次啟動請先到
+              <a
+                v-if="config"
+                :href="`${config.adminWebPublicBaseUrl}/setup`"
+                target="_blank"
+                rel="noreferrer"
+                class="underline"
+              >初始設定頁</a>
+              建立第一位管理員（啟動權杖在 identity-api 日誌）。
             </p>
-            <div class="mt-2 flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                class="inline-flex items-center gap-1 rounded-[6px] border border-[var(--rule-strong)] bg-[var(--surface)] px-2 py-0.5 font-mono text-[11px] text-[var(--ink)] transition-colors duration-150 hover:bg-[var(--raised)]"
-                title="點擊複製管理員帳號"
-                @click="copyCredential('email', 'admin@demo.local')"
-              >
-                <component
-                  :is="copiedField === 'email' ? Check : Copy"
-                  class="size-3 text-[var(--muted)]"
-                  :stroke-width="1.5"
-                />
-                <span>admin@demo.local</span>
-              </button>
-              <button
-                type="button"
-                class="inline-flex items-center gap-1 rounded-[6px] border border-[var(--rule-strong)] bg-[var(--surface)] px-2 py-0.5 font-mono text-[11px] text-[var(--ink)] transition-colors duration-150 hover:bg-[var(--raised)]"
-                title="點擊複製管理員密碼"
-                @click="copyCredential('password', 'AdminDemo123!')"
-              >
-                <component
-                  :is="copiedField === 'password' ? Check : Copy"
-                  class="size-3 text-[var(--muted)]"
-                  :stroke-width="1.5"
-                />
-                <span>AdminDemo123!</span>
-              </button>
-            </div>
           </div>
         </div>
       </aside>

@@ -123,12 +123,16 @@ _避免使用_: Project (專案), Product (產品), Tenant (租戶)
 _避免使用_: TenantBinding (租戶綁定), AppUser (應用使用者)
 
 **Audit Log (操作稽核日誌)**:
-記錄管理人員與開發人員在管理平台中針對 Client 建立、Secret 輪替、Scope 異動、停用與 Token 撤銷等關鍵操作的不可變更軌跡記錄。
+記錄管理人員與開發人員在管理平台中針對 Client 建立、Secret 輪替、Scope 異動、停用、Token 撤銷與建立第一位管理員（`admin.bootstrap`）等關鍵操作的不可變更軌跡記錄。
 _避免使用_: History (歷史), OperationTrace (操作追蹤), EventHistory (事件歷史)
 
 **Administrator (平台管理員)**:
-`members.role` 為 `admin` 的會員，可在管理後台審核所有應用專案並觸發斷路。角色沒有自助升級管道，由營運直接更新資料庫指定；auth-server 只在授權範疇含 `admin_api` 時，於換票當下讀取最新角色寫入 Access Token 的 `role` claim。
+`members.role` 為 `admin` 的會員，可在管理後台審核所有應用專案並觸發斷路。沒有任何管理員時，部署者以 identity-api 啟動日誌中的啟動權杖，於管理後台的初始設定頁建立第一位（新會員，或以現有密碼升級既有會員並撤銷其所有 Session）；之後沒有自助升級管道，由營運直接更新資料庫指定。auth-server 只在授權範疇含 `admin_api` 時，於換票當下讀取最新角色寫入 Access Token 的 `role` claim。
 _避免使用_: SuperUser (超級使用者), Root (根使用者), Operator (操作員)
+
+**Setup Token (啟動權杖)**:
+沒有任何管理員時，identity-api 每次啟動產生並印在日誌的一次性權杖，只存記憶體，第一位管理員建立後失效。
+_避免使用_: AdminKey (管理員金鑰), InitPassword (初始密碼)
 
 **Circuit Breaker (緊急斷路)**:
 管理員將應用專案停用（Suspended）時，即時作廢它所有的授權、Token 與 API Key，並讓它的 OAuth Client 拒絕一切新的請求。取消停用只解除 Client 的停用標記，已作廢的授權、Token 與 API Key 不會復原。

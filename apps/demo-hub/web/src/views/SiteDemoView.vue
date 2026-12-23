@@ -216,7 +216,7 @@ async function handleIssueSecret() {
                 此申請單已通過管理員審核，請由開發者點選下方「發行 Secret 並啟用」取得憑證。
               </template>
               <template v-else>
-                新建立的申請單須先由管理員在管理後台核准（本機預設管理員：<code class="font-mono">admin@demo.local</code> / <code class="font-mono">AdminDemo123!</code>），核准後再發行 Client Secret。
+                新建立的申請單須先由管理員在管理後台核准（首次啟動請先到管理後台的初始設定頁建立管理員），核准後再發行 Client Secret。
               </template>
             </p>
           </div>

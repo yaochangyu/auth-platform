@@ -20,9 +20,9 @@ public class PostgreSqlTestBase
 
     public ProblemDetailsPayload? LastProblemDetails { get; set; }
 
-    public Task StartAsync(Action<IdentityApiWebApplicationFactory>? configure = null)
+    public Task StartAsync(Action<IdentityApiWebApplicationFactory>? configure = null, string? connectionString = null)
     {
-        this._factory = new IdentityApiWebApplicationFactory(TestRunHooks.ConnectionString);
+        this._factory = new IdentityApiWebApplicationFactory(connectionString ?? TestRunHooks.ConnectionString);
         configure?.Invoke(this._factory);
 
         // ponytail: Domain=.1111.com.tw 的 Cookie 在 localhost 測試主機下不符合瀏覽器同源規則，
@@ -68,6 +68,7 @@ public class PostgreSqlTestBase
         if (this._factory is not null)
         {
             await this._factory.DisposeAsync();
+            this._factory = null;
         }
     }
 }

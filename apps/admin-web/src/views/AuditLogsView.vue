@@ -36,6 +36,7 @@ function go(target: number) {
         <Label for="action">動作</Label>
         <select id="action" v-model="filters.action" class="h-8 rounded-lg border bg-transparent px-2 text-sm">
           <option value="">全部</option>
+          <option value="admin.bootstrap">admin.bootstrap</option>
           <option value="application.suspend">application.suspend</option>
           <option value="application.activate">application.activate</option>
         </select>

@@ -137,7 +137,7 @@ function genSm01() {
     arrowLabel(115, 108, 'POST register'),
     arrowLabel(252, 50, '同 Email 重寄驗證信'),
     arrowLabel(388, 108, 'verify-email'),
-    arrowLabel(204, 186, 'DemoAdminSeeder (種子帳號)'),
+    arrowLabel(204, 186, '初始設定 (第一位管理員)'),
     arrowLabel(664, 108, '僅登入攔截 403', true),
 
     arrowLabel(304, 326, '密碼錯誤 (1~4 次)'),
