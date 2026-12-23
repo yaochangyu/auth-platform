@@ -1,7 +1,9 @@
 import { poll } from './poll'
 
+export const MAILPIT_URL = `http://127.0.0.1:${process.env.E2E_MAILPIT_PORT ?? 8025}/api/v1`
+
 export class MailpitClient {
-  constructor(private base = 'http://127.0.0.1:8025/api/v1') {}
+  constructor(private base = MAILPIT_URL) {}
 
   /** 依收件者（與可選主旨）輪詢信件，從內文萃取 token=XXXX */
   async waitForToken(to: string, subject?: string, timeoutMs?: number): Promise<string> {

@@ -92,6 +92,21 @@ dotnet test AuthPlatform.slnx
 ./scripts/oauth-smoke-test.sh
 ```
 
+#### 執行瀏覽器端到端測試（Playwright）
+
+在**隔離的 compose 專案**上執行，避免污染平常使用的資料。`E2E_COMPOSE_PROJECT` 必填（部分測試會直接改資料庫，未設定即失敗）；埠號變數讓隔離環境可與正在使用的環境並存，請挑未被占用的埠。`docker-compose.e2e.yml` 需 Docker Compose 2.24 以上。
+
+```bash
+export E2E_COMPOSE_PROJECT=auth-e2e
+export E2E_MEMBER_PORT=9500 E2E_AUTH_PORT=9501 E2E_DEVELOPER_PORT=9502 E2E_ADMIN_PORT=9503
+export E2E_MAILPIT_PORT=9504 E2E_SMSPIT_PORT=9505
+docker compose -p "$E2E_COMPOSE_PROJECT" -f docker-compose.yml -f docker-compose.e2e.yml up -d --build --wait
+npm run test:e2e
+docker compose -p "$E2E_COMPOSE_PROJECT" -f docker-compose.yml -f docker-compose.e2e.yml down -v --rmi local
+```
+
+> 埠號變數未設定時，測試會連到預設埠（8080、8091～8093、8025、8026），也就是一般啟動的那套服務。
+
 ---
 
 ### 部署注意：Data Protection 金鑰環

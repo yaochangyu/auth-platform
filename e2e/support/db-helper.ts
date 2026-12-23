@@ -1,11 +1,15 @@
 import { execFileSync } from 'node:child_process'
 
 // 平台所有服務共用同一個 Postgres（member_api 資料庫／帳號）；以 execFile 傳參數，不經 shell。
-const psql = (sql: string) =>
-  execFileSync('docker', ['compose', 'exec', '-T', 'postgres', 'psql', '-U', 'member_api', '-d', 'member_api', '-v', 'ON_ERROR_STOP=1', '-c', sql], {
+// 必須由 E2E_COMPOSE_PROJECT 明確指定 compose 專案，避免改到使用者正在使用的資料庫。
+const psql = (sql: string) => {
+  const project = process.env.E2E_COMPOSE_PROJECT?.trim()
+  if (!project) throw new Error('未設定 E2E_COMPOSE_PROJECT（e2e 使用的 docker compose 專案名稱）')
+  execFileSync('docker', ['compose', '-p', project, 'exec', '-T', 'postgres', 'psql', '-U', 'member_api', '-d', 'member_api', '-v', 'ON_ERROR_STOP=1', '-c', sql], {
     cwd: process.cwd(), // 由專案根目錄執行 playwright
     stdio: 'pipe',
   })
+}
 
 const GUID = /^[0-9a-f-]{36}$/i
 const EMAIL = /^[\w.+-]+@[\w.-]+$/

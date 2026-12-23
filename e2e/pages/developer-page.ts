@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 
 const BASE = 'http://developer.1111.com.tw:8092'
 
-export interface AppData { name: string; description: string; contactEmail: string }
+export interface AppData { name: string; description: string; contactEmail: string; clientType?: 'Public' | 'Confidential' }
 
 export class DeveloperPage {
   constructor(readonly page: Page) {}
@@ -20,8 +20,11 @@ export class DeveloperPage {
     await this.page.locator('#name').fill(d.name)
     await this.page.locator('#description').fill(d.description)
     await this.page.locator('#contactEmail').fill(d.contactEmail)
+    await this.page.locator('#purpose').fill('E2E 測試用途')
+    if (d.clientType === 'Public') await this.page.locator('#sub-type-public').check() // 表單預設 Confidential
+    await this.page.locator('#sub-redirectUris').fill('https://example.com/callback')
   }
-  submitAppForm() { return this.page.getByRole('button', { name: '建立', exact: true }).click() }
+  submitAppForm() { return this.page.getByRole('button', { name: '送出審核申請' }).click() }
 
   async fillOAuthForm(d: { redirectUri: string; clientType?: 'Public' | 'Confidential'; scopes?: string[] }) {
     if (d.clientType) await this.page.locator(d.clientType === 'Confidential' ? '#type-confidential' : '#type-public').check()

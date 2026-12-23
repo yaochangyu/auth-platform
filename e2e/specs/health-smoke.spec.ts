@@ -1,4 +1,6 @@
 import { test, expect } from '../support/test-fixtures'
+import { MAILPIT_URL } from '../support/mailpit-client'
+import { SMSPIT_URL } from '../support/smspit-client'
 
 test('會員中心首頁渲染登入介面', async ({ page }) => {
   await page.goto('http://member.1111.com.tw:8080/')
@@ -28,8 +30,8 @@ test('AuthServer discovery 端點回應 issuer', async ({ page }) => {
 })
 
 test('Mailpit 與 Smspit REST API 正常回應', async ({ request, mailpit, smspit }) => {
-  expect((await request.get('http://127.0.0.1:8025/api/v1/messages')).ok()).toBe(true)
-  expect((await request.get('http://127.0.0.1:8026/api/v1/messages')).ok()).toBe(true)
+  expect((await request.get(`${MAILPIT_URL}/messages`)).ok()).toBe(true)
+  expect((await request.get(`${SMSPIT_URL}/messages`)).ok()).toBe(true)
   expect(mailpit.clearMessages).toBeInstanceOf(Function)
   expect(smspit.clearMessages).toBeInstanceOf(Function)
 })

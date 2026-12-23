@@ -1,7 +1,9 @@
 import { poll } from './poll'
 
+export const SMSPIT_URL = `http://127.0.0.1:${process.env.E2E_SMSPIT_PORT ?? 8026}/api/v1`
+
 export class SmspitClient {
-  constructor(private base = 'http://127.0.0.1:8026/api/v1') {}
+  constructor(private base = SMSPIT_URL) {}
 
   /** 依手機號碼輪詢簡訊，萃取 6 碼數字 OTP（取最新一筆） */
   async waitForOtp(phone: string, timeoutMs?: number): Promise<string> {

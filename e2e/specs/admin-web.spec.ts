@@ -18,7 +18,7 @@ async function signIn(page: Page, mailpit: MailpitClient, admin: boolean) {
   return { email, memberId: id as string }
 }
 
-/** 以開發者後台建立應用（預設 Active），回傳 id */
+/** 以開發者後台送出應用申請（待審核），回傳 id */
 async function createApp(page: Page, email: string) {
   const dev = new DeveloperPage(page)
   await dev.gotoNewApp()
@@ -47,7 +47,6 @@ test('管理員 SSO 登入、導覽列身分與列表載入', async ({ page, mai
 test('待審核應用核准上線', async ({ page, mailpit }) => {
   const { email } = await signIn(page, mailpit, true)
   const id = await createApp(page, email)
-  setApplicationStatus(id, 1)
 
   const admin = new AdminPage(page)
   await admin.gotoApplications()
@@ -62,6 +61,7 @@ test('待審核應用核准上線', async ({ page, mailpit }) => {
 test('緊急斷路停用與取消停用', async ({ page, mailpit }) => {
   const { email } = await signIn(page, mailpit, true)
   const id = await createApp(page, email)
+  setApplicationStatus(id, 0) // 停用僅適用已上線應用；直接改狀態以免多一筆核准稽核紀錄
 
   const admin = new AdminPage(page)
   await admin.gotoAppDetail(id)
@@ -76,6 +76,7 @@ test('緊急斷路停用與取消停用', async ({ page, mailpit }) => {
 test('稽核日誌可查到停用與啟用紀錄', async ({ page, mailpit }) => {
   const { email, memberId } = await signIn(page, mailpit, true)
   const id = await createApp(page, email)
+  setApplicationStatus(id, 0) // 停用僅適用已上線應用；直接改狀態以免多一筆核准稽核紀錄
 
   const admin = new AdminPage(page)
   await admin.gotoAppDetail(id)

@@ -1,8 +1,10 @@
-import type { Page } from '@playwright/test'
+import type { Browser, Page } from '@playwright/test'
 import type { MailpitClient } from '../support/mailpit-client'
 import { test, expect } from '../support/test-fixtures'
 import { MemberPage } from '../pages/member-page'
 import { DeveloperPage } from '../pages/developer-page'
+import { AdminPage } from '../pages/admin-page'
+import { promoteToAdmin } from '../support/db-helper'
 import { newEmail, registerAndActivate, login } from '../support/member-flow'
 
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] })
@@ -19,13 +21,29 @@ async function signedInDeveloper(page: Page, mailpit: MailpitClient) {
   return { dev, email }
 }
 
-/** 建立應用並回傳 id */
+/** 送出應用申請（待審核）並回傳 id */
 async function createApp(dev: DeveloperPage, email: string, name = `E2E 應用 ${Date.now()}`) {
   await dev.gotoNewApp()
-  await dev.fillAppForm({ name, description: 'E2E 測試用應用', contactEmail: email })
+  await dev.fillAppForm({ name, description: 'E2E 測試用應用', contactEmail: email, clientType: 'Public' })
   await dev.submitAppForm()
   await dev.page.waitForURL(/\/apps\/[0-9a-f-]{36}$/)
   return { id: dev.page.url().split('/').pop()!, name }
+}
+
+/** 以另一個瀏覽器情境的平台管理員，走管理後台核准上線 */
+async function approveApp(browser: Browser, mailpit: MailpitClient, id: string) {
+  const context = await browser.newContext()
+  const page = await context.newPage()
+  const email = newEmail()
+  const member = new MemberPage(page)
+  await registerAndActivate(member, mailpit, email)
+  promoteToAdmin(email) // 須在登入前：role 於換票時寫入 Token
+  await login(member, email)
+  const admin = new AdminPage(page)
+  await admin.gotoAppDetail(id)
+  await admin.clickApprove()
+  await expect(page.getByText('啟用中', { exact: true })).toBeVisible()
+  await context.close()
 }
 
 test('SSO 身分延續：免輸入帳密且導覽列顯示會員 Email', async ({ page, mailpit }) => {
@@ -34,20 +52,25 @@ test('SSO 身分延續：免輸入帳密且導覽列顯示會員 Email', async (
   expect(await dev.getNavIdentity()).toBe(email)
 })
 
-test('建立應用程式並於列表顯示 Active', async ({ page, mailpit }) => {
+test('送出應用申請顯示待審核，核准後於列表顯示啟用中', async ({ page, browser, mailpit }) => {
   const { dev, email } = await signedInDeveloper(page, mailpit)
-  const { name } = await createApp(dev, email)
-  await expect(page.getByText('Active')).toBeVisible()
+  const { id, name } = await createApp(dev, email)
+  await expect(page.getByText('待審核', { exact: true })).toBeVisible()
 
   await dev.gotoApps()
   const row = page.getByRole('link', { name: new RegExp(name) })
   await expect(row).toBeVisible()
-  await expect(row.getByText('Active', { exact: true })).toBeVisible()
+  await expect(row.getByText('待審核', { exact: true })).toBeVisible()
+
+  await approveApp(browser, mailpit, id)
+  await dev.gotoApps()
+  await expect(row.getByText('啟用中', { exact: true })).toBeVisible()
 })
 
-test('OAuth 設定儲存', async ({ page, mailpit }) => {
+test('OAuth 設定儲存', async ({ page, browser, mailpit }) => {
   const { dev, email } = await signedInDeveloper(page, mailpit)
   const { id } = await createApp(dev, email)
+  await approveApp(browser, mailpit, id)
   await dev.gotoOAuth(id)
   await dev.fillOAuthForm({ redirectUri: 'https://example.com/callback', clientType: 'Confidential' })
   await dev.submitOAuthForm()
@@ -56,9 +79,10 @@ test('OAuth 設定儲存', async ({ page, mailpit }) => {
   await expect(page.getByRole('button', { name: '產生新 Secret' })).toBeVisible()
 })
 
-test('Client Secret 發行、明文警告與複製', async ({ page, mailpit }) => {
+test('Client Secret 發行、明文警告與複製', async ({ page, browser, mailpit }) => {
   const { dev, email } = await signedInDeveloper(page, mailpit)
   const { id } = await createApp(dev, email)
+  await approveApp(browser, mailpit, id)
   await dev.gotoOAuth(id)
   await dev.fillOAuthForm({ redirectUri: 'https://example.com/callback', clientType: 'Confidential' })
   await dev.submitOAuthForm()
@@ -77,9 +101,10 @@ test('Client Secret 發行、明文警告與複製', async ({ page, mailpit }) =
   await expect(page.getByText('使用中', { exact: true })).toBeVisible()
 })
 
-test('API Key 發行：ak_test_ 前綴與明文警告', async ({ page, mailpit }) => {
+test('API Key 發行：ak_test_ 前綴與明文警告', async ({ page, browser, mailpit }) => {
   const { dev, email } = await signedInDeveloper(page, mailpit)
   const { id } = await createApp(dev, email)
+  await approveApp(browser, mailpit, id)
   await dev.gotoApiKeys(id)
   const keyName = `E2E key ${Date.now()}`
   // 後端 API Key 允許範疇僅 profile、email，無 developer_api
