@@ -1,9 +1,9 @@
 Feature: 社群登入：回訪登入與登入安全
   身為已用社群帳號註冊的會員
   我希望回訪時一鍵登入，並且和密碼登入受到同樣的安全保護
-  以便社群登入不會成為繞過鎖定、停權與異常通知的後門
+  以便社群登入不會成為繞過停權與異常通知的後門
 
-  # 登入後處理（鎖定、停權、登入紀錄、新位置通知）與密碼登入共用同一套規則；2FA 見 SocialLoginTwoFactor.feature。
+  # 登入後處理（停權、登入紀錄、新位置通知）與密碼登入共用同一套規則；密碼退避與停用不影響社群登入；2FA 見 SocialLoginTwoFactor.feature。
   # 失敗一律導回登入頁 social=error&code=…，不發行 Session Cookie。
   # 發起登入時 returnUrl 的白名單與 state／nonce／綁定瀏覽器已在 SocialLogin.feature 驗證；
   # 回呼時 returnUrl 取自 state 權杖（無法由瀏覽器竄改），程式仍再驗一次白名單作為縱深防禦。
@@ -42,25 +42,26 @@ Feature: 社群登入：回訪登入與登入安全
     And 回應應發行 Session Cookie
     And 資料庫不應有 Email 為 "after-change@example.com" 的會員
 
-  Scenario: 被鎖定的會員以社群登入被拒，並留下失敗紀錄
-    Given 假提供者的使用者為 sub "g-2003"、email "locked@example.com"、email 已驗證、name "鎖定會員"
+  Scenario Outline: 密碼退避或停用中的會員仍可用社群登入
+    Given 假提供者的使用者為 sub "<sub>"、email "<email>"、email 已驗證、name "受限會員"
     And 瀏覽器已以 "google" 社群登入並在提供者端同意
-    And 該會員因連續登入失敗而被鎖定
-    When 瀏覽器以 "google" 社群登入，returnUrl 為 "https://member.1111.com.tw/profile"，並在提供者端同意
-    Then 回應狀態碼應為 302
-    And 導向的網址應為 "https://member.1111.com.tw/login?social=error&code=locked"
-    And 回應不應發行 Session Cookie
-    And 該會員應有 1 筆失敗的登入紀錄，原因為 "account-locked"，登入方式為 "google"
-
-  Scenario: 鎖定時間過後，社群登入恢復正常
-    Given 假提供者的使用者為 sub "g-2004"、email "unlocked@example.com"、email 已驗證、name "解鎖會員"
-    And 瀏覽器已以 "google" 社群登入並在提供者端同意
-    And 該會員因連續登入失敗而被鎖定
-    And 時間經過 16 分鐘
+    And <狀態>
     When 瀏覽器以 "google" 社群登入，returnUrl 為 "https://member.1111.com.tw/profile"，並在提供者端同意
     Then 導向的網址應為 "https://member.1111.com.tw/profile"
     And 回應應發行 Session Cookie
-    And 該會員的失敗登入次數應為 0
+
+    Examples:
+      | sub    | email                | 狀態                   |
+      | g-2003 | locked@example.com   | 該會員正在登入退避中   |
+      | g-2004 | disabled@example.com | 該會員的密碼登入已停用 |
+
+  Scenario: 社群登入成功不解除密碼登入停用
+    Given 假提供者的使用者為 sub "g-2014"、email "still-disabled@example.com"、email 已驗證、name "停用會員"
+    And 瀏覽器已以 "google" 社群登入並在提供者端同意
+    And 該會員的密碼登入已停用
+    When 瀏覽器以 "google" 社群登入，returnUrl 為 "https://member.1111.com.tw/profile"，並在提供者端同意
+    Then 回應應發行 Session Cookie
+    And 該會員的密碼登入應仍為停用
 
   Scenario: 被停權的會員以社群登入被拒，並留下失敗紀錄
     Given 假提供者的使用者為 sub "g-2005"、email "suspended@example.com"、email 已驗證、name "停權會員"

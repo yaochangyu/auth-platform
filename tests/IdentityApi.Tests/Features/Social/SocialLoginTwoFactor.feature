@@ -6,7 +6,7 @@ Feature: 社群登入：二階段驗證
   # 社群登入驗證的是「你是誰」，不取代會員自己開啟的第二因子。
   # 回呼端點不發 Session Cookie，改 302 到登入頁並帶 social=two-factor、challengeToken（沿用既有 5 分鐘單次票證）與 returnUrl；
   # 前端再呼叫既有的 POST /api/v1/auth/login/two-factor，成功才建立 Session。
-  # 第二因子的失敗計數與鎖定與密碼登入共用同一組；帶有效 trusted_device Cookie 時略過第二步。
+  # 第二因子的失敗計數與退避與密碼登入共用同一組；帶有效 trusted_device Cookie 時略過第二步。
 
   Background:
     Given 初始化測試伺服器，並啟用社群登入提供者 "google"
@@ -79,16 +79,16 @@ Feature: 社群登入：二階段驗證
     Then 登入頁網址應帶有 social 為 "two-factor" 與 challengeToken，且 returnUrl 為 "https://member.1111.com.tw/profile"
     And 回應不應發行 Session Cookie
 
-  Scenario: 第二步的失敗與密碼登入共用同一組計數，累計 5 次即鎖定，鎖定中的社群登入被拒
-    Given 假提供者的使用者為 sub "g-3006"、email "tfa-lock@example.com"、email 已驗證、name "鎖定會員"
+  Scenario: 第二步的失敗與密碼登入共用同一組退避
+    Given 假提供者的使用者為 sub "g-3006"、email "tfa-lock@example.com"、email 已驗證、name "退避會員"
     And 瀏覽器已以 "google" 社群登入並在提供者端同意
     And 該會員已啟用 Authenticator 第二因子
     And 瀏覽器以 "google" 社群登入，returnUrl 為 "https://member.1111.com.tw/profile"，並在提供者端同意
     When 使用者以 Email "tfa-lock@example.com" 密碼 "Wrong@Passw0rd1" 呼叫登入 API
     And 使用者以 Email "tfa-lock@example.com" 密碼 "Wrong@Passw0rd1" 呼叫登入 API
     And 使用者以 Email "tfa-lock@example.com" 密碼 "Wrong@Passw0rd1" 呼叫登入 API
-    And 瀏覽器連續 2 次以錯誤的驗證碼完成第二步
-    Then 回應狀態碼應為 423
-    When 瀏覽器以 "google" 社群登入，returnUrl 為 "https://member.1111.com.tw/profile"，並在提供者端同意
-    Then 導向的網址應為 "https://member.1111.com.tw/login?social=error&code=locked"
-    And 回應不應發行 Session Cookie
+    And 瀏覽器連續 1 次以錯誤的驗證碼完成第二步
+    Then 回應狀態碼應為 400
+    And 回應應要求等待 5 秒
+    When 瀏覽器連續 1 次以錯誤的驗證碼完成第二步
+    Then 回應狀態碼應為 429

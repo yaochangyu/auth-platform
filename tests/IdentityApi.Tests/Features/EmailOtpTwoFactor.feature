@@ -5,7 +5,7 @@ Feature: Email 驗證碼作為第二因子
 
   # 綁定：寄碼（需密碼）→ 輸入驗證碼啟用。寄碼與驗證碼規則（含登入第二步與管理操作）：
   #   - 每位會員每分鐘最多 1 封（429＋Retry-After，登入寄碼與管理寄碼共用同一個限制）、10 分鐘過期、新碼作廢舊碼、只存雜湊、單次使用
-  #   - 綁定時錯誤不計入帳號鎖定，但連錯 5 次作廢該碼；登入第二步與關閉／重新產生復原碼時的錯誤與其他第二因子共用失敗計數與鎖定
+  #   - 綁定時錯誤不計入退避，但連錯 5 次作廢該碼；登入第二步與關閉／重新產生復原碼時的錯誤與其他第二因子共用失敗計數與退避
   # 復原碼：會員的第一種第二因子啟用時發 10 組；之後再綁另一種不再發（回空陣列）；兩種都解除才刪除復原碼並完全關閉 2FA
   # 登入：challenge 回應 methods 與 defaultMethod（有 Authenticator 預設 totp，否則 email-otp）；email-otp 須先呼叫登入寄碼端點；寄碼不消耗票證也不計失敗
   # 只綁 Email 驗證碼時，狀態回應 emailOtpOnly=true，介面須揭露信箱被盜的風險。
@@ -48,7 +48,7 @@ Feature: Email 驗證碼作為第二因子
     And "eotp@example.com" 應收到 1 封主旨為 "已啟用 Email 二階段驗證" 的信
     And 該信內容不應包含任何復原碼
 
-  Scenario: 驗證碼錯誤不啟用，也不計入帳號鎖定
+  Scenario: 驗證碼錯誤不啟用，也不計入退避
     Given 會員 "eotp@example.com" 以密碼 "P@ssw0rd2026!" 寄出 "啟用" 用的 Email 驗證碼
     When 會員 "eotp@example.com" 輸入 Email 驗證碼 "000000" 綁定
     Then 回應狀態碼應為 400
@@ -263,17 +263,16 @@ Feature: Email 驗證碼作為第二因子
       | 599 | 200  |
       | 601 | 400  |
 
-  Scenario: 驗證用驗證碼錯誤與其他第二因子共用失敗計數與鎖定
+  Scenario: 驗證用驗證碼錯誤與其他第二因子共用失敗計數與退避
     Given 會員 "eotp@example.com" 已綁定 Email 驗證碼
     And 會員 "eotp@example.com" 以密碼 "P@ssw0rd2026!" 寄出 "驗證" 用的 Email 驗證碼
     When 會員 "eotp@example.com" 以密碼 "P@ssw0rd2026!" 與 Email 驗證碼 "000000" "解除 Email 驗證碼"
     Then 回應狀態碼應為 400
     And 會員 "eotp@example.com" 的失敗次數應為 1
     When 會員 "eotp@example.com" 以密碼 "P@ssw0rd2026!" 與 Email 驗證碼 "000000" "解除 Email 驗證碼" 連續 3 次
-    And 會員 "eotp@example.com" 以密碼 "P@ssw0rd2026!" 與 Email 驗證碼 "000000" "解除 Email 驗證碼"
-    Then 回應狀態碼應為 423
+    Then 回應應要求等待 5 秒
     When 會員 "eotp@example.com" 以密碼 "P@ssw0rd2026!" 與最近寄到的 Email 驗證碼 "解除 Email 驗證碼"
-    Then 回應狀態碼應為 423
+    Then 回應狀態碼應為 429
 
   Scenario: 同時提供兩種第二因子是格式錯誤，不計失敗
     Given 會員 "eotp@example.com" 已啟用 Authenticator
@@ -374,25 +373,27 @@ Feature: Email 驗證碼作為第二因子
     Then 回應狀態碼應為 400
     And 會員 "eotp@example.com" 的失敗次數應為 1
 
-  Scenario: Email 驗證碼連錯 5 次鎖定，鎖定後連正確的也被擋
+  Scenario: Email 驗證碼連錯 4 次須等待，等待中連正確的也被擋
     Given 會員 "eotp@example.com" 的第二因子設定為 "只有 Email"
     And 會員 "eotp@example.com" 以密碼 "P@ssw0rd2026!" 登入第一步
     And 會員 "eotp@example.com" 要求寄出登入用的 Email 驗證碼
-    And 會員 "eotp@example.com" 以最新票證連續 4 次輸入錯誤 Email 驗證碼
+    And 會員 "eotp@example.com" 以最新票證連續 3 次輸入錯誤 Email 驗證碼
     When 會員 "eotp@example.com" 以票證與 Email 驗證碼 "000000" 完成登入
-    Then 回應狀態碼應為 423
-    And 會員 "eotp@example.com" 的登入紀錄中應有 5 筆失敗且原因為 "invalid-second-factor" 登入方式為 "two-factor" 的紀錄
+    Then 回應狀態碼應為 400
+    And 回應應要求等待 5 秒
+    And 會員 "eotp@example.com" 的登入紀錄中應有 4 筆失敗且原因為 "invalid-second-factor" 登入方式為 "two-factor" 的紀錄
     When 會員 "eotp@example.com" 以票證與最近寄到的 Email 驗證碼完成登入
-    Then 回應狀態碼應為 423
+    Then 回應狀態碼應為 429
 
-  Scenario: Authenticator 與 Email 驗證碼的錯誤共用同一組計數
+  Scenario: Authenticator 與 Email 驗證碼的錯誤共用同一組退避
     Given 會員 "eotp@example.com" 的第二因子設定為 "兩者皆有"
     And 會員 "eotp@example.com" 以密碼 "P@ssw0rd2026!" 登入第一步
     And 會員 "eotp@example.com" 以最新票證連續 2 次輸入錯誤驗證碼
     And 會員 "eotp@example.com" 要求寄出登入用的 Email 驗證碼
-    And 會員 "eotp@example.com" 以最新票證連續 2 次輸入錯誤 Email 驗證碼
+    And 會員 "eotp@example.com" 以最新票證連續 1 次輸入錯誤 Email 驗證碼
     When 會員 "eotp@example.com" 以票證與 Email 驗證碼 "000000" 完成登入
-    Then 回應狀態碼應為 423
+    Then 回應狀態碼應為 400
+    And 回應應要求等待 5 秒
 
   Scenario: 只綁 Email 驗證碼時，Authenticator 驗證碼格式的輸入是錯誤並計數
     Given 會員 "eotp@example.com" 的第二因子設定為 "只有 Email"
@@ -460,13 +461,13 @@ Feature: Email 驗證碼作為第二因子
     And 錯誤類型應為 "https://auth.1111.com.tw/errors/two-factor-not-enabled"
     And "eotp@example.com" 應收到 0 封主旨為 "二階段驗證碼" 的信
 
-  Scenario: 登入寄碼：鎖定中回 423
+  Scenario: 登入寄碼：退避等待中回 429
     Given 會員 "eotp@example.com" 的第二因子設定為 "兩者皆有"
     And 會員 "eotp@example.com" 以密碼 "P@ssw0rd2026!" 登入第一步
     And 會員 "eotp@example.com" 以最新票證連續 4 次輸入錯誤驗證碼
-    And 會員 "eotp@example.com" 以票證與驗證碼 "000000" 完成登入
     When 會員 "eotp@example.com" 要求寄出登入用的 Email 驗證碼
-    Then 回應狀態碼應為 423
+    Then 回應狀態碼應為 429
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/login-backoff"
 
   Scenario: 缺少票證
     When 使用者以票證 "" 要求寄出登入用的 Email 驗證碼

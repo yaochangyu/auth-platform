@@ -6,7 +6,7 @@ Feature: 登入時的二階段驗證挑戰
   # 流程：POST login（密碼）→ 已啟用 2FA 回 202 與待驗證票證（不建 Session、不發 Cookie、不寫成功的登入紀錄）
   #       → POST login/two-factor（票證＋TOTP 碼或復原碼）→ 成功才建立 Session 並發 Cookie。
   # 票證：5 分鐘有效、成功使用一次後作廢、綁定會員與當初的 returnUrl；新票證發出時，該會員先前未使用的票證作廢。
-  # 失敗計數：以會員為單位，與密碼失敗共用（重新輸入密碼不歸零）；第 5 次失敗鎖 15 分鐘，鎖定中回 423（不比對第二因子）；第二因子成功後歸零。
+  # 失敗計數：以會員為單位，與密碼失敗共用（重新輸入密碼不歸零）；第 4 次起依指數退避，等待中回 429（不比對第二因子），見 login-backoff.md；第二因子成功後歸零。
   # 登入紀錄：第二步的成功與失敗都記錄，登入方式為 two-factor；失敗原因為 invalid-second-factor 或 account-locked。
   # 復原碼用過即作廢（#73 留下的驗證項目）。
   # OAuth 授權流程如何銜接 2FA 留給 #77；信任裝置免第二因子留給 #76。
@@ -96,38 +96,38 @@ Feature: 登入時的二階段驗證挑戰
     Then 回應狀態碼應為 400
     And 錯誤類型應為 "https://auth.1111.com.tw/errors/invalid-two-factor-code"
 
-  Scenario: 連續 5 次第二因子錯誤鎖定，之後連正確的碼也被擋，鎖定期滿後可登入
+  Scenario: 第二因子連續錯誤要求等待，等待中連正確的碼也被擋，期滿後可登入
     Given 會員 "login-tfa@example.com" 以密碼 "P@ssw0rd2026!" 登入第一步
-    And 會員 "login-tfa@example.com" 以最新票證連續 4 次輸入錯誤驗證碼
+    And 會員 "login-tfa@example.com" 以最新票證連續 3 次輸入錯誤驗證碼
     When 會員 "login-tfa@example.com" 以票證與驗證碼 "000000" 完成登入
-    Then 回應狀態碼應為 423
-    And 會員 "login-tfa@example.com" 的登入紀錄中應有 5 筆失敗且原因為 "invalid-second-factor" 登入方式為 "two-factor" 的紀錄
-    And 會員 "login-tfa@example.com" 的登入紀錄中應有 0 筆失敗且原因為 "account-locked" 登入方式為 "two-factor" 的紀錄
+    Then 回應狀態碼應為 400
+    And 回應應要求等待 5 秒
     When 會員 "login-tfa@example.com" 以票證與目前的驗證碼完成登入
-    Then 回應狀態碼應為 423
-    And 會員 "login-tfa@example.com" 的登入紀錄中應有 1 筆失敗且原因為 "account-locked" 登入方式為 "two-factor" 的紀錄
-    And 以 Email "login-tfa@example.com" 與密碼 "P@ssw0rd2026!" 登入應回應 423
-    When 時間經過 16 分鐘
-    And 會員 "login-tfa@example.com" 以密碼 "P@ssw0rd2026!" 登入第一步
+    Then 回應狀態碼應為 429
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/login-backoff"
+    And 會員 "login-tfa@example.com" 的登入紀錄中應有 4 筆失敗且原因為 "invalid-second-factor" 登入方式為 "two-factor" 的紀錄
+    And 會員 "login-tfa@example.com" 的登入紀錄中應有 1 筆失敗且原因為 "backoff" 登入方式為 "two-factor" 的紀錄
+    And 以 Email "login-tfa@example.com" 與密碼 "P@ssw0rd2026!" 登入應回應 429
+    When 時間經過 30 秒
     And 會員 "login-tfa@example.com" 以票證與目前的驗證碼完成登入
     Then 回應狀態碼應為 200
+    And 會員 "login-tfa@example.com" 的失敗次數應為 0
 
-  Scenario: 重新輸入密碼不會讓第二因子的失敗次數歸零
+  Scenario: 第一步密碼正確不會讓第二因子的失敗次數歸零
     Given 會員 "login-tfa@example.com" 以密碼 "P@ssw0rd2026!" 登入第一步
     And 會員 "login-tfa@example.com" 以最新票證連續 2 次輸入錯誤驗證碼
     And 會員 "login-tfa@example.com" 以密碼 "P@ssw0rd2026!" 登入第一步
     Then 會員 "login-tfa@example.com" 的失敗次數應為 2
     When 會員 "login-tfa@example.com" 以最新票證連續 2 次輸入錯誤驗證碼
     And 會員 "login-tfa@example.com" 以密碼 "P@ssw0rd2026!" 登入第一步
-    And 會員 "login-tfa@example.com" 以票證與驗證碼 "000000" 完成登入
-    Then 回應狀態碼應為 423
+    Then 回應狀態碼應為 429
 
-  Scenario: 密碼失敗與第二因子失敗共用同一組計數
+  Scenario: 密碼失敗與第二因子失敗共用同一組退避
     Given 會員 "login-tfa@example.com" 以錯誤密碼連續 3 次登入第一步
     And 會員 "login-tfa@example.com" 以密碼 "P@ssw0rd2026!" 登入第一步
-    And 會員 "login-tfa@example.com" 以最新票證連續 1 次輸入錯誤驗證碼
     When 會員 "login-tfa@example.com" 以票證與驗證碼 "000000" 完成登入
-    Then 回應狀態碼應為 423
+    Then 回應狀態碼應為 400
+    And 回應應要求等待 5 秒
 
   Scenario: 用復原碼登入成功，該復原碼作廢，其餘可用
     Given 會員 "login-tfa@example.com" 以密碼 "P@ssw0rd2026!" 登入第一步
@@ -213,10 +213,11 @@ Feature: 登入時的二階段驗證挑戰
     Then 回應狀態碼應為 403
     And 回應不應發放 Session Cookie
 
-  Scenario: 鎖定中的第一步回 423，不發票證
-    Given 會員 "login-tfa@example.com" 以錯誤密碼連續 5 次登入第一步
+  Scenario: 等待中的第一步回 429，不發票證
+    Given 會員 "login-tfa@example.com" 以錯誤密碼連續 4 次登入第一步
     When 會員 "login-tfa@example.com" 以密碼 "P@ssw0rd2026!" 登入第一步
-    Then 回應狀態碼應為 423
+    Then 回應狀態碼應為 429
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/login-backoff"
     And 回應不應發放 Session Cookie
 
   Scenario: 第一步密碼錯誤仍回 401 並計入失敗，不發票證
@@ -266,9 +267,19 @@ Feature: 登入時的二階段驗證挑戰
     Then 回應狀態碼應為 400
     And 回應內容應包含欄位驗證錯誤
 
-  Scenario: 並行送出 10 次錯誤的第二因子，只會比對 5 次，其餘直接被鎖定拒絕
+  Scenario: 並行送出 10 次錯誤的第二因子，只會比對 4 次，其餘直接被拒
     Given 會員 "login-tfa@example.com" 以密碼 "P@ssw0rd2026!" 登入第一步
     When 會員 "login-tfa@example.com" 以同一張票證並行送出 10 次錯誤的驗證碼完成登入
     Then 並行的回應中狀態碼 400 應有 4 次
-    And 並行的回應中狀態碼 423 應有 6 次
-    And 會員 "login-tfa@example.com" 的失敗次數應為 5
+    And 並行的回應中狀態碼 429 應有 6 次
+    And 會員 "login-tfa@example.com" 的失敗次數應為 4
+
+  Scenario: 第二因子累計第 100 次失敗即停用密碼登入，待驗證票證作廢
+    Given 會員 "login-tfa@example.com" 以密碼 "P@ssw0rd2026!" 登入第一步
+    And "login-tfa@example.com" 帳號累計已連續失敗 99 次
+    When 會員 "login-tfa@example.com" 以票證與驗證碼 "000000" 完成登入
+    Then 回應狀態碼應為 403
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/password-login-disabled"
+    When 會員 "login-tfa@example.com" 以票證與目前的驗證碼完成登入
+    Then 回應狀態碼應為 401
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/two-factor-challenge-invalid"

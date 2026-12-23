@@ -102,12 +102,12 @@ Feature: 信任此裝置
     Then 回應狀態碼應為 200
     And 會員 "trust@example.com" 的失敗次數應為 0
 
-  Scenario: 鎖定中即使帶著信任 Cookie 也回 423
+  Scenario: 退避等待中即使帶著信任 Cookie 也回 429
     Given 會員 "trust@example.com" 以密碼 "P@ssw0rd2026!" 登入第一步
     And 會員 "trust@example.com" 以票證與目前的驗證碼並勾選信任此裝置完成登入
-    And 會員 "trust@example.com" 以錯誤密碼連續 5 次登入第一步
+    And 會員 "trust@example.com" 以錯誤密碼連續 4 次登入第一步
     When 會員 "trust@example.com" 帶著信任裝置 Cookie 以密碼 "P@ssw0rd2026!" 登入第一步
-    Then 回應狀態碼應為 423
+    Then 回應狀態碼應為 429
 
   Scenario: 停權會員即使帶著信任 Cookie 也不能登入
     Given 會員 "trust@example.com" 以密碼 "P@ssw0rd2026!" 登入第一步

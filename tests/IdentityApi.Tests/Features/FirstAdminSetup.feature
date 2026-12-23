@@ -168,7 +168,7 @@ Feature: 首次啟動建立第一位平台管理員
     And 會員 "member@1111.com.tw" 的所有 Session 皆已撤銷
     And 以 Email "member@1111.com.tw" 密碼 "P@ssw0rd2026!" 可成功登入
 
-  Scenario: 既有會員密碼錯誤時拒絕並累計失敗次數，第 5 次鎖定
+  Scenario: 既有會員密碼錯誤時拒絕並累計失敗次數，第 4 次起退避
     Given 全新資料庫上啟動的測試伺服器，並放寬限流
     And 初始設定資料庫有一位一般會員 "member@1111.com.tw"，密碼為 "P@ssw0rd2026!"
     When 以啟動權杖建立第一位管理員 "member@1111.com.tw"，密碼為 "Wrong@pass2026!"
@@ -176,11 +176,10 @@ Feature: 首次啟動建立第一位平台管理員
     And 錯誤類型應為 "https://auth.1111.com.tw/errors/setup-credentials-invalid"
     And 會員 "member@1111.com.tw" 的角色應為 "member"
     And 會員 "member@1111.com.tw" 的登入失敗次數應為 1
-    When 再以錯誤密碼嘗試升級 "member@1111.com.tw" 4 次
-    Then 回應狀態碼應為 423
-    And 錯誤類型應為 "https://auth.1111.com.tw/errors/account-locked"
-    When 以啟動權杖建立第一位管理員 "member@1111.com.tw"，密碼為 "P@ssw0rd2026!"
-    Then 回應狀態碼應為 423
+    When 再以錯誤密碼嘗試升級 "member@1111.com.tw" 3 次
+    And 以啟動權杖建立第一位管理員 "member@1111.com.tw"，密碼為 "P@ssw0rd2026!"
+    Then 回應狀態碼應為 429
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/login-backoff"
     And 會員 "member@1111.com.tw" 的角色應為 "member"
 
   Scenario: 停權會員不可升級

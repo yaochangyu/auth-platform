@@ -185,17 +185,17 @@ Feature: 社群帳號綁定管理
     And Email 為 "mgmt-wrongpw@example.com" 的會員應只綁定 1 個社群身分
     And 該會員的失敗登入次數應為 1
 
-  Scenario: 連續輸錯目前密碼與其他需要密碼的操作共用鎖定政策
-    Given 假提供者的使用者為 sub "g-7016"、email "mgmt-lock@example.com"、email 已驗證、name "被鎖住"
+  Scenario: 連續輸錯目前密碼與其他需要密碼的操作共用退避
+    Given 假提供者的使用者為 sub "g-7016"、email "mgmt-lock@example.com"、email 已驗證、name "要等待"
     And 瀏覽器已以 "google" 社群登入並在提供者端同意
     And 記下目前的社群 Session 為 "甲"
     And 以 Session "甲" 已設定密碼為 "N3wP@ssw0rd2026!"
-    When 以 Session "甲" 連續 5 次以錯誤的目前密碼解除綁定 "google"
+    When 以 Session "甲" 連續 4 次以錯誤的目前密碼解除綁定 "google"
     And 以 Session "甲" 解除綁定 "google"，目前密碼為 "N3wP@ssw0rd2026!"
-    Then 回應狀態碼應為 423
+    Then 回應狀態碼應為 429
     And Email 為 "mgmt-lock@example.com" 的會員應只綁定 1 個社群身分
     When 使用者以 Email "mgmt-lock@example.com" 密碼 "N3wP@ssw0rd2026!" 呼叫登入 API
-    Then 回應狀態碼應為 423
+    Then 回應狀態碼應為 429
 
   Scenario: 沒有密碼的會員不能解除綁定，提示先設定密碼
     Given 假提供者的使用者為 sub "g-7017"、email "mgmt-nopw@example.com"、email 已驗證、name "沒密碼"
@@ -362,10 +362,9 @@ Feature: 社群帳號綁定管理
     When 以 Session "甲" 發起綁定 "google"，returnUrl 為 "https://member.1111.com.tw/security"，並在提供者端同意
     Then 資料庫不應有提供者使用者代號為 "g-7039" 的社群身分
 
-  Scenario: 會員在暫時鎖定（Lockout）期間發起綁定會被拒絕，與社群登入一致
+  Scenario: 密碼登入停用中仍可發起綁定社群帳號
     Given 已存在一名 Email 已驗證 的 Active 會員，Email 為 "mgmt-lockout@example.com"，密碼為 "P@ssw0rd2026!"
     And 該會員以密碼 "P@ssw0rd2026!" 登入並記下 Session 為 "甲"
-    And 該會員已進入暫時鎖定
+    And 該會員的密碼登入已停用
     When 以 Session "甲" 請求 /api/v1/member/social-identities/google/link?returnUrl=https://member.1111.com.tw/security
-    Then 回應狀態碼應為 423
-    And 回應內容應為符合 RFC 7807 的 LockoutProblemDetails
+    Then 回應狀態碼應為 302

@@ -5,12 +5,12 @@ Feature: 社群登入會員設定密碼
 
   # 社群登入建立的會員沒有密碼（密碼雜湊為空）。需要「目前密碼」的操作（改密碼、改 Email、改手機、啟用／停用二階段驗證、
   # 產生復原碼、登出所有裝置）遇到沒有密碼的會員，一律回 400（type=password-not-set，「請先設定密碼」），
-  # 且不累計失敗次數、不鎖定、不寫入失敗紀錄。
+  # 且不計入退避與累計、不寫入失敗紀錄。
   # 設定密碼：POST /member/password/set-code 寄 6 位數驗證碼（10 分鐘有效、每分鐘 1 封、錯誤 5 次作廢），
   # POST /member/password/set 以驗證碼與新密碼（強度同變更密碼）設定；成功後輪替 Security Stamp、
   # 登出其他裝置、清除信任裝置、撤銷已授權應用程式的 Token（授權紀錄保留，與變更密碼一致），目前這台維持登入。
   # 沒有密碼的會員不可能已啟用二階段驗證（啟用都需要目前密碼），所以不另寫「2FA 會員設定密碼」的情境。
-  # 鎖定中的會員仍可寄碼與設定密碼（驗證碼錯誤次數另計，不碰登入鎖定）。
+  # 密碼登入停用中的會員仍可寄碼與設定密碼（驗證碼錯誤次數另計）；設定成功即解除停用。
   # 設定之後，所有敏感操作的規則與一般會員完全相同。「忘記密碼」流程對沒有密碼的會員同樣可用。
 
   Background:
@@ -153,7 +153,7 @@ Feature: 社群登入會員設定密碼
       | g-6008b | setpw-weak-b@example.com | alllowercase1234 | alllowercase1234  |
       | g-6008c | setpw-weak-c@example.com | N3wP@ssw0rd2026! | N3wP@ssw0rd2026?  |
 
-  Scenario Outline: 沒有密碼的會員做需要目前密碼的敏感操作，回 400 提示先設定密碼，且不累計失敗、不鎖定
+  Scenario Outline: 沒有密碼的會員做需要目前密碼的敏感操作，回 400 提示先設定密碼，且不累計失敗、不觸發退避
     Given 假提供者的使用者為 sub "<sub>"、email "<email>"、email 已驗證、name "還沒設密碼的人"
     And 瀏覽器已以 "google" 社群登入並在提供者端同意
     And 記下目前的社群 Session 為 "甲"
@@ -238,15 +238,16 @@ Feature: 社群登入會員設定密碼
     Then 回應狀態碼應為 400
     And 該會員應沒有設定密碼
 
-  Scenario: 鎖定中的無密碼會員仍可寄碼與設定密碼
-    Given 假提供者的使用者為 sub "g-6017"、email "setpw-locked@example.com"、email 已驗證、name "鎖定的人"
+  Scenario: 密碼登入停用中的無密碼會員仍可寄碼與設定密碼，設定後解除停用
+    Given 假提供者的使用者為 sub "g-6017"、email "setpw-locked@example.com"、email 已驗證、name "停用的人"
     And 瀏覽器已以 "google" 社群登入並在提供者端同意
     And 記下目前的社群 Session 為 "甲"
-    And 該會員因連續登入失敗而被鎖定
+    And 該會員的密碼登入已停用
     When 以 Session "甲" 寄送設定密碼驗證碼
     Then 回應狀態碼應為 204
     When 以 Session "甲" 以最近寄到的設定密碼驗證碼與新密碼 "N3wP@ssw0rd2026!" 設定密碼
     Then 回應狀態碼應為 204
+    And 以 Email "setpw-locked@example.com" 與密碼 "N3wP@ssw0rd2026!" 登入應回應 200
 
   Scenario: 同一個驗證碼同時送出兩次設定，只有一次成功，最後能用成功那一次的密碼登入
     Given 假提供者的使用者為 sub "g-6018"、email "setpw-parallel@example.com"、email 已驗證、name "並行的人"

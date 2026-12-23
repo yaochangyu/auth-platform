@@ -4,7 +4,7 @@ Feature: 已啟用二階段驗證時變更 Email 需通過第二因子
   以便只拿到密碼（或被盜用的 Session）的人無法把帳號轉到自己的信箱
 
   # 設計（ADR-0012）：第二因子驗證在「申請」這一步、改信箱之前；Email 驗證碼寄到「目前」信箱，
-  # 所以僅憑密碼無法把驗證碼轉到他人信箱。第二因子錯誤與密碼錯誤、關閉 2FA 共用同一組失敗計數與鎖定。
+  # 所以僅憑密碼無法把驗證碼轉到他人信箱。第二因子錯誤與密碼錯誤、關閉 2FA 共用同一組退避與帳號累計。
   # 確認步驟（權杖寄到新信箱）不再重驗第二因子。未啟用 2FA 的流程完全不變（見 EmailChange.feature）。
 
   Background:
@@ -67,11 +67,11 @@ Feature: 已啟用二階段驗證時變更 Email 需通過第二因子
     And "tfa-new6@example.com" 應收到 0 封主旨為 "請確認您的新 Email" 的信
     And 會員 "tfa-mail@example.com" 的失敗次數應為 1
 
-  Scenario: 連續 5 次第二因子錯誤即鎖定，鎖定中連正確的第二因子也被拒絕
+  Scenario: 連續 4 次第二因子錯誤即須等待，等待中連正確的第二因子也被拒絕
     Given 會員 "tfa-mail@example.com" 的第二因子設定為 "只有 Authenticator"
-    And 會員 "tfa-mail@example.com" 連續 5 次以錯誤的驗證碼申請變更 Email
+    And 會員 "tfa-mail@example.com" 連續 4 次以錯誤的驗證碼申請變更 Email
     When 會員 "tfa-mail@example.com" 以密碼 "P@ssw0rd2026!" 並以 "目前的驗證碼" 申請將 Email 變更為 "tfa-new7@example.com"
-    Then 回應狀態碼應為 423
+    Then 回應狀態碼應為 429
     And "tfa-new7@example.com" 應收到 0 封主旨為 "請確認您的新 Email" 的信
 
   Scenario: 未啟用 2FA 時流程不變，多帶的第二因子欄位被忽略
@@ -106,11 +106,11 @@ Feature: 已啟用二階段驗證時變更 Email 需通過第二因子
     Then 回應狀態碼應為 400
     And "tfa-new12@example.com" 應收到 0 封主旨為 "請確認您的新 Email" 的信
 
-  Scenario: 鎖定中連沒帶第二因子也回 423，不能借此探測密碼
+  Scenario: 等待中連沒帶第二因子也回 429，不能借此探測密碼
     Given 會員 "tfa-mail@example.com" 的第二因子設定為 "只有 Authenticator"
-    And 會員 "tfa-mail@example.com" 連續 5 次以錯誤的驗證碼申請變更 Email
+    And 會員 "tfa-mail@example.com" 連續 4 次以錯誤的驗證碼申請變更 Email
     When 會員 "tfa-mail@example.com" 以密碼 "P@ssw0rd2026!" 並以 "不帶第二因子" 申請將 Email 變更為 "tfa-new13@example.com"
-    Then 回應狀態碼應為 423
+    Then 回應狀態碼應為 429
 
   Scenario: 申請成功後失敗次數歸零
     Given 會員 "tfa-mail@example.com" 的第二因子設定為 "只有 Authenticator"

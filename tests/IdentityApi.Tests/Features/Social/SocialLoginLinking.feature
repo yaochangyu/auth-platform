@@ -112,14 +112,14 @@ Feature: 社群登入：同 email 會員的綁定規則與 Microsoft
     And 回應不應發行 Session Cookie
     And 資料庫不應有提供者使用者代號為 "g-4008" 的社群身分
 
-  Scenario: 鎖定中的同 Email 會員，不綁定也不能登入
+  Scenario: 密碼登入停用中的同 Email 會員，仍可自動綁定並登入
     Given 已存在一名 Email 已驗證 的 Active 會員，Email 為 "link-locked@example.com"，密碼為 "P@ssw0rd2026!"
-    And 該會員因連續登入失敗而被鎖定
-    And 假提供者的使用者為 sub "g-4009"、email "link-locked@example.com"、email 已驗證、name "鎖定者"
+    And 該會員的密碼登入已停用
+    And 假提供者的使用者為 sub "g-4009"、email "link-locked@example.com"、email 已驗證、name "停用者"
     When 瀏覽器以 "google" 社群登入，returnUrl 為 "https://member.1111.com.tw/profile"，並在提供者端同意
-    Then 導向的網址應為 "https://member.1111.com.tw/login?social=error&code=locked"
-    And 回應不應發行 Session Cookie
-    And 資料庫不應有提供者使用者代號為 "g-4009" 的社群身分
+    Then 導向的網址應為 "https://member.1111.com.tw/profile"
+    And 回應應發行 Session Cookie
+    And 該會員的密碼登入應仍為停用
 
   Scenario: 會員已綁定同一提供者的另一個帳號時，同 Email 的新帳號不能再綁定（防止 Email 回收後被接管）
     Given 已存在一名 Email 已驗證 的 Active 會員，Email 為 "link-recycled@example.com"，密碼為 "P@ssw0rd2026!"

@@ -44,11 +44,12 @@ Feature: 登入紀錄與地理位置
     And 最新一筆登入紀錄應為失敗，原因為 "invalid-password"
     And 最新一筆登入紀錄不應關聯任何 Session
 
-  Scenario: 帳號鎖定期間的嘗試也記為失敗
-    Given 系統已存在一筆狀態為 Active 且目前處於鎖定中的會員，Email 為 "history-locked@example.com"，密碼為 "P@ssw0rd2026!"
+  Scenario: 退避等待中的嘗試也記為失敗
+    Given 已存在一名狀態為 "Active" 的會員，Email 為 "history-locked@example.com"，密碼為 "P@ssw0rd2026!"
+    And 從 IP "203.0.113.53" 以錯誤密碼登入 "history-locked@example.com" 4 次
     When 會員 "history-locked@example.com" 以密碼 "P@ssw0rd2026!" 從 IP "203.0.113.53" 登入
-    Then 回應狀態碼應為 423
-    And 最新一筆登入紀錄應為失敗，原因為 "account-locked"
+    Then 回應狀態碼應為 429
+    And 最新一筆登入紀錄應為失敗，原因為 "backoff"
 
   Scenario Outline: 密碼正確但帳號無法登入時記為失敗
     Given 已存在一名狀態為 "<狀態>" 的會員，Email 為 "<Email>"，密碼為 "P@ssw0rd2026!"

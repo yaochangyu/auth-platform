@@ -230,12 +230,11 @@ Feature: 管理員指派與撤銷
       | 指派 | amy@1111.com.tw    | member |
       | 撤銷 | second@1111.com.tw | admin  |
 
-  Scenario: 連續輸錯密碼會鎖定操作者
-    When 管理員 "root@1111.com.tw" 以錯誤密碼指派 "amy@1111.com.tw" 5 次
-    Then 回應狀態碼應為 423
-    And 錯誤類型應為 "https://auth.1111.com.tw/errors/account-locked"
-    When 管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 指派 "amy@1111.com.tw"
-    Then 回應狀態碼應為 423
+  Scenario: 連續輸錯密碼讓操作者進入退避
+    When 管理員 "root@1111.com.tw" 以錯誤密碼指派 "amy@1111.com.tw" 4 次
+    And 管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 指派 "amy@1111.com.tw"
+    Then 回應狀態碼應為 429
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/login-backoff"
     And 會員 "amy@1111.com.tw" 的角色應為 "member"
 
   Scenario: 密碼錯誤且對象不存在時先回密碼錯誤

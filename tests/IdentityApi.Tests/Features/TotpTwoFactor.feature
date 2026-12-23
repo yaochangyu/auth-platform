@@ -5,15 +5,14 @@ Feature: 二階段驗證：Authenticator（TOTP）與復原碼
 
   # 流程：setup（密碼）→ 取得密鑰 → enable（輸入 Authenticator 目前的 6 碼）→ 一次性取得 10 組復原碼。
   # TOTP：RFC 6238（HMAC-SHA1、30 秒、6 位數），容許前後各 1 個區間的誤差；同一個區間（含更早）的碼不可重複使用。
-  # 關閉：密碼＋第二因子（TOTP 碼或復原碼擇一）；第二因子錯誤與密碼登入失敗共用同一組計數與鎖定政策（連續 5 次鎖 15 分鐘）。
+  # 關閉：密碼＋第二因子（TOTP 碼或復原碼擇一）；第二因子錯誤與密碼登入失敗共用同一組退避與帳號累計（login-backoff.md）。
   # 所有端點限第一方 Cookie；啟用、關閉、重新產生復原碼都寄 Email 通知，不撤銷任何 Session。
   # 「復原碼用過即作廢」於 #74（登入時使用復原碼）驗證；這裡驗證關閉時刪除全部復原碼。
   # 「介面揭露只綁 Email OTP 的風險」隨 #75（Email OTP）一併處理。
-  # 待啟用的密鑰：10 分鐘內有效、最多容許 5 次錯誤驗證碼，超過即作廢（不計入帳號鎖定，避免有 Session 的人故意把會員鎖住）。
-  # 判斷順序（disable、重新產生復原碼）：鎖定中 423 → 密碼 401 → 未啟用 409 → 第二因子 400（計入失敗次數）。
+  # 待啟用的密鑰：10 分鐘內有效、最多容許 5 次錯誤驗證碼，超過即作廢（不計入退避，避免有 Session 的人故意讓會員等待）。
+  # 判斷順序（disable、重新產生復原碼）：停用 403 → 等待中 429 → 密碼 401 → 未啟用 409 → 第二因子 400（計入失敗次數）。
   # 復原碼：10 碼 Crockford Base32（無 I、L、O、U）分成 5-5，輸入時不分大小寫、可省略連字號、容許前後空白。
   # 備註：關閉 2FA 時需一併清除信任裝置（規格 Story 17），隨信任裝置工單（#76）處理。
-  # 已知不處理（另開工單）：輸錯密碼不計入鎖定也不限流。
 
   Background:
     Given 初始化測試伺服器
@@ -104,7 +103,7 @@ Feature: 二階段驗證：Authenticator（TOTP）與復原碼
     When 會員 "tfa-user@example.com" 輸入 Authenticator 目前的驗證碼啟用
     Then 回應狀態碼應為 200
 
-  Scenario: 啟用時連續輸錯 5 次，待啟用的密鑰作廢，但不鎖帳號
+  Scenario: 啟用時連續輸錯 5 次，待啟用的密鑰作廢，但不觸發退避
     Given 會員 "tfa-user@example.com" 已以密碼 "P@ssw0rd2026!" 開始綁定 Authenticator
     And 會員 "tfa-user@example.com" 連續 5 次輸入驗證碼 "000000" 啟用
     When 會員 "tfa-user@example.com" 輸入 Authenticator 目前的驗證碼啟用
@@ -226,28 +225,26 @@ Feature: 二階段驗證：Authenticator（TOTP）與復原碼
     Then 回應狀態碼應為 204
     And 會員 "tfa-user@example.com" 的失敗次數應為 0
 
-  Scenario: 第二因子連續錯誤 5 次鎖定，之後連正確的碼也被擋
+  Scenario: 第二因子連續錯誤要求等待，等待中連正確的碼也被擋
     Given 會員 "tfa-user@example.com" 已啟用 Authenticator
     When 會員 "tfa-user@example.com" 以密碼 "P@ssw0rd2026!" 與驗證碼 "000000" 連續 4 次關閉二階段驗證
-    And 會員 "tfa-user@example.com" 以密碼 "P@ssw0rd2026!" 與驗證碼 "000000" 關閉二階段驗證
-    Then 回應狀態碼應為 423
+    Then 回應狀態碼應為 400
+    And 回應應要求等待 5 秒
     When 會員 "tfa-user@example.com" 以密碼 "P@ssw0rd2026!" 與目前的驗證碼關閉二階段驗證
-    Then 回應狀態碼應為 423
+    Then 回應狀態碼應為 429
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/login-backoff"
     And 會員 "tfa-user@example.com" 的二階段驗證狀態應為已啟用且剩餘 10 組復原碼
-    And 以 Email "tfa-user@example.com" 與密碼 "P@ssw0rd2026!" 登入應回應 423
-    When 時間經過 14 分鐘
-    And 會員 "tfa-user@example.com" 以密碼 "P@ssw0rd2026!" 與目前的驗證碼關閉二階段驗證
-    Then 回應狀態碼應為 423
-    When 時間經過 2 分鐘
+    And 以 Email "tfa-user@example.com" 與密碼 "P@ssw0rd2026!" 登入應回應 429
+    When 時間經過 5 秒
     And 會員 "tfa-user@example.com" 以密碼 "P@ssw0rd2026!" 與目前的驗證碼關閉二階段驗證
     Then 回應狀態碼應為 204
     And 會員 "tfa-user@example.com" 的失敗次數應為 0
 
-  Scenario: 鎖定中即使密碼錯誤也回 423，不洩漏密碼是否正確
+  Scenario: 等待中即使密碼錯誤也回 429，不洩漏密碼是否正確
     Given 會員 "tfa-user@example.com" 已啟用 Authenticator
-    And 會員 "tfa-user@example.com" 以密碼 "P@ssw0rd2026!" 與驗證碼 "000000" 連續 5 次關閉二階段驗證但第 5 次預期被鎖定
+    And 會員 "tfa-user@example.com" 以密碼 "P@ssw0rd2026!" 與驗證碼 "000000" 連續 4 次關閉二階段驗證
     When 會員 "tfa-user@example.com" 以密碼 "Wrong-P@ssw0rd!" 與目前的驗證碼關閉二階段驗證
-    Then 回應狀態碼應為 423
+    Then 回應狀態碼應為 429
 
   Scenario Outline: 關閉時第二因子欄位不合法
     Given 會員 "tfa-user@example.com" 已啟用 Authenticator
@@ -299,11 +296,11 @@ Feature: 二階段驗證：Authenticator（TOTP）與復原碼
     When 會員 "tfa-user@example.com" 以密碼 "P@ssw0rd2026!" 與第 1 組復原碼關閉二階段驗證
     Then 回應狀態碼應為 204
 
-  Scenario: 重新產生復原碼時帳號鎖定中回 423
+  Scenario: 重新產生復原碼時退避等待中回 429
     Given 會員 "tfa-user@example.com" 已啟用 Authenticator
-    And 會員 "tfa-user@example.com" 以密碼 "P@ssw0rd2026!" 與驗證碼 "000000" 連續 5 次關閉二階段驗證但第 5 次預期被鎖定
+    And 會員 "tfa-user@example.com" 以密碼 "P@ssw0rd2026!" 與驗證碼 "000000" 連續 4 次關閉二階段驗證
     When 會員 "tfa-user@example.com" 以密碼 "P@ssw0rd2026!" 與目前的驗證碼重新產生復原碼
-    Then 回應狀態碼應為 423
+    Then 回應狀態碼應為 429
 
   Scenario Outline: 尚未啟用時，需要已啟用才有意義的操作回 409
     When 會員 "tfa-user@example.com" 以密碼 "P@ssw0rd2026!" 呼叫 "<端點>"
