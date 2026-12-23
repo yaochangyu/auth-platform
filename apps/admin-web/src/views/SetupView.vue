@@ -30,13 +30,24 @@ async function submit() {
   <main class="mx-auto max-w-sm space-y-6 px-4 py-8">
     <h1 class="text-2xl font-semibold text-foreground">初始設定</h1>
     <p class="text-sm text-muted-foreground">
-      建立第一位平台管理員。啟動權杖請從 identity-api 的啟動日誌取得。Email 已註冊時，請輸入該帳號的現有密碼（顯示名稱不會變更），升級後需重新登入。
+      建立第一位平台管理員。Email 已註冊時，請輸入該帳號的現有密碼（顯示名稱不會變更），升級後需重新登入。
     </p>
 
     <form class="space-y-4" @submit.prevent="submit">
       <div v-for="field in fields" :key="field.key" class="space-y-1">
         <Label :for="field.key">{{ field.label }}</Label>
-        <Input :id="field.key" v-model="form[field.key]" :type="field.type" :autocomplete="field.autocomplete" required />
+        <Input
+          :id="field.key"
+          v-model="form[field.key]"
+          :type="field.type"
+          :autocomplete="field.autocomplete"
+          :aria-describedby="field.key === 'token' ? 'token-hint' : undefined"
+          required
+        />
+        <div v-if="field.key === 'token'" id="token-hint" class="space-y-1 text-sm text-muted-foreground">
+          <p>identity-api 啟動時印在日誌的一次性字串。請使用最後一筆，服務重啟後會換新。查詢指令範例：</p>
+          <code class="block break-keep rounded-md bg-muted px-2 py-1 font-mono text-xs">docker compose logs identity-api | grep 啟動權杖 | tail -1</code>
+        </div>
       </div>
 
       <div v-if="error" class="text-sm text-destructive" role="alert">
