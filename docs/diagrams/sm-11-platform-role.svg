@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 258" role="img" aria-labelledby="sm11-title sm11-desc" style="min-width:920px;width:100%;height:auto;display:block">
+  <title id="sm11-title">平台角色狀態機</title>
+  <desc id="sm11-desc">會員角色在 member 與 admin 之間切換：管理員指派或撤銷，第一位管理員由啟動權杖建立</desc>
+  <defs>
+    <marker id="sm11-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="var(--svg-stroke)"/>
+    </marker>
+    <marker id="sm11-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="var(--svg-accent)"/>
+    </marker>
+    <marker id="sm11-arrow-open" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polyline points="0 0, 8 3, 0 6" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="920" height="258" rx="8" fill="var(--svg-paper)"/>
+  <rect x="28" y="204" width="864" height="34" rx="6" fill="var(--raised)" stroke="var(--rule)" stroke-width="1"/>
+  <text x="40" y="226" fill="var(--ink2)" font-size="11" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="start">每次角色異動：刷新 SecurityStamp、撤銷全部 Session；不能撤銷自己，併發時至少保留一位啟用中的管理員</text>
+  <path d="M 54,112 H 184" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm11-arrow)"/>
+  <path d="M 360,96 H 620" fill="none" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#sm11-arrow-accent)"/>
+  <path d="M 620,128 H 360" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm11-arrow)"/>
+  <rect x="99" y="91" width="40" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="119" y="102" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">註冊</text>
+  <rect x="390" y="61" width="200" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="490" y="72" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">指派 admin.grant / 首次啟動 admin.bootstrap</text>
+  <rect x="422" y="145" width="136" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="490" y="156" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">撤銷 admin.revoke</text>
+  <circle cx="48" cy="112" r="6" fill="var(--ink)"/>
+  
+  <rect x="184" y="84" width="176" height="56" rx="8" fill="var(--svg-paper)"/>
+  <rect x="184" y="84" width="176" height="56" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="272" y="108" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">member</text>
+  <text x="272" y="125" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">members.role</text>
+  <rect x="620" y="84" width="176" height="56" rx="8" fill="var(--svg-paper)"/>
+  <rect x="620" y="84" width="176" height="56" rx="8" fill="var(--svg-accent-fill)" stroke="var(--svg-accent)" stroke-width="1.6"/>
+  <text x="708" y="108" fill="var(--svg-accent)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">admin</text>
+  <text x="708" y="125" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">可使用管理後台</text>
+</svg>

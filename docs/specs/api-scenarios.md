@@ -24,7 +24,7 @@
 
 ---
 
-### 三、9 大完整端對端 API 使用場景
+### 三、10 大完整端對端 API 使用場景
 
 #### 場景 1｜會員雙軌註冊、Email 驗證與手機 SMS OTP 綁定
 
@@ -167,6 +167,17 @@
 
 - **適用對象**：Docker Compose Healthcheck、Kubernetes Probe 或負載平衡器
 - **API 呼叫**：`GET /health`（免認證）於 4 個後端各自獨立提供 ASP.NET Core Health Checks 回應（`200 Healthy` / `503 Unhealthy`）。
+
+---
+
+#### 場景 10｜管理員指派與撤銷
+
+| 步驟 | HTTP Method & Path | 所屬服務 | 認證方式 | 關鍵規則與安全重點 |
+|---|---|---|---|---|
+| 1 | `GET /api/v1/admin/administrators` | Identity API | Bearer JWT（`admin_api` + `admin` + `sid`） | 管理員清單；角色以資料庫現值為準 |
+| 2 | `GET /api/v1/admin/administrators/candidates?email=` | Identity API | 同上 | 完整 Email 比對（不分大小寫） |
+| 3 | `POST /api/v1/admin/administrators` | Identity API | 同上 | 重新輸入密碼；只能指派 `Active` 會員；寫 `admin.grant`、寄通知信 |
+| 4 | `POST /api/v1/admin/administrators/revocations` | Identity API | 同上 | 不能撤銷自己；撤銷後對象的 Token 立即失效；寫 `admin.revoke`、寄通知信 |
 
 ---
 

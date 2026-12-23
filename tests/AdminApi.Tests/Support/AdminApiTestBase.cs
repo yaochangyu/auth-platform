@@ -1,3 +1,8 @@
+extern alias identity;
+
+using identity::IdentityApi.Entities;
+using identity::IdentityApi.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -31,7 +36,76 @@ public class AdminApiTestBase
         return id;
     }
 
-    public string AdminToken(string name) => TestJwtIssuer.Create(this.MemberId(name).ToString());
+    private readonly Dictionary<string, Guid> _sessions = [];
+    private readonly Dictionary<string, string> _tokens = [];
+
+    // 同一情境內沿用同一個 Token，才驗得出「未過期的 Token 立即失效」。
+    public string AdminToken(string name)
+    {
+        if (!this._tokens.TryGetValue(name, out var token))
+        {
+            var sessionId = this.SeedAdministrator(name);
+            this._tokens[name] = token = TestJwtIssuer.Create(this.MemberId(name).ToString(), sessionId: sessionId);
+        }
+
+        return token;
+    }
+
+    // 在資料庫建立啟用中的管理員與一個有效 Session（已建立過就沿用），回傳 Session 識別碼。
+    public Guid SeedAdministrator(string name)
+    {
+        if (this._sessions.TryGetValue(name, out var existing))
+        {
+            return existing;
+        }
+
+        var memberId = this.MemberId(name);
+        var sessionId = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        using var dbContext = Members();
+        dbContext.Members.Add(new Member
+        {
+            Id = memberId,
+            Email = $"{memberId:N}@admin.test",
+            DisplayName = name,
+            Status = MemberStatus.Active,
+            Role = "admin",
+            SecurityStamp = Guid.NewGuid().ToString("N"),
+            CreatedAt = now,
+        });
+        dbContext.Sessions.Add(new Session { Id = sessionId, MemberId = memberId, CreatedAt = now, LastSeenAt = now });
+        dbContext.SaveChanges();
+        return this._sessions[name] = sessionId;
+    }
+
+    public void ChangeAdministrator(string name, string change)
+    {
+        var memberId = this.MemberId(name);
+        using var dbContext = Members();
+        var members = dbContext.Members.Where(member => member.Id == memberId);
+        var sessions = dbContext.Sessions.Where(session => session.MemberId == memberId);
+        switch (change)
+        {
+            case "已被撤銷":
+                members.ExecuteUpdate(setters => setters.SetProperty(member => member.Role, "member"));
+                break;
+            case "已被停權":
+                members.ExecuteUpdate(setters => setters.SetProperty(member => member.Status, MemberStatus.Suspended));
+                break;
+            case "的會員資料不存在":
+                members.ExecuteDelete();
+                break;
+            case "的 Session 已撤銷":
+            case "已被撤銷 Session 後又重新指派": // 重新指派後角色仍是 admin，只剩 Session 擋得住舊 Token。
+                sessions.ExecuteUpdate(setters => setters.SetProperty(session => session.RevokedAt, DateTimeOffset.UtcNow));
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(change), change, "未知的異動");
+        }
+    }
+
+    private static IdentityApiDbContext Members() => new(
+        new DbContextOptionsBuilder<IdentityApiDbContext>().UseNpgsql(TestRunHooks.ConnectionString).UseSnakeCaseNamingConvention().Options);
 
     public void Start()
     {

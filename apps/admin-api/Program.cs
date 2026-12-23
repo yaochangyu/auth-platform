@@ -1,5 +1,4 @@
 using System.Net;
-using System.Security.Claims;
 using System.Text.Json.Serialization;
 using AdminApi;
 using AuthShared.Web;
@@ -87,12 +86,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         }
     });
 
-// 僅限管理員：Token 需帶 admin_api 範疇（只授權給 admin-web），且 role 為 admin（auth-server 於換票當下讀取會員最新角色）。
-builder.Services.AddAuthorization(options => options.AddPolicy(AuthPolicies.Admin, policy => policy
-    .RequireAuthenticatedUser()
-    .RequireAssertion(context => Guid.TryParse(context.User.FindFirstValue("sub"), out _)
-        && context.User.FindFirstValue("scope")?.Split(' ').Contains(AuthPolicies.AdminApiScope) == true
-        && context.User.FindFirstValue("role") == AuthPolicies.AdminRole)));
+builder.Services.AddAuthorization(options => options.AddPolicy(AuthPolicies.Admin, AuthPolicies.ConfigureAdmin));
 
 var app = builder.Build();
 

@@ -16,12 +16,18 @@ public static class TestJwtIssuer
         string scope = "openid profile",
         TimeSpan? lifetime = null,
         RsaSecurityKey? signingKey = null,
-        string? sessionId = null) =>
-        CreateWithSubject(memberId.ToString(), scope, lifetime, signingKey, sessionId);
+        string? sessionId = null,
+        string? role = null) =>
+        CreateWithSubject(memberId.ToString(), scope, lifetime, signingKey, sessionId, role);
 
-    private static Dictionary<string, object> BuildClaims(string subject, string scope, string? sessionId)
+    private static Dictionary<string, object> BuildClaims(string subject, string scope, string? sessionId, string? role)
     {
         var claims = new Dictionary<string, object> { ["sub"] = subject, ["scope"] = scope };
+        if (role is not null)
+        {
+            claims["role"] = role;
+        }
+
         if (sessionId is not null)
         {
             // 與 auth-server 簽發第一方 Access Token 的 sid claim 一致。
@@ -36,13 +42,14 @@ public static class TestJwtIssuer
         string scope = "openid profile",
         TimeSpan? lifetime = null,
         RsaSecurityKey? signingKey = null,
-        string? sessionId = null)
+        string? sessionId = null,
+        string? role = null)
     {
         var expires = DateTime.UtcNow + (lifetime ?? TimeSpan.FromMinutes(15));
         return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
         {
             Issuer = Issuer,
-            Claims = BuildClaims(subject, scope, sessionId),
+            Claims = BuildClaims(subject, scope, sessionId, role),
             NotBefore = expires.AddMinutes(-15),
             Expires = expires,
             SigningCredentials = new SigningCredentials(signingKey ?? SigningKey, SecurityAlgorithms.RsaSha256),

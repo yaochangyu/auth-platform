@@ -24,6 +24,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\apps\admin-api\AdminApi.csproj" />
+    <!-- members、sessions 用 identity-api 的真正 migration 建立；入口類別同名 Program，以 extern alias 區分。 -->
+    <ProjectReference Include="..\..\apps\identity-api\IdentityApi.csproj" Aliases="identity" />
   </ItemGroup>
 
 </Project>

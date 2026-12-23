@@ -10,10 +10,13 @@ info:
     - **鑑權 (Dogfooding)**：以 `auth-server` 簽發的 Access Token（RS256 JWT）作 Bearer 驗證。Token 必須同時滿足：
       1. 含 `admin_api` 範疇（僅授權給 `admin-web`）；
       2. `role` claim 為 `admin`（auth-server 於換票當下讀取會員最新角色，降級的管理員換票後立即失去權限）；
-      3. `sub` 為有效的會員識別碼。
+      3. `sub` 為有效的會員識別碼；
+      4. 帶 `sid`，且該 Session 屬於 `sub` 會員、未撤銷；
+      5. 該會員**資料庫現值**仍為 `role=admin` 且狀態 `Active`（第 4、5 點每次請求查詢；撤銷管理員後，尚未過期的 Access Token 立即回 `403`，之後再次指派也不會恢復）。
 
       未帶或無效的 Token 回 `401`；Token 有效但不符合上述條件（例如一般會員）一律回 `403`。
     - **稽核**：所有狀態變更寫入不可篡改的稽核紀錄（資料庫觸發器禁止更新、刪除與清空）；失敗的操作不寫入。
+      查詢端點也包含 identity-api 寫入的 `admin.bootstrap`、`admin.grant`、`admin.revoke`。
   version: 1.0.0
 
 servers:
@@ -393,7 +396,7 @@ components:
           schema:
             $ref: '#/components/schemas/ProblemDetails'
     Forbidden:
-      description: Access Token 有效但不是管理員（缺少 `admin_api` 範疇、`role` 不是 `admin`，或 `sub` 不是有效的會員識別碼）
+      description: Access Token 有效但不是管理員（缺少 `admin_api` 範疇、`role` 不是 `admin`、`sub` 不是有效的會員識別碼，或該會員目前已不是啟用中的管理員）
       content:
         application/problem+json:
           schema:

@@ -60,3 +60,12 @@ export interface AuditLogList {
   page: number
   pageSize: number
 }
+
+export interface Administrator {
+  memberId: string
+  email: string
+  displayName: string
+  status: 'Pending' | 'Active' | 'Suspended'
+  isAdministrator: boolean
+  createdAt: string
+}

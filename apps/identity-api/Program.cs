@@ -280,7 +280,8 @@ builder.Services.AddAuthentication(options =>
     options.TokenValidationParameters.ValidateAudience = false;
     if ((builder.Configuration["Auth:Issuer"] ?? builder.Configuration["Auth:Authority"]) is { Length: > 0 } issuer)
     {
-        var localConfiguration = new OpenIdConnectConfiguration { Issuer = issuer };
+        // OpenIddict 簽出的 iss 是 Uri 的正規形式（主機後帶斜線）；設定值沒帶斜線時，原字串比對會讓所有 Token 回 401。
+        var localConfiguration = new OpenIdConnectConfiguration { Issuer = new Uri(issuer).AbsoluteUri };
         localConfiguration.SigningKeys.Add(KeyStore.LoadOrCreateSigningKey(builder.Configuration["Auth:KeyDirectory"] ?? "."));
         options.ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(localConfiguration);
     }
@@ -371,6 +372,8 @@ builder.Services.AddAuthorization(options =>
                 .SelectMany(c => c.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries));
             return scopes.Contains("profile:write") || scopes.Contains("profile");
         }));
+
+    options.AddPolicy(AdministratorAccess.Policy, AdministratorAccess.Configure);
 
     options.AddPolicy("FirstPartyOnly", policy => policy
         .RequireAuthenticatedUser()
@@ -464,6 +467,8 @@ builder.Services.AddSingleton<SetupToken>();
 builder.Services.AddScoped<FirstAdminSetupHandler>();
 builder.Services.AddScoped<IValidator<CreateFirstAdminRequest>, CreateFirstAdminRequestValidator>();
 builder.Services.AddScoped<ISmsOtpService, SmsOtpService>();
+builder.Services.AddScoped<AdministratorHandler>();
+builder.Services.AddScoped<IValidator<AdministratorChangeRequest>, AdministratorChangeRequestValidator>();
 builder.Services.AddOAuthServer(builder.Configuration, requireHttps);
 builder.Services.AddSocialLogin(builder.Configuration, requireHttps);
 

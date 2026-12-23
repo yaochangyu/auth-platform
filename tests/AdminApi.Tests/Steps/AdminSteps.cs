@@ -28,17 +28,20 @@ public class AdminSteps(AdminApiTestBase testBase)
     [When("以 (.*) 查詢全平台應用程式")]
     public Task When以指定Token查詢(string tokenCase)
     {
-        var memberId = Guid.NewGuid().ToString();
+        // 唯一不符的只有該列所述條件：sub 與 sid 都是資料庫中啟用的管理員與其有效 Session。
+        var sid = testBase.SeedAdministrator("Root");
+        var memberId = testBase.MemberId("Root").ToString();
         var token = tokenCase switch
         {
             "未帶 Access Token" => null,
             "偽造的 Access Token" => "forged.access.token",
             "已過期的 Access Token" => TestJwtIssuer.Create(memberId, lifetime: TimeSpan.FromMinutes(-10)),
             "使用未知金鑰簽署的 Access Token" => TestJwtIssuer.Create(memberId, signingKey: new RsaSecurityKey(RSA.Create(2048)) { KeyId = "test-key" }),
-            "一般會員（role 為 member）的 Access Token" => TestJwtIssuer.Create(memberId, role: "member"),
-            "沒有 role 的 Access Token" => TestJwtIssuer.Create(memberId, role: null),
-            "有 admin 角色但缺少 admin_api 範疇的 Access Token" => TestJwtIssuer.Create(memberId, scope: "openid profile"),
-            "sub 不是有效會員識別碼的 Access Token" => TestJwtIssuer.Create("not-a-member-id"),
+            "一般會員（role 為 member）的 Access Token" => TestJwtIssuer.Create(memberId, role: "member", sessionId: sid),
+            "沒有 role 的 Access Token" => TestJwtIssuer.Create(memberId, role: null, sessionId: sid),
+            "有 admin 角色但缺少 admin_api 範疇的 Access Token" => TestJwtIssuer.Create(memberId, scope: "openid profile", sessionId: sid),
+            "sub 不是有效會員識別碼的 Access Token" => TestJwtIssuer.Create("not-a-member-id", sessionId: sid),
+            "沒有 sid 的管理員 Access Token" => TestJwtIssuer.Create(memberId),
             _ => throw new ArgumentOutOfRangeException(nameof(tokenCase), tokenCase, "未知的 Token 情況"),
         };
         return testBase.SendAsync(HttpMethod.Get, ApplicationsUrl, token);
@@ -57,6 +60,9 @@ public class AdminSteps(AdminApiTestBase testBase)
             _ => testBase.SendAsync(HttpMethod.Get, AuditLogsUrl, token),
         };
     }
+
+    [Given("管理員 \"([^\"]*)\" (已被撤銷|已被停權|的會員資料不存在|的 Session 已撤銷|已被撤銷 Session 後又重新指派)")]
+    public void Given管理員異動(string admin, string change) => testBase.ChangeAdministrator(admin, change);
 
     // ---- 情境資料 ----
 

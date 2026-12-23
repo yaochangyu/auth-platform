@@ -23,7 +23,8 @@ public class AuthServerWebApplicationFactory(string connectionString, string key
         builder.UseSetting("Auth:KeyDirectory", keyDirectory);
         builder.UseSetting("Auth:RequireHttps", "false");
         // 與正式環境一致：Issuer 明確設定，會員中心 API 的 Bearer 驗證用本行程簽章金鑰與此 Issuer，不經 HTTP Discovery。
-        builder.UseSetting("Auth:Issuer", "http://localhost/");
+        // 刻意不帶結尾斜線（docker compose 的寫法）：OpenIddict 簽出的 iss 會帶斜線，兩邊必須仍對得起來（#111）。
+        builder.UseSetting("Auth:Issuer", "http://localhost");
         builder.UseSetting("Auth:DemoClientSecret", "demo-secret-for-tests");
         builder.UseSetting("Auth:MemberLoginUrl", "https://member.1111.com.tw/login");
         builder.UseSetting("Auth:MemberConsentUrl", "https://member.1111.com.tw/oauth/consent");

@@ -18,6 +18,7 @@
 | **八** | Consent Ticket ＋ 已連結授權 | Data Protection + `_consumed`；`member_grants` | Ticket: `Issued` / `Approved` / `Denied` / `Expired`；Grant: `Active` / `Revoked` | Consent Ticket 效期 5 分鐘且 `TryConsume` 記憶體單次消費 | `DELETE connected-apps` 僅軟刪除 `member_grants.revoked_at`，尚未連動撤銷 OpenIddict Token |
 | **九**（規劃） | 登入會話 | `sessions`（`Session`，規劃新增） | `Active` / `Revoked` / `Expired` | 每次請求查詢未撤銷；滑動 14 天、絕對上限 30 天；行動端以 `sid` 對應 | 尚未實作，見 ADR 0012 與 `member-security-and-devices-spec` |
 | **十一** | 社群身分與補填票證 | `external_identities` + `social_signup_tickets` | 身分：`Linked` / `Unlinked`；票證：`Issued` / `CodeSent` / `Used` / `Expired` | 身分以（提供者, sub）為準；解除採軟刪除，已解除的社群帳號不得自動綁回；票證 15 分鐘單次且綁定發起瀏覽器；驗證碼錯 5 次作廢 | 解除需目前密碼；已登入會員可重新啟用或轉移已解除的身分 |
+| **十二** | 平台角色 | `members.role` | `member` / `admin` | 管理員指派／撤銷時刷新 `SecurityStamp` 並撤銷全部 Session；併發時至少保留一位啟用中的管理員 | 可反覆指派與撤銷；撤銷前的 Token 不會恢復 |
 | **十**（規劃） | 2FA 登入挑戰 | 待驗證票證（規劃） | `Challenge Pending` / `Session Issued` / `Locked` / `Expired` | 密碼通過前後皆不發登入狀態；失敗計數以會員為單位，連錯 5 次鎖定 | 尚未實作，見 ADR 0012 |
 
 ---
@@ -390,3 +391,25 @@ stateDiagram-v2
 | `Issued` | 補填 Email | 瀏覽器帶綁定 Cookie；Email 未被使用 | `CodeSent` | 寄 6 碼驗證碼 |
 | `CodeSent` | 驗證碼正確 | 未過期、未用過 | `Used` | 建立會員（Email 已驗證）、發 Session |
 | `CodeSent` | 驗證碼連錯 5 次 | — | `Expired` | 票證作廢 |
+
+---
+
+## 十二、平台角色（管理員指派與撤銷）
+
+> 規格見 `docs/specs/admin-management.md`（#111）。角色只有 `member`、`admin` 兩種。
+
+<!-- diagram: sm-11-platform-role | 平台角色狀態機 -->
+```mermaid
+stateDiagram-v2
+  [*] --> member: 註冊
+  member --> admin: 管理員指派（admin.grant）／首次啟動（admin.bootstrap）
+  admin --> member: 其他管理員撤銷（admin.revoke）
+```
+
+### 狀態轉換表
+
+| 起點狀態 | 觸發事件 | 前置條件 / 錯誤碼 | 目標狀態 | 副作用 |
+|---|---|---|---|---|
+| `member` | `POST /api/v1/admin/administrators` | 操作者重新輸入密碼；對象為 `Active`（否則 `409 member-not-active`） | `admin` | 刷新 `SecurityStamp`、撤銷全部 Session、寫稽核 `admin.grant`、寄通知信 |
+| `admin` | `POST /api/v1/admin/administrators/revocations` | 操作者重新輸入密碼；不能撤銷自己（`409 cannot-revoke-self`） | `member` | 同上，稽核為 `admin.revoke`；手上的 Access Token 立即失效 |
+| `member` | `POST /api/v1/setup/admin` | 沒有任何管理員且啟動權杖正確 | `admin` | 見第一節（`admin.bootstrap`） |

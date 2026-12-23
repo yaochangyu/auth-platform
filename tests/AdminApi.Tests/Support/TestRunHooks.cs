@@ -1,3 +1,6 @@
+extern alias identity;
+
+using identity::IdentityApi.Infrastructure.Persistence;
 using AdminApi.Entities;
 using AdminApi.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -44,6 +47,13 @@ public static class TestRunHooks
         await using (var others = new OtherServicesSchemaContext(otherOptions))
         {
             await others.Database.EnsureCreatedAsync();
+        }
+
+        // EnsureCreated 之後才能跑：資料庫已有資料表時 EnsureCreated 不會做事。
+        await using (var members = new IdentityApiDbContext(
+            new DbContextOptionsBuilder<IdentityApiDbContext>().UseNpgsql(ConnectionString).UseSnakeCaseNamingConvention().Options))
+        {
+            await members.Database.MigrateAsync();
         }
 
         // 用真正的 migration 建立 audit_logs 與不可篡改觸發器，migration 本身也一併被測到。

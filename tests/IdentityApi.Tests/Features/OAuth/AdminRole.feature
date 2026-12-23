@@ -17,6 +17,17 @@ Feature: 管理員角色 claim 與 admin_api 範疇
       | admin  |
       | member |
 
+  Scenario: 管理後台的 Access Token 帶有登入 Session 識別碼
+    Given 該會員的角色為 "admin"
+    And 已以 Client "admin-web" 取得僅含範疇 "openid、admin_api" 的 Access Token
+    Then Access Token 應包含 claim "sid"
+
+  Scenario: 管理後台實際取得的 Access Token 可呼叫 identity-api 的管理員端點
+    Given 該會員的角色為 "admin"
+    And 已以 Client "admin-web" 取得僅含範疇 "openid、admin_api" 的 Access Token
+    When 以該 Access Token 查詢管理員清單
+    Then 回應狀態碼應為 200
+
   Scenario: 換票時採用當下最新的角色，而不是授權當時的角色
     Given 該會員的角色為 "admin"
     And 已以 Client "admin-web" 取得僅含範疇 "openid、admin_api" 的 Authorization Code

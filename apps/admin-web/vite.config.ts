@@ -16,6 +16,7 @@ export default defineConfig({
     port: 5175,
     proxy: {
       '/api/v1/auth/logout': process.env.VITE_DEV_MEMBER_TARGET ?? 'http://localhost:5101',
+      '/api/v1/admin/administrators': process.env.VITE_DEV_MEMBER_TARGET ?? 'http://localhost:5101',
       '/api/v1/setup': process.env.VITE_DEV_MEMBER_TARGET ?? 'http://localhost:5101',
       '/api': process.env.VITE_DEV_API_TARGET ?? 'http://localhost:5104',
       '/connect/token': process.env.VITE_DEV_AUTH_TARGET ?? 'http://localhost:5102',

@@ -60,6 +60,18 @@ public class TokenSteps(AuthServerTestBase testBase, AuthorizeSteps authorize)
     public void ThenAccessTokenClaim(string type, string expected) =>
         Assert.Equal(expected, new JsonWebToken(this._token.GetProperty("access_token").GetString()).GetPayloadValue<string>(type));
 
+    [When("以該 Access Token 查詢管理員清單")]
+    public async Task When查詢管理員清單()
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/admin/administrators");
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", this.AccessToken);
+        testBase.LastResponse = await testBase.Client.SendAsync(request);
+    }
+
+    [Then("Access Token 應包含 claim \"(.*)\"")]
+    public void ThenAccessToken有Claim(string type) =>
+        Assert.True(new JsonWebToken(this._token.GetProperty("access_token").GetString()).TryGetPayloadValue<object>(type, out _));
+
     [Then("Access Token 不應包含 claim \"(.*)\"")]
     public void ThenAccessToken無Claim(string type) =>
         Assert.False(new JsonWebToken(this._token.GetProperty("access_token").GetString()).TryGetPayloadValue<object>(type, out _));

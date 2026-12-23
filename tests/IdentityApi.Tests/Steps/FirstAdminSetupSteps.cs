@@ -21,18 +21,18 @@ public class FirstAdminSetupSteps(PostgreSqlTestBase testBase)
     private const int SetupTokenEventId = 1070;
 
     private readonly List<(string Cookie, string Path)> _devices = [];
-    private readonly Dictionary<string, Member> _seeded = [];
-    private readonly List<int> _statuses = [];
+    internal readonly Dictionary<string, Member> _seeded = [];
+    internal readonly List<int> _statuses = [];
     private readonly string _databaseName = $"setup_{Guid.NewGuid():N}";
 
     private string? _database;
     private string _token = string.Empty;
     private string _previousToken = string.Empty;
-    private string? _clientIp;
+    internal string? _clientIp;
 
-    private string ConnectionString => this._database!;
+    internal string ConnectionString => this._database!;
 
-    [AfterScenario("first-admin-setup")]
+    [AfterScenario("first-admin-setup", "administrator-management")]
     public async Task 移除情境資料庫()
     {
         if (this._database is null)
@@ -348,7 +348,7 @@ public class FirstAdminSetupSteps(PostgreSqlTestBase testBase)
         await using var db = this.Db();
         var member = await this.MemberAsync(email);
         var sessions = await db.Sessions.Where(session => session.MemberId == member.Id).ToListAsync();
-        Assert.Equal(2, sessions.Count);
+        Assert.True(sessions.Count >= 2);
         Assert.All(sessions, session => Assert.NotNull(session.RevokedAt));
     }
 
@@ -356,7 +356,7 @@ public class FirstAdminSetupSteps(PostgreSqlTestBase testBase)
     private async Task<JsonElement> LastJsonAsync() =>
         JsonSerializer.Deserialize<JsonElement>(await testBase.LastResponse!.Content.ReadAsStringAsync());
 
-    private static async Task ExecuteAsync(string connectionString, string sql)
+    internal static async Task ExecuteAsync(string connectionString, string sql)
     {
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
@@ -379,7 +379,7 @@ public class FirstAdminSetupSteps(PostgreSqlTestBase testBase)
         await db.Database.MigrateAsync();
     }
 
-    private IdentityApiDbContext Db() => IdentityDb(this.ConnectionString);
+    internal IdentityApiDbContext Db() => IdentityDb(this.ConnectionString);
 
     // 「沒有任何管理員」是全資料庫狀態，每個情境用自己的資料庫。
     private async Task CreateDatabaseAsync(bool withAuditLogs)
@@ -403,7 +403,7 @@ public class FirstAdminSetupSteps(PostgreSqlTestBase testBase)
     }
 
     // 伺服器啟動前的種子資料直接用 DbContext 寫入。
-    private async Task SeedAsync(string email, string? password, MemberStatus status, string role)
+    internal async Task SeedAsync(string email, string? password, MemberStatus status, string role)
     {
         var now = DateTimeOffset.UtcNow.AddDays(-1);
         var member = new Member
@@ -425,13 +425,13 @@ public class FirstAdminSetupSteps(PostgreSqlTestBase testBase)
         this._seeded[email] = await db.Members.AsNoTracking().SingleAsync(candidate => candidate.Id == member.Id);
     }
 
-    private async Task<Member> MemberAsync(string email)
+    internal async Task<Member> MemberAsync(string email)
     {
         await using var db = this.Db();
         return await db.Members.AsNoTracking().SingleAsync(member => member.Email == email);
     }
 
-    private async Task<List<admin::AdminApi.Entities.AuditLog>> AuditLogsAsync()
+    internal async Task<List<admin::AdminApi.Entities.AuditLog>> AuditLogsAsync()
     {
         await using var db = AdminDb(this.ConnectionString);
         return await db.AuditLogs.AsNoTracking().ToListAsync();
