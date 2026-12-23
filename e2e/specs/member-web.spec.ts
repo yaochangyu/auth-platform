@@ -28,11 +28,20 @@ test('手機 OTP 驗證與手機號碼登入', async ({ page, mailpit, smspit })
   await member.gotoVerifyEmail(await mailpit.waitForToken(email, '請驗證您的會員信箱'))
   await expect(page.getByText('會員狀態：Active')).toBeVisible()
 
-  await member.gotoLogin()
+  // verify-phone 只校驗驗證碼、不寫入手機（驗證碼用過即失效，故另用一支號碼）
+  const otherPhone = newPhone()
+  expect((await member.api('POST', '/api/v1/auth/send-sms-otp', { phoneNumber: otherPhone })).status).toBe(200)
+  const otherOtp = await smspit.waitForOtp(otherPhone)
+  expect((await member.api('POST', '/api/v1/auth/verify-phone', { phoneNumber: otherPhone, code: otherOtp })).status).toBe(200)
+
+  // 手機須經簡訊驗證綁定後才能登入：先以 Email 登入、綁定，再登出改用手機登入
+  await login(member, email)
   expect((await member.api('POST', '/api/v1/auth/send-sms-otp', { phoneNumber: phone })).status).toBe(200)
   const otp = await smspit.waitForOtp(phone)
   expect(otp).toMatch(/^\d{6}$/)
-  expect((await member.api('POST', '/api/v1/auth/verify-phone', { phoneNumber: phone, code: otp })).status).toBe(200)
+  expect((await member.api('PUT', '/api/v1/member/phone', { phoneNumber: phone, code: otp, currentPassword: PASSWORD })).status).toBe(200)
+  await member.clickLogout()
+  await expect(page).toHaveURL(/\/login$/)
 
   await login(member, phone)
   expect((await member.getProfileData()).email).toBe(email)
