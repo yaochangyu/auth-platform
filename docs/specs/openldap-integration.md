@@ -1,7 +1,7 @@
 # 功能規格書：整合 OpenLDAP（員工／管理員帳號）與 `super_admin` 角色（#119）
 
 狀態：**草案**。決策見 [ADR-0017](../adr/0017-openldap-for-staff-accounts-and-super-admin.md)、[ADR-0018](../adr/0018-bind-third-party-tokens-to-session.md)（皆為提議）。
-本文只做設計，未實作、未做 PoC。標「**待確認 Cn**」者見 [§13](#13-待確認事項)，定案前不可實作相關部分；標「**預設**」者是未經詢問、本文自行填上的作法；標「**待驗證**」者須由拆單 1 驗證。出處代號 `[S n]` 見 [§15](#15-出處)。
+本文只做設計，未實作、未做 PoC。標「**預設**」者是未經詢問、本文自行填上的作法；標「**待驗證**」者須由拆單 1 驗證。出處代號 `[S n]` 見 [§15](#15-出處)。
 
 ## 1. 範圍與已定案
 
@@ -24,7 +24,9 @@
 - 已驗證手機號碼改為每種密碼來源各自唯一。
 - 員工不可自行改 Email，由 `super_admin` 修改。
 - 停權帳號時連帶停用其開發者應用程式與 API Key（比照緊急斷路）。
-- 第三方 Token 綁定會員 Session，登出或切換帳號即失效。
+- 第三方 Token 綁定會員 Session，登出或切換帳號即失效；適用所有帳號。
+- Session 過期也讓第三方 Token 失效；第三方換票算 Session 活動。
+- 升版前沒有 `sid` 的第三方 Refresh Token 一律拒絕，重新授權。
 - 員工 Email 尚未驗證時仍允許寄到期自助重設信；重設成功視為 Email 已驗證。
 - 退避、稽核、Session、2FA 留在應用程式；`pwdLockout` 關閉。
 - **預設**：LDAP 員工被指派為 `admin` 後撤銷時，回到 `employee`。
@@ -283,7 +285,7 @@ member-web 的登入頁提供兩個入口；admin-web、developer-web 經 OAuth 
 
 ### 5.10 第三方 Token 綁定 Session
 
-修訂 ADR-0012，見 [ADR-0018](../adr/0018-bind-third-party-tokens-to-session.md)。適用**所有帳號**（依建議，**C9**）。
+修訂 ADR-0012，見 [ADR-0018](../adr/0018-bind-third-party-tokens-to-session.md)。適用**所有帳號**。
 
 **作法**：`AuthorizationController` 目前只在 `ConsentTypes.Implicit` 時放 `sid`，拿掉該條件即可；`TokenController` 對帶 `sid` 的換票本來就檢查 Session。
 
@@ -299,13 +301,14 @@ member-web 的登入頁提供兩個入口；admin-web、developer-web 經 OAuth 
 
 只清瀏覽器 Cookie 或關閉瀏覽器不會通知伺服器，Session 到期前 Token 仍有效。同意紀錄保留：重新登入後再授權不需重新同意。
 
-**Session 到期與 `offline_access`**（依建議，**C8**）
+**Session 到期與 `offline_access`**
 
 - Session 過期（閒置 14 天或建立滿 30 天）等同失效。
 - 第三方以 Refresh Token 換票成功時更新 Session 最後活動時間（沿用 5 分鐘節流）。否則只用第三方 App、沒回平台的人 14 天就被登出。這是新行為：目前換票只讀不寫。
 - 因此 `offline_access` 最長維持到登入後 30 天，之後須重新登入授權。
 - OpenIddict 的 Refresh Token 效期預設滑動[S16]，原本常用的第三方可無限期延續；綁定後以 30 天為限。
-- 瀏覽器 Cookie 閒置 14 天就過期，第三方活動不會延長它。此時切換帳號偵測不到舊 Session，舊身分的第三方 Token 會留到 30 天上限。
+- **Cookie 效期改為 30 天**（**預設**）。現行 Cookie 閒置 14 天就過期，第三方活動不會延長它；Session 若靠第三方換票活著，切換帳號就偵測不到舊 Session、撤不掉。`SessionCookie.SignInAsync` 與 `Program.cs` 的 `ExpireTimeSpan` 改用 `SessionPolicy.AbsoluteLifetime`；閒置 14 天與絕對 30 天仍由伺服器端判定。
+- 代價：第三方持續換票時，該瀏覽器在平台上也維持登入（最長 30 天），即使使用者超過 14 天沒開過平台。共用電腦須明確登出。
 
 **實際失效時間**
 
@@ -320,9 +323,9 @@ member-web 的登入頁提供兩個入口；admin-web、developer-web 經 OAuth 
 
 因此「第三方同一時間只看到一個身分」僅對會回平台換票或查詢的第三方成立；只在登入時讀一次 ID Token 的第三方不受影響。整合文件須要求第三方在換票失敗時結束自己的 Session。
 
-**安全確認**：`sid` 不代表第一方。`FirstPartyOnly` 只收 Cookie，`Administrator` 另需 `admin_api` 範疇與角色，第三方不會因帶 `sid` 多出權限。以 BDD 覆蓋。identity-api 的 Bearer 檢查會更新最後活動時間，第三方呼叫 member-api 也因此算活動（與 C8 建議一致；若改選 A、C 須改為只讀）。
+**安全確認**：`sid` 不代表第一方。`FirstPartyOnly` 只收 Cookie，`Administrator` 另需 `admin_api` 範疇與角色，第三方不會因帶 `sid` 多出權限。以 BDD 覆蓋。identity-api 的 Bearer 檢查會更新最後活動時間，第三方呼叫 member-api 也因此算活動（與「第三方換票算活動」一致）。
 
-**升版**（依建議，**C10**）：沒有 `sid` 的 Refresh Token 一律拒絕，使用者重新登入授權。已發出的 Access Token 最長 20 分鐘自然失效。
+**升版**：沒有 `sid` 的 Refresh Token 一律拒絕，使用者重新登入授權。已發出的 Access Token 最長 20 分鐘自然失效。
 
 **受影響位置**
 
@@ -332,6 +335,7 @@ member-web 的登入頁提供兩個入口；admin-web、developer-web 經 OAuth 
 | `OAuth/Controllers/TokenController.cs` | 拒絕無 `sid` 的 Refresh Token；第三方換票更新活動時間 |
 | `OAuth/ISessionDirectory.cs`、`DatabaseSessionDirectory.cs` | 由唯讀改為可更新活動時間（ADR-0013 合併後同一服務） |
 | `OAuth/Controllers/UserInfoController.cs` | 檢查 Session |
+| `Security/SessionCookie.cs`、`Program.cs` | Cookie 效期 30 天 |
 | `OAuth/Controllers/ConsentController.cs` | `offline_access` 說明「長期授權」改寫 |
 | `Handlers/SessionDevicesHandler.cs`、`LogoutAllDevicesHandler.cs` 文案、member-web 裝置清單 | 告知單一裝置登出也會中斷第三方應用 |
 | `docs/specs/identity-api-v1.yaml`、`member-center-spec.md`、`api-scenarios.md`、developer-web 整合說明 | 效期與失效行為 |
@@ -586,11 +590,7 @@ to * by * none
 
 ## 13. 待確認事項
 
-| # | 問題 | 選項（★建議，本文依此撰寫） |
-|---|---|---|
-| C8 | Session **過期**（非登出）是否也讓第三方 Token 失效，`offline_access` 剩什麼 | ★A. 失效，且第三方換票算活動（最長 30 天）<br>B. 只有明確撤銷（登出、切換等）才失效，過期不影響（保留長期授權；但舊 Cookie 過期後的切換不會撤銷）<br>C. 失效，換票不算活動（閒置 14 天即失效） |
-| C9 | 綁定適用範圍，定案未明講 | ★A. 所有帳號（簽發時無法知道日後是否會有第二個帳號）<br>B. 僅同 Email 有兩帳號者 |
-| C10 | 升版前已發出、沒有 `sid` 的第三方 Refresh Token | ★A. 拒絕，重新登入授權<br>B. 放行（效期滑動[S16]，常用者可能永遠不綁定） |
+目前沒有。標「**預設**」者是未經詢問的作法，可在審閱時推翻。
 
 ## 14. 後續拆單
 
@@ -600,7 +600,7 @@ to * by * none
 | 2 | ASCII 標點密碼規則（獨立小單） | — |
 | 3 | `super_admin`／`employee` 角色、遷移、強制 2FA | — |
 | 4 | 會員停權與連帶斷路（資料庫帳號部分，不依賴 LDAP） | 3 |
-| 7 | 第三方 Token 綁定 Session（§5.10，不依賴 LDAP，可最先做） | C8、C9、C10 |
+| 7 | 第三方 Token 綁定 Session（§5.10，不依賴 LDAP，可最先做） | — |
 | 5 | `auth_source`、唯一索引與 §12.1、兩個登入入口、LDAP 登入與改密碼、到期自助重設、故障行為、單一登入、手機唯一、員工 Email 驗證與 `account_type` | 1、3、7 |
 | 6 | 建立員工帳號、LDAP 重設、員工停用同步、改員工 Email、定期比對 | 4、5 |
 

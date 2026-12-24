@@ -2,7 +2,7 @@
 
 ## 狀態
 
-提議（#119）。規格見 [`docs/specs/openldap-integration.md`](../specs/openldap-integration.md)；其中 §13 的待確認事項定案後改為已接受。
+提議（#119）。規格見 [`docs/specs/openldap-integration.md`](../specs/openldap-integration.md)；設計問題已全部定案，使用者確認採納後改為已接受。
 
 ## 背景
 
