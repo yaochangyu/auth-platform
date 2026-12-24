@@ -9,6 +9,7 @@ info:
     - **領域語言 (Ubiquitous Language)**：全篇嚴格遵守 `CONTEXT.md` 統一領域語言，消除概念混淆。
     - **錯誤格式**：所有非 2xx/3xx 之錯誤回應全面符合 **RFC 7807 (Problem Details for HTTP APIs)**，Content-Type 為 `application/problem+json`。
     - **客戶端 IP**：限流（HTTP 429）以解析後的客戶端 IP 分流。只有受信任反向代理（設定 `Auth:TrustedProxies` / `Auth:TrustedNetworks`）轉送的 `X-Forwarded-For` 才會採用，且取代理附加的最右一筆；非受信任來源送來的轉送標頭一律忽略，改用實際連線來源，因此偽造標頭既不能繞過限流，也不能嫁禍他人。後續需要客戶端 IP 的功能（例如登入紀錄）一律沿用同一個解析結果。
+    - **超級管理員強制二階段驗證（#123）**：`super_admin` 未啟用任何第二因子（Authenticator 或 Email 驗證碼）時可以登入，但 Cookie 端點只放行：`GET /api/v1/member/two-factor`、`totp/setup`、`totp/enable`、`email-otp/send`、`email-otp/enable`、`GET /api/v1/member/password/status`、`PUT /api/v1/member/password`、`GET /api/v1/member/profile`、`POST /api/v1/auth/logout`；其餘一律回 `403`（`…/errors/two-factor-required`）。密碼到期優先於本限制（到期時照 #113 回 `…/errors/password-expired`）。
     - **會話架構**：採用 HttpOnly, Secure, SameSite, Domain: `.1111.com.tw` 之 Session Cookie 認證，並透過安全戳記 (Security Stamp) 實現即時跨裝置會話失效。
   version: 1.0.0
   contact:
@@ -28,7 +29,9 @@ servers:
 
 tags:
   - name: Administrators
-    description: 平台管理員清單、指派與撤銷（管理後台以同源代理呼叫）；規格見 docs/specs/admin-management.md
+    description: |
+      管理員清單、指派、撤銷，以及超級管理員的升級與降級（管理後台以同源代理呼叫）；規格見 docs/specs/admin-management.md、openldap-integration.md §6。
+      **全部端點僅限啟用中、已啟用二階段驗證的 `super_admin`**（`role` claim 與資料庫現值皆須為 `super_admin`，#123）；`admin` 回 403。
   - name: Setup
     description: 首次啟動建立第一位平台管理員
   - name: Health
@@ -1232,7 +1235,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '409':
-          description: Email 驗證碼尚未綁定
+          description: Email 驗證碼尚未綁定（`…/errors/two-factor-not-enabled`），或超級管理員要解除最後一種第二因子（`…/errors/two-factor-mandatory`，#123）
           content:
             application/problem+json:
               schema:
@@ -1360,7 +1363,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '409':
-          description: 尚未啟用 2FA
+          description: 尚未啟用 2FA（`…/errors/two-factor-not-enabled`），或超級管理員要解除最後一種第二因子（`…/errors/two-factor-mandatory`，#123）
           content:
             application/problem+json:
               schema:
@@ -2160,7 +2163,7 @@ paths:
     get:
       tags: [Setup]
       summary: 查詢是否需要初始設定
-      description: 資料庫沒有任何 role=admin 的會員，且本次啟動已產生啟動權杖時 required 為 true。
+      description: 資料庫沒有任何 role=super_admin 的會員，且本次啟動已產生啟動權杖時 required 為 true。
       operationId: getSetupStatus
       responses:
         '200':
@@ -2176,10 +2179,10 @@ paths:
   /api/v1/setup/admin:
     post:
       tags: [Setup]
-      summary: 建立第一位平台管理員
+      summary: 建立第一位超級管理員
       description: |
-        以啟動權杖建立第一位平台管理員。啟動權杖於無管理員時每次啟動重新產生、印在 identity-api 日誌、只存記憶體，成功後失效（僅支援單一實例）。
-        Email 未註冊時建立 Active 且 Email 已驗證的會員；已註冊時須提供該會員的現有密碼（不覆蓋密碼、不套用強度規則），驗證通過後升級為 admin。
+        以啟動權杖建立第一位超級管理員（`role=super_admin`，#123）。啟動權杖於無超級管理員時每次啟動重新產生、印在 identity-api 日誌、只存記憶體，成功後失效（僅支援單一實例）。
+        Email 未註冊時建立 Active 且 Email 已驗證的會員；已註冊時須提供該會員的現有密碼（不覆蓋密碼、不套用強度規則），驗證通過後升級為 super_admin。建立或升級後須先啟用二階段驗證才能使用管理功能。
         Email 比對不分大小寫。升級時刷新 SecurityStamp 並撤銷該會員所有既有 Session，須重新登入。
         密碼錯誤與登入共用退避與帳號累計。不自動登入。
         成功時在同一交易寫入 audit_logs：action=admin.bootstrap、occurred_at、client_ip、actor_member_id 與 target_id 為該會員、
@@ -2241,7 +2244,7 @@ paths:
     get:
       tags: [Administrators]
       summary: 管理員清單
-      description: 依建立時間由舊到新排序。
+      description: 列出 `admin` 與 `super_admin`，依建立時間由舊到新排序。
       operationId: listAdministrators
       security:
         - OAuth2BearerAuth: [admin_api]
@@ -2263,7 +2266,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '403':
-          description: 缺少 admin_api 範疇、role 不是 admin、沒有 sid、sub 不是會員識別碼，或該會員目前不是啟用中的管理員
+          description: 缺少 admin_api 範疇、role 不是 super_admin、沒有 sid、sub 不是會員識別碼，或該會員目前不是啟用中且已啟用二階段驗證的超級管理員
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -2304,7 +2307,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/BackoffProblemDetails' }
         '403':
-          description: 缺少 admin_api 範疇、role 不是 admin、沒有 sid、sub 不是會員識別碼，或該會員目前不是啟用中的管理員；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
+          description: 缺少 admin_api 範疇、role 不是 super_admin、沒有 sid、sub 不是會員識別碼，或該會員目前不是啟用中且已啟用二階段驗證的超級管理員；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -2314,7 +2317,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '409':
-          description: 對象已是管理員（errors/already-administrator），或狀態不是 Active（errors/member-not-active）
+          description: 對象已是 `admin` 或 `super_admin`（errors/already-administrator），或狀態不是 Active（errors/member-not-active）
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -2367,7 +2370,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '403':
-          description: 缺少 admin_api 範疇、role 不是 admin、沒有 sid、sub 不是會員識別碼，或該會員目前不是啟用中的管理員
+          description: 缺少 admin_api 範疇、role 不是 super_admin、沒有 sid、sub 不是會員識別碼，或該會員目前不是啟用中且已啟用二階段驗證的超級管理員
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -2376,7 +2379,7 @@ paths:
       tags: [Administrators]
       summary: 撤銷管理員
       description: |
-        不能撤銷自己。併發互相撤銷時只有一個成功，系統至少保留一位管理員。
+        只能撤銷 `admin`（改回 `member`）；`super_admin` 須先降級。不能撤銷自己。
         操作者須重新輸入目前密碼（與登入共用退避、帳號累計與限流）。成功時在同一交易：更新角色、刷新對象的 SecurityStamp、
         撤銷對象所有 Session、寫入稽核紀錄、經 Transactional Outbox 寄通知信給對象。任一步失敗整個回滾；失敗的操作不寫稽核、不寄信。
       operationId: revokeAdministrator
@@ -2406,7 +2409,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/BackoffProblemDetails' }
         '403':
-          description: 缺少 admin_api 範疇、role 不是 admin、沒有 sid、sub 不是會員識別碼，或該會員目前不是啟用中的管理員；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
+          description: 缺少 admin_api 範疇、role 不是 super_admin、沒有 sid、sub 不是會員識別碼，或該會員目前不是啟用中且已啟用二階段驗證的超級管理員；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -2416,7 +2419,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '409':
-          description: 撤銷自己（errors/cannot-revoke-self），或對象不是管理員（errors/not-administrator）
+          description: 撤銷自己（errors/cannot-revoke-self）、對象不是管理員（errors/not-administrator），或對象是超級管理員須先降級（errors/super-administrator-must-be-demoted）
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -2432,6 +2435,130 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+  /api/v1/admin/administrators/super-admins:
+    post:
+      tags: [Administrators]
+      summary: 升為超級管理員
+      description: |
+        只能把 Active 的 `admin` 升為 `super_admin`（`member`、`employee` 不可直接升）。須重新輸入目前密碼。
+        成功時在同一交易：更新角色、刷新對象的 SecurityStamp、撤銷對象所有 Session、寫入稽核（`super_admin.grant`）、經 Transactional Outbox 寄通知信。任一步失敗整個回滾；失敗的操作不寫稽核、不寄信。
+      operationId: grantSuperAdministrator
+      security:
+        - OAuth2BearerAuth: [admin_api]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdministratorChangeRequest' }
+      responses:
+        '201':
+          description: 升級成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Administrator' }
+        '400':
+          description: 欄位驗證失敗、目前密碼錯誤（errors/invalid-current-password），或操作者尚未設定密碼（errors/password-not-set）
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '401':
+          description: 未帶、無效或過期的 Access Token，或 sid 指向的 Session 已失效（只帶 Cookie 也回 401）
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/BackoffProblemDetails' }
+        '403':
+          description: 缺少 admin_api 範疇、role 不是 super_admin、沒有 sid、sub 不是會員識別碼，或該會員目前不是啟用中且已啟用二階段驗證的超級管理員；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '404':
+          description: 對象會員不存在（errors/member-not-found）
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '409':
+          description: 對象已是超級管理員（errors/already-super-administrator）、不是管理員（errors/not-administrator），或狀態不是 Active（errors/member-not-active）
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '429':
+          $ref: '#/components/responses/TooManyAttempts'
+        '500':
+          description: 非預期錯誤，整個操作已回滾
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503':
+          description: 稽核資料表尚未建立（errors/audit-not-ready），未做任何變更
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+  /api/v1/admin/administrators/super-admins/revocations:
+    post:
+      tags: [Administrators]
+      summary: 降級超級管理員
+      description: |
+        把 `super_admin` 降為 `admin`（不直接變 `member`）。不能降級自己。所有角色異動以同一把鎖排隊並重查操作者，因此至少保留一位啟用中的超級管理員。須重新輸入目前密碼。
+        成功時在同一交易：更新角色、刷新對象的 SecurityStamp、撤銷對象所有 Session、寫入稽核（`super_admin.revoke`）、經 Transactional Outbox 寄通知信。任一步失敗整個回滾；失敗的操作不寫稽核、不寄信。
+      operationId: revokeSuperAdministrator
+      security:
+        - OAuth2BearerAuth: [admin_api]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdministratorChangeRequest' }
+      responses:
+        '204':
+          description: 降級成功
+        '400':
+          description: 欄位驗證失敗、目前密碼錯誤（errors/invalid-current-password），或操作者尚未設定密碼（errors/password-not-set）
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '401':
+          description: 未帶、無效或過期的 Access Token，或 sid 指向的 Session 已失效（只帶 Cookie 也回 401）
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/BackoffProblemDetails' }
+        '403':
+          description: 缺少 admin_api 範疇、role 不是 super_admin、沒有 sid、sub 不是會員識別碼，或該會員目前不是啟用中且已啟用二階段驗證的超級管理員；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '404':
+          description: 對象會員不存在（errors/member-not-found）
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '409':
+          description: 降級自己（errors/cannot-demote-self），或對象不是超級管理員（errors/not-super-administrator）
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '429':
+          $ref: '#/components/responses/TooManyAttempts'
+        '500':
+          description: 非預期錯誤，整個操作已回滾
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '503':
+          description: 稽核資料表尚未建立（errors/audit-not-ready），未做任何變更
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+
 components:
   securitySchemes:
     SessionCookieAuth:
@@ -2474,13 +2601,14 @@ components:
   schemas:
     Administrator:
       type: object
-      required: [memberId, email, displayName, status, isAdministrator, createdAt]
+      required: [memberId, email, displayName, status, role, isAdministrator, createdAt]
       properties:
         memberId: { type: string, format: uuid }
         email: { type: string, format: email }
         displayName: { type: string }
         status: { type: string, enum: [Pending, Active, Suspended] }
-        isAdministrator: { type: boolean }
+        role: { type: string, enum: [member, employee, admin, super_admin] }
+        isAdministrator: { type: boolean, description: role 為 admin 或 super_admin 時 true }
         createdAt: { type: string, format: date-time }
     AdministratorChangeRequest:
       type: object

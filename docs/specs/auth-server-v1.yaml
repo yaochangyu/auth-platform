@@ -92,6 +92,7 @@ paths:
            - 第一方（`ConsentType=Implicit`）建立 Ad-hoc 授權紀錄後直接核發 `code`（效期 1 分鐘）並 302 導回 `redirect_uri`。
            - 第三方（`ConsentType=Explicit`）若尚未存在涵蓋本次 Scopes 的有效 Permanent 授權，且 `prompt!=none`，則簽發 5 分鐘加密 `consent_id` 並 302 導向會員中心同意頁。
         4. **密碼到期（#113）**：密碼登入建立的 Session 且會員密碼超過 180 天未變更時不發授權碼，302 導向 member-web `/password-expired?returnUrl=<原授權網址>`；`prompt=none` 時導回 `redirect_uri?error=interaction_required&error_uri=https://auth.1111.com.tw/errors/password-expired`。社群登入建立的 Session 不受影響；已發出的 Token 與換票不受影響。
+        5. **超級管理員強制二階段驗證（#123）**：`super_admin` 未啟用任何第二因子時不發授權碼，302 導向 member-web `/two-factor`（提交同意亦同）；`prompt=none` 時導回 `redirect_uri?error=interaction_required`。密碼到期（第 4 點）優先。
       operationId: authorizeOAuth
       security:
         - SessionCookie: []
@@ -186,6 +187,8 @@ paths:
         3. **`client_credentials`**：Server-to-Server（M2M）換票；必須提供 Confidential Client 憑證（Basic Auth 或 Body），簽發 `sub = client_id` 的 Access Token；禁止要求 `openid` 或 `offline_access`。
 
         **Session 綁定（第一方 Client，ADR 0012）**：免同意的第一方 Client（網頁、行動 App）簽發的 Access Token 帶有 `sid` claim，值為授權時 Session Cookie 內的 Session 識別碼；Authorization Code 與 Refresh Token 內部保存同一個 `sid`（ID Token 不含）。換票與續約時會檢查該 Session：已被撤銷、閒置逾 14 天、或建立已滿 30 天者一律回傳 `invalid_grant`，因此 Session 的絕對上限 30 天優先於 Refresh Token 效期。第三方 Client 的 Token 不帶 `sid`，不受會員單機登出或登出所有裝置影響（登出所有裝置另行撤銷第三方 Token）。授權端點不建立 Session，Session 由會員中心登入流程建立。
+
+        **超級管理員強制二階段驗證（#123）**：會員為 `super_admin`、未啟用任何第二因子且範疇含 `admin_api` 時，授權碼兌換一律回 `invalid_grant`。Access Token 的 `role` claim 可能為 `super_admin`。
       operationId: exchangeToken
       security:
         - ClientBasicAuth: []
