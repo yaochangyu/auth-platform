@@ -31,6 +31,20 @@ Feature: Token 撤銷與會員變更同一交易
       | 首次設定密碼 | Token    |
       | 到期強制變更 | Token    |
 
+  # 撤銷本身成功、提交才失敗：Token 若走另一條連線，會留下「已撤銷」而會員資料已回復。
+  Scenario Outline: 撤銷後提交失敗時，Token 與會員資料一起回復
+    Given 該會員已準備好 "<異動>"，且有多個 Session、信任裝置、待確認的 Email 變更與第三方授權
+    And 撤銷完成後提交時資料庫會失敗
+    When 該會員送出撤銷情境的異動
+    Then 回應狀態碼應為 500
+    And 撤銷情境的會員狀態應完全未改變
+
+    Examples:
+      | 異動         |
+      | 登出所有裝置 |
+      | 改密碼       |
+      | 首次設定密碼 |
+
   # 登出所有裝置的成功行為見 LogoutAllDevices.feature。改密碼類只撤銷 Token，保留授權（同意紀錄）。
   Scenario Outline: 成功時撤銷第三方 Token 並保留授權
     Given 該會員已準備好 "<異動>"，且有多個 Session、信任裝置、待確認的 Email 變更與第三方授權

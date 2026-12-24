@@ -70,6 +70,13 @@ public partial class PasswordPolicySteps
             """);
     }
 
+    // 延後到 COMMIT 才觸發的 constraint trigger。
+    [Given("^撤銷完成後提交時資料庫會失敗$")]
+    public Task Given提交故障() => FirstAdminSetupSteps.ExecuteAsync(this.Setup.ConnectionString, """
+        create function reject_commit() returns trigger language plpgsql as $$ begin raise exception 'commit rejected'; end $$;
+        create constraint trigger reject_commit after update on sessions deferrable initially deferred for each row execute function reject_commit();
+        """);
+
     [When("^該會員送出撤銷情境的異動$")]
     public async Task When送出撤銷異動()
     {
