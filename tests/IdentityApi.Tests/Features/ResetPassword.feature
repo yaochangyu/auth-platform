@@ -66,7 +66,7 @@ Feature: 忘記密碼與重設密碼流程
       | 待驗證           | enum-pending@1111.com.tw      | enum-none-2@1111.com.tw     |
       | 已停權           | enum-suspended@1111.com.tw    | enum-none-3@1111.com.tw     |
       | 已啟用但未設密碼 | enum-nopassword@1111.com.tw   | enum-none-4@1111.com.tw     |
-      | 登入鎖定中       | enum-locked@1111.com.tw       | enum-none-5@1111.com.tw     |
+      | 密碼登入停用     | enum-disabled@1111.com.tw     | enum-none-5@1111.com.tw     |
 
   Scenario: 冷卻以 Email 計算且不分大小寫
     When 使用者以 Email "enum-case@1111.com.tw" 呼叫忘記密碼 API

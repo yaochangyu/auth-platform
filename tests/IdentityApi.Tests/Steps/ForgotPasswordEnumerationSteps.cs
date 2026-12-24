@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
-using IdentityApi.Domain;
 using IdentityApi.Entities;
 using IdentityApi.Infrastructure.Persistence;
 using IdentityApi.Tests.Support;
@@ -21,7 +20,7 @@ public class ForgotPasswordEnumerationSteps(PostgreSqlTestBase testBase)
     private readonly List<Snapshot> _unknownResponses = [];
     private List<HttpStatusCode> _concurrentStatuses = [];
 
-    [Given("^系統已存在一筆(已啟用|待驗證|已停權|已啟用但未設密碼|登入鎖定中)的會員，Email 為 \"([^\"]*)\"$")]
+    [Given("^系統已存在一筆(已啟用|待驗證|已停權|已啟用但未設密碼|密碼登入停用)的會員，Email 為 \"([^\"]*)\"$")]
     public async Task Given會員(string state, string email)
     {
         var status = state switch
@@ -39,12 +38,12 @@ public class ForgotPasswordEnumerationSteps(PostgreSqlTestBase testBase)
         {
             member.PasswordHash = null;
         }
-        else if (state == "登入鎖定中")
-        {
-            member.ApplyLockout(new LoginLockoutState(5, testBase.TimeProvider.GetUtcNow().AddMinutes(15)));
-        }
 
         await db.SaveChangesAsync();
+        if (state == "密碼登入停用")
+        {
+            await LoginThrottleData.SetAsync(testBase.Factory, email, IdentityApi.Domain.LoginBackoffPolicy.DisableThreshold, disabled: true);
+        }
     }
 
     [Given("^沒有任何會員使用 \"([^\"]*)\"$")]

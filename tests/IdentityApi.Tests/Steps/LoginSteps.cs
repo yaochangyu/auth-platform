@@ -45,7 +45,7 @@ public class LoginSteps(PostgreSqlTestBase testBase, ScenarioContext scenarioCon
         this.RememberCredentials(email, password);
     }
 
-    // 讓其他 Steps 類別（例如 LockoutSteps）能在同一情境內取得目前操作對象的帳密，不需重複宣告相同的 Given 文字。
+    // 讓其他 Steps 類別能在同一情境內取得目前操作對象的帳密，不需重複宣告相同的 Given 文字。
     private void RememberCredentials(string email, string password)
     {
         scenarioContext.Set(email, "email");
