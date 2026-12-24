@@ -101,7 +101,7 @@ BDD＋WebApplicationFactory＋Testcontainers，時間以假時鐘推進，多 IP
 
 ## Out of Scope
 
-CAPTCHA、管理員解除停用。忘記密碼端點可探測帳號的既有問題另案處理。
+CAPTCHA、管理員解除停用。忘記密碼端點可探測帳號的問題另由 #115 處理（已合併）。
 
 ## 已知殘留風險
 
