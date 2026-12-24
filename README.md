@@ -17,6 +17,7 @@
 | **授權中心** | 併入 `identity-api`（ADR 0013） | **`8091`**<br>`auth.1111.com.tw:8091` | OpenIddict + .NET 10 | OAuth 2.1 發號核心：強制 PKCE、JWKS 非對稱驗證、換票、Refresh Token 輪替、UserInfo。與會員中心同一個服務、同一個程序，另開 8091 埠供對外的 auth 網域使用。 |
 | **開發者後台** | `developer-api`<br>`developer-web` | **`8092`**<br>`developer.1111.com.tw:8092` | .NET 10 Web API<br>Vue 3 + shadcn-vue + Nginx | 應用專案 CRUD (Application Ownership)、OAuth 客戶端設定、雙金鑰過渡輪替、API 金鑰。 |
 | **管理員後台** | `admin-api`<br>`admin-web` | **`8093`**<br>`admin.1111.com.tw:8093` | .NET 10 Web API<br>Vue 3 + shadcn-vue + Nginx | 限定 `role: admin` 存取，全域應用審核、一鍵斷路器 (Circuit Breaker)、不可篡改 Audit Log。 |
+| **員工目錄** | `openldap` | 不對主機開 port（內部 `ldaps://openldap:636`） | Debian trixie slapd ＋ ppm（`tools/openldap`） | 員工帳號的密碼與密碼政策。應用程式尚未連接（#125）。 |
 | **共用程式庫** | `apps/auth-shared` | *(Class Library)* | .NET 10 (LTS) | 共享 OpenIddict 資料模型、通用 HMAC-SHA256 請求簽章中介軟體。 |
 
 ---
@@ -54,6 +55,34 @@ docker compose up -d --build
 docker compose ps
 ```
 
+#### 主機埠號與網段
+
+同一台機器要跑多套（例如多個 worktree）時，以下列變數換掉主機埠號，並以 `AUTH_NET_PREFIX`（只填前三段）換網段、以 `-p` 換專案名稱。未設定即為預設值；容器內埠號不變。
+
+| 變數 | 預設 | 變數 | 預設 |
+|---|---|---|---|
+| `MEMBER_PORT` | 8080 | `MAILPIT_PORT` | 8025 |
+| `AUTH_PORT` | 8091 | `MAILPIT_SMTP_PORT` | 1025 |
+| `DEVELOPER_PORT` | 8092 | `SMSPIT_PORT` | 8026 |
+| `ADMIN_PORT` | 8093 | `DEMO_HUB_PORT`（demo 覆寫檔） | 8094 |
+
+`AUTH_PORT` 會一併改變 issuer，前端映像需以 `--build` 重建。
+
+#### OpenLDAP（員工目錄）
+
+- 首次啟動自動產生自建 CA 與服務帳號密碼到 volume；要指定密碼時設 `LDAP_SERVICE_PASSWORD`（每次啟動生效）。
+- 維運操作只在容器內進行，沒有管理密碼：`docker compose exec openldap ldapsearch -Q -Y EXTERNAL -H ldapi:/// -b dc=auth,dc=1111,dc=com.tw`
+- `cn=config` 每次啟動由映像重建，容器內手動改的設定不會保留。政策與基礎條目只在資料 volume 為空時寫入，之後改 `data.ldif` 不會套用到既有資料。
+- 備份（與 PostgreSQL 備份同時間點）：`docker compose exec -T openldap slapcat -n 1 > ldap.ldif`
+- 還原：停掉服務、刪除 `<專案>_ldap-data` volume，再執行：
+
+  ```bash
+  docker compose run --rm -T openldap restore /dev/stdin < ldap.ldif
+  docker compose up -d openldap
+  ```
+
+  備份檔含密碼雜湊，須比照機密保管。
+
 啟動完成後，各站預設存取位址（可透過 `--resolve` 或在 `/etc/hosts` 指向 `127.0.0.1` 訪問）：
 - 會員中心：`http://member.1111.com.tw:8080`
 - 授權伺服器：`http://auth.1111.com.tw:8091`
@@ -67,7 +96,9 @@ docker compose ps
 #### 先決條件
 - **.NET 10 SDK** (LTS)
 - **Node.js 20+** 與 **npm**
-- **Docker**（供 BDD 測試套件啟動 Testcontainers 測試資料庫）
+- **Docker**（供 BDD 測試套件啟動 Testcontainers 測試資料庫與 OpenLDAP）
+- **libldap 2.6**（`libldap2`；Directory 情境在主機上連 OpenLDAP）
+- Directory 情境使用主機埠 11200–11299；部署情境（`@slow`）另使用網段 `10.201.120.0/24`、`10.201.121.0/24`，會建置整套映像。可用 `dotnet test --filter "Category!=slow"` 略過
 
 #### 執行全套自動化 BDD 測試（787 項）
 整合測試採用最高測試接縫（Single High Seam Policy），透過 Testcontainers 自動拉起真實 PostgreSQL 容器驗證業務情境：
@@ -109,6 +140,8 @@ docker compose -p "$E2E_COMPOSE_PROJECT" -f docker-compose.yml -f docker-compose
 > **來源 IP 與網段**：`docker-compose.yml` 給三個前端 nginx 固定 IP，`identity-api`／`admin-api` 只信任它們轉送的 `X-Forwarded-For`（登入退避、限流、稽核都依此）。網段預設 `10.201.112.0/24`，可用 `AUTH_NET_PREFIX` 更換。從舊版升級時，先執行一次 `docker compose down`（不加 `-v`，資料保留）讓網路以新網段重建。部署到其他環境時，`Auth:TrustedProxies` 只填實際的反向代理位址。
 >
 > 埠號變數未設定時，測試會連到預設埠（8080、8091～8093、8025、8026），也就是一般啟動的那套服務。
+>
+> 跑 e2e 時**不要**設定 `MEMBER_PORT`、`AUTH_PORT`、`DEVELOPER_PORT`、`ADMIN_PORT`：e2e 只用 `E2E_*` 換主機埠，瀏覽器內的網址與 issuer 須維持 8080／8091～8093。
 
 ---
 
