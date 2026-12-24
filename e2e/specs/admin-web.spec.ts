@@ -4,7 +4,7 @@ import type { MailpitClient } from '../support/mailpit-client'
 import { MemberPage } from '../pages/member-page'
 import { DeveloperPage } from '../pages/developer-page'
 import { AdminPage } from '../pages/admin-page'
-import { newEmail, registerAndActivate, login } from '../support/member-flow'
+import { newEmail, registerAndActivate, login, seedAdmin } from '../support/member-flow'
 import { promoteToAdmin, setApplicationStatus } from '../support/db-helper'
 
 /** 註冊啟用會員（可選升級為管理員）並登入 */
@@ -29,6 +29,7 @@ async function createApp(page: Page, email: string) {
 }
 
 test('非管理員存取管理後台被拒絕 (403)', async ({ page, mailpit }) => {
+  await seedAdmin(new MemberPage(page), mailpit)
   await signIn(page, mailpit, false)
   await new AdminPage(page).gotoApplications()
   await expect(page.getByRole('alert')).toContainText('此帳號不是平台管理員')
@@ -52,6 +53,8 @@ test('待審核應用核准上線', async ({ page, mailpit }) => {
   await admin.gotoApplications()
   await admin.filterByStatus('PendingReview')
   await page.locator(`a[href="/applications/${id}"]`).click()
+  // 先確認已換到詳情頁：清單頁的下拉選項與標籤也有「待審核」
+  await expect(page.getByRole('heading', { name: '審核與緊急斷路' })).toBeVisible()
   await expect(page.getByText('待審核', { exact: true })).toBeVisible()
 
   await admin.clickApprove()

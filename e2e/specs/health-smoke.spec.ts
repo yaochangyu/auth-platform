@@ -1,8 +1,7 @@
 import type { Page } from '@playwright/test'
 import { test, expect } from '../support/test-fixtures'
 import { MemberPage } from '../pages/member-page'
-import { newEmail, registerAndActivate } from '../support/member-flow'
-import { promoteToAdmin } from '../support/db-helper'
+import { seedAdmin } from '../support/member-flow'
 import { MAILPIT_URL } from '../support/mailpit-client'
 import { SMSPIT_URL } from '../support/smspit-client'
 
@@ -26,10 +25,7 @@ test('開發者後台未登入導向會員登入頁', async ({ page }) => {
 })
 
 test('管理後台未登入導向會員登入頁', async ({ page, mailpit }) => {
-  // 沒有任何管理員時 admin-web 會改導向 /setup（#107），先建立一位，避免相依其他測試的執行順序
-  const email = newEmail()
-  await registerAndActivate(new MemberPage(page), mailpit, email) // 只註冊啟用，不登入
-  promoteToAdmin(email)
+  await seedAdmin(new MemberPage(page), mailpit)
   await expectRedirectToLogin(page, 'http://admin.1111.com.tw:8093/')
 })
 

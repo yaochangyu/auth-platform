@@ -1,6 +1,7 @@
 import { expect } from '@playwright/test'
 import type { MemberPage } from '../pages/member-page'
 import type { MailpitClient } from './mailpit-client'
+import { promoteToAdmin } from './db-helper'
 
 export const PASSWORD = 'Passw0rd!E2e#1'
 const uid = () => `${Date.now()}${Math.floor(Math.random() * 1000)}`
@@ -16,6 +17,13 @@ export async function registerAndActivate(member: MemberPage, mailpit: MailpitCl
   const token = await mailpit.waitForToken(email, '請驗證您的會員信箱')
   await member.gotoVerifyEmail(token)
   await expect(member.page.getByText('會員狀態：Active')).toBeVisible()
+}
+
+/** 沒有任何管理員時 admin-web 會改導向 /setup（#107），需要管理後台正常運作的測試先建立一位（不登入），避免相依執行順序 */
+export async function seedAdmin(member: MemberPage, mailpit: MailpitClient) {
+  const email = newEmail()
+  await registerAndActivate(member, mailpit, email)
+  promoteToAdmin(email)
 }
 
 export async function login(member: MemberPage, account: string) {
