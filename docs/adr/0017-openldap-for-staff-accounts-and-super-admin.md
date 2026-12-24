@@ -17,7 +17,7 @@
 - `admin`、`super_admin` 可停權員工與一般會員；管理者須先撤銷或降級才能停權。
 - 停權連帶對其 `Active` 的開發者應用執行緊急斷路。斷路邏輯抽為共用，identity-api 在停權交易內直接寫 developer-api 的兩張表。復權不自動恢復應用。
 - 員工 Email 驗證前 `email_verified = false`，另發 `account_type` claim；員工不可自行改 Email。
-- 同一瀏覽器只保留一個登入：換人登入即撤銷舊 Session。
+- 同一瀏覽器只保留一個登入：換人登入即撤銷舊 Session；第三方 Token 綁定 Session（[ADR-0018](./0018-bind-third-party-tokens-to-session.md)）。
 - 已驗證手機改為每種密碼來源各自唯一。
 - ppolicy 負責品質、歷史、180 天到期（寬限 0）、首次／重設後強制變更與停用（`pwdEndTime`）；退避、稽核、Session、2FA 留在應用程式。
 - 到期者無法以本人身分改密碼，改走 Email 重設；僅到期時開放，其他情況由 `super_admin` 重設，臨時密碼畫面顯示一次。
@@ -33,7 +33,7 @@
 - 到期的員工在登入畫面只看到一般的帳密錯誤，需靠固定提示走到期重設。
 - `password_hash` 為空不再代表「沒有密碼」。
 - `admin` 失去指派／撤銷管理員的權限（改變 #111）。
-- 單一登入只涵蓋本瀏覽器的平台 Session；第三方已持有的 Token 不受影響（規格 C6）。
+- 單一登入無法終止第三方自己的登入 Session（規格 §5.10）。
 - 復權後開發者應用須逐一取消停用，已作廢的金鑰、授權、Token 不復原。
 - identity-api 與 admin-api 必須同批部署；回復舊版前須停用員工帳號並解除重複 Email（規格 §10.2）。
 

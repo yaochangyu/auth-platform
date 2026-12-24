@@ -1,6 +1,6 @@
 # 功能規格書：整合 OpenLDAP（員工／管理員帳號）與 `super_admin` 角色（#119）
 
-狀態：**草案**。決策見 [ADR-0017](../adr/0017-openldap-for-staff-accounts-and-super-admin.md)（提議）。
+狀態：**草案**。決策見 [ADR-0017](../adr/0017-openldap-for-staff-accounts-and-super-admin.md)、[ADR-0018](../adr/0018-bind-third-party-tokens-to-session.md)（皆為提議）。
 本文只做設計，未實作、未做 PoC。標「**待確認 Cn**」者見 [§13](#13-待確認事項)，定案前不可實作相關部分；標「**預設**」者是未經詢問、本文自行填上的作法；標「**待驗證**」者須由拆單 1 驗證。出處代號 `[S n]` 見 [§15](#15-出處)。
 
 ## 1. 範圍與已定案
@@ -24,6 +24,8 @@
 - 已驗證手機號碼改為每種密碼來源各自唯一。
 - 員工不可自行改 Email，由 `super_admin` 修改。
 - 停權帳號時連帶停用其開發者應用程式與 API Key（比照緊急斷路）。
+- 第三方 Token 綁定會員 Session，登出或切換帳號即失效。
+- 員工 Email 尚未驗證時仍允許寄到期自助重設信；重設成功視為 Email 已驗證。
 - 退避、稽核、Session、2FA 留在應用程式；`pwdLockout` 關閉。
 - **預設**：LDAP 員工被指派為 `admin` 後撤銷時，回到 `employee`。
 
@@ -162,7 +164,7 @@ member-web 的登入頁提供兩個入口；admin-web、developer-web 經 OAuth 
 - 只在**新登入完全成功**時執行；密碼錯、停在 2FA 或改密碼步驟時，舊登入不動。
 - 適用任何兩個不同會員（**預設**），不限同 Email。
 - 效果：舊身分的第一方 Token（admin-web、developer-web，帶 `sid`）換票即失敗，admin-api 立即拒絕；developer-api 上已發出的 Access Token 最長 15 分鐘仍有效。
-- **第三方不受影響**：第三方 Token 沒有 `sid`，第三方自己的登入狀態也不由本平台控制（**C6**）。
+- 第三方 Token 同樣綁定 Session，隨舊 Session 失效（§5.10）。第三方自己的登入狀態不由本平台控制。
 
 ### 5.3 改密碼
 
@@ -210,7 +212,7 @@ member-web 的登入頁提供兩個入口；admin-web、developer-web 經 OAuth 
 2. 回應與耗時不因帳號是否存在、是否到期而不同。LDAP 故障時一律 503。
 3. 帳號 `Active` 且符合 §5.4 條件（讀 LDAP 現值）→ 寄 15 分鐘單次權杖。帳號存在但不符合 → 寄「請洽管理員重設」，不發權杖。
 4. `POST /auth/reset-password` 用權杖時**再檢查一次**條件（期間可能已被 super_admin 重設或停用），不符視同權杖無效。
-5. §5.1 順序寫入新密碼（不帶 `pwdReset`）；撤銷全部 Session、清登入停用與退避（同現行重設）。不直接登入，仍須經員工入口與 2FA。用信件連結重設成功即證明持有信箱，同時寫入 `EmailVerifiedAt`（**預設**）。是否限已驗證 Email 才可自助重設見 **C7**。
+5. §5.1 順序寫入新密碼（不帶 `pwdReset`）；撤銷全部 Session、清登入停用與退避（同現行重設）。不直接登入，仍須經員工入口與 2FA。用信件連結重設成功即證明持有信箱，同時寫入 `EmailVerifiedAt`。Email 尚未驗證的員工同樣可收到期重設信。
 
 品質與歷史（目前＋前 3 次）照常由 ppolicy 檢查。到期又累計 100 次停用的帳號，自助重設會一併解除停用。
 
@@ -278,6 +280,63 @@ member-web 的登入頁提供兩個入口；admin-web、developer-web 經 OAuth 
 
 - 員工（`auth_source = ldap`，含 LDAP 來源的 `admin`）不可自行改：變更 Email 端點回 `403`，member-web 隱藏入口。
 - `super_admin` 修改：`POST /api/v1/admin/employees/email-changes`（需重新輸入密碼）。只和 LDAP 帳號比對重複；更新 `members.email`、清 `EmailVerifiedAt`、作廢未用權杖（舊信箱裡的重設連結要失效）、撤銷 Session、稽核 `member.email_change`、通知新舊信箱；再更新 LDAP `mail`（失敗由定期比對補寫）。
+
+### 5.10 第三方 Token 綁定 Session
+
+修訂 ADR-0012，見 [ADR-0018](../adr/0018-bind-third-party-tokens-to-session.md)。適用**所有帳號**（依建議，**C9**）。
+
+**作法**：`AuthorizationController` 目前只在 `ConsentTypes.Implicit` 時放 `sid`，拿掉該條件即可；`TokenController` 對帶 `sid` 的換票本來就檢查 Session。
+
+**哪些動作讓第三方 Token 失效**
+
+| 動作 | 失效範圍 | 與現況差異 |
+|---|---|---|
+| 登出 | 該 Session 授權的 Token | 新 |
+| 單一裝置登出（裝置清單） | 同上 | 新 |
+| 同瀏覽器切換帳號（§5.2） | 舊 Session 授權的 Token | 新 |
+| 登出所有裝置、改密碼、重設密碼 | 該會員全部第三方 Token（含目前裝置） | 不變 |
+| 停權、角色指派／撤銷 | 全部 Session，Token 隨之失效 | 新增停權、`super_admin` 異動 |
+
+只清瀏覽器 Cookie 或關閉瀏覽器不會通知伺服器，Session 到期前 Token 仍有效。同意紀錄保留：重新登入後再授權不需重新同意。
+
+**Session 到期與 `offline_access`**（依建議，**C8**）
+
+- Session 過期（閒置 14 天或建立滿 30 天）等同失效。
+- 第三方以 Refresh Token 換票成功時更新 Session 最後活動時間（沿用 5 分鐘節流）。否則只用第三方 App、沒回平台的人 14 天就被登出。這是新行為：目前換票只讀不寫。
+- 因此 `offline_access` 最長維持到登入後 30 天，之後須重新登入授權。
+- OpenIddict 的 Refresh Token 效期預設滑動[S16]，原本常用的第三方可無限期延續；綁定後以 30 天為限。
+- 瀏覽器 Cookie 閒置 14 天就過期，第三方活動不會延長它。此時切換帳號偵測不到舊 Session，舊身分的第三方 Token 會留到 30 天上限。
+
+**實際失效時間**
+
+| 使用端 | 登出後多久失效 |
+|---|---|
+| Refresh Token 換票 | 立即（下一次換票回 `invalid_grant`） |
+| `/connect/userinfo` | 立即（本次新增 Session 檢查） |
+| identity-api 的 Bearer 端點 | 立即（現行 `OnTokenValidated` 看到 `sid` 就查） |
+| admin-api 管理端點 | 立即（查 Session） |
+| developer-api、只驗 JWT 的資源伺服器 | 最長 15 分鐘（Access Token 效期）**加上 `ClockSkew`**。.NET 預設 300 秒[S17]，developer-api 未覆寫，實際最長約 20 分鐘 |
+| 第三方自己建立的登入 Session | **不會失效**，直到它自己過期或它換票／查 UserInfo 而發現 |
+
+因此「第三方同一時間只看到一個身分」僅對會回平台換票或查詢的第三方成立；只在登入時讀一次 ID Token 的第三方不受影響。整合文件須要求第三方在換票失敗時結束自己的 Session。
+
+**安全確認**：`sid` 不代表第一方。`FirstPartyOnly` 只收 Cookie，`Administrator` 另需 `admin_api` 範疇與角色，第三方不會因帶 `sid` 多出權限。以 BDD 覆蓋。identity-api 的 Bearer 檢查會更新最後活動時間，第三方呼叫 member-api 也因此算活動（與 C8 建議一致；若改選 A、C 須改為只讀）。
+
+**升版**（依建議，**C10**）：沒有 `sid` 的 Refresh Token 一律拒絕，使用者重新登入授權。已發出的 Access Token 最長 20 分鐘自然失效。
+
+**受影響位置**
+
+| 位置 | 變更 |
+|---|---|
+| `OAuth/Controllers/AuthorizationController.cs` | 第三方也放 `sid` |
+| `OAuth/Controllers/TokenController.cs` | 拒絕無 `sid` 的 Refresh Token；第三方換票更新活動時間 |
+| `OAuth/ISessionDirectory.cs`、`DatabaseSessionDirectory.cs` | 由唯讀改為可更新活動時間（ADR-0013 合併後同一服務） |
+| `OAuth/Controllers/UserInfoController.cs` | 檢查 Session |
+| `OAuth/Controllers/ConsentController.cs` | `offline_access` 說明「長期授權」改寫 |
+| `Handlers/SessionDevicesHandler.cs`、`LogoutAllDevicesHandler.cs` 文案、member-web 裝置清單 | 告知單一裝置登出也會中斷第三方應用 |
+| `docs/specs/identity-api-v1.yaml`、`member-center-spec.md`、`api-scenarios.md`、developer-web 整合說明 | 效期與失效行為 |
+| `apps/demo-hub` | 換票失敗時清掉站台 Session、顯示原因 |
+| `CONTEXT.md` | Session 定義納入第三方 Token |
 
 ## 6. 角色與權限
 
@@ -439,8 +498,10 @@ to * by * none
 | 服務帳號外洩 | 等同可接管所有 LDAP 帳號。機密以環境變數／secret 注入、不進 Git；只能從內部網路使用 |
 | `super_admin` 不依賴 LDAP | LDAP 故障或遭入侵仍可管理平台 |
 | 到期自助重設只憑信箱 | 僅限到期且 `Active`；重設後仍須 2FA（若已啟用）。信箱被盜者可接管已到期且未啟用 2FA 的員工帳號 |
+| 第三方自身 Session、離線驗證的資源伺服器 | 本平台無法立即終止（§5.10）；殘留風險 |
+| 未驗證 Email 的到期重設 | Email 打錯且員工從未驗證時，該信箱持有者可在到期後重設（仍受 2FA 限制）。定案接受 |
 | 臨時密碼長期有效 | `pwdReset` 帳號不受 `pwdMaxAge` 限制；首次登入前持有臨時密碼者可接管 |
-| 同 Email 兩帳號 | 見 §12.1；第三方以 Email 併帳會混淆兩個身分：`email_verified`、`account_type`（§5.9），瀏覽器單一登入（§5.2）；第三方殘留 Token 見 C6 |
+| 同 Email 兩帳號 | 見 §12.1；第三方以 Email 併帳會混淆兩個身分：`email_verified`、`account_type`（§5.9），瀏覽器單一登入（§5.2）、第三方 Token 綁定 Session（§5.10） |
 | 舊流程替 LDAP 帳號建立第二條登入路徑 | SetPassword、社群自動綁定、社群發起綁定依 `auth_source` 拒絕；ForgotPassword／ResetPassword 僅依 §5.6 放行；check constraint 兜底；以 BDD 逐一覆蓋 |
 | 時間差探測 | LDAP bind 與 PBKDF2 耗時不同，可能分辨帳號類型。殘留風險 |
 | 100 次停用 | LDAP 帳號由 super_admin 重設解除（到期者自助重設亦解除） |
@@ -500,6 +561,7 @@ to * by * none
 | `FirstAdminSetupHandler.cs`、`Program.cs`（啟動權杖判斷） | 改看有無 `super_admin`；建立／升級為 `super_admin` |
 | `MemberController.cs`（`password/status`） | 用 `HasPassword` 判斷 |
 | `Security/SessionCookie.cs` | 切換身分時撤銷舊 Session（§5.2） |
+| OAuth 端點與 Session | §5.10 |
 | `OAuth/IMemberDirectory.cs`、`DatabaseMemberDirectory.cs`、`UserInfoController.cs` | `account_type` |
 | `VerifyEmailHandler.cs`、`VerificationTokenPurpose`、`EmailChangeHandler.cs` | §5.9 |
 | `ChangePhoneHandler.cs`、`Repositories/MemberRepository.cs` | 手機依來源（§12.1） |
@@ -524,10 +586,11 @@ to * by * none
 
 ## 13. 待確認事項
 
-| # | 問題 | 選項（★建議） |
+| # | 問題 | 選項（★建議，本文依此撰寫） |
 |---|---|---|
-| C6 | 定案說「第三方同一時間只看到一個身分」。撤銷舊 Session 只管得到本瀏覽器的平台登入：第三方已取得的 Refresh Token（無 `sid`）與第三方自己的 Session 仍有效；另一台裝置或瀏覽器也可同時登入另一身分 | ★A. 定義為「切換後本瀏覽器的**新授權**只拿到目前身分」，其餘不處理<br>B. 切換時一併撤銷舊帳號的第三方 Token（依 `sub`，會影響該帳號所有裝置）<br>C. 第三方 Token 也綁 Session（改 ADR-0012；登出即失效；仍管不到第三方自己的 Session） |
-| C7 | 到期自助重設寄往**未驗證**的員工 Email：若 `super_admin` 打錯且員工從未驗證，180 天後該信箱持有者可重設（仍受 2FA 限制） | ★A. 允許（符合「到期開放自助」），重設成功視為已驗證<br>B. 僅已驗證者可自助，其餘由 `super_admin` 重設 |
+| C8 | Session **過期**（非登出）是否也讓第三方 Token 失效，`offline_access` 剩什麼 | ★A. 失效，且第三方換票算活動（最長 30 天）<br>B. 只有明確撤銷（登出、切換等）才失效，過期不影響（保留長期授權；但舊 Cookie 過期後的切換不會撤銷）<br>C. 失效，換票不算活動（閒置 14 天即失效） |
+| C9 | 綁定適用範圍，定案未明講 | ★A. 所有帳號（簽發時無法知道日後是否會有第二個帳號）<br>B. 僅同 Email 有兩帳號者 |
+| C10 | 升版前已發出、沒有 `sid` 的第三方 Refresh Token | ★A. 拒絕，重新登入授權<br>B. 放行（效期滑動[S16]，常用者可能永遠不綁定） |
 
 ## 14. 後續拆單
 
@@ -537,7 +600,8 @@ to * by * none
 | 2 | ASCII 標點密碼規則（獨立小單） | — |
 | 3 | `super_admin`／`employee` 角色、遷移、強制 2FA | — |
 | 4 | 會員停權與連帶斷路（資料庫帳號部分，不依賴 LDAP） | 3 |
-| 5 | `auth_source`、唯一索引與 §12.1、兩個登入入口、LDAP 登入與改密碼、到期自助重設、故障行為、單一登入、手機唯一、員工 Email 驗證與 `account_type` | 1、3、C6、C7 |
+| 7 | 第三方 Token 綁定 Session（§5.10，不依賴 LDAP，可最先做） | C8、C9、C10 |
+| 5 | `auth_source`、唯一索引與 §12.1、兩個登入入口、LDAP 登入與改密碼、到期自助重設、故障行為、單一登入、手機唯一、員工 Email 驗證與 `account_type` | 1、3、7 |
 | 6 | 建立員工帳號、LDAP 重設、員工停用同步、改員工 Email、定期比對 | 4、5 |
 
 每單依專案規範：OpenAPI → BDD → 審核 → 實作。
@@ -574,3 +638,5 @@ to * by * none
 | S13 | [LdapConnection.cs](https://github.com/dotnet/runtime/blob/release/10.0/src/libraries/System.DirectoryServices.Protocols/src/System/DirectoryServices/Protocols/ldap/LdapConnection.cs)、[LdapConnection.Linux.cs](https://github.com/dotnet/runtime/blob/release/10.0/src/libraries/System.DirectoryServices.Protocols/src/System/DirectoryServices/Protocols/ldap/LdapConnection.Linux.cs) |
 | S14 | [DirectoryControl.cs](https://github.com/dotnet/runtime/blob/release/10.0/src/libraries/System.DirectoryServices.Protocols/src/System/DirectoryServices/Protocols/common/DirectoryControl.cs) |
 | S15 | [LdapSessionOptions.Linux.cs](https://github.com/dotnet/runtime/blob/release/10.0/src/libraries/System.DirectoryServices.Protocols/src/System/DirectoryServices/Protocols/ldap/LdapSessionOptions.Linux.cs) |
+- [S16] OpenIddict `OpenIddictServerOptions.DisableSlidingRefreshTokenExpiration`（預設 false；本專案未設定）：<https://github.com/openiddict/openiddict-core/blob/dev/src/OpenIddict.Server/OpenIddictServerOptions.cs>
+- [S17] `TokenValidationParameters.DefaultClockSkew` = 300 秒：<https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet/blob/dev/src/Microsoft.IdentityModel.Tokens/TokenValidationParameters.cs>

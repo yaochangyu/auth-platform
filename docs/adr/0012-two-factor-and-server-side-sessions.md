@@ -2,6 +2,7 @@
 
 - **狀態 (Status)**: 已採納 (accepted)；部分取代 ADR 0002 與 ADR 0008 §4 中「登出所有裝置」的機制
 - **日期 (Date)**: 2026-12-13
+- **提議中的修訂**: [ADR-0018](./0018-bind-third-party-tokens-to-session.md) 擬改 §4 的第三方 Token 規則（#119，未採納前以本文為準）
 
 ## 背景脈絡 (Context)
 
