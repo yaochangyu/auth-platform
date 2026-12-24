@@ -91,6 +91,7 @@ paths:
         3. 若已登入：
            - 第一方（`ConsentType=Implicit`）建立 Ad-hoc 授權紀錄後直接核發 `code`（效期 1 分鐘）並 302 導回 `redirect_uri`。
            - 第三方（`ConsentType=Explicit`）若尚未存在涵蓋本次 Scopes 的有效 Permanent 授權，且 `prompt!=none`，則簽發 5 分鐘加密 `consent_id` 並 302 導向會員中心同意頁。
+        4. **密碼到期（#113）**：密碼登入建立的 Session 且會員密碼超過 180 天未變更時不發授權碼，302 導向 member-web `/password-expired?returnUrl=<原授權網址>`；`prompt=none` 時導回 `redirect_uri?error=interaction_required&error_uri=https://auth.1111.com.tw/errors/password-expired`。社群登入建立的 Session 不受影響；已發出的 Token 與換票不受影響。
       operationId: authorizeOAuth
       security:
         - SessionCookie: []
@@ -351,7 +352,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '403':
-          description: 此 `consent_id` 不屬於目前登入的會員
+          description: 此 `consent_id` 不屬於目前登入的會員；或密碼登入的 Session 且密碼已到期（`…/errors/password-expired`，不建立授權）
           content:
             application/problem+json:
               schema:
@@ -402,7 +403,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '403':
-          description: 此 `consent_id` 不屬於目前登入的會員
+          description: 此 `consent_id` 不屬於目前登入的會員；或密碼登入的 Session 且密碼已到期（`…/errors/password-expired`，不建立授權）
           content:
             application/problem+json:
               schema:

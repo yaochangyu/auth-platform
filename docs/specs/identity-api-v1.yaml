@@ -202,6 +202,7 @@ paths:
         - 票證不存在、已逾時（5 分鐘）、已使用、不是登入票證，或該會員已不再啟用 2FA／已非 Active：回 `401`（`…/errors/two-factor-challenge-invalid`），須重新輸入密碼。
         - 第二因子錯誤：回 `400`（`…/errors/invalid-two-factor-code`），票證仍可再試；失敗與密碼登入**共用同一組退避與帳號累計**（重新輸入密碼不會歸零）；等待中回 `429`（`…/errors/login-backoff`，不比對第二因子），造成等待的失敗回應帶 `retryAfterSeconds`。帳號累計達上限時本次回 `403`（`…/errors/password-login-disabled`），該會員尚未使用的登入票證一併作廢。取得列鎖後重新確認票證，已作廢者回 `401`。
         - 密碼登入停用期間，社群登入發的票證仍可驗證，但跨 IP 另計第二因子失敗；滿 10 次回 `403`、作廢全部票證並暫停第二步（寄碼與驗證一律 `403`），直到重設密碼。
+        - 密碼登入發的票證通過第二因子後，若密碼已到期，回 `403`（`…/errors/password-expired`，附 `changeToken`）、不建立 Session、不建立信任裝置。社群登入發的票證不受到期限制。
         - 同一個時間區間的 Authenticator 驗證碼不可重複使用。
         - **信任此裝置**：`trustDevice` 為 `true` 且驗證成功時，另在伺服器端建立一筆信任記錄（只存雜湊），並發行獨立的 `trusted_device` Cookie（HttpOnly、SameSite=Lax、Path=`/api/v1/auth`、不設 Domain＝只送回發出它的主機、效期 30 天，不續期）；以信任 Cookie 登入時登入紀錄的登入方式為 `trusted-device`。30 天內以該 Cookie 登入第一步不必再輸入第二因子；改密碼、重設密碼、登出所有裝置、最後一種第二因子解除（2FA 完全關閉）時，該會員全部信任記錄一併清除。只解除其中一種、另一種仍在時不清除。
         - 紀錄：比對過的第二因子錯誤記 `invalid-second-factor`，等待中被擋下的請求記 `backoff`（登入方式皆為 `two-factor`）。關閉 2FA 時，該會員尚未使用的登入票證一併作廢。
@@ -243,7 +244,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '403':
-          $ref: '#/components/responses/PasswordLoginDisabled'
+          description: 密碼登入已停用（`…/errors/password-login-disabled`），或密碼已到期（`…/errors/password-expired`，帶 `changeToken`）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/PasswordExpiredProblemDetails'
         '429':
           $ref: '#/components/responses/TooManyAttempts'
 
@@ -376,6 +381,7 @@ paths:
         - **帳號累計上限（跨所有 IP）**：連續失敗滿 100 次停用密碼登入直到重設密碼，回 `403`（`…/errors/password-login-disabled`）。
         - 不存在的帳號套用相同的退避與停用，回應完全一致。
         - 未完成信箱驗證的待驗證會員 (Pending Member) 將被明確拒絕登入。
+        - **密碼到期（#113）**：有密碼的會員超過 180 天未變更時，密碼（與第二因子）通過後回 `403`（`…/errors/password-expired`），不建立 Session，附 `changeToken` 供 `POST /api/v1/auth/expired-password` 使用。到期前 14 天起，成功回應的 `passwordExpiresAt` 非 null。
         - 支援 `returnUrl` 轉址引導（自動防範開放重定向 Open Redirect 漏洞）。
       operationId: loginMember
       security: []
@@ -429,13 +435,59 @@ paths:
               schema:
                 $ref: '#/components/schemas/BackoffProblemDetails'
         '403':
-          description: 會員身分尚未啟用（信箱未驗證）或會員處於停權狀態；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
+          description: 會員身分尚未啟用（信箱未驗證）或會員處於停權狀態；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）；或密碼已到期（`…/errors/password-expired`，帶 `changeToken`）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/PasswordExpiredProblemDetails'
+        '429':
+          $ref: '#/components/responses/TooManyAttempts'
+
+  /api/v1/auth/expired-password:
+    post:
+      tags:
+        - Authentication
+      summary: 到期密碼強制變更 (Change Expired Password)
+      description: |
+        以登入時取得的 `changeToken`（10 分鐘、成功使用一次後作廢）設定新密碼並直接登入。規格見 docs/specs/password-policy.md。
+        - 成功的副作用與變更密碼相同（輪替 Security Stamp、撤銷舊 Session、清除信任裝置、撤銷已授權應用程式的 Token），並建立新 Session。
+        - 新密碼不得與目前及前 3 次相同（`…/errors/password-reused`）；被拒時票證仍可再用。
+        - 套用與登入相同的 IP 限流。
+      operationId: changeExpiredPassword
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExpiredPasswordRequest'
+      responses:
+        '200':
+          description: 密碼已變更並登入，發行 Session Cookie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '400':
+          description: 新密碼強度不足、確認不一致，或沿用舊密碼
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ValidationProblemDetails'
+        '401':
+          description: 票證無效、逾時、已使用或已失效（`…/errors/password-change-token-invalid`）
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '429':
           $ref: '#/components/responses/TooManyAttempts'
+        '503':
+          description: 稽核紀錄資料表尚未建立（`…/errors/audit-not-ready`），密碼未變更
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
 
   /api/v1/auth/logout:
     post:
@@ -527,6 +579,7 @@ paths:
         1. 標記該 Verification Token 為已使用。
         2. 會員之安全戳記 (Security Stamp) 立即重新生成更新，並撤銷該會員的**全部** Session（含目前這台與行動端），所有既有裝置的歷史 Session Cookie 瞬間作廢。
         3. 解除密碼登入停用，清除該帳號的累計次數與所有 IP 的退避。
+        新密碼不得與目前及前 3 次相同（`400` `…/errors/password-reused`，權杖不消耗）；成功後重新起算 180 天。
         權杖無效、過期或已使用時不做任何撤銷。
       operationId: resetPassword
       security: []
@@ -544,7 +597,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ResetPasswordResponse'
         '400':
-          description: 請求參數錯誤、新密碼強度不足或確認密碼不一致
+          description: 請求參數錯誤、新密碼強度不足、確認密碼不一致，或沿用舊密碼（`…/errors/password-reused`）
           content:
             application/problem+json:
               schema:
@@ -557,6 +610,12 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
         '410':
           description: 驗證權杖已過期或已遭使用
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: 稽核紀錄資料表尚未建立（`…/errors/audit-not-ready`），密碼未變更、權杖未消耗
           content:
             application/problem+json:
               schema:
@@ -775,6 +834,7 @@ paths:
         1. 刷新會員之安全戳記 (Security Stamp)，並撤銷該會員**除目前這台外**的所有 Session，使其他瀏覽器或裝置立即失效。
         2. 重新發行當前連線之 Session Cookie（沿用目前的 Session），確保當前操作裝置維持登入。
         舊密碼不正確時不做任何撤銷。
+        新密碼不得與目前及前 3 次相同（`400` `…/errors/password-reused`）；成功後重新起算 180 天。
         - **重新輸入密碼的退避與限流**：輸錯目前密碼與登入失敗共用同一組退避與帳號累計（見 `POST /api/v1/auth/login`）。等待中回 `429`（`…/errors/login-backoff`，不比對密碼）、密碼登入已停用回 `403`（`…/errors/password-login-disabled`）；造成等待的失敗回應帶 `Retry-After` 與 `retryAfterSeconds`。此端點另套用與登入相同的 IP 限流（每 IP＋路徑每分鐘 15 次，超過回 `429`、`…/errors/too-many-requests`）。
       operationId: changeMemberPassword
       security:
@@ -799,7 +859,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ChangePasswordResponse'
         '400':
-          description: 輸入資料不符驗證規範（如新密碼強度不足或確認密碼不一致）
+          description: 輸入資料不符驗證規範（如新密碼強度不足、確認密碼不一致），或沿用舊密碼（`…/errors/password-reused`）
           content:
             application/problem+json:
               schema:
@@ -821,9 +881,44 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: 稽核紀錄資料表尚未建立（`…/errors/audit-not-ready`），密碼未變更
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '429':
           $ref: '#/components/responses/TooManyAttempts'
 
+
+  /api/v1/member/password/status:
+    get:
+      tags:
+        - Member Profile
+      summary: 查詢密碼到期狀態
+      description: 僅限第一方 Cookie；第三方與行動端 Bearer Token 不可查詢。
+      operationId: getPasswordStatus
+      security:
+        - SessionCookieAuth: []
+      responses:
+        '200':
+          description: 密碼狀態
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasswordStatusResponse'
+        '401':
+          description: 未登入或會話已逾期
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: 非第一方瀏覽器會話
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
 
   /api/v1/member/two-factor:
     get:
@@ -2011,6 +2106,7 @@ paths:
       summary: 以驗證碼設定密碼 (Set Password)
       description: |
         設定成功時一併解除密碼登入停用（清除帳號累計次數與所有 IP 的退避）。
+        設定成功時起算 180 天有效期。
         提交驗證碼與新密碼（強度規則同變更密碼）。成功後：設定密碼、輪替 Security Stamp、登出**其他**裝置的 Session、清除信任裝置、撤銷已授權應用程式的 Token（與變更密碼一致），回應重新發行目前這台的 Session Cookie（帶新的 Security Stamp），目前這台維持登入。驗證碼錯誤累計 5 次即作廢，需重新寄送。
       operationId: setPassword
       security:
@@ -2026,6 +2122,12 @@ paths:
           description: 密碼已設定
         '400':
           description: 驗證碼無效或過期，或新密碼不符合強度規則
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: 稽核紀錄資料表尚未建立（`…/errors/audit-not-ready`），密碼未設定、驗證碼未消耗
           content:
             application/problem+json:
               schema:
@@ -2566,6 +2668,55 @@ components:
               description: 距離下次可嘗試的秒數（無條件進位），與 Retry-After 標頭相同；不需等待的失敗回應沒有此欄位
               example: 30
 
+    PasswordExpiredProblemDetails:
+      description: 403 錯誤；`changeToken` 與 `returnUrl` 只在 `type` 為 `…/errors/password-expired` 時出現
+      allOf:
+        - $ref: '#/components/schemas/ProblemDetails'
+        - type: object
+          properties:
+            changeToken:
+              type: string
+            returnUrl:
+              type: string
+              nullable: true
+
+    ExpiredPasswordRequest:
+      type: object
+      required: [changeToken, newPassword, confirmPassword]
+      properties:
+        changeToken:
+          type: string
+        newPassword:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 128
+        confirmPassword:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 128
+
+    PasswordStatusResponse:
+      type: object
+      required: [hasPassword, expiringSoon, expired, changeRequired]
+      properties:
+        hasPassword:
+          type: boolean
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: 沒有密碼時為 null
+        expiringSoon:
+          type: boolean
+          description: 到期前 14 天內
+        expired:
+          type: boolean
+        changeRequired:
+          type: boolean
+          description: 目前這個 Session 是否受到期限制（密碼登入且已到期；社群登入為 false）
+
     HealthResponse:
       type: object
       required:
@@ -2791,6 +2942,11 @@ components:
           nullable: true
           description: 經伺服器校驗後允許轉址之目標路徑
           example: "https://profile.1111.com.tw/dashboard"
+        passwordExpiresAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: 密碼到期時間；僅在到期前 14 天內非 null，供登入後提示
 
     LogoutResponse:
       type: object
@@ -3188,6 +3344,7 @@ components:
             - member-not-active
             - member-suspended
             - invalid-second-factor
+            - password-expired
             - null
           description: 失敗原因（成功時為 null）；含 `invalid-second-factor`（2FA 第二步失敗）、`backoff`（退避等待中被拒）、`password-disabled`（密碼登入已停用）；`account-locked` 僅見於歷史紀錄；日後可能新增值，client 應容忍未知值
         method:

@@ -166,7 +166,10 @@ paths:
     get:
       tags: [Audit Logs]
       summary: 查詢稽核紀錄
-      description: 只提供查詢，沒有任何修改或刪除端點。依時間由新到舊排序。
+      description: |
+        只提供查詢，沒有任何修改或刪除端點。依時間由新到舊排序。
+        會員密碼相關事件（#113，永久保存，`targetType=member`，`actorMemberId` 與 `targetId` 為該會員）：
+        `member.login_failed`（details：`reason`、`method`）、`member.password_change`（details：`trigger`）、`member.password_reset`、`member.password_set`。
       operationId: listAuditLogs
       parameters:
         - name: action
