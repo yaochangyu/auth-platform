@@ -1,0 +1,64 @@
+using System.Text.Json;
+using IdentityApi.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace IdentityApi.Security;
+
+public class AuditUnavailableException(Exception inner) : Exception("稽核紀錄無法寫入", inner);
+
+public static class AuditActions
+{
+    public const string LoginFailed = "member.login_failed";
+    public const string PasswordChange = "member.password_change";
+    public const string PasswordReset = "member.password_reset";
+    public const string PasswordSet = "member.password_set";
+}
+
+// ADR-0016：密碼事件寫入 admin-api 建立的 audit_logs（永久保存、不可改刪）。內容不含 Email、密碼、雜湊、驗證碼、權杖。
+public class SecurityAudit(
+    IServiceScopeFactory scopeFactory,
+    IHttpContextAccessor httpContextAccessor,
+    TimeProvider timeProvider,
+    ILogger<SecurityAudit> logger)
+{
+    // 寫在呼叫端的 DbContext（與其交易）上。
+    public async Task WriteAsync(IdentityApiDbContext dbContext, Guid memberId, string action, object details, CancellationToken cancellationToken)
+    {
+        var address = httpContextAccessor.HttpContext?.Connection.RemoteIpAddress;
+        if (address is { IsIPv4MappedToIPv6: true })
+        {
+            address = address.MapToIPv4();
+        }
+
+        var clientIp = address?.ToString() ?? "unknown";
+        var now = timeProvider.GetUtcNow();
+        var json = JsonSerializer.Serialize(details);
+        await dbContext.Database.ExecuteSqlAsync(
+            $"""
+             insert into audit_logs (occurred_at, actor_member_id, client_ip, action, target_type, target_id, details_json)
+             values ({now}, {memberId}, {clientIp}, {action}, 'member', {memberId.ToString()}, cast({json} as jsonb))
+             """,
+            cancellationToken);
+    }
+
+    // 登入失敗：盡力寫入，失敗只記錯誤日誌，不改變登入回應。
+    // 退避中與密碼登入停用後的請求沒有比對任何憑據、數量由呼叫端控制，只進 90 天登入紀錄。
+    public async Task LoginFailedAsync(Guid memberId, string reason, string method, CancellationToken cancellationToken)
+    {
+        if (reason is LoginFailureReasons.Backoff or LoginFailureReasons.PasswordDisabled)
+        {
+            return;
+        }
+
+        try
+        {
+            using var scope = scopeFactory.CreateScope();
+            await this.WriteAsync(
+                scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>(), memberId, AuditActions.LoginFailed, new { reason, method }, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            logger.LogError(exception, "登入失敗的稽核紀錄寫入失敗（會員 {MemberId}）", memberId);
+        }
+    }
+}

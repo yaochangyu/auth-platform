@@ -1,3 +1,4 @@
+using IdentityApi.Domain;
 using IdentityApi.Contracts;
 using IdentityApi.Entities;
 using IdentityApi.Repositories;
@@ -11,7 +12,9 @@ public class LoginHandler(
     IPasswordHasher<Member> passwordHasher,
     LoginGuard loginGuard,
     LoginAttemptRecorder loginAttemptRecorder,
-    LoginChallengeIssuer challengeIssuer)
+    LoginChallengeIssuer challengeIssuer,
+    ExpiredPasswordHandler expiredPassword,
+    TimeProvider timeProvider)
 {
     // 找不到會員或沒有密碼時仍比對一次，回應時間才分辨不出帳號是否存在。
     private static string? dummyHash;
@@ -56,7 +59,18 @@ public class LoginHandler(
             return new LoginResult(LoginOutcome.TwoFactorRequired, null, member, Challenge: challenge);
         }
 
-        var response = new LoginResponse(member.Id, member.Email, member.DisplayName, member.Status, request.ReturnUrl);
+        var now = timeProvider.GetUtcNow();
+        var expiresAt = PasswordPolicy.ExpiresAt(member);
+        if (PasswordPolicy.IsExpired(expiresAt, now))
+        {
+            await loginAttemptRecorder.RecordAsync(member.Id, LoginFailureReasons.PasswordExpired, null, cancellationToken, secondFactor.Trusted ? "trusted-device" : "password");
+            var changeToken = await expiredPassword.IssueAsync(member, request.ReturnUrl, cancellationToken);
+            return new LoginResult(LoginOutcome.PasswordExpired, new LoginResponse(member.Id, member.Email, member.DisplayName, member.Status, request.ReturnUrl), member, ChangeToken: changeToken);
+        }
+
+        var response = new LoginResponse(
+            member.Id, member.Email, member.DisplayName, member.Status, request.ReturnUrl,
+            PasswordPolicy.IsExpiringSoon(expiresAt, now) ? expiresAt : null);
         return new LoginResult(LoginOutcome.Success, response, member, ViaTrustedDevice: secondFactor.Trusted);
     }
 }

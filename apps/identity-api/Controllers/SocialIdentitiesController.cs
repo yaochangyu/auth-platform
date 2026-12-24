@@ -52,7 +52,7 @@ public class SocialIdentitiesController(
     [ProducesResponseType(StatusCodes.Status302Found)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
-    public IActionResult StartLink(string provider, [FromQuery] string? returnUrl)
+    public async Task<IActionResult> StartLink(string provider, [FromQuery] string? returnUrl, [FromServices] PasswordExpiryGuard expiryGuard, CancellationToken cancellationToken)
     {
         var registered = catalog.Find(provider);
         if (registered is null)
@@ -63,6 +63,12 @@ public class SocialIdentitiesController(
         if (!ReturnUrlPolicy.IsValid(returnUrl, !configuration.GetValue("Auth:RequireHttps", true), allowRelative: false))
         {
             return this.Problem(type: "https://auth.1111.com.tw/errors/invalid-return-url", title: "returnUrl 須為 .1111.com.tw 網域下的絕對網址", statusCode: StatusCodes.Status400BadRequest);
+        }
+
+        // 這是瀏覽器導覽：密碼到期時導向強制變更頁，而不是回 JSON（#113）。
+        if (await expiryGuard.IsRestrictedAsync(this.User, cancellationToken))
+        {
+            return this.Redirect(expiryGuard.PageUrl(returnUrl!));
         }
 
         // 發起綁定的會員放進（加密簽章的）state；回呼時必須仍是同一位會員登入中，才會綁定。
@@ -76,6 +82,7 @@ public class SocialIdentitiesController(
     }
 
     [HttpDelete("{provider}")]
+    [BlockWhenPasswordExpired]
     [EnableRateLimiting(RateLimitingPolicies.Login)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]

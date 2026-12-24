@@ -14,6 +14,7 @@ public static class LoginFailureReasons
     public const string PasswordDisabled = "password-disabled";
     public const string MemberNotActive = "member-not-active";
     public const string MemberSuspended = "member-suspended";
+    public const string PasswordExpired = "password-expired";
     public const string InvalidSecondFactor = "invalid-second-factor";
 }
 
@@ -22,7 +23,8 @@ public class LoginAttemptRecorder(
     IServiceScopeFactory scopeFactory,
     IHttpContextAccessor httpContextAccessor,
     IGeoIpLookup geoIpLookup,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    SecurityAudit audit)
 {
     public const string NewLocationSubject = "新位置登入通知";
 
@@ -78,6 +80,11 @@ public class LoginAttemptRecorder(
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
+
+        if (failureReason is not null)
+        {
+            await audit.LoginFailedAsync(memberId, failureReason, method, cancellationToken);
+        }
     }
 
     private async Task<List<KnownLogin>> BaselineAsync(IdentityApiDbContext dbContext, Guid memberId, DateTimeOffset now, CancellationToken cancellationToken)

@@ -24,10 +24,8 @@ public sealed record SetPasswordResult(SetPasswordOutcome Outcome, int RetryAfte
 // 驗證碼存在 VerificationToken（只存雜湊；Payload 記錄錯誤次數），每位會員同時只有一個有效碼。
 public class SetPasswordHandler(
     LoginGuard loginGuard,
+    PasswordChanger passwordChanger,
     IMemberRepository memberRepository,
-    IConnectedAppRepository connectedApps,
-    IPasswordHasher<Member> passwordHasher,
-    SessionStore sessionStore,
     IdentityApiDbContext dbContext,
     TimeProvider timeProvider)
 {
@@ -143,18 +141,9 @@ public class SetPasswordHandler(
             return new SetPasswordResult(SetPasswordOutcome.InvalidCode);
         }
 
-        token.UsedAt = now;
-        member.PasswordHash = passwordHasher.HashPassword(member, request.NewPassword);
-
-        // 與變更密碼一致：輪替 Security Stamp、撤銷其他 Session（目前這台由 Controller 以新戳記重新發行）、
-        // 清除信任裝置與待確認的 Email 變更、撤銷已授權應用程式的 Token。
-        member.SecurityStamp = Guid.NewGuid().ToString("N");
-        await sessionStore.StageRevokeForMemberAsync(member.Id, currentSessionId, cancellationToken);
-        await memberRepository.InvalidateAsync(member.Id, VerificationTokenPurpose.EmailChange, now, cancellationToken);
-        await memberRepository.RemoveTrustedDevicesAsync(member.Id, cancellationToken);
-        await connectedApps.RevokeAllTokensAsync(member.Id, cancellationToken);
-        await memberRepository.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+        // 與變更密碼一致的副作用；目前這台由 Controller 以新戳記重新發行。
+        await passwordChanger.ApplyAsync(
+            member, request.NewPassword, currentSessionId, consume: token, AuditActions.PasswordSet, new { }, cancellationToken);
         await loginGuard.ClearAsync(member.Id, cancellationToken);
         return new SetPasswordResult(SetPasswordOutcome.Ok, Member: member);
     }

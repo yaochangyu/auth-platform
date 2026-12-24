@@ -37,6 +37,8 @@ public class IdentityApiDbContext(DbContextOptions<IdentityApiDbContext> options
 
     public DbSet<LoginBackoff> LoginBackoffs => this.Set<LoginBackoff>();
 
+    public DbSet<PasswordHistory> PasswordHistories => this.Set<PasswordHistory>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Member>(builder =>
@@ -45,6 +47,12 @@ public class IdentityApiDbContext(DbContextOptions<IdentityApiDbContext> options
             // 只有「已驗證」的手機才獨占：註冊時填寫但未驗證的號碼不得擋住真正的擁有者（#86）。
             builder.HasIndex(member => member.PhoneNumber).IsUnique().HasFilter("phone_verified_at IS NOT NULL");
             builder.Property(member => member.Role).HasDefaultValue("member");
+        });
+
+        modelBuilder.Entity<PasswordHistory>(builder =>
+        {
+            builder.HasIndex(entry => entry.MemberId);
+            builder.HasOne<Member>().WithMany().HasForeignKey(entry => entry.MemberId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<LoginThrottle>().HasKey(throttle => throttle.AccountKey);

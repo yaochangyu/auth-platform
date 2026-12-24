@@ -250,6 +250,13 @@ public class AuthorizeSteps(AuthServerTestBase testBase)
     [Then("回應不應包含 Location 標頭")]
     public void Then無Location() => Assert.Null(testBase.LastResponse!.Headers.Location);
 
+    // 讓其他步驟類別發出的授權請求也能沿用本類別的重定向斷言。
+    public void Observe(Uri? location, string redirectUri)
+    {
+        this._location = location;
+        this._redirectUri = redirectUri;
+    }
+
     public async Task AuthorizeAsync(string clientId, string? challenge, string? method, string redirectUri, string? prompt = null, string scope = "openid profile email")
     {
         this._redirectUri = redirectUri;
@@ -343,7 +350,7 @@ public class AuthorizeSteps(AuthServerTestBase testBase)
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();
         command.CommandText = insert
-            ? "insert into members (id, security_stamp, email, display_name, email_verified_at, created_at, password_hash, status) values (@id, @stamp, @email, @name, @verifiedAt, @createdAt, 'x', 1) on conflict (id) do nothing"
+            ? "insert into members (id, security_stamp, email, display_name, email_verified_at, created_at, password_hash, password_changed_at, status) values (@id, @stamp, @email, @name, @verifiedAt, @createdAt, 'x', @changedAt, 1) on conflict (id) do nothing"
             : "update members set security_stamp = @stamp where id = @id";
         command.Parameters.AddWithValue("id", memberId);
         command.Parameters.AddWithValue("stamp", stamp);
@@ -353,6 +360,8 @@ public class AuthorizeSteps(AuthServerTestBase testBase)
             command.Parameters.AddWithValue("name", MemberDisplayName);
             command.Parameters.AddWithValue("verifiedAt", MemberUpdatedAt);
             command.Parameters.AddWithValue("createdAt", MemberCreatedAt);
+            // 建立時間固定在過去；密碼起算點用現在，既有情境才不會被密碼到期擋下（#113）。
+            command.Parameters.AddWithValue("changedAt", testBase.Factory.TimeProvider.GetUtcNow());
         }
         await command.ExecuteNonQueryAsync();
     }

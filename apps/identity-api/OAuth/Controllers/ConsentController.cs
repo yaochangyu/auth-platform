@@ -1,3 +1,4 @@
+using IdentityApi.Security;
 using System.Security.Claims;
 using IdentityApi.OAuth;
 using Microsoft.AspNetCore.Authentication;
@@ -15,7 +16,8 @@ public class ConsentController(
     IOpenIddictApplicationManager applications,
     IOpenIddictAuthorizationManager authorizations,
     TimeProvider timeProvider,
-    IConfiguration configuration) : ControllerBase
+    IConfiguration configuration,
+    PasswordExpiryGuard expiryGuard) : ControllerBase
 {
     private static readonly Dictionary<string, string> ScopeDescriptions = new()
     {
@@ -43,6 +45,13 @@ public class ConsentController(
         if (ticket is null)
         {
             return failure!;
+        }
+
+        if (await expiryGuard.IsRestrictedAsync(this.HttpContext.User, this.HttpContext.RequestAborted))
+        {
+            var problem = this.Problem(type: PasswordExpiryGuard.ErrorType, title: PasswordExpiryGuard.ErrorTitle, statusCode: StatusCodes.Status403Forbidden);
+            ((ProblemDetails)((ObjectResult)problem).Value!).Extensions["returnUrl"] = this.AuthorizeUrl(ticket.AuthorizeQuery);
+            return problem;
         }
 
         var application = await applications.FindByClientIdAsync(ticket.ClientId);
@@ -78,6 +87,12 @@ public class ConsentController(
             return this.Redirect(ticket.State is null ? denied : QueryHelpers.AddQueryString(denied, "state", ticket.State));
         }
 
+        // 原生表單提交：回 JSON 會讓使用者看到原始內容，改導向強制變更頁（#113）。
+        if (await expiryGuard.IsRestrictedAsync(this.HttpContext.User, this.HttpContext.RequestAborted))
+        {
+            return this.Redirect(expiryGuard.PageUrl(this.AuthorizeUrl(ticket.AuthorizeQuery)));
+        }
+
         var application = await applications.FindByClientIdAsync(ticket.ClientId)
                           ?? throw new InvalidOperationException("票證中的 Client 應存在。");
         await authorizations.CreateForMemberAsync(
@@ -93,6 +108,8 @@ public class ConsentController(
         query["scope"] = string.Join(' ', granted);
         return this.Redirect(PublicUrl.Absolute(this.Request, configuration, QueryHelpers.AddQueryString("/connect/authorize", query!)));
     }
+
+    private string AuthorizeUrl(string authorizeQuery) => PublicUrl.Absolute(this.Request, configuration, "/connect/authorize" + authorizeQuery);
 
     private async Task<(ConsentTicket? Ticket, IActionResult? Failure)> ResolveAsync(string consentId)
     {
@@ -113,6 +130,7 @@ public class ConsentController(
             return (null, this.Problem(statusCode: StatusCodes.Status403Forbidden, title: "此 consent_id 不屬於目前登入的會員"));
         }
 
+        this.HttpContext.User = session.Principal!;
         return (ticket, null);
     }
 }

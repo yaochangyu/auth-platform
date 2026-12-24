@@ -168,7 +168,7 @@ public class SocialLoginHandler(IdentityApiDbContext dbContext, TimeProvider tim
         var secondFactor = await challengeIssuer.EvaluateAsync(member, trustedDeviceToken, cancellationToken);
         if (secondFactor.Required)
         {
-            var challenge = await challengeIssuer.IssueAsync(member, returnUrl, secondFactor, cancellationToken);
+            var challenge = await challengeIssuer.IssueAsync(member, returnUrl, secondFactor, cancellationToken, viaSocial: true);
             return new SocialLoginResult(SocialLoginOutcome.TwoFactorRequired, member, challenge);
         }
 

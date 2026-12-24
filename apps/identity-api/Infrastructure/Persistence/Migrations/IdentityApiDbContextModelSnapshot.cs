@@ -294,6 +294,10 @@ namespace IdentityApi.Infrastructure.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("job_title");
 
+                    b.Property<DateTimeOffset?>("PasswordChangedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("password_changed_at");
+
                     b.Property<string>("PasswordHash")
                         .HasColumnType("text")
                         .HasColumnName("password_hash");
@@ -393,6 +397,35 @@ namespace IdentityApi.Infrastructure.Persistence.Migrations
                     b.ToTable("outbox_messages", (string)null);
                 });
 
+            modelBuilder.Entity("IdentityApi.Entities.PasswordHistory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<string>("PasswordHash")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("password_hash");
+
+                    b.HasKey("Id")
+                        .HasName("pk_password_histories");
+
+                    b.HasIndex("MemberId")
+                        .HasDatabaseName("ix_password_histories_member_id");
+
+                    b.ToTable("password_histories", (string)null);
+                });
+
             modelBuilder.Entity("IdentityApi.Entities.PasswordResetCooldown", b =>
                 {
                     b.Property<string>("EmailHash")
@@ -451,6 +484,10 @@ namespace IdentityApi.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<string>("AuthMethod")
+                        .HasColumnType("text")
+                        .HasColumnName("auth_method");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -717,6 +754,10 @@ namespace IdentityApi.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("used_at");
 
+                    b.Property<bool>("ViaSocial")
+                        .HasColumnType("boolean")
+                        .HasColumnName("via_social");
+
                     b.HasKey("Id")
                         .HasName("pk_verification_tokens");
 
@@ -768,6 +809,16 @@ namespace IdentityApi.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_login_attempts_members_member_id");
+                });
+
+            modelBuilder.Entity("IdentityApi.Entities.PasswordHistory", b =>
+                {
+                    b.HasOne("IdentityApi.Entities.Member", null)
+                        .WithMany()
+                        .HasForeignKey("MemberId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_password_histories_members_member_id");
                 });
 
             modelBuilder.Entity("IdentityApi.Entities.RecoveryCode", b =>

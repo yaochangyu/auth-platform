@@ -9,6 +9,9 @@ public class Member
     // 空值代表「尚未設定密碼」（社群登入建立的會員）：所有驗證密碼的流程遇到空值一律視為驗證失敗。
     public string? PasswordHash { get; set; }
 
+    // #113：密碼有效期限的起算點；沒有密碼者為 null。
+    public DateTimeOffset? PasswordChangedAt { get; set; }
+
     public required string DisplayName { get; set; }
 
     public MemberStatus Status { get; set; }

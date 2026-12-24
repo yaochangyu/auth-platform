@@ -1,3 +1,5 @@
+using IdentityApi.Repositories;
+using IdentityApi.Entities;
 using System.Diagnostics;
 using FluentValidation;
 using FluentValidation.Results;
@@ -36,7 +38,10 @@ public class AuthController(
     IValidator<VerifyPhoneRequest> verifyPhoneValidator,
     SessionStore sessionStore,
     LoginAttemptRecorder loginAttemptRecorder,
-    TimeProvider timeProvider) : IdentityApiControllerBase
+    TimeProvider timeProvider,
+    ExpiredPasswordHandler expiredPasswordHandler,
+    IValidator<ExpiredPasswordRequest> expiredPasswordValidator,
+    IMemberRepository memberRepository) : IdentityApiControllerBase
 {
     private const string ForgotPasswordAcceptedMessage = "若該信箱已在平台註冊，系統將寄出重設密碼說明信件，請於 15 分鐘內完成重設。";
     private static readonly TimeSpan ForgotPasswordMinimumDuration = TimeSpan.FromMilliseconds(500);
@@ -184,12 +189,17 @@ public class AuthController(
                 statusCode: StatusCodes.Status403Forbidden);
         }
 
+        if (result.Outcome == LoginOutcome.PasswordExpired)
+        {
+            return this.PasswordExpiredProblem(result.ChangeToken!, result.Response!.ReturnUrl);
+        }
+
         if (result.Outcome == LoginOutcome.TwoFactorRequired)
         {
             return new ObjectResult(result.Challenge) { StatusCode = StatusCodes.Status202Accepted };
         }
 
-        var sessionId = await sessionStore.CreateAsync(result.Member!.Id, cancellationToken);
+        var sessionId = await sessionStore.CreateAsync(result.Member!.Id, SessionAuthMethods.Password, cancellationToken);
         var principal = MemberClaimsFactory.Build(result.Member!, CookieAuthenticationDefaults.AuthenticationScheme, sessionId);
         await SessionCookie.SignInAsync(this.HttpContext, principal);
         await loginAttemptRecorder.RecordAsync(result.Member!.Id, null, sessionId, cancellationToken, result.ViaTrustedDevice ? "trusted-device" : "password");
@@ -264,9 +274,11 @@ public class AuthController(
                     type: "https://auth.1111.com.tw/errors/invalid-two-factor-code",
                     title: "驗證碼或復原碼不正確",
                     statusCode: StatusCodes.Status400BadRequest);
+            case LoginTwoFactorOutcome.PasswordExpired:
+                return this.PasswordExpiredProblem(result.ChangeToken!, result.Response!.ReturnUrl);
         }
 
-        var sessionId = await sessionStore.CreateAsync(result.Member!.Id, cancellationToken);
+        var sessionId = await sessionStore.CreateAsync(result.Member!.Id, result.ViaSocial ? SessionAuthMethods.Social : SessionAuthMethods.Password, cancellationToken);
         var principal = MemberClaimsFactory.Build(result.Member!, CookieAuthenticationDefaults.AuthenticationScheme, sessionId);
         await SessionCookie.SignInAsync(this.HttpContext, principal);
         await loginAttemptRecorder.RecordAsync(result.Member!.Id, null, sessionId, cancellationToken, LoginTwoFactorHandler.MethodName);
@@ -358,6 +370,46 @@ public class AuthController(
                 title: "驗證權杖已過期或已遭使用",
                 statusCode: StatusCodes.Status410Gone),
         };
+    }
+
+    // #113：以登入時取得的票證設定新密碼，成功後直接登入。
+    [HttpPost("expired-password")]
+    [EnableRateLimiting(RateLimitingPolicies.Login)]
+    [ProducesResponseType(typeof(LoginResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> ChangeExpiredPassword(ExpiredPasswordRequest request, CancellationToken cancellationToken)
+    {
+        var validationResult = await expiredPasswordValidator.ValidateAsync(request, cancellationToken);
+        if (!validationResult.IsValid)
+        {
+            return this.ToValidationProblem(validationResult, "請求參數驗證失敗");
+        }
+
+        var response = await expiredPasswordHandler.ChangeAsync(request.ChangeToken, request.NewPassword, cancellationToken);
+        if (response is null)
+        {
+            return this.Problem(
+                type: "https://auth.1111.com.tw/errors/password-change-token-invalid",
+                title: "變更票證無效或已逾時，請重新登入",
+                statusCode: StatusCodes.Status401Unauthorized);
+        }
+
+        var member = await memberRepository.FindByIdAsync(response.MemberId, cancellationToken);
+        var sessionId = await sessionStore.CreateAsync(member!.Id, SessionAuthMethods.Password, cancellationToken);
+        await SessionCookie.SignInAsync(this.HttpContext, MemberClaimsFactory.Build(member, CookieAuthenticationDefaults.AuthenticationScheme, sessionId));
+        await loginAttemptRecorder.RecordAsync(member.Id, null, sessionId, cancellationToken);
+        return this.Ok(response);
+    }
+
+    private ObjectResult PasswordExpiredProblem(string changeToken, string? returnUrl)
+    {
+        var problem = this.Problem(type: PasswordExpiryGuard.ErrorType, title: PasswordExpiryGuard.ErrorTitle, statusCode: StatusCodes.Status403Forbidden);
+        var details = (ProblemDetails)problem.Value!;
+        details.Extensions["changeToken"] = changeToken;
+        details.Extensions["returnUrl"] = returnUrl;
+        return problem;
     }
 
     [HttpPost("send-sms-otp")]

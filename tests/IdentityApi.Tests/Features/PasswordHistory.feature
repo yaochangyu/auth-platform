@@ -59,9 +59,14 @@ Feature: 禁止沿用目前及前 3 次密碼
     Given 一名上線前就存在、目前密碼為 P2 且沒有密碼歷史的會員 "hist-legacy@example.com" 已登入
     When 該會員將密碼由 P2 改為 P1
     Then 回應狀態碼應為 200
+    And 該會員的密碼歷史應有 1 筆
+    When 該會員將密碼由 P1 改為 P2
+    Then 回應狀態碼應為 400
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/password-reused"
 
-  Scenario: 待驗證會員重複註冊不比對也不寫密碼歷史
+  Scenario: 待驗證會員重複註冊不變更密碼、不重新起算
     Given 以 Email "hist-pending@example.com" 與密碼 P1 註冊
-    When 以 Email "hist-pending@example.com" 與密碼 P1 註冊
+    When 以 Email "hist-pending@example.com" 與密碼 P2 註冊
     Then 回應狀態碼應為 201
+    And 該會員的密碼雜湊與起算時間應與第一次註冊相同
     And 該會員的密碼歷史應有 0 筆

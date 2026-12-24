@@ -14,10 +14,10 @@ public enum SessionCheck
 
 public class SessionStore(IdentityApiDbContext dbContext, TimeProvider timeProvider)
 {
-    public async Task<Guid> CreateAsync(Guid memberId, CancellationToken cancellationToken)
+    public async Task<Guid> CreateAsync(Guid memberId, string authMethod, CancellationToken cancellationToken)
     {
         var now = timeProvider.GetUtcNow();
-        var session = new Session { Id = Guid.NewGuid(), MemberId = memberId, CreatedAt = now, LastSeenAt = now };
+        var session = new Session { Id = Guid.NewGuid(), MemberId = memberId, CreatedAt = now, LastSeenAt = now, AuthMethod = authMethod };
         dbContext.Sessions.Add(session);
         await dbContext.SaveChangesAsync(cancellationToken);
         return session.Id;

@@ -29,6 +29,13 @@ public class LoginGuardFilter : IExceptionFilter, IAlwaysRunResultFilter
                 Title = "嘗試次數過多，請稍後再試",
                 Status = StatusCodes.Status429TooManyRequests,
             },
+            PasswordReusedException => Reused(),
+            AuditUnavailableException => new ProblemDetails
+            {
+                Type = "https://auth.1111.com.tw/errors/audit-not-ready",
+                Title = "稽核紀錄無法寫入，密碼未變更，請稍後再試",
+                Status = StatusCodes.Status503ServiceUnavailable,
+            },
             _ => null,
         };
         if (problem is null)
@@ -44,6 +51,16 @@ public class LoginGuardFilter : IExceptionFilter, IAlwaysRunResultFilter
         context.Result = new ObjectResult(problem) { StatusCode = problem.Status, ContentTypes = { "application/problem+json" } };
         context.ExceptionHandled = true;
     }
+
+    private static ValidationProblemDetails Reused() => new(new Dictionary<string, string[]>
+    {
+        ["newPassword"] = ["不可與目前或最近 3 次用過的密碼相同。"],
+    })
+    {
+        Type = "https://auth.1111.com.tw/errors/password-reused",
+        Title = "新密碼不可與目前或最近 3 次用過的密碼相同",
+        Status = StatusCodes.Status400BadRequest,
+    };
 
     public void OnResultExecuting(ResultExecutingContext context)
     {

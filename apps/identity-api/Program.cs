@@ -114,6 +114,11 @@ builder.Services.AddRateLimiter(options =>
 
 builder.Services.AddScoped<IdentityApi.Security.LoginGuard>();
 builder.Services.AddScoped<IdentityApi.Security.PasswordReentryGuard>();
+builder.Services.AddScoped<IdentityApi.Security.SecurityAudit>();
+builder.Services.AddScoped<IdentityApi.Security.PasswordChanger>();
+builder.Services.AddScoped<IdentityApi.Security.PasswordExpiryGuard>();
+builder.Services.AddScoped<ExpiredPasswordHandler>();
+builder.Services.AddScoped<IValidator<IdentityApi.Contracts.ExpiredPasswordRequest>, ExpiredPasswordRequestValidator>();
 builder.Services.AddControllers(options => options.Filters.Add<IdentityApi.Security.LoginGuardFilter>())
     .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddOpenApi();

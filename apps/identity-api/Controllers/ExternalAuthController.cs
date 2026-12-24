@@ -1,3 +1,4 @@
+using IdentityApi.Entities;
 using System.Security.Claims;
 using IdentityApi.Handlers;
 using IdentityApi.Security;
@@ -161,7 +162,7 @@ public class ExternalAuthController(
         }
 
         var member = outcome.Member!;
-        var sessionId = await sessionStore.CreateAsync(member.Id, cancellationToken);
+        var sessionId = await sessionStore.CreateAsync(member.Id, SessionAuthMethods.Social, cancellationToken);
         var sessionPrincipal = MemberClaimsFactory.Build(member, CookieAuthenticationDefaults.AuthenticationScheme, sessionId);
         await SessionCookie.SignInAsync(this.HttpContext, sessionPrincipal);
         await loginAttemptRecorder.RecordAsync(member.Id, null, sessionId, cancellationToken, provider);
@@ -205,7 +206,7 @@ public class ExternalAuthController(
         switch (result.Outcome)
         {
             case SocialSignupOutcome.Ok:
-                var sessionId = await sessionStore.CreateAsync(result.Member!.Id, cancellationToken);
+                var sessionId = await sessionStore.CreateAsync(result.Member!.Id, SessionAuthMethods.Social, cancellationToken);
                 var principal = MemberClaimsFactory.Build(result.Member, CookieAuthenticationDefaults.AuthenticationScheme, sessionId);
                 await SessionCookie.SignInAsync(this.HttpContext, principal);
                 await loginAttemptRecorder.RecordAsync(result.Member.Id, null, sessionId, cancellationToken, result.Provider!);

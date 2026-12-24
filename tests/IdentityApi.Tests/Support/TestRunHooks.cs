@@ -1,3 +1,6 @@
+extern alias admin;
+
+using admin::AdminApi.Infrastructure;
 using IdentityApi.Infrastructure.Persistence;
 using IdentityApi.OAuth;
 using Microsoft.EntityFrameworkCore;
@@ -41,6 +44,14 @@ public static class TestRunHooks
             .Options;
         await using var oauthDbContext = new AuthServerDbContext(oauthOptions);
         await oauthDbContext.Database.MigrateAsync();
+
+        // 密碼異動與稽核同一交易（#113）：共用資料庫也要有 admin-api 建立的 audit_logs。
+        var adminOptions = new DbContextOptionsBuilder<AdminApiDbContext>()
+            .UseNpgsql(ConnectionString, npgsql => npgsql.MigrationsHistoryTable(AdminApiDbContext.MigrationsHistoryTable))
+            .UseSnakeCaseNamingConvention()
+            .Options;
+        await using var adminDbContext = new AdminApiDbContext(adminOptions);
+        await adminDbContext.Database.MigrateAsync();
     }
 
     [AfterTestRun]

@@ -1,3 +1,4 @@
+using IdentityApi.Security;
 using System.Security.Claims;
 using IdentityApi.OAuth;
 using Microsoft.AspNetCore;
@@ -17,7 +18,8 @@ public class AuthorizationController(
     IOpenIddictAuthorizationManager authorizations,
     ConsentTicketService tickets,
     TimeProvider timeProvider,
-    IConfiguration configuration) : Controller
+    IConfiguration configuration,
+    PasswordExpiryGuard expiryGuard) : Controller
 {
     [HttpGet("~/connect/authorize")]
     public async Task<IActionResult> Authorize()
@@ -44,6 +46,24 @@ public class AuthorizationController(
 
             var returnUrl = PublicUrl.Absolute(this.Request, configuration, this.Request.Path + this.Request.QueryString.Value);
             return this.Redirect(QueryHelpers.AddQueryString(loginUrl, "returnUrl", returnUrl));
+        }
+
+        // #113：密碼到期時不發新的授權（社群登入的 Session 不受影響）。
+        if (await expiryGuard.IsRestrictedAsync(session.Principal!, this.HttpContext.RequestAborted))
+        {
+            if (request.HasPromptValue(PromptValues.None))
+            {
+                return this.Forbid(
+                    new AuthenticationProperties(new Dictionary<string, string?>
+                    {
+                        [OpenIddictServerAspNetCoreConstants.Properties.Error] = Errors.InteractionRequired,
+                        [OpenIddictServerAspNetCoreConstants.Properties.ErrorDescription] = PasswordExpiryGuard.ErrorTitle,
+                        [OpenIddictServerAspNetCoreConstants.Properties.ErrorUri] = PasswordExpiryGuard.ErrorType,
+                    }),
+                    OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
+            }
+
+            return this.Redirect(expiryGuard.PageUrl(PublicUrl.Absolute(this.Request, configuration, this.Request.Path + this.Request.QueryString.Value)));
         }
 
         var application = await applications.FindByClientIdAsync(request.ClientId!)

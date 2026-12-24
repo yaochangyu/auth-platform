@@ -24,7 +24,7 @@ public class LoginChallengeIssuer(IMemberRepository memberRepository, TwoFactorH
         return new SecondFactorRequirement(hasTotp, hasEmailOtp, trusted);
     }
 
-    public async Task<TwoFactorChallengeResponse> IssueAsync(Member member, string? returnUrl, SecondFactorRequirement requirement, CancellationToken cancellationToken)
+    public async Task<TwoFactorChallengeResponse> IssueAsync(Member member, string? returnUrl, SecondFactorRequirement requirement, CancellationToken cancellationToken, bool viaSocial = false)
     {
         var now = timeProvider.GetUtcNow();
 
@@ -38,6 +38,7 @@ public class LoginChallengeIssuer(IMemberRepository memberRepository, TwoFactorH
             TokenHash = VerificationTokenHasher.Hash(rawToken),
             Purpose = VerificationTokenPurpose.TwoFactorChallenge,
             Payload = returnUrl,
+            ViaSocial = viaSocial,
             ExpiresAt = now + LoginTwoFactorHandler.ChallengeLifetime,
             CreatedAt = now,
         });

@@ -1,3 +1,4 @@
+using IdentityApi.Repositories;
 using System.Security.Claims;
 using FluentValidation;
 using IdentityApi.Contracts;
@@ -199,6 +200,27 @@ public class MemberController(
         }
     }
 
+    [HttpGet("password/status")]
+    [Authorize(Policy = "FirstPartyOnly")]
+    [ProducesResponseType(typeof(PasswordStatusResponse), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetPasswordStatus([FromServices] IMemberRepository memberRepository, [FromServices] TimeProvider timeProvider, [FromServices] PasswordExpiryGuard expiryGuard, CancellationToken cancellationToken)
+    {
+        var member = await memberRepository.FindByIdAsync(this.CurrentMemberId(), cancellationToken);
+        if (member is null)
+        {
+            return this.MemberNotFoundProblem();
+        }
+
+        var expiresAt = PasswordPolicy.ExpiresAt(member);
+        var now = timeProvider.GetUtcNow();
+        return this.Ok(new PasswordStatusResponse(
+            expiresAt is not null,
+            expiresAt,
+            PasswordPolicy.IsExpiringSoon(expiresAt, now),
+            PasswordPolicy.IsExpired(expiresAt, now),
+            await expiryGuard.IsRestrictedAsync(this.User, cancellationToken)));
+    }
+
     [HttpGet("two-factor")]
     [Authorize(Policy = "FirstPartyOnly")]
     [ProducesResponseType(typeof(TwoFactorStatusResponse), StatusCodes.Status200OK)]
@@ -206,6 +228,7 @@ public class MemberController(
         this.Ok(await twoFactorHandler.StatusAsync(this.CurrentMemberId(), cancellationToken));
 
     [HttpPost("two-factor/totp/setup")]
+    [BlockWhenPasswordExpired]
     [EnableRateLimiting(RateLimitingPolicies.Login)]
     [Authorize(Policy = "FirstPartyOnly")]
     [ProducesResponseType(typeof(TotpSetupResponse), StatusCodes.Status200OK)]
@@ -222,6 +245,7 @@ public class MemberController(
     }
 
     [HttpPost("two-factor/totp/enable")]
+    [BlockWhenPasswordExpired]
     [Authorize(Policy = "FirstPartyOnly")]
     [ProducesResponseType(typeof(RecoveryCodesResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> EnableTotp(TotpCodeRequest request, CancellationToken cancellationToken)
@@ -237,6 +261,7 @@ public class MemberController(
     }
 
     [HttpPost("two-factor/email-otp/send")]
+    [BlockWhenPasswordExpired]
     [EnableRateLimiting(RateLimitingPolicies.Login)]
     [Authorize(Policy = "FirstPartyOnly")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -259,6 +284,7 @@ public class MemberController(
     }
 
     [HttpPost("two-factor/email-otp/enable")]
+    [BlockWhenPasswordExpired]
     [Authorize(Policy = "FirstPartyOnly")]
     [ProducesResponseType(typeof(RecoveryCodesResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> EnableEmailOtp(EmailOtpCodeRequest request, CancellationToken cancellationToken)
@@ -274,6 +300,7 @@ public class MemberController(
     }
 
     [HttpPost("two-factor/email-otp/disable")]
+    [BlockWhenPasswordExpired]
     [EnableRateLimiting(RateLimitingPolicies.Login)]
     [Authorize(Policy = "FirstPartyOnly")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -290,6 +317,7 @@ public class MemberController(
     }
 
     [HttpPost("two-factor/recovery-codes")]
+    [BlockWhenPasswordExpired]
     [EnableRateLimiting(RateLimitingPolicies.Login)]
     [Authorize(Policy = "FirstPartyOnly")]
     [ProducesResponseType(typeof(RecoveryCodesResponse), StatusCodes.Status200OK)]
@@ -306,6 +334,7 @@ public class MemberController(
     }
 
     [HttpPost("two-factor/disable")]
+    [BlockWhenPasswordExpired]
     [EnableRateLimiting(RateLimitingPolicies.Login)]
     [Authorize(Policy = "FirstPartyOnly")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -333,6 +362,7 @@ public class MemberController(
     };
 
     [HttpPut("phone")]
+    [BlockWhenPasswordExpired]
     [EnableRateLimiting(RateLimitingPolicies.Login)]
     [Authorize(Policy = "FirstPartyOnly")]
     [ProducesResponseType(typeof(ChangePhoneResponse), StatusCodes.Status200OK)]
@@ -388,6 +418,7 @@ public class MemberController(
     }
 
     [HttpPost("email-change")]
+    [BlockWhenPasswordExpired]
     [EnableRateLimiting(RateLimitingPolicies.Login)]
     [Authorize(Policy = "FirstPartyOnly")]
     [ProducesResponseType(typeof(RequestEmailChangeResponse), StatusCodes.Status202Accepted)]

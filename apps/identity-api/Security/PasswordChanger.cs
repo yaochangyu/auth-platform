@@ -1,0 +1,99 @@
+using System.Data.Common;
+using IdentityApi.Domain;
+using IdentityApi.Entities;
+using IdentityApi.Infrastructure.Persistence;
+using IdentityApi.Repositories;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+
+namespace IdentityApi.Security;
+
+// 新密碼與目前或前 3 次相同：轉成 400。
+public class PasswordReusedException() : Exception("新密碼沿用了舊密碼");
+
+// 權杖在取得會員列鎖後已被別的請求用掉。
+public class PasswordTokenConsumedException() : Exception("權杖已被使用");
+
+// 「改掉既有會員密碼」的唯一入口（變更、重設、到期變更、首次設定）：
+// 鎖會員列 → 比對舊密碼 → 密碼、歷史、撤銷 Session、稽核同一交易提交 → 才撤銷第三方 Token。
+public class PasswordChanger(
+    IdentityApiDbContext dbContext,
+    IMemberRepository memberRepository,
+    IConnectedAppRepository connectedApps,
+    IPasswordHasher<Member> passwordHasher,
+    SessionStore sessionStore,
+    SecurityAudit audit,
+    TimeProvider timeProvider)
+{
+    public async Task ApplyAsync(
+        Member member, string newPassword, Guid? exceptSessionId, VerificationToken? consume, string auditAction, object details, CancellationToken cancellationToken)
+    {
+        var now = timeProvider.GetUtcNow();
+        // 設定密碼流程自帶交易（advisory lock），沿用它。
+        var ambient = dbContext.Database.CurrentTransaction;
+        await using var owned = ambient is null ? await dbContext.Database.BeginTransactionAsync(cancellationToken) : null;
+
+        await dbContext.Database.ExecuteSqlAsync($"select 1 from members where id = {member.Id} for update", cancellationToken);
+        await dbContext.Entry(member).ReloadAsync(cancellationToken);
+
+        var history = await dbContext.PasswordHistories
+            .Where(entry => entry.MemberId == member.Id)
+            .OrderByDescending(entry => entry.CreatedAt)
+            .ToListAsync(cancellationToken);
+        var currentHash = member.PasswordHash;
+        if (history.Take(PasswordPolicy.HistorySize).Select(entry => entry.PasswordHash).Prepend(currentHash)
+            .Any(hash => !string.IsNullOrEmpty(hash) && passwordHasher.VerifyHashedPassword(member, hash, newPassword) != PasswordVerificationResult.Failed))
+        {
+            throw new PasswordReusedException();
+        }
+
+        if (consume is not null)
+        {
+            var used = await dbContext.VerificationTokens
+                .Where(token => token.Id == consume.Id && token.UsedAt == null)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(token => token.UsedAt, now), cancellationToken);
+            if (used == 0)
+            {
+                throw new PasswordTokenConsumedException();
+            }
+        }
+
+        if (!string.IsNullOrEmpty(currentHash))
+        {
+            dbContext.PasswordHistories.Add(new PasswordHistory { Id = Guid.NewGuid(), MemberId = member.Id, PasswordHash = currentHash, CreatedAt = now });
+            dbContext.PasswordHistories.RemoveRange(history.Skip(PasswordPolicy.HistorySize - 1));
+        }
+
+        member.PasswordHash = passwordHasher.HashPassword(member, newPassword);
+        member.PasswordChangedAt = now;
+
+        // ADR-0002：刷新安全戳記使歷史 Cookie 失效；ADR-0012：撤銷 Session（可保留目前這台）。
+        member.SecurityStamp = Guid.NewGuid().ToString("N");
+        await sessionStore.StageRevokeForMemberAsync(member.Id, exceptSessionId, cancellationToken);
+        await memberRepository.InvalidateAsync(member.Id, VerificationTokenPurpose.EmailChange, now, cancellationToken);
+        await memberRepository.InvalidateAsync(member.Id, VerificationTokenPurpose.ExpiredPasswordChange, now, cancellationToken);
+        await memberRepository.RemoveTrustedDevicesAsync(member.Id, cancellationToken);
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        try
+        {
+            await audit.WriteAsync(dbContext, member.Id, auditAction, details, cancellationToken);
+        }
+        catch (DbException exception)
+        {
+            // 稽核寫不進去就整筆回復（#113）。
+            throw new AuditUnavailableException(exception);
+        }
+
+        if (owned is not null)
+        {
+            await owned.CommitAsync(cancellationToken);
+        }
+        else
+        {
+            await ambient!.CommitAsync(cancellationToken);
+        }
+
+        await connectedApps.RevokeAllTokensAsync(member.Id, cancellationToken);
+    }
+}

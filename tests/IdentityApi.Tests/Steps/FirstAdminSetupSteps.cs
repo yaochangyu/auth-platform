@@ -285,7 +285,9 @@ public class FirstAdminSetupSteps(PostgreSqlTestBase testBase)
     }
 
     [Then("^稽核紀錄應有 (\\d+) 筆$")]
-    public async Task Then稽核數(int count) => Assert.Equal(count, (await this.AuditLogsAsync()).Count);
+    // 只算管理動作；密碼重新確認打錯另寫 member.login_failed（#113），由 PasswordAudit.feature 驗證。
+    public async Task Then稽核數(int count) =>
+        Assert.Equal(count, (await this.AuditLogsAsync()).Count(log => log.Action != "member.login_failed"));
 
     [Then("稽核紀錄應有 1 筆建立第一位管理員 \"([^\"]*)\" 的紀錄，方式為 \"([^\"]*)\"，且不含權杖與密碼")]
     public async Task Then稽核內容(string email, string method)

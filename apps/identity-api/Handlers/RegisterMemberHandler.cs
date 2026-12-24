@@ -34,6 +34,7 @@ public class RegisterMemberHandler(
                 CreatedAt = now,
             };
             member.PasswordHash = passwordHasher.HashPassword(member, request.Password);
+            member.PasswordChangedAt = now;
             memberRepository.AddMember(member);
         }
         else if (existingMember.Status != MemberStatus.Pending)

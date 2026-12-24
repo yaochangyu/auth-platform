@@ -10,6 +10,7 @@ public enum LoginOutcome
     MemberPending,
     MemberSuspended,
     TwoFactorRequired,
+    PasswordExpired,
 }
 
 public record LoginResult(
@@ -17,4 +18,5 @@ public record LoginResult(
     LoginResponse? Response,
     Member? Member,
     TwoFactorChallengeResponse? Challenge = null,
-    bool ViaTrustedDevice = false);
+    bool ViaTrustedDevice = false,
+    string? ChangeToken = null);

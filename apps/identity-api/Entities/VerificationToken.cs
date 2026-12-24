@@ -19,5 +19,8 @@ public class VerificationToken
 
     public DateTimeOffset? UsedAt { get; set; }
 
+    // #113：TwoFactorChallenge 由社群登入發出時為 true，第二步建立的 Session 才能歸類為社群。
+    public bool ViaSocial { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 }

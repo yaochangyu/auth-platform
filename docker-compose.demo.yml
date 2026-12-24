@@ -19,6 +19,7 @@ services:
       Auth__Issuer: http://localhost:8091
       Auth__MemberLoginUrl: http://localhost:8080/login
       Auth__MemberConsentUrl: http://localhost:8080/oauth/consent
+      Auth__MemberPasswordExpiredUrl: http://localhost:8080/password-expired
       Auth__SeedRedirectUris__member-web-spa__0: http://localhost:8080/oauth/callback
       Auth__SeedRedirectUris__developer-web__0: http://localhost:8092/oauth/callback
       Auth__SeedRedirectUris__admin-web__0: http://localhost:8093/oauth/callback

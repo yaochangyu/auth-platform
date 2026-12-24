@@ -26,7 +26,7 @@ public readonly record struct LoginSubject(string Key, Guid? MemberId)
 }
 
 // 密碼與第二因子比對的唯一入口：判斷停用與等待 → 比對 → 計數或歸零，全在同一把帳號列鎖內，並行請求不可能超過門檻。
-public class LoginGuard(IdentityApiDbContext dbContext, TimeProvider timeProvider, IHttpContextAccessor httpContextAccessor, LoginAttemptRecorder loginAttemptRecorder)
+public class LoginGuard(IdentityApiDbContext dbContext, TimeProvider timeProvider, IHttpContextAccessor httpContextAccessor, LoginAttemptRecorder loginAttemptRecorder, SecurityAudit audit)
 {
     public const string RetryAfterItem = "login-backoff-retry-after";
     public const string DisabledSubject = "密碼登入已停用通知";
@@ -129,6 +129,11 @@ public class LoginGuard(IdentityApiDbContext dbContext, TimeProvider timeProvide
         if (recordMethod is not null && subject.MemberId is { } memberId)
         {
             await loginAttemptRecorder.RecordAsync(memberId, reason, null, cancellationToken, recordMethod);
+        }
+        else if (subject.MemberId is { } auditedMemberId)
+        {
+            // 敏感操作的第二因子錯誤不進登入紀錄，但仍要稽核（#113）。
+            await audit.LoginFailedAsync(auditedMemberId, reason, PasswordReentryGuard.ReentryMethod, cancellationToken);
         }
 
         if (disabled)

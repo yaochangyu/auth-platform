@@ -28,6 +28,7 @@ public class AuthServerWebApplicationFactory(string connectionString, string key
         builder.UseSetting("Auth:DemoClientSecret", "demo-secret-for-tests");
         builder.UseSetting("Auth:MemberLoginUrl", "https://member.1111.com.tw/login");
         builder.UseSetting("Auth:MemberConsentUrl", "https://member.1111.com.tw/oauth/consent");
+        builder.UseSetting("Auth:MemberPasswordExpiredUrl", "https://member.1111.com.tw/password-expired");
 
         builder.ConfigureServices(services =>
         {

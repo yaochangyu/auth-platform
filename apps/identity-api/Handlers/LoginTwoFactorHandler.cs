@@ -1,3 +1,4 @@
+using IdentityApi.Domain;
 using IdentityApi.Contracts;
 using IdentityApi.Entities;
 using IdentityApi.Infrastructure.Persistence;
@@ -14,9 +15,10 @@ public enum LoginTwoFactorOutcome
     InvalidCode,
     EmailOtpNotEnabled,
     RateLimited,
+    PasswordExpired,
 }
 
-public record LoginTwoFactorResult(LoginTwoFactorOutcome Outcome, Member? Member = null, LoginResponse? Response = null, int? RetryAfterSeconds = null, string? TrustedDeviceToken = null);
+public record LoginTwoFactorResult(LoginTwoFactorOutcome Outcome, Member? Member = null, LoginResponse? Response = null, int? RetryAfterSeconds = null, string? TrustedDeviceToken = null, string? ChangeToken = null, bool ViaSocial = false);
 
 // ADR-0012：登入第二步。票證有效才比對第二因子；退避與帳號累計與密碼登入共用（LoginGuard）。
 public class LoginTwoFactorHandler(
@@ -25,7 +27,9 @@ public class LoginTwoFactorHandler(
     TwoFactorHandler twoFactorHandler,
     EmailOtpHandler emailOtpHandler,
     TimeProvider timeProvider,
-    LoginGuard loginGuard)
+    LoginGuard loginGuard,
+    LoginAttemptRecorder loginAttemptRecorder,
+    ExpiredPasswordHandler expiredPassword)
 {
     public static readonly TimeSpan ChallengeLifetime = TimeSpan.FromMinutes(5);
     public const string MethodName = "two-factor";
@@ -97,6 +101,16 @@ public class LoginTwoFactorHandler(
             });
         }
 
+        var expiresAt = PasswordPolicy.ExpiresAt(member);
+        if (!token.ViaSocial && PasswordPolicy.IsExpired(expiresAt, now))
+        {
+            // 第二因子已通過才回到期；不建立 Session 與信任裝置。
+            await memberRepository.SaveChangesAsync(cancellationToken);
+            await loginAttemptRecorder.RecordAsync(member.Id, LoginFailureReasons.PasswordExpired, null, cancellationToken, MethodName);
+            var changeToken = await expiredPassword.IssueAsync(member, token.Payload, cancellationToken);
+            return new(LoginTwoFactorOutcome.PasswordExpired, member, new LoginResponse(member.Id, member.Email, member.DisplayName, member.Status, token.Payload), ChangeToken: changeToken);
+        }
+
         string? trustedDeviceToken = null;
         if (request.TrustDevice)
         {
@@ -113,7 +127,10 @@ public class LoginTwoFactorHandler(
 
         await memberRepository.SaveChangesAsync(cancellationToken);
 
-        return new(LoginTwoFactorOutcome.Success, member, new LoginResponse(member.Id, member.Email, member.DisplayName, member.Status, token.Payload), TrustedDeviceToken: trustedDeviceToken);
+        var response = new LoginResponse(
+            member.Id, member.Email, member.DisplayName, member.Status, token.Payload,
+            !token.ViaSocial && PasswordPolicy.IsExpiringSoon(expiresAt, now) ? expiresAt : null);
+        return new(LoginTwoFactorOutcome.Success, member, response, TrustedDeviceToken: trustedDeviceToken, ViaSocial: token.ViaSocial);
     }
 
     // 票證有效（存在、登入用途、未用、未逾時）且會員仍是 Active 並仍啟用 2FA，才回傳票證與會員。
