@@ -4,7 +4,7 @@ Feature: OpenLDAP 部署
   以便員工帳號的密碼有安全的存放處，且多個 worktree 可以並存
 
   # 規格：docs/specs/openldap-integration.md §2.1、§14（#120）。
-  # 本檔檢查 compose 編排與版控內容；需要啟動服務時只用 port 11200-11299、網段 10.201.120 與獨立的專案名稱。
+  # 本檔檢查 compose 編排與版控內容；需要啟動服務時只用 port 11200-11299、網段 10.201.120、10.201.121 與獨立的專案名稱。
 
   Scenario: compose 啟動後 OpenLDAP 可用且不對外開 port
     Given 以獨立的 compose 專案名稱啟動 openldap
@@ -20,6 +20,7 @@ Feature: OpenLDAP 部署
     And 以該條目原密碼 bind 應成功
     And 伺服器憑證應由重建前的同一個 CA 簽發
 
+  @slow
   Scenario: identity-api 容器能經 LDAPS 連上並完成 bind 與改密碼
     Given 以獨立的 compose 專案名稱啟動 openldap
     And 目錄中有一個測試員工條目
@@ -28,14 +29,15 @@ Feature: OpenLDAP 部署
     And 測試員工以本人身分 bind 並改密碼應成功
     And 以新密碼 bind 應成功
 
-  Scenario: OpenLDAP 停擺時 identity-api 仍能啟動
+  Scenario: identity-api 不依賴 openldap 啟動
     When 解析 compose 編排
-    Then identity-api 不應以 openldap 健康為啟動條件
+    Then identity-api 的 depends_on 不應包含 openldap
 
+  @slow
   Scenario: 兩個 worktree 以不同 port 與網段同時啟動
     Given 第一套以 AUTH_NET_PREFIX "10.201.120" 與一組 11200 起的 port 設定啟動
     And 第二套以 AUTH_NET_PREFIX "10.201.121" 與另一組不重複的 port 設定啟動
-    Then 兩套的所有服務都應為健康
+    Then 兩套有健康檢查的服務都應為健康，其餘都應在執行中
     And 兩套公開到主機的 port 應全部不重複
     And 兩套的網段、容器與 volume 應各自獨立
     And 兩套的授權伺服器 Discovery 回傳的 issuer 應各自對應自己的 port
@@ -44,9 +46,12 @@ Feature: OpenLDAP 部署
     When 在不設定任何 port 與網段變數下解析 compose 編排
     Then 公開到主機的 port 應為 "1025,8025,8026,8080,8091,8092,8093"
     And 網段應為 "10.201.112.0/24"
+    And 套用 demo、e2e 覆寫檔後仍可解析
 
   Scenario: 服務憑證與私鑰不進版控
     When 檢查 Git 追蹤的檔案與解析前的 compose 編排
     Then 版控中不應有任何 CA 或伺服器私鑰
-    And compose 編排中的 LDAP 管理密碼與服務帳號密碼應只取自環境變數或 secret，且沒有寫死的預設值
+    And compose 編排與版控中不應有 LDAP 服務帳號密碼的值
+    And 兩套獨立啟動的 openldap，服務帳號密碼應不相同
+    And identity-api 的容器不應掛載任何 CA 或伺服器私鑰
     And openldap 映像的建置層不應含有私鑰或密碼

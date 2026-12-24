@@ -33,10 +33,11 @@ Feature: 目錄密碼政策
     Given 服務帳號已將該員工重設為臨時密碼
     When 該員工以臨時密碼 bind
     Then bind 應成功
-    And 在改密碼前，查詢自己的條目應被拒
+    And 在改密碼前，查詢自己的條目應以 insufficientAccessRights 被拒
     When 該員工在同一連線以 Password Modify 將密碼改為 P2
     Then 操作應成功
     And 該員工的 pwdReset 應已清除
+    And 查詢自己的條目不應再以 insufficientAccessRights 被拒
     And 以密碼 P2 bind 應成功
 
   # ── 到期（必驗 3）──
@@ -57,7 +58,7 @@ Feature: 目錄密碼政策
 
   Scenario Outline: 缺任一類字元即拒絕
     When 該員工將密碼改為缺少 <類別> 的 12 字密碼
-    Then 操作應以政策違反被拒
+    Then 操作應以密碼強度不足被拒
 
     Examples:
       | 類別     |
@@ -71,7 +72,7 @@ Feature: 目錄密碼政策
 
   Scenario Outline: ASCII 標點以外的字元不算特殊符號
     When 該員工將密碼改為只以 <字元> 充當特殊符號的密碼
-    Then 操作應以政策違反被拒
+    Then 操作應以密碼強度不足被拒
 
     Examples:
       | 字元             |

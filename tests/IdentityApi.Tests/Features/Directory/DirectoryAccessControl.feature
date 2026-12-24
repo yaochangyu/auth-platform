@@ -12,8 +12,9 @@ Feature: 目錄存取控制
 
   Scenario Outline: 服務帳號讀不到密碼屬性
     Given 員工 A 改過一次密碼
-    When 服務帳號查詢員工 A 的 <屬性>
-    Then 查詢結果不應包含該屬性的值
+    When 服務帳號指定要求員工 A 的 <屬性>
+    Then 以維運身分讀取員工 A 的 <屬性> 應有值
+    And 查詢結果不應包含該屬性的值
 
     Examples:
       | 屬性         |
@@ -25,6 +26,13 @@ Feature: 目錄存取控制
     Then 操作應成功
     And 服務帳號應能讀到該條目的 entryUUID、pwdReset 與 pwdChangedTime
     And 服務帳號應能修改該條目的 mail、pwdReset、pwdEndTime 與 userPassword
+    And 服務帳號應能列出 ou=people 的全部條目
+    And 服務帳號應能刪除該條目
+
+  Scenario: 更換服務帳號密碼後仍能正常管理
+    When 維運身分更換服務帳號的密碼
+    Then 服務帳號以新密碼應能讀取員工 A 的 entryUUID
+    And 服務帳號適用的密碼政策應不會到期，也不要求首次變更
 
   Scenario Outline: 服務帳號重設密碼時品質與歷史仍生效
     Given 員工 A 依序用過密碼 P1、P2
@@ -49,12 +57,14 @@ Feature: 目錄存取控制
     Then 員工 A 的 pwdReset 不應為 TRUE
 
   Scenario: 員工只能改自己的密碼，讀不到任何人的密碼
+    Given 員工 A 與員工 B 各改過一次密碼
     Then 員工 A 應能以本人身分改自己的密碼
     And 員工 A 改員工 B 的密碼應被拒
+    And 以維運身分讀取員工 A 與員工 B 的 userPassword 與 pwdHistory 應有值
     And 員工 A 讀取自己或員工 B 的 userPassword 與 pwdHistory 應取不到值
     And 員工 A 修改自己的 pwdReset 或 pwdEndTime 應被拒
 
-  Scenario Outline: 服務帳號不能超出 people 範圍
+  Scenario Outline: 服務帳號不能越權
     When 服務帳號嘗試 <操作>
     Then 操作應被拒
 
@@ -64,13 +74,17 @@ Feature: 目錄存取控制
       | 在 ou=services 新增條目    |
       | 讀取 cn=config             |
       | 修改自己的密碼政策指派屬性 |
+      | 將員工 A 的 pwdPolicySubentry 指向其他政策 |
+      | 新增員工條目時帶入 pwdPolicySubentry |
+      | 修改自己的 userPassword |
 
-  Scenario Outline: 匿名與空密碼 bind 被拒
-    When 以 <身分> 進行 simple bind
-    Then bind 應失敗
+  Scenario Outline: 匿名與空密碼存取被拒
+    When 以 <方式> 存取目錄
+    Then 存取應被拒
 
     Examples:
-      | 身分                   |
-      | 無 DN、無密碼          |
-      | 員工 A 的 DN、空密碼   |
-      | 服務帳號的 DN、空密碼  |
+      | 方式                                |
+      | 無 DN、無密碼的 simple bind         |
+      | 員工 A 的 DN、空密碼的 simple bind  |
+      | 服務帳號的 DN、空密碼的 simple bind |
+      | 未 bind 直接查詢                    |

@@ -54,11 +54,13 @@ developer-api（不使用 role、不驗密碼；應用與 API Key 會受會員�
 |---|---|
 | 映像 | 自建（`tools/openldap/`）：Debian trixie 的 `slapd` ＋ `slapd-contrib`。trixie 的 `slapd-contrib` 含 `ppm.so`[S8]；bookworm 與 Ubuntu noble 的檔案清單未見 ppm[S9]。不依賴第三方預建映像 |
 | 網路 | 只在 compose 內部網路，不設 `ports:` |
-| TLS | LDAPS（636）。自建 CA，伺服器憑證主機名為服務名；私鑰不進 Git。憑證設定見[S7]；以 `olcSecurity` 要求 TLS（**待驗證**實際值） |
+| TLS | 只聽 LDAPS（636）與容器內 `ldapi:///`。自建 CA 於首次啟動產生到 volume 並保留；伺服器憑證主機名為服務名，每次啟動由同一 CA 重簽。私鑰不進 Git、不進映像。憑證設定見[S7] |
+| 連線要求 | `olcSecurity: simple_bind=128`、`olcDisallows: bind_anon`、`olcRequires: authc` |
+| 機密 | 服務帳號密碼首次啟動自動產生到 volume，可用環境變數 `LDAP_SERVICE_PASSWORD` 覆寫。identity-api 只唯讀掛載放 CA 公開憑證與服務帳號密碼的 volume；CA 與伺服器私鑰在另一個 volume。不設 rootdn 密碼 |
 | identity-api | Dockerfile 加裝 `libldap2`：`mcr.microsoft.com/dotnet/aspnet:10.0` 是 Ubuntu 24.04，未內含（2026-12-24 實際執行映像確認，套件庫候選版本 2.6.10） |
 | 啟動相依 | identity-api **不可** `depends_on: openldap: service_healthy`：LDAP 掛掉時服務仍要能啟動、資料庫帳號仍要能登入 |
-| 健康檢查 | `/health` 增加 LDAP 項目，失敗回 `Degraded`（HTTP 200），不可 `Unhealthy` |
-| 設定 | `Ldap__Url`、`Ldap__BaseDn`、`Ldap__ServiceDn`、`Ldap__ServicePassword`（機密）、`Ldap__TimeoutSeconds`（預設 3）。未設定 `Ldap__Url` 時，LDAP 帳號一律回 503、LDAP 管理端點回 503 |
+| 健康檢查 | `/health` 增加 LDAP 項目，失敗回 `Degraded`（HTTP 200），不可 `Unhealthy`。由 [#125](https://github.com/yaochangyu/auth-platform/issues/125) 實作 |
+| 設定 | `Ldap__Url`、`Ldap__BaseDn`、`Ldap__ServiceDn`、`Ldap__ServicePassword`（機密）、`Ldap__TimeoutSeconds`（預設 3；Linux 的 bind 不受 `LdapConnection.Timeout` 控制，連線與 TLS 階段另須容器環境變數 `LDAPNETWORK_TIMEOUT`，§4.1）。未設定 `Ldap__Url` 時，LDAP 帳號一律回 503、LDAP 管理端點回 503 |
 | 備份 | `slapcat` 匯出（保留 `entryUUID`），與 PostgreSQL 備份同時間點。還原程序**待驗證** |
 
 ### 2.2 目錄結構
@@ -68,6 +70,7 @@ dc=auth,dc=1111,dc=com.tw
 ├─ ou=people     uid=<members.id>   objectClass: inetOrgPerson
 ├─ ou=services   cn=identity-api    （受限的服務帳號）
 └─ ou=policies   cn=default         objectClass: pwdPolicy, pwdPolicyChecker
+                 cn=services        服務帳號專用政策
 ```
 
 `uid` 用會員 Id：Email 變更不必改 DN，DN 不含任何使用者輸入（無 LDAP injection 面）。`mail`、`cn` 只供辨識（`super_admin` 改 Email 時同步），登入查找一律走資料庫。
@@ -116,7 +119,7 @@ public interface IDirectoryAccounts   // 只有 LDAP 帳號用
 |---|---|
 | `LoginGuard` | `PasswordAsync` 的 `Func<bool> verify` 改為 `Func<Task<bool>>`。目錄例外往外拋，交易回復，**不計失敗、不退避** |
 | 空密碼 | 驗證前一律拒絕。帶 DN、密碼長度 0 的 simple bind 是「unauthenticated」匿名狀態，不是身分驗證[S10] |
-| 連線 | 本人 bind 每次開新連線、用完即關，不入池；`ProtocolVersion = 3`、`AuthType.Basic`、LDAPS |
+| 連線 | 本人 bind 每次開新連線、用完即關，不入池；`ProtocolVersion = 3`、`AuthType.Basic`、LDAPS。`LdapConnection.Timeout` 對 Linux 的 bind 無效（§4.1） |
 | 比對成功後 | bind 成功後用服務帳號讀 `entryUUID`（須與資料庫相符，否則拒絕並記 `ldap.drift`）、`pwdReset`、`pwdChangedTime` |
 | 改自己密碼 | 以本人身分 bind，再送 Password Modify extended operation（RFC 3062）[S11]，經 TLS 送明文由 LDAP 雜湊。`pwdReset` 狀態的連線也允許此操作[S2] |
 | super_admin 重設 | 服務帳號以單一 Modify 同時寫 `userPassword`（明文）與 `pwdReset: TRUE`，需 `ppolicy_hash_cleartext`[S1] |
@@ -127,9 +130,12 @@ public interface IDirectoryAccounts   // 只有 LDAP 帳號用
 
 - `System.DirectoryServices.Protocols` 在 Linux 呼叫 `libldap.so.2`，找不到時退回 2.6／2.5／2.4 版本名[S12]。
 - `SecureSocketLayer = true` 時使用 `ldaps://`[S13]。
-- **密碼政策回應控制項**：函式庫沒有內建的 password policy 控制項型別[S14]。依原始碼推斷 `Bind()` 回傳 `void`、拿不到回應控制項[S13]（**待驗證**）。
-- 本設計**不依賴該控制項**：`pwdReset`、`pwdChangedTime` 直接讀屬性；改密碼被拒時以 result code（`constraintViolation`）區分政策違反。要分辨「沿用舊密碼」與「強度不足」只能靠 `errorMessage` 文字（`Password is in history of old passwords` 等[S2]）或自行解析控制項；**待驗證**，建議先比對文字並以整合測試固定映像版本。
-- CA 信任方式（系統 CA store、`ldap.conf` 的 `TLS_CACERT`、或 `TrustedCertificatesDirectory` ＋ `StartNewTlsSessionContext`[S15]）**待驗證**。不可停用憑證驗證。
+- **逾時**：`LdapConnection.Timeout` 對 Linux 的 bind 無效。連線與 TLS 階段須由容器環境變數 `LDAPNETWORK_TIMEOUT`（行程啟動前設定）控制。
+- **密碼政策回應控制項**：函式庫沒有內建型別[S14]。`Bind()` 拿不到；Password Modify 被拒時可從 `DirectoryOperationException.Response.Controls` 取得（OID `1.3.6.1.4.1.42.2.27.8.5.1`）。
+- 改密碼被拒以控制項錯誤碼 5（強度不足）／8（歷史或沿用目前密碼）分辨原因，不比對訊息文字。`pwdReset`、`pwdChangedTime` 直接讀屬性。
+- 伺服器錯誤訊息可能含員工 DN，不可直接回給前端。
+- **例外型別**：密碼錯誤是 `LdapException` 49；連不上與 TLS 失敗都是 81。明文與空密碼 bind 被拒丟 `DirectoryOperationException`，且 `Response` 可能是 null，[#125](https://github.com/yaochangyu/auth-platform/issues/125) 須一併處理。
+- **CA 信任**：`LDAPTLS_CACERT`（產品使用），或 `TrustedCertificatesDirectory` ＋ `StartNewTlsSessionContext`[S15]（可在同一行程切換 CA，供測試用）。不可停用憑證驗證。
 
 ## 5. 流程
 
@@ -468,6 +474,8 @@ overlay ppolicy
 | `pwdMaxAge` | `15552000`（180 天） | 須與應用程式 `PasswordPolicy.MaxAge` 一致 |
 | `pwdExpireWarning` | `1209600`（14 天） | 提示實際由應用程式做 |
 
+**服務帳號政策** `cn=services,ou=policies`：`pwdMaxAge 0`、`pwdMustChange FALSE`、`pwdLockout FALSE`，服務帳號以 `pwdPolicySubentry` 指定。服務帳號**不可**套用 `cn=default`：換密碼會被加上 `pwdReset`、180 天後到期，所有員工的 LDAP 功能中斷。
+
 `ppm` 的 `pwdCheckModuleArg`（base64）：`minQuality 4`，`class-upperCase`、`class-lowerCase`、`class-digit`、`class-special` 各 `min=1`；`checkRDN 0`、`useCracklib 0`[S3]。
 
 **特殊符號＝ASCII 標點**（32 個：U+0021–002F、003A–0040、005B–0060、007B–007E；不含空白、中文、全形）。
@@ -477,25 +485,36 @@ overlay ppolicy
 - 密碼仍可包含其他字元，只是不計入「特殊符號」。
 - `password-policy.md`、OpenAPI 說明與 BDD 一併更新。
 
-### 7.1 ACL（草案，**待驗證**）
+### 7.1 ACL
 
 ```
-to attrs=userPassword
+add_content_acl on      # cn=config 對應 olcAddContentAcl: TRUE
+to attrs=pwdHistory,pwdPolicySubentry
+  by * none
+to dn.subtree="ou=people,<base>" attrs=userPassword
   by dn.exact="cn=identity-api,ou=services,<base>" =w
   by self =xw
   by anonymous auth
   by * none
-to attrs=pwdReset,pwdEndTime
-  by dn.exact="cn=identity-api,…" write
+to attrs=userPassword
+  by anonymous auth
   by * none
-# mail 由下一條的 write 涵蓋（super_admin 改員工 Email）
+to dn.subtree="ou=people,<base>" attrs=pwdReset,pwdEndTime
+  by dn.exact="cn=identity-api,ou=services,<base>" write
+  by * none
 to dn.subtree="ou=people,<base>"
-  by dn.exact="cn=identity-api,…" write
+  by dn.exact="cn=identity-api,ou=services,<base>" write
   by * none
 to * by * none
 ```
 
-須驗證：服務帳號無法讀 `userPassword`／`pwdHistory`；`=w` 足以重設與新增；重設時品質檢查確實執行；本人 `=xw` 可完成 exop。ACL 語法見[S5]。
+兩條禁止規則與 `add_content_acl` 的原因：
+
+- `pwdHistory` 若落到 `ou=people` 的 `write`（含讀取），服務帳號讀得到舊密碼雜湊。
+- `pwdPolicySubentry` 若可寫，服務帳號可替員工指派寬鬆政策，繞過品質與歷史檢查。
+- OpenLDAP 新增條目時預設不檢查屬性 ACL；沒開 `add_content_acl` 時仍可在新增時帶入 `pwdPolicySubentry`。
+
+實作另在最前面加一條維運規則：容器內 root 經 `ldapi:///` ＋ SASL EXTERNAL 得 `manage`。ACL 語法見[S5]。
 
 ## 8. 故障行為
 
@@ -515,7 +534,7 @@ to * by * none
 
 兩者都做：
 
-1. **限定只能從後台操作**：不開 port；rootdn 密碼只供部署者維運；服務帳號只給 §7.1 的權限。
+1. **限定只能從後台操作**：不開 port；不設 rootdn 密碼，維運走容器內 `ldapi`；服務帳號只給 §7.1 的權限。
 2. **定期比對**（identity-api 背景工作，每 5 分鐘）：
 
 | 差異 | 處置 |
@@ -652,7 +671,7 @@ to * by * none
 1. §7.1 ACL：服務帳號讀不到密碼屬性；重設與自助重設時品質／歷史仍生效。
 2. `pwdReset` 帳號可 bind、可做 exop、其他操作被拒、改完後清除。
 3. 到期且寬限 0 時 bind 失敗；服務帳號 Modify 到期條目後可 bind、不帶 `pwdReset`。
-4. `ppm` 四類字元與 32 個 ASCII 標點、128 個多位元組字元。
+4. `ppm` 四類字元與 32 個 ASCII 標點、128 個字（含多位元組字元）。
 5. 歷史：目前＋前 3 次被擋，第 4 次前可用。
 6. `pwdEndTime` 在 `pwdLockout=FALSE` 下擋 bind。
 7. .NET：LDAPS 憑證驗證、exop 編碼、錯誤碼與訊息、逾時、併發、回應控制項可否取得。
