@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { reactive } from 'vue'
+import { reactive, ref } from 'vue'
+import ErrorNotice from '@/components/ErrorNotice.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -8,6 +9,7 @@ import { useAuthStore } from '@/stores/auth'
 
 const auth = useAuthStore()
 const { isSubmitting, error, createFirstAdmin } = useSetup()
+const waiting = ref(false)
 const form = reactive({ token: '', email: '', password: '', confirmPassword: '', displayName: '' })
 
 const fields = [
@@ -50,12 +52,10 @@ async function submit() {
         </div>
       </div>
 
-      <div v-if="error" class="text-sm text-destructive" role="alert">
-        <p>{{ error.title }}</p>
-        <p v-for="message in Object.values(error.errors ?? {}).flat()" :key="message">{{ message }}</p>
-      </div>
+      <ErrorNotice v-model:waiting="waiting" :error="error" />
+      <p v-for="message in Object.values(error?.errors ?? {}).flat()" :key="message" class="text-sm text-destructive">{{ message }}</p>
 
-      <Button type="submit" class="w-full" :disabled="isSubmitting">建立管理員</Button>
+      <Button type="submit" class="w-full" :disabled="isSubmitting || waiting">建立管理員</Button>
     </form>
   </main>
 </template>

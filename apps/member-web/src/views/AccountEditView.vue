@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { reactive, ref, watchEffect } from 'vue'
+import ProblemNotice from '@/components/ProblemNotice.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -11,6 +12,7 @@ const name = useAccountEdit()
 const mail = useAccountEdit()
 
 const displayName = ref('')
+const waiting = ref(false)
 const emailForm = reactive({ newEmail: '', currentPassword: '', secondFactor: '', kind: 'totp' as SecondFactorKind })
 
 if (!store.profile) {
@@ -71,15 +73,15 @@ watchEffect(() => {
             v-if="emailForm.kind === 'email'"
             type="button"
             variant="outline"
-            :disabled="mail.isSubmitting.value || !emailForm.currentPassword"
+            :disabled="mail.isSubmitting.value || waiting || !emailForm.currentPassword"
             @click="mail.sendEmailOtp(emailForm.currentPassword)"
           >
             寄出 Email 驗證碼
           </Button>
         </div>
-        <p v-if="mail.error.value" class="text-sm text-destructive">{{ mail.error.value.title }}</p>
+        <ProblemNotice v-model:waiting="waiting" :error="mail.error.value" />
         <p v-if="mail.message.value" class="text-sm text-muted-foreground">{{ mail.message.value }}</p>
-        <Button type="submit" :disabled="mail.isSubmitting.value">寄出確認信</Button>
+        <Button type="submit" :disabled="mail.isSubmitting.value || waiting">寄出確認信</Button>
       </form>
     </div>
   </main>

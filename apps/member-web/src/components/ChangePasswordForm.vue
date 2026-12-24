@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { reactive } from 'vue'
+import { reactive, ref } from 'vue'
+import ProblemNotice from '@/components/ProblemNotice.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -13,6 +14,7 @@ const form = reactive({
   confirmPassword: '',
 })
 
+const waiting = ref(false)
 const { isSubmitting, error, result, changePassword } = useChangePassword()
 
 function onSubmit() {
@@ -43,12 +45,11 @@ function onSubmit() {
       </p>
     </div>
 
-    <p v-if="error && !error.errors" class="text-sm text-destructive">
-      {{ error.title }}
-      <RouterLink v-if="error.type === PASSWORD_NOT_SET_TYPE" to="/social-identities" class="underline">前往設定密碼</RouterLink>
-    </p>
+    <ProblemNotice v-model:waiting="waiting" :error="error" :hide-title="!!error?.errors">
+      <RouterLink v-if="error?.type === PASSWORD_NOT_SET_TYPE" to="/social-identities" class="underline">前往設定密碼</RouterLink>
+    </ProblemNotice>
 
-    <Button type="submit" class="w-full" :disabled="isSubmitting">
+    <Button type="submit" class="w-full" :disabled="isSubmitting || waiting">
       {{ isSubmitting ? '送出中...' : '更新密碼' }}
     </Button>
   </form>

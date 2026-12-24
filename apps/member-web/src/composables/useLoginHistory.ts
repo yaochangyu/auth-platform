@@ -5,7 +5,9 @@ const API_BASE = import.meta.env.VITE_API_BASE_URL ?? ''
 
 const FAILURE_REASONS: Record<string, string> = {
   'invalid-password': '密碼錯誤',
-  'account-locked': '帳號已鎖定',
+  'invalid-second-factor': '第二因子驗證失敗',
+  backoff: '嘗試過於頻繁',
+  'password-disabled': '密碼登入已停用',
   'member-not-active': '帳號尚未啟用',
   'member-suspended': '帳號已停權',
 }

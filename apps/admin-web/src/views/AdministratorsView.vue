@@ -12,6 +12,7 @@ import type { Administrator } from '@/types/admin'
 const auth = useAuthStore()
 const { isLoading, isSaving, error, administrators, candidates, fetchList, search, grant, revoke } = useAdministrators()
 const email = ref('')
+const waiting = ref(false)
 const message = ref('')
 
 const statusText: Record<Administrator['status'], string> = { Active: '啟用中', Pending: '待驗證', Suspended: '停權' }
@@ -48,7 +49,7 @@ async function remove(member: Administrator, password: string) {
   <main class="mx-auto max-w-4xl space-y-6 px-4 py-8">
     <h1 class="text-2xl font-semibold text-foreground">管理員</h1>
 
-    <ErrorNotice :error="error" />
+    <ErrorNotice v-model:waiting="waiting" :error="error" />
     <p v-if="message" class="text-sm text-foreground" role="status">{{ message }}</p>
     <p v-if="isLoading" class="text-sm text-muted-foreground">載入中...</p>
 
@@ -64,7 +65,7 @@ async function remove(member: Administrator, password: string) {
           label="撤銷"
           :title="`確定要撤銷「${member.email}」的管理員權限？`"
           description="對方的所有登入會立即失效，並收到通知信。此動作會記錄在稽核紀錄中。"
-          :disabled="isSaving"
+          :disabled="isSaving || waiting"
           @confirm="remove(member, $event)"
         />
       </li>
@@ -94,7 +95,7 @@ async function remove(member: Administrator, password: string) {
             label="指派"
             :title="`確定要指派「${member.email}」為管理員？`"
             description="對方將擁有管理後台的全部權限，所有登入會失效並需重新登入，也會收到通知信。"
-            :disabled="isSaving"
+            :disabled="isSaving || waiting"
             @confirm="assign(member, $event)"
           />
         </li>

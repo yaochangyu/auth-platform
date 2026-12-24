@@ -12,9 +12,6 @@ const message = computed(() => {
     return `這個 Email 已有會員帳號。請先以原本的方式登入，再到會員中心綁定 ${PROVIDER_NAMES[provider ?? ''] ?? '社群'} 帳號。`
   }
   if (status === 'error') {
-    if (code === 'locked') {
-      return '帳號已暫時鎖定，請稍後再試。'
-    }
     if (code === 'suspended') {
       return '帳號已停用，請聯絡客服。'
     }

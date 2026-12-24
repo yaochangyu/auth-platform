@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import ProblemNotice from '@/components/ProblemNotice.vue'
 import SetPasswordForm from '@/components/SetPasswordForm.vue'
 import SocialIdentityList from '@/components/SocialIdentityList.vue'
 import { useSocialIdentities } from '@/composables/useSocialIdentities'
@@ -7,6 +8,7 @@ import type { SocialProviderName } from '@/types/auth'
 
 const { isLoading, isSubmitting, error, identities, hasPassword, codeSent, passwordSet, linkResult, fetchIdentities, link, unlink, sendSetPasswordCode, setPassword } = useSocialIdentities()
 const providers = ref<SocialProviderName[]>([])
+const waiting = ref(false)
 
 onMounted(async () => {
   await fetchIdentities()
@@ -31,11 +33,11 @@ onMounted(async () => {
           :identities="identities"
           :providers="providers"
           :has-password="hasPassword"
-          :is-submitting="isSubmitting"
+          :is-submitting="isSubmitting || waiting"
           @link="link"
           @unlink="unlink"
         />
-        <p v-if="error && hasPassword" class="text-sm text-destructive">{{ error.title }}</p>
+        <ProblemNotice v-if="hasPassword" v-model:waiting="waiting" :error="error" />
         <div v-if="!hasPassword" class="border-t pt-6">
           <SetPasswordForm
             :code-sent="codeSent"

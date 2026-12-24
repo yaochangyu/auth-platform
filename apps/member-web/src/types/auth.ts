@@ -127,8 +127,7 @@ export interface ProblemDetails {
   status: number
   detail?: string
   errors?: Record<string, string[]>
-  failedLoginAttempts?: number
-  lockoutEndAt?: string
+  retryAfterSeconds?: number
 }
 
 export interface ConsentScopeDto {

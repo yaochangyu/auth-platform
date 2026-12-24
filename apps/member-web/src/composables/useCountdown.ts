@@ -33,6 +33,7 @@ export function useCountdown() {
       timer = null
     }
     targetTime.value = null
+    remainingMs.value = 0
   }
 
   const isRunning = computed(() => remainingMs.value > 0)

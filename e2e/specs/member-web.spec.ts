@@ -70,3 +70,28 @@ test('登出後 Auth Guard 攔截受保護路由', async ({ page, mailpit }) => 
   await member.gotoProfile()
   await expect(page).toHaveURL(/\/login\?returnUrl=\/member$/)
 })
+
+test('連續輸錯密碼第 4 次起倒數，送出鈕停用，時間到恢復', async ({ page, mailpit }) => {
+  const member = new MemberPage(page)
+  const email = newEmail()
+  await registerAndActivate(member, mailpit, email)
+  await member.gotoLogin()
+  await member.fillLoginForm(email, 'Wrong-Passw0rd!')
+  const button = page.getByRole('button', { name: '登入' })
+  const countdown = page.getByText(/請於 .*後再試/)
+
+  for (let i = 0; i < 3; i++) {
+    await Promise.all([page.waitForResponse('**/api/v1/auth/login'), member.submitLogin()])
+    await expect(button).toBeEnabled()
+    await expect(countdown).toBeHidden()
+  }
+  await member.submitLogin()
+  await expect(countdown).toBeVisible()
+  await expect(button).toBeDisabled()
+
+  await expect(button).toBeEnabled({ timeout: 10_000 })
+  await expect(countdown).toBeHidden()
+  await member.fillLoginForm(email, PASSWORD)
+  await member.submitLogin()
+  await page.waitForURL('**/member')
+})

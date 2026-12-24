@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { reactive, watch } from 'vue'
+import { reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import ProblemNotice from '@/components/ProblemNotice.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useAuth } from '@/composables/useAuth'
-import { useCountdown } from '@/composables/useCountdown'
 
 const form = reactive({
   email: '',
@@ -32,23 +32,7 @@ function chooseMethod(method: 'totp' | 'email-otp' | 'recovery-code') {
     sendLoginEmailOtp()
   }
 }
-const countdown = useCountdown()
-// 模板只會自動解包頂層的 ref；直接寫 countdown.isRunning 會拿到 ComputedRef 物件（恆為真值），登入按鈕會永遠停用。
-const { isRunning, label } = countdown
-
-watch(error, (value) => {
-  if (value?.status === 423 && value.lockoutEndAt) {
-    countdown.start(value.lockoutEndAt)
-  } else {
-    countdown.stop()
-  }
-})
-
-watch(countdown.isRunning, (running) => {
-  if (!running && error.value?.status === 423) {
-    error.value = null
-  }
-})
+const waiting = ref(false)
 
 function onSubmit() {
   if (twoFactorChallengeToken.value) {
@@ -101,13 +85,9 @@ function onSubmit() {
       </div>
     </div>
 
-    <div v-if="error?.status === 423" class="text-sm text-destructive">
-      <p>{{ error.title }}</p>
-      <p v-if="isRunning">帳號已暫時鎖定，剩餘 {{ label }}</p>
-    </div>
-    <p v-else-if="error" class="text-sm text-destructive">{{ error.title }}</p>
+    <ProblemNotice v-model:waiting="waiting" :error="error" />
 
-    <Button type="submit" class="w-full" :disabled="isSubmitting || isRunning">
+    <Button type="submit" class="w-full" :disabled="isSubmitting || waiting">
       {{ isSubmitting ? '登入中...' : '登入' }}
     </Button>
 

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { reactive, ref, onMounted } from 'vue'
+import ProblemNotice from '@/components/ProblemNotice.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -24,6 +25,7 @@ const {
 const form = reactive({ password: '', code: '', emailCode: '' })
 // Email 驗證碼已寄出（綁定用或驗證用），等待輸入。
 const emailCodeSent = ref(false)
+const waiting = ref(false)
 // 管理操作用哪一種第二因子驗證。
 const method = ref<'code' | 'emailCode'>('code')
 
@@ -48,7 +50,7 @@ onMounted(fetchStatus)
         </p>
       </div>
 
-      <p v-if="error" class="text-sm text-destructive">{{ error.title }}</p>
+      <ProblemNotice v-model:waiting="waiting" :error="error" />
 
       <p v-if="status?.emailOtpOnly" class="rounded-md border border-destructive p-3 text-sm text-destructive">
         目前只綁定 Email 驗證碼：若您的信箱被盜，攻擊者可以同時通過密碼重設與第二因子。建議同時綁定 Authenticator。
@@ -71,7 +73,7 @@ onMounted(fetchStatus)
 
       <section v-if="status && !status.totpEnabled" class="space-y-3">
         <h2 class="font-medium text-card-foreground">Authenticator</h2>
-        <Button v-if="!setup" type="button" :disabled="isLoading" @click="startSetup(form.password)">開始綁定</Button>
+        <Button v-if="!setup" type="button" :disabled="isLoading || waiting" @click="startSetup(form.password)">開始綁定</Button>
         <form v-else class="space-y-3" @submit.prevent="enable(form.code)">
           <p class="text-sm text-card-foreground">
             請在 Authenticator App 新增帳號，密鑰：
@@ -80,7 +82,7 @@ onMounted(fetchStatus)
           <p class="break-all text-xs text-muted-foreground">{{ setup.otpauthUri }}</p>
           <Label for="enableCode">Authenticator 目前顯示的 6 碼</Label>
           <Input id="enableCode" v-model="form.code" inputmode="numeric" maxlength="6" required />
-          <Button type="submit" :disabled="isLoading">啟用</Button>
+          <Button type="submit" :disabled="isLoading || waiting">啟用</Button>
         </form>
       </section>
 
@@ -89,13 +91,13 @@ onMounted(fetchStatus)
         <p v-if="!status.totpEnabled" class="text-sm text-muted-foreground">
           提醒：只綁定 Email 驗證碼時，若您的信箱被盜，攻擊者可以同時通過密碼重設與第二因子；建議同時綁定 Authenticator。
         </p>
-        <Button v-if="!emailCodeSent" type="button" :disabled="isLoading" @click="onSendEmailCode('enable')">
+        <Button v-if="!emailCodeSent" type="button" :disabled="isLoading || waiting" @click="onSendEmailCode('enable')">
           寄出驗證碼到我的信箱
         </Button>
         <form v-else class="space-y-3" @submit.prevent="enableEmailOtp(form.emailCode)">
           <Label for="enableEmailCode">信箱收到的 6 碼（10 分鐘內有效）</Label>
           <Input id="enableEmailCode" v-model="form.emailCode" inputmode="numeric" maxlength="6" required />
-          <Button type="submit" :disabled="isLoading">綁定</Button>
+          <Button type="submit" :disabled="isLoading || waiting">綁定</Button>
         </form>
       </section>
 
@@ -111,19 +113,19 @@ onMounted(fetchStatus)
           <label v-if="status.emailOtpEnabled"><input v-model="method" type="radio" value="emailCode" /> Email 驗證碼</label>
         </div>
         <template v-if="method === 'emailCode'">
-          <Button type="button" variant="outline" :disabled="isLoading" @click="onSendEmailCode('verify')">寄出驗證碼</Button>
+          <Button type="button" variant="outline" :disabled="isLoading || waiting" @click="onSendEmailCode('verify')">寄出驗證碼</Button>
           <Input v-model="form.emailCode" inputmode="numeric" maxlength="6" placeholder="信箱收到的 6 碼" />
         </template>
         <Input v-else v-model="form.code" inputmode="numeric" maxlength="6" placeholder="Authenticator 的 6 碼" />
 
         <div class="flex flex-wrap gap-2">
-          <Button type="button" variant="outline" :disabled="isLoading" @click="regenerate(form.password, secondFactor())">
+          <Button type="button" variant="outline" :disabled="isLoading || waiting" @click="regenerate(form.password, secondFactor())">
             重新產生復原碼
           </Button>
-          <Button v-if="status.totpEnabled" type="button" variant="outline" :disabled="isLoading" @click="disable(form.password, secondFactor())">
+          <Button v-if="status.totpEnabled" type="button" variant="outline" :disabled="isLoading || waiting" @click="disable(form.password, secondFactor())">
             解除 Authenticator
           </Button>
-          <Button v-if="status.emailOtpEnabled" type="button" variant="outline" :disabled="isLoading" @click="disableEmailOtp(form.password, secondFactor())">
+          <Button v-if="status.emailOtpEnabled" type="button" variant="outline" :disabled="isLoading || waiting" @click="disableEmailOtp(form.password, secondFactor())">
             解除 Email 驗證碼
           </Button>
         </div>
