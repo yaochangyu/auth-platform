@@ -46,6 +46,10 @@ _避免使用_: Account Deletion (刪除帳號), Email Change (變更 Email，�
 綁定於會員身上、用於驗證身分真偽的安全機密（如加鹽密碼雜湊）。
 _避免使用_: Secret (機密), Key (金鑰), AuthData (驗證資料)
 
+**Special Character (特殊符號)**:
+密碼強度規則所認的特殊符號只有 32 個可見 ASCII 標點（U+0021–002F、003A–0040、005B–0060、007B–007E）；空白、中文、全形可用在密碼裡但不計入。對使用者顯示為「半形標點符號」。
+_避免使用_: Symbol (符號), Non-alphanumeric (非英數字元)
+
 **Verification Token (驗證權杖)**:
 短效、單次使用的加密權杖，用於驗證信箱所有權或授權重設密碼。
 _避免使用_: OTP (動態密碼), Code (代碼), ActivationKey (啟用金鑰), AuthToken (認證權杖)

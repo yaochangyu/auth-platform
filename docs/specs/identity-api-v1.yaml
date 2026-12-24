@@ -2195,7 +2195,7 @@ paths:
               properties:
                 token: { type: string }
                 email: { type: string, format: email, maxLength: 254 }
-                password: { type: string, format: password }
+                password: { type: string, format: password, description: "僅建立新會員時套用強度規則：8–128 字，須含大寫、小寫、數字與特殊符號；特殊符號僅認 32 個 ASCII 標點（U+0021–002F、003A–0040、005B–0060、007B–007E），空白、中文、全形可使用但不計入" }
                 confirmPassword: { type: string, format: password }
                 displayName: { type: string, maxLength: 50, description: 升級既有會員時忽略 }
       responses:
@@ -2586,6 +2586,7 @@ components:
           type: string
           pattern: '^[0-9]{6}$'
         newPassword:
+          description: "新密碼。8–128 字，須含大寫、小寫、數字與特殊符號；特殊符號僅認 32 個 ASCII 標點（U+0021–002F、003A–0040、005B–0060、007B–007E），空白、中文、全形可使用但不計入"
           type: string
           format: password
           minLength: 8
@@ -2655,7 +2656,7 @@ components:
                 email:
                   - "Email 格式無效。"
                 password:
-                  - "密碼長度至少需 8 碼，且必須包含英文字母與數字。"
+                  - "密碼須包含至少一個半形標點符號（如 ! @ # $）。"
 
     BackoffValidationProblemDetails:
       description: 輸入驗證失敗，或第二因子不正確（造成等待時帶 retryAfterSeconds）
@@ -2698,6 +2699,7 @@ components:
         changeToken:
           type: string
         newPassword:
+          description: "新密碼。8–128 字，須含大寫、小寫、數字與特殊符號；特殊符號僅認 32 個 ASCII 標點（U+0021–002F、003A–0040、005B–0060、007B–007E），空白、中文、全形可使用但不計入"
           type: string
           format: password
           minLength: 8
@@ -2787,7 +2789,7 @@ components:
           format: password
           minLength: 8
           maxLength: 128
-          description: 會員登入密碼（需符合強度規範）
+          description: "會員登入密碼。8–128 字，須含大寫、小寫、數字與特殊符號；特殊符號僅認 32 個 ASCII 標點（U+0021–002F、003A–0040、005B–0060、007B–007E），空白、中文、全形可使用但不計入"
           example: "P@ssw0rd2026!"
         confirmPassword:
           type: string
@@ -3005,7 +3007,7 @@ components:
           format: password
           minLength: 8
           maxLength: 128
-          description: 符合強度規範之新密碼
+          description: "新密碼。8–128 字，須含大寫、小寫、數字與特殊符號；特殊符號僅認 32 個 ASCII 標點（U+0021–002F、003A–0040、005B–0060、007B–007E），空白、中文、全形可使用但不計入"
           example: "N3wP@ssw0rd2026!"
         confirmPassword:
           type: string
@@ -3203,7 +3205,7 @@ components:
           format: password
           minLength: 8
           maxLength: 128
-          description: 符合強度規範之新密碼
+          description: "新密碼。8–128 字，須含大寫、小寫、數字與特殊符號；特殊符號僅認 32 個 ASCII 標點（U+0021–002F、003A–0040、005B–0060、007B–007E），空白、中文、全形可使用但不計入"
           example: "BrandN3wP@ss2026!"
         confirmPassword:
           type: string
