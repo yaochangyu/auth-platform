@@ -177,6 +177,13 @@ public class SmsOtpConcurrencySteps
         }
 
         this._root?.Dispose();
+
+        // 每個情境有自己的資料庫與連線池，不清掉會一直累積到超過 PostgreSQL 連線上限。
+        if (this._connectionString.Length > 0)
+        {
+            await using var connection = new NpgsqlConnection(this._connectionString);
+            NpgsqlConnection.ClearPool(connection);
+        }
     }
 
     // 放大「查完額度、尚未寫入」的空窗，讓競態每次都重現，而不是靠運氣。
