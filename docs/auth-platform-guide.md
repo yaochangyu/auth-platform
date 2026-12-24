@@ -39,13 +39,14 @@
 
 ## 二、系統全景與 10 容器服務拓撲
 
-本專案透過 `docker-compose.yml` 編排 **10 個容器** 與 **3 個持久化磁碟區**（`postgres-data`、`dp-keys`、`auth-keys`）。
+本專案透過 `docker-compose.yml` 編排 **10 個容器** 與 **7 個持久化磁碟區**（`postgres-data`、`dp-keys`、`auth-keys`、`ldap-config`、`ldap-data`、`ldap-pki`、`ldap-client`）。
 
 ### 2.1 容器與服務清單
 
 | 服務模組 | 容器名稱 | 本機存取網址 / 埠號 | 技術棧 | 職責與邊界 |
 |---|---|---|---|---|
 | **核心資料庫** | `postgres` | 內部網路 `5432` | PostgreSQL 16 Alpine | 單一共享實體資料庫，各微服務維護獨立 `DbContext` 與 Migration 歷程表；`audit_logs` 內建防篡改觸發器 |
+| **員工目錄** | `openldap` | 內部網路 `636`（LDAPS，不對主機開 port） | OpenLDAP（tools/openldap） | 員工帳號的密碼存放處與密碼政策；#120 已完成部署，`identity-api` 尚未連接 |
 | **虛擬郵件截獲** | `mailpit` | SMTP `1025` / Web UI `:8025` | Mailpit | 本機與 E2E 驗收環境取代真實 SMTP，攔截註冊驗證信與密碼重設信供檢視與自動化讀取 |
 | **虛擬簡訊截獲** | `smspit` | HTTP `:8026` | Node.js (tools/smspit) | 模擬台灣三竹簡訊（Mitake SMS）閘道，攔截 6 碼 SMS OTP 供測試撈取 |
 | **會員中心 API** | `identity-api` | 經 `member-web` Nginx 代理 | .NET 10 Web API | 自然人註冊、Email/SMS 驗證、登入退避、密碼重設、簽發 `.1111.com.tw` Cookie、雙軌鑑權個人檔案 |
@@ -76,6 +77,10 @@
 | `dp-keys` | `identity-api`、`developer-api`（`/keys/dp`） | ASP.NET Core Data Protection 金鑰環（共用 Application Name `auth-platform`）。遺失將導致 SSO Cookie 無法跨站解密，且已加密的 API Secret 無法驗簽。 |
 | `auth-keys` | `identity-api`（`/keys/auth`） | RSA 非對稱 JWT 簽章私鑰（`auth-signing-key.pem`）與加密金鑰。遺失將導致所有既有 Token 簽章驗證失效。 |
 | `postgres-data` | `postgres` | 全平台持久化業務資料、OpenIddict 授權與不可篡改稽核日誌。 |
+| `ldap-data` | `openldap` | 員工目錄資料。遺失將導致員工帳號無法登入，須與 PostgreSQL 同時間點備份。 |
+| `ldap-config` | `openldap` | `cn=config`，每次啟動由映像重建。 |
+| `ldap-pki` | `openldap` | 自建 CA 與伺服器私鑰。 |
+| `ldap-client` | `openldap`；`identity-api`（唯讀） | CA 公開憑證與服務帳號密碼。 |
 
 ---
 

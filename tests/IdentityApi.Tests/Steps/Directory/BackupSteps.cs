@@ -70,14 +70,60 @@ public class BackupSteps(DirectoryContext context)
         Assert.Equal(19, context.ErrorCode);
     }
 
+    [Given("一個首次載入中斷、只有部分條目的資料 volume")]
+    public Task GivenInterruptedInit() => this.PartialVolumeAsync("init");
+
+    [Given("一個還原中斷、只有部分條目的資料 volume")]
+    public Task GivenInterruptedRestore() => this.PartialVolumeAsync("restore");
+
+    [When("以該 volume 啟動 openldap")]
+    public async Task WhenStartOnVolume() => this._restored = await LdapServer.StartAsync(this._volume);
+
+    [Then("服務帳號應能 bind")]
+    public void ThenServiceBinds() => this._restored!.Service().Dispose();
+
+    [Then("以該 volume 啟動 openldap 應失敗並提示重做還原")]
+    public async Task ThenRefuses()
+    {
+        var name = $"{this._volume}-start";
+        try
+        {
+            var result = await Cli.TryRunAsync(
+                "docker",
+                ["run", "--rm", "--name", name, "-v", $"{this._volume}:/var/lib/ldap", LdapServer.Image],
+                timeout: TimeSpan.FromSeconds(60));
+            Assert.NotEqual(0, result.ExitCode);
+            Assert.Contains("重做還原", result.Error);
+        }
+        finally
+        {
+            await Cli.TryRunAsync("docker", ["rm", "-f", name]);
+        }
+    }
+
+    // 模擬 slapadd 被 SIGKILL：只有根條目，且中斷標記還在。
+    private async Task PartialVolumeAsync(string stage)
+    {
+        await LdapServer.BuildImageAsync();
+        await Cli.RunAsync("docker", ["volume", "create", this._volume]);
+        await Cli.RunAsync(
+            "docker",
+            ["run", "--rm", "-i", "-v", $"{this._volume}:/var/lib/ldap", LdapServer.Image, "restore", "/dev/stdin"],
+            $"dn: {LdapServer.Base}\nobjectClass: dcObject\nobjectClass: organization\ndc: auth\no: auth-platform\n");
+        await Cli.RunAsync(
+            "docker",
+            ["run", "--rm", "-v", $"{this._volume}:/data", "--entrypoint", "sh", LdapServer.Image, "-c", $"echo {stage} >/data/.loading"]);
+    }
+
     [AfterScenario]
     public async Task CleanUpAsync()
     {
         if (this._restored is not null)
         {
             await this._restored.DisposeAsync();
-            await Cli.RunAsync("docker", ["volume", "rm", "-f", this._volume]);
         }
+
+        await Cli.RunAsync("docker", ["volume", "rm", "-f", this._volume]);
     }
 
     private async Task<string> StateAsync(LdapServer server, string dn)

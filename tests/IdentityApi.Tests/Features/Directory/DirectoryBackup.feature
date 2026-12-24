@@ -14,3 +14,12 @@ Feature: 目錄備份與還原
     Then 兩個條目的 entryUUID、pwdChangedTime 與 pwdReset 應與匯出前相同
     And 兩人都能以原密碼 bind
     And 改過密碼的員工改回舊密碼仍應被擋
+
+  Scenario: 首次載入被強制中斷後重新啟動會重新載入
+    Given 一個首次載入中斷、只有部分條目的資料 volume
+    When 以該 volume 啟動 openldap
+    Then 服務帳號應能 bind
+
+  Scenario: 還原被強制中斷後拒絕啟動
+    Given 一個還原中斷、只有部分條目的資料 volume
+    Then 以該 volume 啟動 openldap 應失敗並提示重做還原

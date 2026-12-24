@@ -41,13 +41,25 @@ rm -rf "${CONF:?}"/*
 sed "s/@BASE@/$BASE/g" /opt/openldap/config.ldif >"$WORK/config.ldif"
 slapadd -n 0 -F "$CONF" -l "$WORK/config.ldif"
 
-load_data() { # $1 = LDIF
-  slapadd -n 1 -F "$CONF" -l "$1" || { rm -f "$DATA"/*.mdb; exit 1; }
+# 載入期間留標記：slapadd 失敗時自己清檔，被 SIGKILL 或斷電則靠下次啟動辨認。
+MARK=$DATA/.loading
+load_data() { # $1 = LDIF，$2 = init|restore
+  echo "$2" >"$MARK"
+  slapadd -n 1 -F "$CONF" -l "$1" || { rm -f "$DATA"/*.mdb "$MARK"; exit 1; }
+  rm -f "$MARK"
 }
+
+if [ -e "$MARK" ]; then
+  if [ "$(cat "$MARK")" = restore ]; then
+    echo "上次還原中斷，目錄不完整：請刪除資料 volume 後重做還原。" >&2
+    exit 1
+  fi
+  rm -f "$DATA"/*.mdb "$MARK" # 首次載入中斷：清掉重載
+fi
 
 if [ "${1:-}" = restore ]; then
   [ ! -e "$DATA/data.mdb" ] || { echo "資料 volume 不是空的，拒絕還原。" >&2; exit 1; }
-  load_data "$2"
+  load_data "$2" restore
   chown -R openldap:openldap "$CONF" "$DATA"
   exit 0
 fi
@@ -67,7 +79,7 @@ class-special !"#$%&'()*+,-./:;<=>?@[\]^_`{|}~ 1 1
 PPMCONF
 )
   sed -e "s/@BASE@/$BASE/g" -e "s|@PPM@|$PPM|" /opt/openldap/data.ldif >"$WORK/data.ldif"
-  load_data "$WORK/data.ldif"
+  load_data "$WORK/data.ldif" init
 fi
 
 HASH=$(slappasswd -n -T "$CLIENT/service-password" 2>/dev/null)

@@ -31,8 +31,11 @@ C4Deployment
     Deployment_Node(nPg, "postgres", "postgres:16-alpine") {
       ContainerDb(db, "member_api", "PostgreSQL", "共用資料庫")
     }
-    Deployment_Node(nVol, "Volumes", "dp-keys / auth-keys / postgres-data") {
+    Deployment_Node(nVol, "Volumes", "dp-keys / auth-keys / postgres-data / ldap-config / ldap-data / ldap-pki / ldap-client") {
       Container(keys, "金鑰與資料", "Docker volume", "")
+    }
+    Deployment_Node(nLdap, "openldap", "slapd :636（不對主機開 port）") {
+      ContainerDb(ldap, "員工目錄", "OpenLDAP", "identity-api 尚未連接")
     }
     Deployment_Node(nMail, "mailpit", ":1025 / :8025") {
       Container(mailpit, "Mailpit", "axllent/mailpit", "開發用 SMTP")

@@ -31,6 +31,11 @@ Feature: 目錄存取控制
     And 服務帳號應能刪除該條目
 
   @isolated
+  Scenario: 服務帳號列出員工不受預設 500 筆上限
+    Given 目錄中另有 501 個員工條目
+    Then 服務帳號一次查詢應列出超過 500 筆
+
+  @isolated
   Scenario: 更換服務帳號密碼後仍能正常管理
     When 維運身分更換服務帳號的密碼
     Then 服務帳號以新密碼應能讀取員工 A 的 entryUUID
@@ -79,6 +84,10 @@ Feature: 目錄存取控制
       | 將員工 A 的 pwdPolicySubentry 指向其他政策 |
       | 新增員工條目時帶入 pwdPolicySubentry |
       | 修改自己的 userPassword |
+
+  Scenario: 加密強度不足的連線不能做 simple bind
+    When 在容器內經 ldapi 以員工 A 的正確密碼做 simple bind
+    Then 應以 confidentialityRequired 被拒
 
   Scenario Outline: 匿名與空密碼存取被拒
     When 以 <方式> 存取目錄

@@ -49,12 +49,6 @@ public sealed class DirectoryContext(ScenarioContext scenario)
         this._server = this._owned ? await LdapServer.StartAsync() : await LdapServer.Shared;
     }
 
-    public void Use(LdapServer server)
-    {
-        this._server = server;
-        this._owned = true;
-    }
-
     /// <summary>由服務帳號經 LDAPS 建立員工條目。</summary>
     public Employee Add(string name, bool mustChange = false)
     {

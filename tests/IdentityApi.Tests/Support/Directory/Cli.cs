@@ -14,13 +14,18 @@ public static class Cli
 
     public static string RepositoryRoot { get; } = FindRoot();
 
-    /// <summary>主機埠號只用 11200-11299（#120）。</summary>
+    /// <summary>由 repo 路徑算出的固定值（FNV-1a），用來區分同一台主機上的多個 worktree。</summary>
+    public static uint WorktreeId { get; } =
+        RepositoryRoot.Aggregate(2166136261u, (hash, c) => unchecked((hash ^ c) * 16777619u));
+
+    /// <summary>主機埠號只用 11200-11299（#120）。起點依 worktree 錯開，降低同時執行時搶到同一個埠的機會。</summary>
     public static int NextPort()
     {
         lock (Handed)
         {
-            for (var port = 11200; port < 11300; port++)
+            for (var i = 0; i < 100; i++)
             {
+                var port = 11200 + (int)((WorktreeId + (uint)i) % 100);
                 if (Handed.Contains(port))
                 {
                     continue;

@@ -60,7 +60,7 @@ developer-api（不使用 role、不驗密碼；應用與 API Key 會受會員�
 | identity-api | Dockerfile 加裝 `libldap2`：`mcr.microsoft.com/dotnet/aspnet:10.0` 是 Ubuntu 24.04，未內含（2026-12-24 實際執行映像確認，套件庫候選版本 2.6.10） |
 | 啟動相依 | identity-api **不可** `depends_on: openldap: service_healthy`：LDAP 掛掉時服務仍要能啟動、資料庫帳號仍要能登入 |
 | 健康檢查 | `/health` 增加 LDAP 項目，失敗回 `Degraded`（HTTP 200），不可 `Unhealthy`。由 [#125](https://github.com/yaochangyu/auth-platform/issues/125) 實作 |
-| 設定 | `Ldap__Url`、`Ldap__BaseDn`、`Ldap__ServiceDn`、`Ldap__ServicePassword`（機密）、`Ldap__TimeoutSeconds`（預設 3；Linux 的 bind 不受 `LdapConnection.Timeout` 控制，連線與 TLS 階段另須容器環境變數 `LDAPNETWORK_TIMEOUT`，§4.1）。未設定 `Ldap__Url` 時，LDAP 帳號一律回 503、LDAP 管理端點回 503 |
+| 設定 | `Ldap__Url`、`Ldap__BaseDn`、`Ldap__ServiceDn`、`Ldap__ServicePasswordFile`（服務帳號密碼檔的路徑，compose 內為 `/ldap-client/service-password`；**使用時才讀檔**：identity-api 不等 openldap，啟動時檔案可能還不存在）、`Ldap__TimeoutSeconds`（預設 3；Linux 的 bind 不受 `LdapConnection.Timeout` 控制，連線與 TLS 階段另須容器環境變數 `LDAPNETWORK_TIMEOUT`，§4.1）。未設定 `Ldap__Url` 時，LDAP 帳號一律回 503、LDAP 管理端點回 503 |
 | 備份 | `slapcat -n 1` 匯出（保留 `entryUUID`），與 PostgreSQL 備份同時間點。還原：清空資料 volume 後執行映像的 `restore` 指令（步驟見 README） |
 | 設定與資料 | `cn=config` 每次啟動由映像重建；政策與基礎條目只在資料 volume 為空時寫入，之後修改須另行套用 |
 
@@ -530,7 +530,7 @@ to * by * none
 | 後台 LDAP 操作 | 503，不做任何變更（停用與改 Email 除外：資料庫先生效，LDAP 事後補寫） |
 | 稽核表無法寫入 | 密碼異動 503，LDAP 不動 |
 
-- `LoginGuard` 在持有帳號列鎖與資料庫交易時呼叫 LDAP，故障時每個請求最多占住連線 `Ldap__TimeoutSeconds`。LDAP 帳號數量少、有 IP 限流，暫不加斷路器。
+- `LoginGuard` 在持有帳號列鎖與資料庫交易時呼叫 LDAP，故障時每個請求最多占住連線 `Ldap__TimeoutSeconds`——**前提是應用程式對整個 LDAP 操作自設期限**：函式庫的逾時管不到連線後停止回應的情況（§4.1）。LDAP 帳號數量少、有 IP 限流，暫不加斷路器。
 - 已接受故障時回 503，外部可藉此得知某 Email 是員工帳號。忘記密碼端點不受影響（§5.6）。
 
 ## 9. 平台外的 LDAP 變更

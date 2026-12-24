@@ -2,7 +2,7 @@
 
 ## 狀態
 
-已接受（#119，2026-12-25）。尚未實作。規格見 [`docs/specs/openldap-integration.md`](../specs/openldap-integration.md)。
+已接受（#119，2026-12-25）。OpenLDAP 部署已由 #120 完成，應用程式尚未連接。規格見 [`docs/specs/openldap-integration.md`](../specs/openldap-integration.md)。
 
 ## 背景
 

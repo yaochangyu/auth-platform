@@ -33,6 +33,12 @@ public class DotNetClientSteps(DirectoryContext context, IReqnrollOutputHelper o
             "連線主機名與憑證不符" => ("127.0.0.2", context.Server.CaDirectory),
             _ => throw new ArgumentOutOfRangeException(nameof(situation), situation, null),
         };
+        // 連不上也是 81：先確認 TCP 通，失敗才能歸因於憑證。
+        using (var tcp = new System.Net.Sockets.TcpClient())
+        {
+            tcp.Connect(host, context.Server.Port);
+        }
+
         context.Attempt(() =>
         {
             using var connection = Ldap.Connect(host, context.Server.Port, caDirectory);
@@ -93,6 +99,7 @@ public class DotNetClientSteps(DirectoryContext context, IReqnrollOutputHelper o
                 break;
             case "改成用過的密碼":
                 context.ChangeOwnPassword(context.Me, P(2));
+                Assert.Null(context.Error);
                 context.ChangeOwnPassword(context.Me, P(1));
                 break;
             case "改成目前的密碼":
@@ -124,6 +131,10 @@ public class DotNetClientSteps(DirectoryContext context, IReqnrollOutputHelper o
     [Given("openldap 停止回應但連接埠仍可連上")]
     public async Task GivenPaused()
     {
+        // 停擺前同一工具要能成功，否則之後的失敗可能只是 CA 或密碼設錯。
+        await this.WhenProbeBind();
+        Assert.Equal(0, this._code);
+
         await context.Server.PauseAsync();
         using var tcp = new System.Net.Sockets.TcpClient();
         await tcp.ConnectAsync("127.0.0.1", context.Server.Port);
@@ -180,7 +191,8 @@ public class DotNetClientSteps(DirectoryContext context, IReqnrollOutputHelper o
     {
         // 81＝連不上（含連線、TLS 階段逾時）；null＝呼叫端期限到。
         Assert.True(this._code is 81 or null, $"result code {this._code}");
-        Assert.InRange(this._elapsed, 0, 5000);
+        // 下限排除立即失敗（例如設定錯誤）。
+        Assert.InRange(this._elapsed, 2500, 5000);
     }
 
     [Then("失敗原因應為目錄無法使用")]
@@ -235,6 +247,7 @@ public class DotNetClientSteps(DirectoryContext context, IReqnrollOutputHelper o
         if (kind == "用過的密碼")
         {
             context.ChangeOwnPassword(context.Me, P(2));
+            Assert.Null(context.Error);
         }
 
         context.ChangeOwnPassword(context.Me, kind switch

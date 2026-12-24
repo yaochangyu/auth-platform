@@ -13,8 +13,9 @@ namespace IdentityApi.Tests.Steps.OpenLdap;
 [Scope(Tag = "deployment")]
 public partial class DeploymentSteps(IReqnrollOutputHelper output)
 {
-    private const string FirstPrefix = "10.201.120";
-    private const string SecondPrefix = "10.201.121";
+    // 多個 worktree 同時跑部署情境時，以這兩個環境變數換網段。
+    private static readonly string FirstPrefix = Environment.GetEnvironmentVariable("LDAP_TEST_NET_PREFIX_1") ?? "10.201.120";
+    private static readonly string SecondPrefix = Environment.GetEnvironmentVariable("LDAP_TEST_NET_PREFIX_2") ?? "10.201.121";
 
     private static readonly string[] PortVariables =
         ["MEMBER_PORT", "AUTH_PORT", "DEVELOPER_PORT", "ADMIN_PORT", "MAILPIT_PORT", "MAILPIT_SMTP_PORT", "SMSPIT_PORT", "DEMO_HUB_PORT"];
@@ -25,6 +26,7 @@ public partial class DeploymentSteps(IReqnrollOutputHelper output)
     private string _entryUuid = string.Empty;
     private string _caBefore = string.Empty;
     private string _probeOutput = string.Empty;
+    private string _oldPassword = string.Empty;
 
     private Stack First => this._stacks[0];
 
@@ -119,6 +121,38 @@ public partial class DeploymentSteps(IReqnrollOutputHelper output)
     [Then("以新密碼 bind 應成功")]
     public void ThenNewBinds() => Assert.Contains("new-password-bind ok", this._probeOutput);
 
+    [Given("以環境變數指定服務帳號密碼啟動 openldap")]
+    public async Task GivenOverride() => await this.StartWithPasswordAsync(this.NewStack(FirstPrefix), Guid.NewGuid().ToString("N"));
+
+    [When("換一個環境變數值重建 openldap")]
+    public async Task WhenOverrideRotated()
+    {
+        this._oldPassword = this.First.Environment["LDAP_SERVICE_PASSWORD"]!;
+        await this.StartWithPasswordAsync(this.First, Guid.NewGuid().ToString("N"));
+    }
+
+    [Then("服務帳號以指定的值應能 bind")]
+    public async Task ThenOverrideBinds() =>
+        Assert.Equal(0, await this.ServiceBindAsync(this.First.Environment["LDAP_SERVICE_PASSWORD"]!));
+
+    [Then("舊的值應被拒")]
+    public async Task ThenOldRejected() => Assert.Equal(49, await this.ServiceBindAsync(this._oldPassword));
+
+    private async Task StartWithPasswordAsync(Stack stack, string password)
+    {
+        stack.Environment["LDAP_SERVICE_PASSWORD"] = password;
+        await stack.ComposeAsync("up", "-d", "--build", "--wait", "openldap");
+    }
+
+    private async Task<int> ServiceBindAsync(string password) => (await Cli.TryRunAsync(
+        "docker",
+        [
+            "compose", "--env-file", "/dev/null", "-p", this.First.Project, "-f", "docker-compose.yml", "exec", "-T",
+            "openldap", "env", "LDAPTLS_CACERT=/ldap-client/ca.crt",
+            "ldapwhoami", "-x", "-H", "ldaps://openldap", "-D", LdapServer.ServiceDn, "-w", password,
+        ],
+        environment: this.First.Environment)).ExitCode;
+
     [When("解析 compose 編排")]
     public async Task WhenParse() => this._config = await ConfigAsync(Stack.Defaults());
 
@@ -132,7 +166,8 @@ public partial class DeploymentSteps(IReqnrollOutputHelper output)
 
     [Given("第一套以 AUTH_NET_PREFIX \"(.*)\" 與一組 11200 起的 port 設定啟動")]
     [Given("第二套以 AUTH_NET_PREFIX \"(.*)\" 與另一組不重複的 port 設定啟動")]
-    public async Task GivenStack(string prefix) => await this.NewStack(prefix).ComposeAsync("up", "-d", "--build", "--wait");
+    public async Task GivenStack(string prefix) => await this.NewStack(prefix == "10.201.120" ? FirstPrefix : SecondPrefix)
+        .ComposeAsync("up", "-d", "--build", "--wait");
 
     [Then("兩套有健康檢查的服務都應為健康，其餘都應在執行中")]
     public async Task ThenAllUp()
@@ -255,7 +290,12 @@ public partial class DeploymentSteps(IReqnrollOutputHelper output)
 
         // 版控中任何把密碼設成字面值的寫法（變數代入除外）。
         var grep = await Cli.TryRunAsync(
-            "git", ["grep", "-nIE", "(LDAP_SERVICE_PASSWORD|Ldap__ServicePassword)[=:] *[\"']?[A-Za-z0-9+/]", "--", ".", ":!docs", ":!*.md"]);
+            "git",
+            [
+                "grep", "-nIE",
+                "-e", "(LDAP_SERVICE_PASSWORD|Ldap__ServicePassword)[=:] *[\"']?[A-Za-z0-9+/]",
+                "-e", "\"(LDAP_SERVICE_PASSWORD|Ldap__ServicePassword|ServicePassword)\" *: *\"[^\"$]",
+            ]);
         Assert.True(grep.ExitCode == 1, grep.Output + grep.Error);
     }
 

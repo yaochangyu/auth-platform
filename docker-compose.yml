@@ -68,7 +68,8 @@ services:
     environment:
       ASPNETCORE_URLS: http://+:8080;http://+:8091
       ConnectionStrings__MemberApiDb: *shared-db
-      # 授權伺服器已併入會員中心（ADR 0013）；對外的 issuer，容器之間也以這個網域（見下方 aliases）取得 Discovery 與 JWKS，Token 內的 iss 才會一致。
+      # 授權伺服器已併入會員中心（ADR 0013）；這是對外的 issuer（Token 內的 iss）。developer-api、admin-api 驗證 iss 用它，
+      # 取 Discovery 與 JWKS 則走 Auth__InternalAuthority（容器內固定 8091，AUTH_PORT 改變也連得到）。
       Auth__Issuer: http://auth.1111.com.tw:${AUTH_PORT:-8091}
       Auth__MemberLoginUrl: http://member.1111.com.tw:${MEMBER_PORT:-8080}/login
       Auth__MemberConsentUrl: http://member.1111.com.tw:${MEMBER_PORT:-8080}/oauth/consent

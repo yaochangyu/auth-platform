@@ -71,17 +71,22 @@ docker compose ps
 #### OpenLDAP（員工目錄）
 
 - 首次啟動自動產生自建 CA 與服務帳號密碼到 volume；要指定密碼時設 `LDAP_SERVICE_PASSWORD`（每次啟動生效）。
+- 更換服務帳號密碼（例如外洩）：每次啟動都以 volume 內的檔案覆寫目錄裡的密碼，**用 `ldapmodify` 改的值重啟後會還原成舊密碼**。改用下列任一方式：
+  - 設新的 `LDAP_SERVICE_PASSWORD` 後執行 `docker compose up -d openldap`。
+  - 未使用該變數時，刪除密碼檔後重啟，會產生新的亂數密碼：`docker compose exec openldap rm -f /ldap-client/service-password && docker compose restart openldap`
 - 維運操作只在容器內進行，沒有管理密碼：`docker compose exec openldap ldapsearch -Q -Y EXTERNAL -H ldapi:/// -b dc=auth,dc=1111,dc=com.tw`
 - `cn=config` 每次啟動由映像重建，容器內手動改的設定不會保留。政策與基礎條目只在資料 volume 為空時寫入，之後改 `data.ldif` 不會套用到既有資料。
 - 備份（與 PostgreSQL 備份同時間點）：`docker compose exec -T openldap slapcat -n 1 > ldap.ldif`
-- 還原：停掉服務、刪除 `<專案>_ldap-data` volume，再執行：
+- 還原：移除 openldap 容器與資料 volume 後執行還原。**不可用 `docker compose down -v`**，它會連 PostgreSQL 與金鑰的 volume 一起刪掉。
 
   ```bash
+  docker compose rm -sf openldap
+  docker volume rm <專案>_ldap-data
   docker compose run --rm -T openldap restore /dev/stdin < ldap.ldif
   docker compose up -d openldap
   ```
 
-  備份檔含密碼雜湊，須比照機密保管。
+  備份檔含密碼雜湊，須比照機密保管。還原中途被強制終止時 openldap 會拒絕啟動，請從移除 volume 那步重做。
 
 啟動完成後，各站預設存取位址（可透過 `--resolve` 或在 `/etc/hosts` 指向 `127.0.0.1` 訪問）：
 - 會員中心：`http://member.1111.com.tw:8080`
@@ -98,9 +103,10 @@ docker compose ps
 - **Node.js 20+** 與 **npm**
 - **Docker**（供 BDD 測試套件啟動 Testcontainers 測試資料庫與 OpenLDAP）
 - **libldap 2.6**（`libldap2`；Directory 情境在主機上連 OpenLDAP）
-- Directory 情境使用主機埠 11200–11299；部署情境（`@slow`）另使用網段 `10.201.120.0/24`、`10.201.121.0/24`，會建置整套映像。可用 `dotnet test --filter "Category!=slow"` 略過
+- Directory 情境使用主機埠 11200–11299；部署情境（`@slow`）另使用網段 `10.201.120.0/24`、`10.201.121.0/24`，部署情境會建置映像。可用 `dotnet test --filter "Category!=deployment"` 略過
+- 多個 worktree 同時跑測試時，以 `LDAP_TEST_NET_PREFIX_1`、`LDAP_TEST_NET_PREFIX_2`（只填前三段）換網段
 
-#### 執行全套自動化 BDD 測試（787 項）
+#### 執行全套自動化 BDD 測試（1314 項）
 整合測試採用最高測試接縫（Single High Seam Policy），透過 Testcontainers 自動拉起真實 PostgreSQL 容器驗證業務情境：
 
 ```bash

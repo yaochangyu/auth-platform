@@ -49,6 +49,13 @@ Feature: OpenLDAP 部署
     And 網段應為 "10.201.112.0/24"
     And 套用 demo、e2e 覆寫檔後仍可解析
 
+  Scenario: 以環境變數覆寫服務帳號密碼
+    Given 以環境變數指定服務帳號密碼啟動 openldap
+    Then 服務帳號以指定的值應能 bind
+    When 換一個環境變數值重建 openldap
+    Then 服務帳號以指定的值應能 bind
+    And 舊的值應被拒
+
   Scenario: 服務憑證與私鑰不進版控
     When 檢查 Git 追蹤的檔案與解析前的 compose 編排
     Then 版控中不應有任何 CA 或伺服器私鑰

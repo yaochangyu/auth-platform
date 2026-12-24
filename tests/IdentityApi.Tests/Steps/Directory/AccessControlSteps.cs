@@ -14,6 +14,7 @@ public class AccessControlSteps(DirectoryContext context)
     private SearchResultEntry? _queried;
     private string _queriedAttribute = string.Empty;
     private Employee _created = null!;
+    private int _exitCode;
 
     [Given("目錄中有員工 A 與員工 B")]
     public void GivenTwoEmployees()
@@ -84,17 +85,21 @@ public class AccessControlSteps(DirectoryContext context)
     [Then("服務帳號應能列出 ou=people 的全部條目")]
     public async Task ThenServiceLists()
     {
+        // 先取維運身分的清單：其他情境可能同時新增條目，服務帳號的結果只會更多。
+        var ldif = await context.Server.ExecAsync(
+            "ldapsearch", "-Q", "-Y", "EXTERNAL", "-H", "ldapi:///", "-LLL", "-o", "ldif-wrap=no", "-b", LdapServer.People, "-s", "one", "1.1");
+        var all = ldif.Split('\n')
+            .Where(line => line.StartsWith("dn: ", StringComparison.Ordinal))
+            .Select(line => line[4..].Trim())
+            .ToList();
+
         using var service = context.Server.Service();
         var response = (SearchResponse)service.SendRequest(
             new SearchRequest(LdapServer.People, "(objectClass=inetOrgPerson)", SearchScope.OneLevel, "uid"));
-        var all = await context.Server.ExecAsync(
-            "ldapsearch", "-Q", "-Y", "EXTERNAL", "-H", "ldapi:///", "-LLL", "-o", "ldif-wrap=no", "-b", LdapServer.People, "-s", "one", "1.1");
         var listed = response.Entries.Cast<SearchResultEntry>().Select(e => e.DistinguishedName).ToHashSet();
-        Assert.Contains(this._created.Dn, listed);
 
-        // 共用目錄上其他情境會同時新增條目：只要求本情境的三筆都在，且筆數不受預設上限截斷。
-        Assert.All(context.People.Values, employee => Assert.Contains(employee.Dn, listed));
         Assert.Contains(this._created.Dn, all);
+        Assert.Subset(listed, all.ToHashSet());
     }
 
     [Then("服務帳號應能刪除該條目")]
@@ -269,6 +274,27 @@ public class AccessControlSteps(DirectoryContext context)
 
     [Then("操作應被拒")]
     public void ThenRejected() => Assert.True(context.ErrorCode is 50 or 32, $"{context.ErrorCode} {context.Error?.Message}");
+
+    [When("在容器內經 ldapi 以員工 A 的正確密碼做 simple bind")]
+    public async Task WhenLowSsfBind() => this._exitCode = (await Cli.TryRunAsync(
+        "docker",
+        ["exec", context.Server.Id, "ldapwhoami", "-x", "-H", "ldapi:///", "-D", context.Me.Dn, "-w", context.Me.Password])).ExitCode;
+
+    [Then("應以 confidentialityRequired 被拒")]
+    public void ThenConfidentialityRequired() => Assert.Equal(13, this._exitCode);
+
+    [Given("目錄中另有 501 個員工條目")]
+    public Task GivenMany() => context.Server.AdminModifyAsync(string.Concat(Enumerable.Range(0, 501).Select(i =>
+        $"dn: uid=many{i},{LdapServer.People}\nchangetype: add\nobjectClass: inetOrgPerson\nuid: many{i}\ncn: m\nsn: m\n\n")));
+
+    [Then("服務帳號一次查詢應列出超過 500 筆")]
+    public void ThenListsBeyondDefaultLimit()
+    {
+        using var service = context.Server.Service();
+        var response = (SearchResponse)service.SendRequest(
+            new SearchRequest(LdapServer.People, "(objectClass=inetOrgPerson)", SearchScope.OneLevel, "uid"));
+        Assert.True(response.Entries.Count > 500, $"{response.Entries.Count}");
+    }
 
     [When("以 (.*) 存取目錄")]
     public void WhenAccess(string how)
