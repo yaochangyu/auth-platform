@@ -2656,7 +2656,7 @@ components:
                 email:
                   - "Email 格式無效。"
                 password:
-                  - "密碼長度至少需 8 碼，且必須包含英文字母與數字。"
+                  - "密碼須包含至少一個半形標點符號（如 ! @ # $）。"
 
     BackoffValidationProblemDetails:
       description: 輸入驗證失敗，或第二因子不正確（造成等待時帶 retryAfterSeconds）
