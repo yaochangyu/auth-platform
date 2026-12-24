@@ -5,6 +5,10 @@
 #   developer.1111.com.tw:8092  開發者後台  admin.1111.com.tw:8093  管理後台
 # 容器環境沒有 TLS 終止，Auth__RequireHttps 設為 false；正式環境維持預設 true。
 
+# 網段：前端 nginx 使用固定 IP，後端只信任這幾個位址轉送的 X-Forwarded-For（其他來源偽造無效）。
+# 動態配發的容器限定在 .128 以上，不會占用固定 IP。同一台機器跑第二套（如 e2e），或網段與既有網路衝突時，
+# 以 AUTH_NET_PREFIX 換一段（只填前三段，例如 10.201.113）。
+
 # 資料庫帳密僅供本機/驗收使用，不要用於正式環境。
 x-shared-db: &shared-db
   Host=postgres;Database=member_api;Username=member_api;Password=member_api
@@ -53,8 +57,10 @@ services:
       Auth__SeedRedirectUris__developer-web__0: http://developer.1111.com.tw:8092/oauth/callback
       Auth__SeedRedirectUris__admin-web__0: http://admin.1111.com.tw:8093/oauth/callback
       Auth__CookieDomain: ".1111.com.tw"
-      # 限流的客戶端 IP：信任前端 nginx（Docker 預設網段）轉送的 X-Forwarded-For，否則所有使用者會被當成同一個 IP。
-      Auth__TrustedNetworks__0: 172.16.0.0/12
+      # 限流與登入退避的客戶端 IP：只信任三個前端 nginx 的固定位址。不可改成整個網段：直連 8091 的來源（含 Docker 閘道）就能偽造 IP。
+      Auth__TrustedProxies__0: ${AUTH_NET_PREFIX:-10.201.112}.11 # member-web
+      Auth__TrustedProxies__1: ${AUTH_NET_PREFIX:-10.201.112}.12 # developer-web
+      Auth__TrustedProxies__2: ${AUTH_NET_PREFIX:-10.201.112}.13 # admin-web
       Auth__RequireHttps: "false"
       # 與 developer-api 共用 Data Protection 金鑰環。
       Auth__DataProtectionKeyDirectory: /keys/dp
@@ -93,6 +99,9 @@ services:
         condition: service_healthy
     ports:
       - "8080:80"
+    networks:
+      default:
+        ipv4_address: ${AUTH_NET_PREFIX:-10.201.112}.11
 
   developer-api:
     build:
@@ -125,6 +134,9 @@ services:
         condition: service_healthy
     ports:
       - "8092:80"
+    networks:
+      default:
+        ipv4_address: ${AUTH_NET_PREFIX:-10.201.112}.12
 
   admin-api:
     build:
@@ -134,8 +146,8 @@ services:
       ConnectionStrings__AdminApiDb: *shared-db
       Auth__Authority: http://auth.1111.com.tw:8091
       Auth__RequireHttps: "false"
-      # 稽核紀錄的客戶端 IP：信任前端 nginx（Docker 預設網段）轉送的 X-Forwarded-For。
-      Auth__TrustedNetworks__0: 172.16.0.0/12
+      # 稽核紀錄的客戶端 IP：只信任 admin-web 的 nginx。
+      Auth__TrustedProxies__0: ${AUTH_NET_PREFIX:-10.201.112}.13
     depends_on:
       # 斷路器要動到 developer-api（專案、API Key）與身分服務 identity-api（OpenIddict）的資料表，兩者都要先完成 migration。
       developer-api:
@@ -156,6 +168,16 @@ services:
         condition: service_healthy
     ports:
       - "8093:80"
+    networks:
+      default:
+        ipv4_address: ${AUTH_NET_PREFIX:-10.201.112}.13
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${AUTH_NET_PREFIX:-10.201.112}.0/24
+          ip_range: ${AUTH_NET_PREFIX:-10.201.112}.128/25
 
 volumes:
   postgres-data:

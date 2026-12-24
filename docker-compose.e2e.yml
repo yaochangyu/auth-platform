@@ -1,4 +1,5 @@
 # e2e 隔離環境覆寫（用法見 README）。容器內埠號與對外網址不變，由 Playwright 改連線目標。
+# 與一般啟動的那套並存時，須另以 AUTH_NET_PREFIX 指定不同網段（見 README），否則建立網路時會因網段重疊而失敗。
 services:
   mailpit:
     ports: !override
@@ -7,7 +8,7 @@ services:
     ports: !override
       - "${E2E_SMSPIT_PORT:?}:8026"
   identity-api:
-    # 經前端 nginx 的請求在 identity-api 看來都是同一個來源 IP，平行測試會撞到限流，僅在 e2e 環境放寬。
+    # 測試瀏覽器都從同一台主機連入（同一個來源 IP），平行測試會撞到限流，僅在 e2e 環境放寬。
     environment:
       RateLimiting__PermitLimit: "1000"
       RateLimiting__LoginPermitLimit: "1000"
