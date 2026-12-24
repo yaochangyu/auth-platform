@@ -272,3 +272,25 @@ Feature: 首次啟動建立第一位平台管理員
     When 以啟動權杖建立第一位管理員 "member@1111.com.tw"，密碼為 "P@ssw0rd2026!"
     Then 回應狀態碼應為 403
     And 錯誤類型應為 "https://auth.1111.com.tw/errors/password-login-disabled"
+
+  # #121：特殊符號只認 ASCII 標點（同 PasswordSpecialCharacters.feature）。
+  Scenario Outline: 新帳號密碼只有 ASCII 標點以外的符號時拒絕
+    Given 全新資料庫上啟動的測試伺服器
+    When 以啟動權杖建立第一位管理員 "root@1111.com.tw"，密碼為 "<password>"
+    Then 回應狀態碼應為 400
+    And 欄位 "password" 的錯誤訊息應包含 "半形標點"
+    And 會員 "root@1111.com.tw" 不應存在
+    And 稽核紀錄應有 0 筆
+    And 以啟動權杖建立第一位管理員 "root@1111.com.tw" 仍可成功
+
+    Examples:
+      | password   |
+      | Abcdef12 x |
+      | Abcdef12中 |
+      | Abcdef12！ |
+
+  Scenario: 新帳號密碼使用 ASCII 標點可建立並登入
+    Given 全新資料庫上啟動的測試伺服器
+    When 以啟動權杖建立第一位管理員 "root@1111.com.tw"，密碼為 "Abcdef12~x"
+    Then 回應狀態碼應為 201
+    And 以 Email "root@1111.com.tw" 密碼 "Abcdef12~x" 可成功登入
