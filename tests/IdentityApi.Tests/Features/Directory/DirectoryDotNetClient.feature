@@ -1,3 +1,4 @@
+@directory
 Feature: .NET on Linux 連線 OpenLDAP
   身為開發者
   我希望確認 System.DirectoryServices.Protocols 在 Linux 上的實際行為
@@ -51,18 +52,22 @@ Feature: .NET on Linux 連線 OpenLDAP
       | 改成用過的密碼     | constraintViolation | 沿用舊密碼 |
       | 改成目前的密碼     | constraintViolation | 沿用舊密碼 |
 
+  @isolated
   Scenario: 伺服器無回應時在設定的逾時內失敗
     Given LDAP 逾時設定為 3 秒
     And openldap 停止回應但連接埠仍可連上
     When 客戶端嘗試 bind
     Then 操作應在 5 秒內以目錄無法使用失敗
 
-  Scenario: 連線後伺服器停止回應時在設定的逾時內失敗
+  # LdapConnection.Timeout 與 LDAPNETWORK_TIMEOUT 在此情況都無效（實測超過 30 秒），期限須由應用程式控制。
+  @isolated
+  Scenario: 連線後伺服器停止回應時由呼叫端期限失敗
     Given LDAP 逾時設定為 3 秒
     And 客戶端已 bind 成功
-    When openldap 停止回應後客戶端送出查詢
+    When openldap 停止回應後客戶端以自訂期限送出查詢
     Then 操作應在 5 秒內以目錄無法使用失敗
 
+  @isolated
   Scenario: 伺服器連不上時可與密碼錯誤分辨
     Given openldap 已停止
     When 客戶端嘗試 bind

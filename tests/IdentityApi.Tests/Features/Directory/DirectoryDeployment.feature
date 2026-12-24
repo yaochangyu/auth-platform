@@ -1,3 +1,4 @@
+@deployment
 Feature: OpenLDAP 部署
   身為部署者
   我希望用 compose 就能起一套只在內部網路、以 TLS 保護的 OpenLDAP

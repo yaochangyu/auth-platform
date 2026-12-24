@@ -10,7 +10,7 @@ RUN dotnet publish apps/identity-api/IdentityApi.csproj -c Release -o /app --no-
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends curl \
+RUN apt-get update && apt-get install -y --no-install-recommends curl libldap2 \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --no-create-home --shell /usr/sbin/nologin appuser \
     && mkdir -p /keys/dp /keys/auth \

@@ -1,3 +1,4 @@
+@directory
 Feature: 目錄存取控制
   身為平台維運者
   我希望 identity-api 的服務帳號只有必要的權限
@@ -29,6 +30,7 @@ Feature: 目錄存取控制
     And 服務帳號應能列出 ou=people 的全部條目
     And 服務帳號應能刪除該條目
 
+  @isolated
   Scenario: 更換服務帳號密碼後仍能正常管理
     When 維運身分更換服務帳號的密碼
     Then 服務帳號以新密碼應能讀取員工 A 的 entryUUID

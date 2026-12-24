@@ -1,0 +1,56 @@
+# 全新 volume 的初始條目（規格 §2.2、§7）。@BASE@、@PPM@ 由 entrypoint 代入。
+dn: @BASE@
+objectClass: dcObject
+objectClass: organization
+dc: auth
+o: auth-platform
+
+dn: ou=people,@BASE@
+objectClass: organizationalUnit
+ou: people
+
+dn: ou=services,@BASE@
+objectClass: organizationalUnit
+ou: services
+
+dn: ou=policies,@BASE@
+objectClass: organizationalUnit
+ou: policies
+
+dn: cn=default,ou=policies,@BASE@
+objectClass: organizationalRole
+objectClass: pwdPolicy
+objectClass: pwdPolicyChecker
+cn: default
+pwdAttribute: userPassword
+pwdCheckQuality: 2
+pwdUseCheckModule: TRUE
+pwdCheckModuleArg:: @PPM@
+pwdMinLength: 8
+pwdMaxLength: 512
+pwdInHistory: 3
+pwdMustChange: TRUE
+pwdAllowUserChange: TRUE
+pwdSafeModify: FALSE
+pwdLockout: FALSE
+pwdGraceAuthNLimit: 0
+pwdMinAge: 0
+pwdMaxAge: 15552000
+pwdExpireWarning: 1209600
+
+# 服務帳號不可套用 cn=default：換密碼會被要求變更、180 天後到期。
+dn: cn=services,ou=policies,@BASE@
+objectClass: organizationalRole
+objectClass: pwdPolicy
+cn: services
+pwdAttribute: userPassword
+pwdMaxAge: 0
+pwdMustChange: FALSE
+pwdLockout: FALSE
+
+dn: cn=identity-api,ou=services,@BASE@
+objectClass: organizationalRole
+objectClass: simpleSecurityObject
+cn: identity-api
+userPassword: {SSHA}unset
+pwdPolicySubentry: cn=services,ou=policies,@BASE@

@@ -1,3 +1,4 @@
+@directory
 Feature: 目錄備份與還原
   身為部署者
   我希望能以 slapcat 備份並還原目錄

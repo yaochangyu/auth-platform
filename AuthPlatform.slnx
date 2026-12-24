@@ -20,5 +20,6 @@
     <Project Path="tests/DeveloperApi.Tests/DeveloperApi.Tests.csproj" />
     <Project Path="tests/E2E.Tests/E2E.Tests.csproj" />
     <Project Path="tests/IdentityApi.Tests/IdentityApi.Tests.csproj" />
+    <Project Path="tests/LdapProbe/LdapProbe.csproj" />
   </Folder>
 </Solution>
