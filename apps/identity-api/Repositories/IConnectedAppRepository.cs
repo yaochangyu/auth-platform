@@ -15,9 +15,9 @@ public interface IConnectedAppRepository
     /// </summary>
     Task<bool> RevokeGrantAsync(Guid grantId, Guid memberId, CancellationToken cancellationToken);
 
-    /// <summary>撤銷該會員全部 Token（改密碼、重設密碼用），冪等。</summary>
+    /// <summary>撤銷該會員全部 Token（改密碼、重設密碼用），冪等。須在會員變更的交易內呼叫。</summary>
     Task RevokeAllTokensAsync(Guid memberId, CancellationToken cancellationToken);
 
-    /// <summary>撤銷該會員全部授權與其 Token（登出所有裝置用），冪等。</summary>
+    /// <summary>撤銷該會員全部授權與其 Token（登出所有裝置用），冪等。須在會員變更的交易內呼叫。</summary>
     Task RevokeAllGrantsAsync(Guid memberId, CancellationToken cancellationToken);
 }
