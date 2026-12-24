@@ -69,7 +69,7 @@ Feature: 密碼特殊符號只認 ASCII 標點
     Then 「<入口>」應成功
     And 可用新密碼 "<密碼>" 通過密碼驗證
 
-    # 取四段範圍的頭尾字元
+    # 前四列取四段範圍的頭尾字元
     Examples:
       | 入口         | 密碼       |
       | 註冊         | Abcdef12!/ |
@@ -108,3 +108,6 @@ Feature: 密碼特殊符號只認 ASCII 標點
     Then 回應狀態碼應為 403
     And 錯誤類型應為 "https://auth.1111.com.tw/errors/password-expired"
     And 回應應帶有 changeToken
+    When 該既有會員以變更票證設定新密碼 "Abcdef12!x"
+    Then 回應狀態碼應為 200
+    And 可用新密碼 "Abcdef12!x" 通過密碼驗證

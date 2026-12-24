@@ -12,6 +12,6 @@ public static class PasswordRuleExtensions
             .Matches("[A-Z]").WithMessage("密碼須包含至少一個大寫字母。")
             .Matches("[a-z]").WithMessage("密碼須包含至少一個小寫字母。")
             .Matches("[0-9]").WithMessage("密碼須包含至少一個數字。")
-            .Matches(@"[^A-Za-z0-9]").WithMessage("密碼須包含至少一個特殊符號。");
+            .Matches(@"[!-/:-@\[-`{-~]").WithMessage("密碼須包含至少一個半形標點符號（如 ! @ # $）。");
     }
 }
