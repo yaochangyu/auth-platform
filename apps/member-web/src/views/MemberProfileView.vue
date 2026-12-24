@@ -1,9 +1,18 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { onMounted, ref } from 'vue'
 import ChangePasswordForm from '@/components/ChangePasswordForm.vue'
+import { fetchPasswordStatus } from '@/composables/usePasswordStatus'
 import { useAuthStore } from '@/stores/auth'
 
 const store = useAuthStore()
+
+// 社群登入不經登入表單的提示，在會員中心首頁補上。
+const expiresAt = ref<string | null>(null)
+
+onMounted(async () => {
+  const status = await fetchPasswordStatus()
+  expiresAt.value = status?.expiringSoon || status?.expired ? (status.expiresAt ?? null) : null
+})
 
 onMounted(() => {
   if (!store.profile) {
@@ -35,6 +44,9 @@ onMounted(() => {
 
       <div class="border-t pt-6">
         <h2 class="text-lg font-semibold text-card-foreground">修改密碼</h2>
+        <p v-if="expiresAt" class="mt-2 text-sm text-destructive">
+          密碼到期日：{{ new Date(expiresAt).toLocaleDateString('zh-TW') }}，請儘早變更。
+        </p>
         <div class="mt-4">
           <ChangePasswordForm />
         </div>

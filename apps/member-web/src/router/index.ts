@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { fetchPasswordStatus } from '@/composables/usePasswordStatus'
 import { useAuthStore } from '@/stores/auth'
 
 export const router = createRouter({
@@ -11,6 +12,7 @@ export const router = createRouter({
     { path: '/confirm-email-change', component: () => import('@/views/ConfirmEmailChangeView.vue') },
     { path: '/forgot-password', component: () => import('@/views/ForgotPasswordView.vue') },
     { path: '/reset-password', component: () => import('@/views/ResetPasswordView.vue') },
+    { path: '/password-expired', component: () => import('@/views/PasswordExpiredView.vue') },
     {
       path: '/member',
       component: () => import('@/views/MemberProfileView.vue'),
@@ -65,6 +67,11 @@ router.beforeEach(async (to) => {
   const ok = await store.fetchProfile()
   if (!ok) {
     return { path: '/login', query: { returnUrl: to.fullPath } }
+  }
+
+  // 密碼到期的 Session 只能先改密碼。同意頁交給它自己處理，才能帶回原授權網址。
+  if (to.path !== '/oauth/consent' && (await fetchPasswordStatus())?.changeRequired) {
+    return { path: '/password-expired', query: { returnUrl: to.fullPath } }
   }
 
   return true

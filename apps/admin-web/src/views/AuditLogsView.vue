@@ -29,7 +29,7 @@ function go(target: number) {
 <template>
   <main class="mx-auto max-w-4xl space-y-6 px-4 py-8">
     <h1 class="text-2xl font-semibold text-foreground">稽核紀錄</h1>
-    <p class="text-sm text-muted-foreground">只能查詢，無法修改或刪除；資料庫也禁止更新、刪除與清空。</p>
+    <p class="text-sm text-muted-foreground">只能查詢，無法修改或刪除；資料庫也禁止更新、刪除與清空。member.* 紀錄的「操作人」是被嘗試的帳號，實際操作者可能是他人。</p>
 
     <form class="flex flex-wrap items-end gap-3" @submit.prevent="search">
       <div class="space-y-1">
@@ -41,6 +41,10 @@ function go(target: number) {
           <option value="admin.revoke">admin.revoke</option>
           <option value="application.suspend">application.suspend</option>
           <option value="application.activate">application.activate</option>
+          <option value="member.login_failed">member.login_failed</option>
+          <option value="member.password_change">member.password_change</option>
+          <option value="member.password_reset">member.password_reset</option>
+          <option value="member.password_set">member.password_set</option>
         </select>
       </div>
       <div class="min-w-64 flex-1 space-y-1">

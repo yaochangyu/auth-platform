@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import PasswordExpiringPrompt from '@/components/PasswordExpiringPrompt.vue'
 import ProblemNotice from '@/components/ProblemNotice.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -13,7 +14,7 @@ const form = reactive({
 })
 
 const route = useRoute()
-const { isSubmitting, error, loginAndRedirect, twoFactorChallengeToken, twoFactorMethods, twoFactorDefaultMethod, sendLoginEmailOtp, completeTwoFactor } = useAuth()
+const { isSubmitting, error, loginResult, loginAndRedirect, twoFactorChallengeToken, twoFactorMethods, twoFactorDefaultMethod, sendLoginEmailOtp, completeTwoFactor } = useAuth()
 const secondFactor = reactive({ code: '', emailCode: '', recoveryCode: '', trustDevice: false, method: '' as '' | 'totp' | 'email-otp' | 'recovery-code' })
 
 // 預設用後端指定的方式；Email 驗證碼要先寄碼。
@@ -34,6 +35,11 @@ function chooseMethod(method: 'totp' | 'email-otp' | 'recovery-code') {
 }
 const waiting = ref(false)
 
+// returnUrl 取自登入回應（後端已校驗）。
+const destination = () => loginResult.value?.returnUrl ?? '/member'
+const skipChange = () => window.location.assign(destination())
+const changeNow = () => window.location.assign(`/password-expired?returnUrl=${encodeURIComponent(destination())}`)
+
 function onSubmit() {
   if (twoFactorChallengeToken.value) {
     completeTwoFactor({
@@ -52,7 +58,13 @@ function onSubmit() {
 </script>
 
 <template>
-  <form class="space-y-4" @submit.prevent="onSubmit">
+  <PasswordExpiringPrompt
+    v-if="loginResult?.passwordExpiresAt"
+    :expires-at="loginResult.passwordExpiresAt"
+    @change="changeNow"
+    @skip="skipChange"
+  />
+  <form v-else class="space-y-4" @submit.prevent="onSubmit">
     <template v-if="!twoFactorChallengeToken">
       <div class="space-y-2">
         <Label for="email">Email</Label>

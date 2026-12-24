@@ -33,6 +33,17 @@ export interface LoginResponse {
   displayName: string
   status: MemberStatus
   returnUrl?: string | null
+  // 只在密碼即將到期（14 天內）時有值。
+  passwordExpiresAt?: string | null
+}
+
+export interface PasswordStatus {
+  hasPassword: boolean
+  expiresAt?: string | null
+  expiringSoon: boolean
+  expired: boolean
+  // 目前這個 Session 是否必須先改密碼。
+  changeRequired: boolean
 }
 
 export interface LogoutResponse {
@@ -128,6 +139,9 @@ export interface ProblemDetails {
   detail?: string
   errors?: Record<string, string[]>
   retryAfterSeconds?: number
+  // password-expired 時附帶。
+  changeToken?: string
+  returnUrl?: string | null
 }
 
 export interface ConsentScopeDto {

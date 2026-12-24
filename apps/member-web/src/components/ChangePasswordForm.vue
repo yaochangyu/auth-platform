@@ -14,11 +14,14 @@ const form = reactive({
   confirmPassword: '',
 })
 
+const emit = defineEmits<{ changed: [] }>()
 const waiting = ref(false)
 const { isSubmitting, error, result, changePassword } = useChangePassword()
 
-function onSubmit() {
-  changePassword({ ...form })
+async function onSubmit() {
+  if (await changePassword({ ...form })) {
+    emit('changed')
+  }
 }
 </script>
 

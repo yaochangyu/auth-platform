@@ -10,6 +10,7 @@ const FAILURE_REASONS: Record<string, string> = {
   'password-disabled': '密碼登入已停用',
   'member-not-active': '帳號尚未啟用',
   'member-suspended': '帳號已停權',
+  'password-expired': '密碼已到期',
 }
 
 const DEVICE_TYPES: Record<string, string> = {

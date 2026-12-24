@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { router } from '@/router'
 import type {
   LoginRequest,
   LoginResponse,
@@ -11,6 +12,7 @@ import type {
 } from '@/types/auth'
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? ''
+const PASSWORD_EXPIRED_TYPE = 'https://auth.1111.com.tw/errors/password-expired'
 
 // 認證相關狀態的單一真實來源：登入結果、會員 Profile 與表單回饋都在這裡，登出時由 $reset() 一次清空。
 export const useAuthStore = defineStore('auth', {
@@ -25,6 +27,8 @@ export const useAuthStore = defineStore('auth', {
     twoFactorChallengeToken: null as string | null,
     twoFactorMethods: [] as string[],
     twoFactorDefaultMethod: null as string | null,
+    // 密碼到期時登入回應附的短效票證；只放記憶體。
+    changeToken: null as string | null,
   }),
 
   getters: {
@@ -100,7 +104,7 @@ export const useAuthStore = defineStore('auth', {
 
         if (response.ok) {
           this.loginResult = data as LoginResponse
-        } else {
+        } else if (!(await this.handlePasswordExpired(data as ProblemDetails))) {
           this.error = data as ProblemDetails
         }
 
@@ -116,7 +120,7 @@ export const useAuthStore = defineStore('auth', {
       const returnUrl = new URLSearchParams(window.location.search).get('returnUrl') ?? undefined
       const ok = await this.login({ ...credentials, returnUrl })
       if (ok) {
-        window.location.assign(this.loginResult?.returnUrl ?? '/member')
+        this.finishLogin()
       }
       return ok
     },
@@ -158,7 +162,9 @@ export const useAuthStore = defineStore('auth', {
         if (response.ok) {
           this.loginResult = data as LoginResponse
           this.twoFactorChallengeToken = null
-          window.location.assign(this.loginResult.returnUrl ?? '/member')
+          this.finishLogin()
+        } else if (await this.handlePasswordExpired(data as ProblemDetails)) {
+          this.twoFactorChallengeToken = null
         } else {
           this.error = data as ProblemDetails
           if (response.status === 401) {
@@ -170,6 +176,23 @@ export const useAuthStore = defineStore('auth', {
       } finally {
         this.isSubmitting = false
       }
+    },
+
+    // 密碼即將到期時先停在登入頁顯示提示（由元件依 loginResult 呈現），否則直接前往目的地。
+    finishLogin() {
+      if (!this.loginResult?.passwordExpiresAt) {
+        window.location.assign(this.loginResult?.returnUrl ?? '/member')
+      }
+    },
+
+    async handlePasswordExpired(problem: ProblemDetails): Promise<boolean> {
+      if (problem.type !== PASSWORD_EXPIRED_TYPE || !problem.changeToken) {
+        return false
+      }
+
+      this.changeToken = problem.changeToken
+      await router.push('/password-expired')
+      return true
     },
 
     // 無論後端回應成功、失敗或網路中斷，前端狀態都無條件清空。

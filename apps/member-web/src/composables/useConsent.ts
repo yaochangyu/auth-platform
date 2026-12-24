@@ -5,6 +5,7 @@ const API_BASE = import.meta.env.VITE_API_BASE_URL ?? ''
 
 // openid 是識別身分的必要範疇，會員只能調整其餘範疇。
 const REQUIRED_SCOPES = ['openid']
+const PASSWORD_EXPIRED_TYPE = 'https://auth.1111.com.tw/errors/password-expired'
 
 export function useConsent(consentId: string) {
   const isLoading = ref(false)
@@ -31,7 +32,12 @@ export function useConsent(consentId: string) {
         details.value = (await response.json()) as ConsentDetailsResponse
         selectedScopes.value = details.value.scopes.map((scope) => scope.name)
       } else {
-        error.value = (await response.json()) as ProblemDetails
+        const problem = (await response.json()) as ProblemDetails
+        if (problem.type === PASSWORD_EXPIRED_TYPE && problem.returnUrl) {
+          window.location.assign(`/password-expired?returnUrl=${encodeURIComponent(problem.returnUrl)}`)
+          return
+        }
+        error.value = problem
       }
     } finally {
       isLoading.value = false
