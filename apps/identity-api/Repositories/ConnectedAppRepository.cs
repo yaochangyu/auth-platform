@@ -89,7 +89,7 @@ public class ConnectedAppRepository(
     {
         var transaction = dbContext.Database.CurrentTransaction
             ?? throw new InvalidOperationException("撤銷必須在 IdentityApiDbContext 的交易內執行");
-        var original = authDbContext.Database.GetDbConnection();
+        var connectionString = authDbContext.Database.GetConnectionString();
         authDbContext.Database.SetDbConnection(dbContext.Database.GetDbConnection());
         try
         {
@@ -100,7 +100,9 @@ public class ConnectedAppRepository(
         {
             // 解除共用，同一請求後續的授權伺服器讀寫回到自己的連線。
             await authDbContext.Database.UseTransactionAsync(null, CancellationToken.None);
-            authDbContext.Database.SetDbConnection(original, contextOwnsConnection: true);
+            // 原連線在換上共用連線時已被 EF 釋放，改以連線字串重建；須先卸下共用連線才能設定。
+            authDbContext.Database.SetDbConnection(null);
+            authDbContext.Database.SetConnectionString(connectionString);
         }
     }
 }

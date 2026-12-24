@@ -1,5 +1,7 @@
 using IdentityApi.Entities;
 using IdentityApi.Infrastructure.Persistence;
+using IdentityApi.OAuth;
+using IdentityApi.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using OpenIddict.Abstractions;
@@ -13,6 +15,7 @@ public partial class PasswordPolicySteps
     private const string LogoutAll = "登出所有裝置";
     private string _snapshot = string.Empty;
     private string _faultTable = string.Empty;
+    private IServiceScope? _revokeScope;
 
     [Given("^撤銷情境的會員 \"([^\"]*)\"$")]
     public Task Given撤銷情境會員(string email) => this.CreateMemberAsync(email, P("P1"));
@@ -76,6 +79,25 @@ public partial class PasswordPolicySteps
         create function reject_commit() returns trigger language plpgsql as $$ begin raise exception 'commit rejected'; end $$;
         create constraint trigger reject_commit after update on sessions deferrable initially deferred for each row execute function reject_commit();
         """);
+
+    [When("^在同一範圍內撤銷該會員的 Token 後(提交|回復)交易$")]
+    public async Task When同範圍撤銷(string ending)
+    {
+        var member = await this.MemberAsync();
+        this._revokeScope = testBase.Factory.Services.CreateScope();
+        var services = this._revokeScope.ServiceProvider;
+        await using var transaction = await services.GetRequiredService<IdentityApiDbContext>().Database.BeginTransactionAsync();
+        await services.GetRequiredService<IConnectedAppRepository>().RevokeAllTokensAsync(member.Id, CancellationToken.None);
+        await (ending == "提交" ? transaction.CommitAsync() : transaction.RollbackAsync());
+    }
+
+    [Then("^該範圍的授權伺服器資料庫仍可查詢$")]
+    public async Task Then仍可查詢()
+    {
+        using var scope = this._revokeScope!;
+        Assert.True(await scope.ServiceProvider.GetRequiredService<AuthServerDbContext>().Database.CanConnectAsync());
+        await scope.ServiceProvider.GetRequiredService<AuthServerDbContext>().Database.ExecuteSqlRawAsync("select 1");
+    }
 
     [When("^該會員送出撤銷情境的異動$")]
     public async Task When送出撤銷異動()
