@@ -1,0 +1,217 @@
+using System.Data.Common;
+using System.Net;
+using System.Net.Http.Json;
+using IdentityApi.Entities;
+using IdentityApi.Infrastructure.Persistence;
+using IdentityApi.Sms;
+using IdentityApi.Tests.Support;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Npgsql;
+using Reqnroll;
+
+namespace IdentityApi.Tests.Steps;
+
+[Binding]
+public class SmsOtpConcurrencySteps
+{
+    private const int Parallelism = 20;
+    private readonly GateSmsSender _sender = new();
+    private readonly string _databaseName = $"sms_concurrency_{Guid.NewGuid():N}";
+    private string _connectionString = string.Empty;
+    private IdentityApiWebApplicationFactory? _root;
+    private Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program>? _factory;
+    private HttpClient? _client;
+    private string? _cookie;
+    private HttpResponseMessage[] _responses = [];
+    private Task<HttpResponseMessage>? _first;
+    private HttpResponseMessage? _second;
+
+    private static string Phone(int i) => $"09{i:D8}";
+
+    private static string Ip(int i) => $"198.51.100.{i + 1}";
+
+    [Given("^並行簡訊情境的測試伺服器$")]
+    public Task Given伺服器() => this.StartAsync();
+
+    [Given("^並行簡訊情境的測試伺服器，每會員每日上限為 (\\d+)$")]
+    public Task Given會員上限(int limit) => this.StartAsync(f => f.SmsDailyLimitPerMember = limit);
+
+    [Given("^並行簡訊情境的測試伺服器，全站每日上限為 (\\d+)$")]
+    public Task Given全站上限(int limit) => this.StartAsync(f => f.SmsGlobalDailyLimit = limit);
+
+    [Given("^並行簡訊情境的測試伺服器，每個來源 IP 每日上限為 (\\d+)$")]
+    public Task GivenIp上限(int limit) => this.StartAsync(f => f.SmsDailyLimitPerIp = limit);
+
+    private async Task StartAsync(Action<IdentityApiWebApplicationFactory>? configure = null)
+    {
+        await using (var admin = new NpgsqlConnection(TestRunHooks.ConnectionString))
+        {
+            await admin.OpenAsync();
+            await using var command = new NpgsqlCommand($"create database {this._databaseName}", admin);
+            await command.ExecuteNonQueryAsync();
+        }
+
+        this._connectionString = new NpgsqlConnectionStringBuilder(TestRunHooks.ConnectionString) { Database = this._databaseName }.ConnectionString;
+        await using (var db = this.Db())
+        {
+            await db.Database.MigrateAsync();
+        }
+
+        this._root = new IdentityApiWebApplicationFactory(this._connectionString);
+        // 放寬「每 IP＋路徑每分鐘」的記憶體限流，才驗得到資料庫額度本身。
+        this._root.Settings["RateLimiting:PermitLimit"] = "1000";
+        configure?.Invoke(this._root);
+        this._factory = this._root.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<ISmsSender>();
+            services.AddSingleton<ISmsSender>(this._sender);
+            services.ConfigureDbContext<IdentityApiDbContext>(options => options.AddInterceptors(new SlowSmsOtpReads()));
+        }));
+        this._client = this._factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
+    }
+
+    private IdentityApiDbContext Db() => new(new DbContextOptionsBuilder<IdentityApiDbContext>()
+        .UseNpgsql(this._connectionString)
+        .UseSnakeCaseNamingConvention()
+        .Options);
+
+    private async Task<HttpResponseMessage> SendAsync(string phone, string ip)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/send-sms-otp")
+        {
+            Content = JsonContent.Create(new { phoneNumber = phone, purpose = "PhoneVerification" }),
+        };
+        request.Headers.Add("X-Forwarded-For", ip);
+        if (this._cookie is not null)
+        {
+            request.Headers.Add("Cookie", this._cookie);
+        }
+
+        return await this._client!.SendAsync(request);
+    }
+
+    private async Task SendParallelAsync(Func<int, string> phone, Func<int, string> ip) =>
+        this._responses = await Task.WhenAll(Enumerable.Range(0, Parallelism).Select(i => Task.Run(() => this.SendAsync(phone(i), ip(i)))));
+
+    [Given("^並行簡訊情境有一位已登入的會員$")]
+    public async Task Given已登入會員()
+    {
+        const string email = "sms-concurrency@example.com";
+        const string password = "P@ssw0rd2026!";
+        await MemberSeeder.SeedMemberAsync(this._root!, email, MemberStatus.Active, password);
+        using var login = await this._client!.PostAsJsonAsync("/api/v1/auth/login", new { email, password });
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        this._cookie = login.Headers.GetValues("Set-Cookie").First(header => header.StartsWith(".AspNetCore.Cookies=")).Split(';')[0];
+    }
+
+    [When("^20 個不同來源 IP 同時對同一支手機發送簡訊$")]
+    public Task When同一手機() => this.SendParallelAsync(_ => Phone(0), Ip);
+
+    [When("^這位會員同時對 20 支不同手機發送簡訊，來源 IP 各不相同$")]
+    public Task When會員並行() => this.SendParallelAsync(Phone, Ip);
+
+    [When("^20 個不同來源 IP 同時對 20 支不同手機發送簡訊$")]
+    public Task When全站並行() => this.SendParallelAsync(Phone, Ip);
+
+    [When("^同一個來源 IP 同時對 20 支不同手機發送簡訊$")]
+    public Task When同一Ip() => this.SendParallelAsync(Phone, _ => Ip(0));
+
+    [Then("^並行結果應為 (\\d+) 次 200、(\\d+) 次 (\\d+)$")]
+    public void Then結果(int succeeded, int rejected, int rejectedStatus)
+    {
+        var actual = string.Join(", ", this._responses.GroupBy(r => (int)r.StatusCode).OrderBy(g => g.Key).Select(g => $"{g.Key}×{g.Count()}"));
+        var expected = $"200×{succeeded}, {rejectedStatus}×{rejected}";
+        Assert.Equal(expected, actual);
+    }
+
+    [Then("^每個被拒絕的回應都帶有 Retry-After$")]
+    public void ThenRetryAfter() => Assert.All(
+        this._responses.Where(r => !r.IsSuccessStatusCode),
+        r => Assert.True(int.Parse(r.Headers.GetValues("Retry-After").Single()) > 0));
+
+    [Then("^資料庫應只有 (\\d+) 筆簡訊紀錄$")]
+    public async Task Then筆數(int expected)
+    {
+        await using var db = this.Db();
+        Assert.Equal(expected, await db.SmsOtps.CountAsync());
+    }
+
+    [Then("^簡訊供應商應只被呼叫 (\\d+) 次$")]
+    public void Then呼叫次數(int expected) => Assert.Equal(expected, this._sender.Calls);
+
+    [Given("^簡訊供應商對第一則簡訊遲遲不回應$")]
+    public void Given供應商卡住() => this._sender.BlockFirst = true;
+
+    [When("^第一支手機發送簡訊且卡在供應商呼叫$")]
+    public async Task When第一支()
+    {
+        this._first = this.SendAsync(Phone(0), Ip(0));
+        await this._sender.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    [When("^第二支手機發送簡訊$")]
+    public async Task When第二支() => this._second = await this.SendAsync(Phone(1), Ip(1)).WaitAsync(TimeSpan.FromSeconds(10));
+
+    [Then("^第二支手機應在 10 秒內收到 200$")]
+    public void Then第二支() => Assert.Equal(HttpStatusCode.OK, this._second!.StatusCode);
+
+    [When("^簡訊供應商回應第一則簡訊$")]
+    public void When供應商回應() => this._sender.Release.TrySetResult();
+
+    [Then("^第一支手機應收到 200$")]
+    public async Task Then第一支() => Assert.Equal(HttpStatusCode.OK, (await this._first!.WaitAsync(TimeSpan.FromSeconds(10))).StatusCode);
+
+    [AfterScenario]
+    public async Task Cleanup()
+    {
+        this._sender.Release.TrySetResult();
+        this._client?.Dispose();
+        if (this._factory is not null)
+        {
+            await this._factory.DisposeAsync();
+        }
+
+        this._root?.Dispose();
+    }
+
+    // 放大「查完額度、尚未寫入」的空窗，讓競態每次都重現，而不是靠運氣。
+    private sealed class SlowSmsOtpReads : DbCommandInterceptor
+    {
+        public override async ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("FROM sms_otps", StringComparison.Ordinal))
+            {
+                await Task.Delay(50, cancellationToken);
+            }
+
+            return result;
+        }
+    }
+
+    private sealed class GateSmsSender : ISmsSender
+    {
+        private int _calls;
+
+        public int Calls => this._calls;
+
+        public bool BlockFirst { get; set; }
+
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task SendAsync(string phoneNumber, string message, CancellationToken cancellationToken)
+        {
+            if (Interlocked.Increment(ref this._calls) == 1 && this.BlockFirst)
+            {
+                this.Entered.TrySetResult();
+                await this.Release.Task.WaitAsync(cancellationToken);
+            }
+        }
+    }
+}
