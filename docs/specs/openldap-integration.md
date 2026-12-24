@@ -13,20 +13,22 @@
 - 角色：`member`、`employee`（新增）、`admin`、`super_admin`（新增），存平台資料庫。
 - `super_admin`：指派／撤銷管理員、新增與降級 `super_admin`（不可撤銷自己）、建立 LDAP 帳號、重設 LDAP 密碼；也可做 `admin` 的應用審核與稽核查詢；一律資料庫來源；強制 2FA。
 - `admin` 與 `super_admin` 可停用非管理員（員工與一般會員）。**會員停權是新功能**。
-- 同一 Email 可同時有「一般帳號（資料庫）」與「員工帳號（LDAP）」。登入頁分兩個入口：一般入口只查資料庫、員工入口只查 LDAP。忘記密碼與社群登入沿用一般帳號。
+- **Email 全域唯一**，一般帳號與員工帳號不共用。單一登入頁，由帳號本身的 `auth_source` 決定密碼來源。
 - 臨時密碼在畫面顯示一次；首次登入須改密碼。
 - LDAP 保留 `pwdMaxAge`、寬限登入 0。到期者走重設密碼流程，**僅到期時**開放 Email 自助重設，其他忘記密碼由 `super_admin` 重設。
 - LDAP 帳號不支援社群登入。
 - 特殊符號統一為 ASCII 標點。
 - LDAP 故障時回 503（接受外部可能藉此分辨）。
 - `super_admin` 不能直接停用 `admin`／`super_admin`，須先撤銷或降級。
-- 員工 Email 驗證前 `email_verified = false`，並加 `account_type` claim。兩個帳號都保留，但同一瀏覽器同時只登入一個（登入一方即登出另一方）。
-- 已驗證手機號碼改為每種密碼來源各自唯一。
+- 員工 Email 驗證前 `email_verified = false`，並加 `account_type` claim。
+- 同一瀏覽器同時只登入一個帳號（登入另一個即登出前一個）。
+- 已驗證手機號碼維持全域唯一（現行）。
 - 員工不可自行改 Email，由 `super_admin` 修改。
 - 停權帳號時連帶停用其開發者應用程式與 API Key（比照緊急斷路）。
 - 第三方 Token 綁定會員 Session，登出或切換帳號即失效；適用所有帳號。
 - Session 過期也讓第三方 Token 失效；第三方換票算 Session 活動。
 - 升版前沒有 `sid` 的第三方 Refresh Token 一律拒絕，重新授權。
+- Session Cookie 維持 14 天；Cookie 過期後切換帳號撤不到舊身分的第三方 Token，列為接受的限制。
 - 員工 Email 尚未驗證時仍允許寄到期自助重設信；重設成功視為 Email 已驗證。
 - 退避、稽核、Session、2FA 留在應用程式；`pwdLockout` 關閉。
 - **預設**：LDAP 員工被指派為 `admin` 後撤銷時，回到 `employee`。
@@ -67,7 +69,7 @@ dc=auth,dc=1111,dc=com.tw
 └─ ou=policies   cn=default         objectClass: pwdPolicy, pwdPolicyChecker
 ```
 
-`uid` 用會員 Id：Email 變更不必改 DN，DN 不含任何使用者輸入（無 LDAP injection 面）。`mail`、`cn` 只供辨識（`super_admin` 改 Email 時同步），登入查找一律走資料庫（員工入口以 `auth_source = ldap` 篩選）。
+`uid` 用會員 Id：Email 變更不必改 DN，DN 不含任何使用者輸入（無 LDAP injection 面）。`mail`、`cn` 只供辨識（`super_admin` 改 Email 時同步），登入查找一律走資料庫。
 
 ## 3. 資料模型
 
@@ -75,8 +77,7 @@ dc=auth,dc=1111,dc=com.tw
 |---|---|
 | `members.auth_source` | `text not null default 'database'`，值 `database`／`ldap`；建立後不可變更 |
 | `members.ldap_entry_uuid` | `uuid null`，唯一（過濾索引 `is not null`） |
-| 唯一索引 | 現行 `(email)` 改為 `(email, auth_source)`；另加 `lower(email) where auth_source = 'ldap'`，避免員工帳號出現僅大小寫不同的重複 |
-| 手機唯一索引 | 現行 `(phone_number) where phone_verified_at is not null` 改為 `(phone_number, auth_source)`，同樣過濾條件 |
+| Email 唯一索引 | 現行 `(email)` 改為 `lower(email)` 唯一：建立員工帳號、註冊、社群建立、變更 Email 一律不分大小寫比對（**預設**） |
 | check | `auth_source <> 'ldap' or (password_hash is null and ldap_entry_uuid is not null)` |
 | check | `role <> 'super_admin' or auth_source = 'database'` |
 | check | `role <> 'member' or auth_source = 'database'` |
@@ -143,20 +144,13 @@ LDAP 與 PostgreSQL 沒有共同交易。密碼異動一律：
 
 殘留情況：LDAP 成功但提交失敗（或 LDAP 逾時但實際已寫入）。此時密碼已換、Session 未撤銷、沒有稽核。由定期比對（§9）發現 `pwdChangedTime` 與鏡像不符後補撤銷並記 `ldap.drift`。
 
-### 5.2 登入：兩個入口
+### 5.2 登入
 
-`POST /auth/login` 加欄位 `accountType`：`general`（預設，相容舊呼叫端）或 `employee`。同一路徑，因此兩個入口共用 IP 限流額度。
+單一登入頁、`POST /auth/login` 請求格式不變。依 Email 或已驗證手機找到帳號後，由 `auth_source` 決定比對方式。社群登入按鈕照舊顯示給所有人。
 
-| 入口 | 查找範圍 | 其他 |
-|---|---|---|
-| 一般 | `auth_source = database`（含資料庫來源的 `admin`、`super_admin`） | Email 或已驗證手機；有社群登入 |
-| 員工 | `auth_source = ldap` | Email 或已驗證手機（兩入口各查自己來源的號碼）；沒有社群登入按鈕 |
+順序：查會員 → `LoginGuard`（停用 → 退避 → 比對）→ `Pending`／停權 → 第二因子 → `pwdReset` 或到期 → 建立 Session。
 
-member-web 的登入頁提供兩個入口；admin-web、developer-web 經 OAuth 導到同一頁，`returnUrl` 在兩入口間保留。
-
-順序：依入口查會員 → `LoginGuard`（停用 → 退避 → 比對）→ `Pending`／停權 → 第二因子 → `pwdReset` 或到期 → 建立 Session。
-
-- 員工入口查無帳號時，仍對不存在的 DN 做一次假 bind：LDAP 故障時任何輸入都回 503，耗時也較接近。
+- 查無帳號時維持現行的假雜湊比對，**不**連 LDAP：若對不存在的帳號也做 bind，LDAP 故障時「不存在」回 503、「一般帳號」回 401，反而洩漏一般帳號是否存在。
 - `pwdReset`：回 `403 password-expired` ＋ `changeToken`，`details.trigger = "reset"`，畫面為「請設定新密碼」。
 - 停用中的員工帳號 bind 會失敗，回一般的 `401 invalid-credentials` 並計失敗（不像資料庫帳號回 `403 member-suspended`）。
 
@@ -164,7 +158,7 @@ member-web 的登入頁提供兩個入口；admin-web、developer-web 經 OAuth 
 
 - 放在 `SessionCookie.SignInAsync` 這個唯一的簽入點（密碼登入、第二步、到期改密碼、社群登入、初始設定都經過它）。需確認匿名端點能讀到舊 Cookie 身分（**待驗證**）。
 - 只在**新登入完全成功**時執行；密碼錯、停在 2FA 或改密碼步驟時，舊登入不動。
-- 適用任何兩個不同會員（**預設**），不限同 Email。
+- 適用任何兩個不同會員（**預設**）。
 - 效果：舊身分的第一方 Token（admin-web、developer-web，帶 `sid`）換票即失敗，admin-api 立即拒絕；developer-api 上已發出的 Access Token 最長 15 分鐘仍有效。
 - 第三方 Token 同樣綁定 Session，隨舊 Session 失效（§5.10）。第三方自己的登入狀態不由本平台控制。
 
@@ -182,7 +176,7 @@ member-web 的登入頁提供兩個入口；admin-web、developer-web 經 OAuth 
 
 | 位置 | 行為 |
 |---|---|
-| 員工入口登入 | 應用程式分不出「到期」與「密碼錯」（見 §4.1 回應控制項），回一般的 `401` 並計失敗。**不可**未驗密碼就回「已到期」。員工登入頁固定顯示「超過 180 天未變更密碼者，請使用『密碼到期重設』」 |
+| 登入 | 應用程式分不出「到期」與「密碼錯」（見 §4.1 回應控制項），回一般的 `401` 並計失敗。**不可**未驗密碼就回「已到期」。登入頁固定顯示「員工超過 180 天未變更密碼者，請使用『忘記密碼』」 |
 | 到期前 14 天 | 沿用 #113：應用程式以鏡像值提示 |
 | 既有 Session | `PasswordExpiryGuard` 照 #113 限制；`/password-expired` 頁對 LDAP 帳號改為「寄送重設信」 |
 | 敏感操作重新輸入密碼 | `PasswordReentryGuard` 先看鏡像，已到期回 `403 password-expired`，不 bind、不計失敗。因此「登出所有裝置」要先重設密碼（單一裝置登出不受影響） |
@@ -191,7 +185,7 @@ member-web 的登入頁提供兩個入口；admin-web、developer-web 經 OAuth 
 
 ### 5.5 建立員工帳號（super_admin）
 
-1. 輸入 Email、顯示名稱。**只有**已存在同 Email 的員工帳號才回 409；一般帳號可同 Email。
+1. 輸入 Email、顯示名稱。**任何**帳號（不分來源、大小寫、狀態）已使用該 Email 即回 409。該 Email 已有一般帳號時，須先由本人把一般帳號改用其他 Email（見 **C11**）。
 2. 產生臨時密碼（符合政策的亂數）。
 3. LDAP 新增條目（`userPassword`、`pwdReset: TRUE`），取得 `entryUUID`。
 4. 資料庫交易：新增會員（`Active`、`role = employee`、`auth_source = ldap`；`EmailVerifiedAt = null`，§5.9）＋稽核 `member.ldap_create`。
@@ -210,11 +204,11 @@ member-web 的登入頁提供兩個入口；admin-web、developer-web 經 OAuth 
 
 **到期自助重設**（Email）：
 
-1. 員工登入頁的「密碼到期重設」呼叫 `POST /auth/forgot-password`，帶 `accountType: "employee"`。一般的「忘記密碼」不帶，只處理一般帳號。
-2. 回應與耗時不因帳號是否存在、是否到期而不同。LDAP 故障時一律 503。
-3. 帳號 `Active` 且符合 §5.4 條件（讀 LDAP 現值）→ 寄 15 分鐘單次權杖。帳號存在但不符合 → 寄「請洽管理員重設」，不發權杖。
-4. `POST /auth/reset-password` 用權杖時**再檢查一次**條件（期間可能已被 super_admin 重設或停用），不符視同權杖無效。
-5. §5.1 順序寫入新密碼（不帶 `pwdReset`）；撤銷全部 Session、清登入停用與退避（同現行重設）。不直接登入，仍須經員工入口與 2FA。用信件連結重設成功即證明持有信箱，同時寫入 `EmailVerifiedAt`。Email 尚未驗證的員工同樣可收到期重設信。
+1. 沿用現行「忘記密碼」入口與 `POST /auth/forgot-password`，冷卻鍵不變。
+2. 回應一律相同。此端點**不連 LDAP**：以資料庫鏡像值判斷是否到期，所以不會回 503，耗時也不因員工帳號而不同（**預設**）。
+3. 員工帳號 `Active` 且鏡像值超過 180 天 → 寄 15 分鐘單次權杖。其他情況 → 寄「請洽管理員重設」，不發權杖。
+4. `POST /auth/reset-password` 用權杖時**讀 LDAP 現值**檢查 §5.4 條件（鏡像看不到 `pwdReset`，期間也可能已被重設或停用），不符視同權杖無效；LDAP 故障回 503，權杖不核銷。
+5. §5.1 順序寫入新密碼（不帶 `pwdReset`）；撤銷全部 Session、清登入停用與退避（同現行重設）。不直接登入，仍須登入並通過 2FA。用信件連結重設成功即證明持有信箱，同時寫入 `EmailVerifiedAt`。Email 尚未驗證的員工同樣可收到期重設信。
 
 品質與歷史（目前＋前 3 次）照常由 ppolicy 檢查。到期又累計 100 次停用的帳號，自助重設會一併解除停用。
 
@@ -281,7 +275,7 @@ member-web 的登入頁提供兩個入口；admin-web、developer-web 經 OAuth 
 **變更**
 
 - 員工（`auth_source = ldap`，含 LDAP 來源的 `admin`）不可自行改：變更 Email 端點回 `403`，member-web 隱藏入口。
-- `super_admin` 修改：`POST /api/v1/admin/employees/email-changes`（需重新輸入密碼）。只和 LDAP 帳號比對重複；更新 `members.email`、清 `EmailVerifiedAt`、作廢未用權杖（舊信箱裡的重設連結要失效）、撤銷 Session、稽核 `member.email_change`、通知新舊信箱；再更新 LDAP `mail`（失敗由定期比對補寫）。
+- `super_admin` 修改：`POST /api/v1/admin/employees/email-changes`（需重新輸入密碼）。和**所有**帳號比對重複；更新 `members.email`、清 `EmailVerifiedAt`、作廢未用權杖（舊信箱裡的重設連結要失效）、撤銷 Session、稽核 `member.email_change`、通知新舊信箱；再更新 LDAP `mail`（失敗由定期比對補寫）。
 
 ### 5.10 第三方 Token 綁定 Session
 
@@ -307,8 +301,7 @@ member-web 的登入頁提供兩個入口；admin-web、developer-web 經 OAuth 
 - 第三方以 Refresh Token 換票成功時更新 Session 最後活動時間（沿用 5 分鐘節流）。否則只用第三方 App、沒回平台的人 14 天就被登出。這是新行為：目前換票只讀不寫。
 - 因此 `offline_access` 最長維持到登入後 30 天，之後須重新登入授權。
 - OpenIddict 的 Refresh Token 效期預設滑動[S16]，原本常用的第三方可無限期延續；綁定後以 30 天為限。
-- **Cookie 效期改為 30 天**（**預設**）。現行 Cookie 閒置 14 天就過期，第三方活動不會延長它；Session 若靠第三方換票活著，切換帳號就偵測不到舊 Session、撤不掉。`SessionCookie.SignInAsync` 與 `Program.cs` 的 `ExpireTimeSpan` 改用 `SessionPolicy.AbsoluteLifetime`；閒置 14 天與絕對 30 天仍由伺服器端判定。
-- 代價：第三方持續換票時，該瀏覽器在平台上也維持登入（最長 30 天），即使使用者超過 14 天沒開過平台。共用電腦須明確登出。
+- **接受的限制**：Session Cookie 維持 14 天。瀏覽器超過 14 天沒有活動、Cookie 過期，但第三方持續換票讓 Session 還活著時，在該瀏覽器登入另一帳號**撤不到**舊 Session，舊身分的第三方 Token 會留到 30 天上限。可由本人在裝置清單登出該 Session，或「登出所有裝置」。
 
 **實際失效時間**
 
@@ -335,12 +328,35 @@ member-web 的登入頁提供兩個入口；admin-web、developer-web 經 OAuth 
 | `OAuth/Controllers/TokenController.cs` | 拒絕無 `sid` 的 Refresh Token；第三方換票更新活動時間 |
 | `OAuth/ISessionDirectory.cs`、`DatabaseSessionDirectory.cs` | 由唯讀改為可更新活動時間（ADR-0013 合併後同一服務） |
 | `OAuth/Controllers/UserInfoController.cs` | 檢查 Session |
-| `Security/SessionCookie.cs`、`Program.cs` | Cookie 效期 30 天 |
 | `OAuth/Controllers/ConsentController.cs` | `offline_access` 說明「長期授權」改寫 |
 | `Handlers/SessionDevicesHandler.cs`、`LogoutAllDevicesHandler.cs` 文案、member-web 裝置清單 | 告知單一裝置登出也會中斷第三方應用 |
 | `docs/specs/identity-api-v1.yaml`、`member-center-spec.md`、`api-scenarios.md`、developer-web 整合說明 | 效期與失效行為 |
 | `apps/demo-hub` | 換票失敗時清掉站台 Session、顯示原因 |
 | `CONTEXT.md` | Session 定義納入第三方 Token |
+
+### 5.11 員工 Email 與一般帳號的入口
+
+| 路徑 | 現況 | 變更 |
+|---|---|---|
+| 社群登入，提供者回傳員工的 Email | 同 Email 會員存在：雙方都已驗證就**自動綁定並登入**，否則 `link-required`；不會另建帳號 | 找到的是 `auth_source = ldap` 時，**在自動綁定之前**就回 `link-required`，不綁定、不建帳號。沿用同一結果代碼，不讓人分辨是否為員工；提示文字加「部分帳號不支援社群登入」 |
+| 社群登入，提供者沒給 Email，使用者補填員工 Email | `IsEmailTakenAsync` 比對所有會員 → `409 email-taken` | 不變 |
+| 社群登入，提供者回傳**其他** Email（如私人信箱） | 建立一般帳號 | 不變：系統無法得知是同一人 |
+| 會員中心綁定社群帳號 | 允許 | 員工帳號拒絕（403） |
+| 註冊員工 Email | 非 `Pending` 回 `409 email-already-active`（區分大小寫） | 改不分大小寫；員工與一般帳號回應相同。標題不再寫「已完成驗證」（員工可能未驗證） |
+| 忘記密碼 | 不分大小寫查找 | §5.6；回應相同 |
+| 變更 Email 成員工 Email | 區分大小寫比對 | 改不分大小寫 |
+| 初始設定以員工 Email 升級 | 驗資料庫密碼 | 拒絕 LDAP 帳號 |
+
+**探測風險**
+
+| 管道 | 外部能得知 | 處置 |
+|---|---|---|
+| LDAP 故障時登入回 503 | 該 Email 是員工帳號 | 定案接受 |
+| 登入耗時（LDAP bind 與 PBKDF2） | 可能分辨員工帳號 | 殘留風險 |
+| 停權帳號：員工回 401、一般回 403 | 只有知道密碼的人看得到 403 | 可接受 |
+| 註冊回 409 | Email 已被使用（不分類型） | 與現況相同 |
+| 社群 `link-required` | Email 已被使用（不分類型） | 與現況相同 |
+| 忘記密碼 | 無：回應與耗時一致 | — |
 
 ## 6. 角色與權限
 
@@ -444,7 +460,7 @@ to * by * none
 
 | 情況 | 行為 |
 |---|---|
-| LDAP 連不上／逾時／TLS 失敗／服務帳號密碼錯 | 員工入口（不論帳號是否存在）、到期自助重設、LDAP 帳號的敏感操作與改密碼回 `503 …/errors/directory-unavailable`；不計失敗、不寫登入失敗稽核，記錯誤日誌 |
+| LDAP 連不上／逾時／TLS 失敗／服務帳號密碼錯 | 員工帳號的登入、敏感操作、改密碼，以及持權杖的到期重設回 `503 …/errors/directory-unavailable`；不計失敗、不寫登入失敗稽核，記錯誤日誌 |
 | 同上，資料庫帳號 | 完全不受影響 |
 | 同上，已登入的 LDAP 帳號 | Session、授權碼、換票照常（到期用鏡像值） |
 | 第二步（2FA）| 不需 LDAP，照常 |
@@ -452,7 +468,7 @@ to * by * none
 | 稽核表無法寫入 | 密碼異動 503，LDAP 不動 |
 
 - `LoginGuard` 在持有帳號列鎖與資料庫交易時呼叫 LDAP，故障時每個請求最多占住連線 `Ldap__TimeoutSeconds`。LDAP 帳號數量少、有 IP 限流，暫不加斷路器。
-- 已接受故障時回 503。員工入口對不存在的帳號也做假 bind 並回 503，因此外部無法藉此分辨帳號是否存在。
+- 已接受故障時回 503，外部可藉此得知某 Email 是員工帳號。忘記密碼端點不受影響（§5.6）。
 
 ## 9. 平台外的 LDAP 變更
 
@@ -476,21 +492,20 @@ to * by * none
 
 ### 10.1 升版
 
-1. 部署 openldap（拆單 1），identity-api 尚未使用。
-2. Migration（identity-api）：加欄位（既有帳號一律 `database`）、換 Email 與手機唯一索引、加 check constraint；`update members set role = 'super_admin' where role = 'admin'`，寫一筆稽核 `super_admin.migrate`（`audit_logs` 不存在的全新環境略過）。
+1. 部署 openldap（拆單 1），identity-api 尚未使用。升版前查詢 `select lower(email) from members group by 1 having count(*) > 1`：現行索引區分大小寫，可能已有重複，須先人工處理，否則 Migration 失敗。
+2. Migration（identity-api）：加欄位（既有帳號一律 `database`）、Email 唯一索引改為 `lower(email)`、加 check constraint；`update members set role = 'super_admin' where role = 'admin'`，寫一筆稽核 `super_admin.migrate`（`audit_logs` 不存在的全新環境略過）。
 3. identity-api 與 admin-api **必須同批部署**：admin-api 的授權 SQL 寫死 `role = 'admin'`，只升一邊會讓管理者全部 403。
 4. 升版後 `super_admin` 首次使用管理功能前須啟用 2FA；**先公告**。舊 Access Token 的 `role=admin` 最長 15 分鐘。
 5. 由 `super_admin` 為員工新建帳號。既有帳號維持原樣。
 
 ### 10.2 回復舊版
 
-舊版有兩個問題：把 `password_hash is null` 當無密碼會員（員工帳號可用 Email 驗證碼另設資料庫密碼）；假設 Email 唯一（同 Email 兩帳號時 `SingleOrDefault` 丟例外，該 Email 的登入與註冊回 500）。回復前依序：
+舊版把 `password_hash is null` 當無密碼會員（員工帳號可用 Email 驗證碼另設資料庫密碼），社群登入也會自動綁定已驗證的同 Email 帳號。回復前依序：
 
-1. 停用所有 `auth_source = ldap` 的帳號（撤銷 Session）。
-2. 把這些帳號的 Email 改為 `<members.id>@ldap.invalid`（原值寫入稽核），解除重複。若要用 EF 的 `Down` 重建舊唯一索引，必須先做完此步。
-3. 清除這些帳號的已驗證手機（解除與一般帳號的重複號碼）。LDAP 帳號的 `admin` 改為 `employee`；`super_admin` → `admin`。
-4. 部署舊版。保留 check constraint：任何替員工帳號寫資料庫密碼的嘗試會失敗（舊版回 500）。以舊版映像實測**待驗證**。
-5. LDAP volume 保留，不刪。
+1. 停用所有 `auth_source = ldap` 的帳號（撤銷 Session）。舊版對停權會員拒絕社群登入。
+2. LDAP 帳號的 `admin` 改為 `employee`；`super_admin` → `admin`。
+3. 部署舊版。保留 check constraint：任何替員工帳號寫資料庫密碼的嘗試會失敗（舊版回 500）。以舊版映像實測**待驗證**。
+4. LDAP volume 保留，不刪。
 
 ## 11. 安全考量
 
@@ -503,9 +518,11 @@ to * by * none
 | `super_admin` 不依賴 LDAP | LDAP 故障或遭入侵仍可管理平台 |
 | 到期自助重設只憑信箱 | 僅限到期且 `Active`；重設後仍須 2FA（若已啟用）。信箱被盜者可接管已到期且未啟用 2FA 的員工帳號 |
 | 第三方自身 Session、離線驗證的資源伺服器 | 本平台無法立即終止（§5.10）；殘留風險 |
+| Cookie 過期後切換帳號 | 撤不到舊身分的第三方 Token，最長到 Session 30 天上限。定案接受（§5.10） |
 | 未驗證 Email 的到期重設 | Email 打錯且員工從未驗證時，該信箱持有者可在到期後重設（仍受 2FA 限制）。定案接受 |
 | 臨時密碼長期有效 | `pwdReset` 帳號不受 `pwdMaxAge` 限制；首次登入前持有臨時密碼者可接管 |
-| 同 Email 兩帳號 | 見 §12.1；第三方以 Email 併帳會混淆兩個身分：`email_verified`、`account_type`（§5.9），瀏覽器單一登入（§5.2）、第三方 Token 綁定 Session（§5.10） |
+| 一般帳號佔用員工 Email | 任何人可先註冊（或以社群建立）公司 Email，使員工帳號建不起來（**C11**） |
+| 帳號類型探測 | §5.11 |
 | 舊流程替 LDAP 帳號建立第二條登入路徑 | SetPassword、社群自動綁定、社群發起綁定依 `auth_source` 拒絕；ForgotPassword／ResetPassword 僅依 §5.6 放行；check constraint 兜底；以 BDD 逐一覆蓋 |
 | 時間差探測 | LDAP bind 與 PBKDF2 耗時不同，可能分辨帳號類型。殘留風險 |
 | 100 次停用 | LDAP 帳號由 super_admin 重設解除（到期者自助重設亦解除） |
@@ -513,34 +530,17 @@ to * by * none
 
 ## 12. 受影響位置
 
-### 12.1 同一 Email 兩帳號
+### 12.1 Email 全域唯一與員工帳號
 
-| 主題 | 現況 | 變更 |
+| 主題 | 位置 | 變更 |
 |---|---|---|
-| 唯一索引 | `IdentityApiDbContext`：`(email)` 唯一 | §3 |
-| 依 Email 查找 | `MemberRepository.FindByEmailAsync` 用 `SingleOrDefault`，重複即丟例外；`FindByEmailIgnoreCaseAsync` 多筆時可能回 null | 兩者與 `IMemberRepository` 都必填來源參數。`FindByPhoneAsync` 同樣加來源（登入用） |
-| 登入 | `LoginHandler` | 依 `accountType`（§5.2） |
-| 註冊 | `RegisterMemberHandler` | 只查資料庫帳號：已有員工帳號的 Email 仍可註冊一般帳號；`Pending` 重寄只針對資料庫帳號 |
-| 社群補填 Email | `SocialSignupHandler.IsEmailTakenAsync` | 只查資料庫帳號 |
-| 社群自動綁定 | `SocialLoginHandler` 以 Email 找出超過 1 筆就回 `link-required` | 查詢排除 LDAP 帳號。只有員工帳號的人用社群登入會**另建一般帳號** |
-| 忘記密碼 | `ForgotPasswordHandler`；冷卻鍵是 Email 雜湊 | 依 `accountType` 查找；員工類型的冷卻鍵加前綴，兩帳號不互相擋。信件註明帳號類型 |
-| 重設密碼 | 權杖綁會員 Id | 天然指向正確帳號；LDAP 走 §5.6 |
-| 變更 Email | `EmailChangeHandler` 兩處 `FindByEmailAsync` | 只和**同來源**帳號比對重複；員工帳號不可自行變更（§5.9） |
-| 建立員工帳號 | 新功能 | 只和 LDAP 帳號比對重複 |
-| 初始設定 | `FirstAdminSetupHandler` 不分大小寫找最早一筆 | 只查資料庫帳號 |
-| 管理員指派／停用搜尋 | `AdministratorHandler.SearchAsync` 已回清單；`AdministratorResponse` 只有 `IsAdministrator` | 回應加 `role`、`authSource`，畫面顯示類型讓操作者挑對帳號；指派、撤銷一律用 `memberId`（現行） |
-| 退避鍵 | 會員：`m:<id>`；不存在：`u:<識別字串雜湊>` | 會員鍵不變（兩帳號各自計數、各自 100 次）。不存在帳號的員工入口雜湊輸入加入口前綴，一般入口維持原格式（既有停用紀錄不失效）。否則兩入口共用不存在帳號的計數，可分辨另一入口有無帳號 |
-| 稽核顯示 | admin-web 只顯示 `actorMemberId`、`targetId`；`admin.grant` 的 `details` 只有 Email | 稽核查詢回傳 Email ＋帳號類型（join `members`）；寫入的 `details` 加 `authSource` |
-| 通知信 | 各處寄到 `member.Email`（`LoginGuard`、`LoginAttemptRecorder`、2FA、管理員指派等） | 兩帳號的信進同一信箱：內文註明帳號類型。`LoginGuard` 停用通知對員工帳號不可寫「請使用忘記密碼」 |
-| OAuth `sub` | 會員 Id | 兩帳號是兩個 `sub`：授權同意、已連結應用程式、開發者應用程式與 API Key 各自獨立 |
-| OAuth `email` claim | `UserInfoController`、ID Token 回 `email`、`email_verified` | 兩個 `sub` 會有相同 Email。以 Email 併帳的第三方會把兩者當同一人；加 `account_type`，員工未驗證前 `email_verified = false`（§5.9）。`demo-hub` 僅顯示，不併帳 |
-| Cookie／SSO | 一個瀏覽器一個 Session Cookie | 換入口登入會取代目前身分；靜默 SSO 拿到的是最後登入者 |
-| 信任裝置 Cookie | 單一名稱 `trusted_device` | 員工入口改用另一個名稱，否則兩帳號互相覆蓋 |
-| 手機唯一 | 已驗證手機全域唯一（`IdentityApiDbContext`、`FindByPhoneAsync`） | 每種來源各自唯一 |
-| 手機綁定 | `ChangePhoneHandler` 查佔用者；`ClearUnverifiedPhoneHoldersAsync` 清掉他人未驗證的同號 | 兩者都只看**同來源**，否則綁一個帳號會清掉另一個的號碼 |
-| 註冊手機 | `RegisterMemberHandler` 查已驗證手機 | 只查資料庫帳號 |
-| 簡訊 OTP | 冷卻、額度、驗證碼以號碼＋用途為鍵 | 不改：同號的兩帳號共用冷卻與額度，發新碼會作廢前一個 |
-| 測試工具 | `e2e/support/db-helper.ts` 以 Email `UPDATE role` | 加 `auth_source` 條件 |
+| 唯一索引 | `IdentityApiDbContext` | §3 |
+| 依 Email 查找 | `MemberRepository.FindByEmailAsync`（區分大小寫，登入、註冊、變更 Email 使用） | 註冊與變更 Email 改不分大小寫；`FindByEmailIgnoreCaseAsync` 的多筆判斷在唯一索引後可簡化 |
+| 登入 | `LoginHandler` | 查找不變；依 `auth_source` 分派 |
+| 註冊、社群、忘記密碼、變更 Email、初始設定 | 各 Handler | §5.11 |
+| 管理員指派／停用搜尋 | `AdministratorResponse` 只有 `IsAdministrator` | 加 `role`、`authSource` |
+| 稽核顯示 | admin-web 只顯示 `actorMemberId`、`targetId` | 稽核查詢回傳 Email 與帳號類型；寫入的 `details` 加 `authSource` |
+| 通知信 | `LoginGuard` 停用通知寫「請使用忘記密碼」 | 員工帳號改寫「請洽管理員」 |
 
 ### 12.2 identity-api 其他
 
@@ -566,9 +566,9 @@ to * by * none
 | `MemberController.cs`（`password/status`） | 用 `HasPassword` 判斷 |
 | `Security/SessionCookie.cs` | 切換身分時撤銷舊 Session（§5.2） |
 | OAuth 端點與 Session | §5.10 |
+| `SocialLoginHandler.cs`、`RegisterMemberHandler.cs`、`ForgotPasswordHandler.cs`、`ResetPasswordHandler.cs` | §5.6、§5.11 |
 | `OAuth/IMemberDirectory.cs`、`DatabaseMemberDirectory.cs`、`UserInfoController.cs` | `account_type` |
 | `VerifyEmailHandler.cs`、`VerificationTokenPurpose`、`EmailChangeHandler.cs` | §5.9 |
-| `ChangePhoneHandler.cs`、`Repositories/MemberRepository.cs` | 手機依來源（§12.1） |
 | `AuthorizationController.cs`、`ConsentController.cs`、`TokenController.cs` | §6.1。`role` claim 會出現 `super_admin`、`employee` |
 | `MemberHealthChecks.cs`、`Program.cs`、`Dockerfile`、`IdentityApi.csproj` | DI、設定、`libldap2`、`System.DirectoryServices.Protocols` |
 | 新增 | `Directory/`（介面與實作）、員工帳號管理、會員停權、定期比對 Worker |
@@ -581,16 +581,20 @@ to * by * none
 | `admin-api/Services/ApplicationStatusService.cs`、`apps/auth-shared` | §5.8 |
 | `admin-api` 稽核查詢 | 回傳 Email 與帳號類型 |
 | `admin-web` | 角色顯示、會員停權頁（`admin` 可用）、只有 `super_admin` 看到管理員頁與員工帳號操作、臨時密碼一次顯示、稽核動作篩選、2FA 引導；`nginx.conf`、Vite 代理新路徑 |
-| `member-web` | 兩個登入入口、到期重設入口與提示文字、首次改密碼表單加目前密碼、員工帳號隱藏社群綁定、`two-factor-required` 導向、503 訊息 |
+| `member-web` | 登入頁到期提示文字、首次改密碼表單加目前密碼、員工帳號隱藏社群綁定與變更 Email、Email 驗證提示、`two-factor-required` 導向、503 訊息 |
 | `docker-compose*.yml`、`tools/openldap/` | §2.1（e2e 另需獨立 volume） |
-| `docs/specs/identity-api-v1.yaml`、`admin-api-v1.yaml` | API First：`accountType`、新端點、新錯誤、角色值 |
+| `docs/specs/identity-api-v1.yaml`、`admin-api-v1.yaml` | API First：新端點、新錯誤、角色值 |
 | `docs/specs/admin-management.md`、`first-admin-setup.md`、`password-policy.md`、`login-backoff.md`、`social-login-spec.md` | 補員工帳號與 `super_admin` 差異 |
 | `CONTEXT.md`、`docs/state-machines.md` 與產圖腳本、`docs/specs/api-scenarios.md` | `Member` 定義（目前假設一個自然人一筆、Email 識別）、新詞（Super Administrator、Employee、Authentication Source）、停權狀態與角色狀態 |
 | `tests/`、`e2e/` | Testcontainers 加 OpenLDAP（同一自建映像）；測試主機需有 `libldap`；管理員情境改角色 |
 
 ## 13. 待確認事項
 
-目前沒有。標「**預設**」者是未經詢問的作法，可在審閱時推翻。
+| # | 問題 | 選項（★建議） |
+|---|---|---|
+| C11 | Email 全域唯一、又不做帳號轉換：公司 Email 已被一般帳號使用時（員工自己註冊過，或他人未驗證佔用），`super_admin` 建不了員工帳號。目前沒有刪除帳號功能；`Pending` 帳號本人也改不了 Email | ★A. 已驗證的一般帳號請本人先改 Email；**未驗證**（`EmailVerifiedAt` 為空）的一般帳號由 `super_admin` 在建立時作廢其 Email（改為保留值並停權，寫稽核）<br>B. 一律由本人處理，佔用情況由 DBA 手動處理<br>C. 允許 `super_admin` 作廢任何一般帳號的 Email |
+
+其他標「**預設**」者是未經詢問的作法，可在審閱時推翻。
 
 ## 14. 後續拆單
 
@@ -601,8 +605,8 @@ to * by * none
 | 3 | `super_admin`／`employee` 角色、遷移、強制 2FA | — |
 | 4 | 會員停權與連帶斷路（資料庫帳號部分，不依賴 LDAP） | 3 |
 | 7 | 第三方 Token 綁定 Session（§5.10，不依賴 LDAP，可最先做） | — |
-| 5 | `auth_source`、唯一索引與 §12.1、兩個登入入口、LDAP 登入與改密碼、到期自助重設、故障行為、單一登入、手機唯一、員工 Email 驗證與 `account_type` | 1、3、7 |
-| 6 | 建立員工帳號、LDAP 重設、員工停用同步、改員工 Email、定期比對 | 4、5 |
+| 5 | `auth_source`、Email 唯一索引、LDAP 登入與改密碼、到期自助重設、故障行為、社群與註冊的員工 Email 防護、單一登入、員工 Email 驗證與 `account_type` | 1、3、7 |
+| 6 | 建立員工帳號、LDAP 重設、員工停用同步、改員工 Email、定期比對 | 4、5、C11 |
 
 每單依專案規範：OpenAPI → BDD → 審核 → 實作。
 

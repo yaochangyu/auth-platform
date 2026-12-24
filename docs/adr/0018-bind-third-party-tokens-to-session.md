@@ -5,7 +5,7 @@
 
 ## 背景脈絡 (Context)
 
-ADR-0012 只讓第一方 Token 帶 `sid`；第三方 Token 與 Session 無關，單機登出不撤銷。#119 允許同一人有兩個帳號，並要求同一瀏覽器同時只登入一個。不綁定 Session，切換帳號後第三方仍可持舊身分的 Refresh Token 繼續換票。
+ADR-0012 只讓第一方 Token 帶 `sid`；第三方 Token 與 Session 無關，單機登出不撤銷。#119 要求同一瀏覽器同時只登入一個帳號。不綁定 Session，切換帳號後第三方仍可持舊身分的 Refresh Token 繼續換票。
 
 ## 決策 (Decision)
 
@@ -18,7 +18,7 @@ ADR-0012 只讓第一方 Token 帶 `sid`；第三方 Token 與 Session 無關，
 | 沒有 `sid` 的 Refresh Token 一律放行 | 拒絕，重新授權 |
 | UserInfo 不檢查 Session | 檢查 |
 
-適用所有帳號。Session 過期同樣使第三方 Token 失效，第三方換票視為 Session 活動。Session Cookie 效期由 14 天改為 30 天（預設，未經詢問），讓切換帳號時一定帶得到仍有效的舊 Session；閒置 14 天仍由伺服器端判定。
+適用所有帳號。Session 過期同樣使第三方 Token 失效，第三方換票視為 Session 活動。Session Cookie 效期維持 14 天。
 
 不變：登出所有裝置、改密碼、重設密碼時依會員撤銷第三方 Token；同意紀錄（Permanent Authorization）不因登出而刪除；`client_credentials` 沒有會員，不受影響。
 
@@ -29,7 +29,7 @@ ADR-0012 只讓第一方 Token 帶 `sid`；第三方 Token 與 Session 無關，
 - 立即失效的只有換票、UserInfo 與 member-api。只驗 JWT 的資源伺服器要等 Access Token 到期（15 分鐘，加 `ClockSkew`）。
 - 第三方自己的登入 Session 不受本平台控制；平台沒有 end-session 或 back-channel logout。
 - 升版時既有第三方使用者需重新登入。
-- 第三方持續換票會讓瀏覽器在平台上維持登入，最長 30 天。
+- 接受的限制：Cookie 過期（瀏覽器 14 天沒活動）但 Session 因第三方換票仍有效時，切換帳號撤不到舊 Session，舊身分的第三方 Token 最長留到 30 天上限。
 
 ## 替代方案
 
