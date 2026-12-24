@@ -1,12 +1,17 @@
+using System.Security.Cryptography;
+using System.Text;
 using IdentityApi.Contracts;
 using IdentityApi.Entities;
+using IdentityApi.Infrastructure.Persistence;
 using IdentityApi.Repositories;
 using IdentityApi.Security;
+using Microsoft.EntityFrameworkCore;
 
 namespace IdentityApi.Handlers;
 
 public class ForgotPasswordHandler(
     IMemberRepository memberRepository,
+    IdentityApiDbContext dbContext,
     TimeProvider timeProvider,
     IConfiguration? configuration = null)
 {
@@ -15,19 +20,32 @@ public class ForgotPasswordHandler(
 
     public async Task<ForgotPasswordOutcome> HandleAsync(ForgotPasswordRequest request, CancellationToken cancellationToken)
     {
-        var member = await memberRepository.FindByEmailAsync(request.Email, cancellationToken);
-        if (member is null)
-        {
-            // 隱私防護：查無會員時不做任何資料庫寫入，直接視為受理，回應內容與真實會員一致，防止帳號枚舉
-            return ForgotPasswordOutcome.Accepted;
-        }
-
+        // 冷卻時間取應用程式時鐘（測試以假時鐘控制）；多實例的時鐘偏差只會讓冷卻略長或略短。
         var now = timeProvider.GetUtcNow();
+        var cooldownCutoff = now - CooldownDuration;
+        var emailHash = HashEmail(request.Email);
 
-        var latestToken = await memberRepository.FindLatestVerificationTokenAsync(member.Id, VerificationTokenPurpose.PasswordReset, cancellationToken);
-        if (latestToken is not null && now - latestToken.CreatedAt < CooldownDuration)
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+
+        // 先判定冷卻再查會員。單一敘述的原子判定：併發只有一筆受理，被拒絕的請求不延長冷卻。
+        var accepted = await dbContext.Database.ExecuteSqlAsync(
+            $"""
+             INSERT INTO password_reset_cooldowns AS c (email_hash, requested_at) VALUES ({emailHash}, {now})
+             ON CONFLICT (email_hash) DO UPDATE SET requested_at = excluded.requested_at
+             WHERE c.requested_at <= {cooldownCutoff}
+             """,
+            cancellationToken);
+        if (accepted == 0)
         {
             return ForgotPasswordOutcome.RateLimited;
+        }
+
+        var member = await memberRepository.FindByEmailIgnoreCaseAsync(request.Email, cancellationToken);
+        if (member is null)
+        {
+            // 隱私防護：查無會員時不寫權杖、不寄信，只保留冷卻紀錄
+            await transaction.CommitAsync(cancellationToken);
+            return ForgotPasswordOutcome.Accepted;
         }
 
         // 每個會員同時僅維持單一有效重設密碼權杖，重新申請時作廢既有未使用權杖
@@ -59,7 +77,11 @@ public class ForgotPasswordHandler(
         });
 
         await memberRepository.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         return ForgotPasswordOutcome.Accepted;
     }
+
+    public static string HashEmail(string email) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(email.ToLowerInvariant())));
 }

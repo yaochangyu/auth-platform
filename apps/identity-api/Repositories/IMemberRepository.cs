@@ -18,6 +18,9 @@ public interface IMemberRepository
 
     Task<List<VerificationToken>> FindActiveVerificationTokensAsync(Guid memberId, VerificationTokenPurpose purpose, CancellationToken cancellationToken);
 
+    /// <summary>不分大小寫查會員：完全相符優先；沒有完全相符且只有一筆僅大小寫不同時採用該筆。</summary>
+    Task<Member?> FindByEmailIgnoreCaseAsync(string email, CancellationToken cancellationToken);
+
     Task<VerificationToken?> FindLatestVerificationTokenAsync(Guid memberId, VerificationTokenPurpose purpose, CancellationToken cancellationToken);
 
     void AddMember(Member member);

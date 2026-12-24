@@ -1,3 +1,4 @@
+using IdentityApi.Handlers;
 using IdentityApi.Entities;
 using IdentityApi.Infrastructure.Persistence;
 using IdentityApi.Tests.Support;
@@ -85,6 +86,44 @@ public partial class IdentityEditSteps
         Assert.Equal(count, await db.SmsOtps.CountAsync(otp => otp.PhoneNumber == number));
     }
 
+    private readonly List<string> _cooldownKeys = [];
+
+    [Given("^有一筆 2 天前與一筆 1 小時前的忘記密碼冷卻紀錄，Email 為 \"([^\"]*)\"$")]
+    public async Task PurgeGiven冷卻紀錄(string email)
+    {
+        var now = this.PurgeClock.GetUtcNow();
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        foreach (var (prefix, age) in new[] { ("old-", TimeSpan.FromDays(2)), ("new-", TimeSpan.FromHours(1)) })
+        {
+            var key = ForgotPasswordHandler.HashEmail(prefix + email);
+            this._cooldownKeys.Add(key);
+            db.PasswordResetCooldowns.Add(new PasswordResetCooldown { EmailHash = key, RequestedAt = now - age });
+        }
+
+        await db.SaveChangesAsync();
+    }
+
+    [Then("^Email \"([^\"]*)\" 應只剩 1 小時前的那筆忘記密碼冷卻紀錄$")]
+    public async Task PurgeThen冷卻紀錄(string email)
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var remaining = await db.PasswordResetCooldowns
+            .Where(cooldown => this._cooldownKeys.Contains(cooldown.EmailHash))
+            .Select(cooldown => cooldown.EmailHash)
+            .ToListAsync();
+        Assert.Equal([ForgotPasswordHandler.HashEmail("new-" + email)], remaining);
+    }
+
+    private async Task<int> PurgeOldCooldownsRemainAsync()
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var cutoff = this.PurgeClock.GetUtcNow() - ExpiredRecordPurgeWorker.PasswordResetCooldownRetention;
+        return await db.PasswordResetCooldowns.CountAsync(cooldown => this._cooldownKeys.Contains(cooldown.EmailHash) && cooldown.RequestedAt < cutoff);
+    }
+
     [When("^過期資料清除作業的排程時間到來$")]
     public async Task PurgeWhen排程到來()
     {
@@ -102,7 +141,8 @@ public partial class IdentityEditSteps
             {
                 this.PurgeClock.Advance(ExpiredRecordPurgeWorker.Interval + TimeSpan.FromMinutes(1));
                 await Task.Delay(100);
-                if (await this.PurgeExpiredRowsRemainAsync() == 0 && await this.PurgeOldSmsRemainAsync() == 0)
+                if (await this.PurgeExpiredRowsRemainAsync() == 0 && await this.PurgeOldSmsRemainAsync() == 0
+                    && await this.PurgeOldCooldownsRemainAsync() == 0)
                 {
                     break;
                 }

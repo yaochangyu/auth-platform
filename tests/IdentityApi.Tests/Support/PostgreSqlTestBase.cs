@@ -18,6 +18,9 @@ public class PostgreSqlTestBase
 
     public HttpResponseMessage? LastResponse { get; set; }
 
+    // 最近一次忘記密碼請求的耗時（用戶端量測）。
+    public TimeSpan LastElapsed { get; set; }
+
     public ProblemDetailsPayload? LastProblemDetails { get; set; }
 
     public Task StartAsync(Action<IdentityApiWebApplicationFactory>? configure = null, string? connectionString = null)

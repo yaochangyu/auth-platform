@@ -342,6 +342,25 @@ namespace IdentityApi.Infrastructure.Persistence.Migrations
                     b.ToTable("outbox_messages", (string)null);
                 });
 
+            modelBuilder.Entity("IdentityApi.Entities.PasswordResetCooldown", b =>
+                {
+                    b.Property<string>("EmailHash")
+                        .HasColumnType("text")
+                        .HasColumnName("email_hash");
+
+                    b.Property<DateTimeOffset>("RequestedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("requested_at");
+
+                    b.HasKey("EmailHash")
+                        .HasName("pk_password_reset_cooldowns");
+
+                    b.HasIndex("RequestedAt")
+                        .HasDatabaseName("ix_password_reset_cooldowns_requested_at");
+
+                    b.ToTable("password_reset_cooldowns", (string)null);
+                });
+
             modelBuilder.Entity("IdentityApi.Entities.RecoveryCode", b =>
                 {
                     b.Property<Guid>("Id")

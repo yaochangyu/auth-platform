@@ -43,6 +43,99 @@ Feature: 忘記密碼與重設密碼流程
     Then 回應狀態碼應為 200
     And 驗證權杖 "old-reset-token" 應已失效
 
+  # 防帳號探測（#115）：冷卻與回應不因帳號是否存在而不同。資料庫跨情境共用，各情境的 Email 不可重複。
+
+  Scenario: 未註冊的 Email 在冷卻時間內重複申請同樣遭拒絕
+    When 使用者以 Email "enum-unknown@1111.com.tw" 呼叫忘記密碼 API
+    Then 回應狀態碼應為 200
+    When 使用者以 Email "enum-unknown@1111.com.tw" 呼叫忘記密碼 API
+    Then 回應狀態碼應為 429
+    And 系統不應寄給 "enum-unknown@1111.com.tw" 任何信件
+
+  Scenario Outline: 各種帳號狀態連續申請兩次的回應與未註冊的 Email 完全一致
+    Given 系統已存在一筆<帳號狀態>的會員，Email 為 "<會員 Email>"
+    When 分別以 "<會員 Email>" 與未註冊的 "<未註冊 Email>" 各連續申請忘記密碼 2 次
+    Then 兩者每一次回應的狀態碼、內容與標頭應完全相同（不含 traceId 與 Date）
+    And 第 1 次回應狀態碼應為 200，第 2 次應為 429 且 Retry-After 為 60
+    And 系統不應寄給 "<未註冊 Email>" 任何信件
+    And 系統寄給 "<會員 Email>" 的重設密碼信應為 1 封
+
+    Examples:
+      | 帳號狀態         | 會員 Email                    | 未註冊 Email                |
+      | 已啟用           | enum-active@1111.com.tw       | enum-none-1@1111.com.tw     |
+      | 待驗證           | enum-pending@1111.com.tw      | enum-none-2@1111.com.tw     |
+      | 已停權           | enum-suspended@1111.com.tw    | enum-none-3@1111.com.tw     |
+      | 已啟用但未設密碼 | enum-nopassword@1111.com.tw   | enum-none-4@1111.com.tw     |
+      | 登入鎖定中       | enum-locked@1111.com.tw       | enum-none-5@1111.com.tw     |
+
+  Scenario: 冷卻以 Email 計算且不分大小寫
+    When 使用者以 Email "enum-case@1111.com.tw" 呼叫忘記密碼 API
+    Then 回應狀態碼應為 200
+    When 使用者以 Email "ENUM-Case@1111.com.tw" 呼叫忘記密碼 API
+    Then 回應狀態碼應為 429
+
+  Scenario: 大小寫不同的 Email 仍寄給會員登記的信箱，且不會靜默占用冷卻
+    Given 系統已存在一筆已啟用的會員，Email 為 "enum-mixed@1111.com.tw"
+    When 使用者以 Email "ENUM-Mixed@1111.com.tw" 呼叫忘記密碼 API
+    Then 回應狀態碼應為 200
+    And 系統寄給 "enum-mixed@1111.com.tw" 的重設密碼信應為 1 封
+    When 使用者以 Email "enum-mixed@1111.com.tw" 呼叫忘記密碼 API
+    Then 回應狀態碼應為 429
+
+  Scenario: 僅大小寫不同的兩個會員，完全相符者優先，都不相符時不寄信
+    Given 系統已存在一筆已啟用的會員，Email 為 "Enum-Twin@1111.com.tw"
+    And 系統已存在一筆已啟用的會員，Email 為 "enum-twin@1111.com.tw"
+    When 使用者以 Email "ENUM-TWIN@1111.com.tw" 呼叫忘記密碼 API
+    Then 回應狀態碼應為 200
+    And 系統寄給 "enum-twin@1111.com.tw" 的重設密碼信應為 0 封
+    And 系統寄給 "Enum-Twin@1111.com.tw" 的重設密碼信應為 0 封
+    When 時間經過 61 秒
+    And 使用者以 Email "Enum-Twin@1111.com.tw" 呼叫忘記密碼 API
+    Then 回應狀態碼應為 200
+    And 系統寄給 "Enum-Twin@1111.com.tw" 的重設密碼信應為 1 封
+    And 系統寄給 "enum-twin@1111.com.tw" 的重設密碼信應為 0 封
+
+  Scenario: 未註冊的 Email 冷卻期滿後可再次申請，被拒絕的請求不延長冷卻
+    When 使用者以 Email "enum-expire@1111.com.tw" 呼叫忘記密碼 API
+    And 時間經過 30 秒
+    And 使用者以 Email "enum-expire@1111.com.tw" 呼叫忘記密碼 API
+    Then 回應狀態碼應為 429
+    When 時間經過 31 秒
+    And 使用者以 Email "enum-expire@1111.com.tw" 呼叫忘記密碼 API
+    Then 回應狀態碼應為 200
+
+  Scenario Outline: 同一 Email 併發申請只受理一筆
+    Given <前置>
+    When 同時以 Email "<Email>" 送出 4 筆忘記密碼申請
+    Then 應恰有 1 筆回應 200，其餘 3 筆回應 429
+    And 系統寄給 "<Email>" 的重設密碼信應為 <信件數> 封
+
+    Examples:
+      | 前置                                                          | Email                          | 信件數 |
+      | 系統已存在一筆已啟用的會員，Email 為 "enum-race@1111.com.tw"  | enum-race@1111.com.tw          | 1      |
+      | 沒有任何會員使用 "enum-race-none@1111.com.tw"                 | enum-race-none@1111.com.tw     | 0      |
+
+  Scenario: 多個服務實例共用冷卻狀態
+    When 使用者以 Email "enum-multi@1111.com.tw" 呼叫忘記密碼 API
+    Then 回應狀態碼應為 200
+    When 使用者以 Email "enum-multi@1111.com.tw" 向另一個服務實例呼叫忘記密碼 API
+    Then 回應狀態碼應為 429
+
+  Scenario Outline: 受理與冷卻回應都有最短耗時，避免以時間分辨帳號是否存在
+    Given <前置>
+    And 使用者以 Email "<暖機 Email>" 呼叫忘記密碼 API
+    When 使用者以 Email "<Email>" 呼叫忘記密碼 API
+    Then 回應狀態碼應為 200
+    And 該次回應耗時應至少 500 毫秒
+    When 使用者以 Email "<Email>" 呼叫忘記密碼 API
+    Then 回應狀態碼應為 429
+    And 該次回應耗時應至少 500 毫秒
+
+    Examples:
+      | 前置                                                          | Email                          | 暖機 Email                     |
+      | 系統已存在一筆已啟用的會員，Email 為 "enum-time@1111.com.tw"  | enum-time@1111.com.tw          | enum-warm-1@1111.com.tw        |
+      | 沒有任何會員使用 "enum-time-none@1111.com.tw"                 | enum-time-none@1111.com.tw     | enum-warm-2@1111.com.tw        |
+
   Scenario: 攜帶有效權杖重設密碼成功
     Given 系統已存在一筆狀態為 Active 的會員及其尚未使用的有效重設密碼權杖 "valid-reset-token"，Email 為 "reset-success@1111.com.tw"
     When 使用者攜帶驗證權杖 "valid-reset-token" 設定新密碼 "N3wP@ssw0rd2026!" 並確認密碼 "N3wP@ssw0rd2026!" 呼叫重設密碼 API

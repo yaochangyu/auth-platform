@@ -21,6 +21,8 @@ public class IdentityApiDbContext(DbContextOptions<IdentityApiDbContext> options
 
     public DbSet<OutboxMessage> OutboxMessages => this.Set<OutboxMessage>();
 
+    public DbSet<PasswordResetCooldown> PasswordResetCooldowns => this.Set<PasswordResetCooldown>();
+
     public DbSet<SmsOtp> SmsOtps => this.Set<SmsOtp>();
 
     public DbSet<Session> Sessions => this.Set<Session>();
@@ -98,6 +100,12 @@ public class IdentityApiDbContext(DbContextOptions<IdentityApiDbContext> options
         {
             builder.HasIndex(code => code.MemberId);
             builder.HasOne<Member>().WithMany().HasForeignKey(code => code.MemberId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<PasswordResetCooldown>(builder =>
+        {
+            builder.HasKey(cooldown => cooldown.EmailHash);
+            builder.HasIndex(cooldown => cooldown.RequestedAt);
         });
 
         modelBuilder.Entity<SmsOtp>(builder =>

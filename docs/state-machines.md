@@ -227,7 +227,7 @@ stateDiagram-v2
 
 | 憑證類型 | 起點狀態 | 觸發事件 / API 端點 | 前置條件 / 錯誤碼 | 目標狀態 | 副作用（冷卻 / 作廢 / 欄位更新） | 程式碼位置 |
 |---|---|---|---|---|---|---|
-| `VerificationToken` | `[*]` / 舊 `Active` | 註冊 / 忘記密碼 `POST /auth/forgot-password` | `PasswordReset` 受 **60 秒**冷卻限制 | `Active`（舊碼轉 `Used / Superseded`） | 先將同會員同 `Purpose` 未用權杖設 `UsedAt = now`，再發新碼並寫入 Outbox | `apps/identity-api/Handlers/RegisterMemberHandler.cs:48-75`, `ForgotPasswordHandler.cs:27-49` |
+| `VerificationToken` | `[*]` / 舊 `Active` | 註冊 / 忘記密碼 `POST /auth/forgot-password` | `PasswordReset` 受 **60 秒**冷卻限制（以不分大小寫的 Email 記於 `password_reset_cooldowns`，不論是否已註冊） | `Active`（舊碼轉 `Used / Superseded`） | 先將同會員同 `Purpose` 未用權杖設 `UsedAt = now`，再發新碼並寫入 Outbox | `apps/identity-api/Handlers/RegisterMemberHandler.cs:48-75`, `ForgotPasswordHandler.cs:51-79` |
 | `VerificationToken` | `Active` | `verify-email` / `POST /auth/reset-password` | 權杖匹配且未用未過期 | `Used` | 寫入 `UsedAt = now`；若為重設密碼同步刷新 `SecurityStamp` 與撤銷 Token | `apps/identity-api/Handlers/VerifyEmailHandler.cs:19-35`, `ResetPasswordHandler.cs:20-35` |
 | `VerificationToken` | `Active` | 核銷請求發生於效期後 | `UsedAt == null && ExpiresAt < now` | `Expired` | 拒絕核銷並回傳 `410 Gone` | `apps/identity-api/Handlers/VerifyEmailHandler.cs:19-35`, `ResetPasswordHandler.cs:20-35` |
 | `SmsOtp` | `[*]` / 舊 `Active` | `POST /api/v1/auth/send-sms-otp` | 同手機號同 `Purpose` **60 秒**冷卻保護 | `Active`（舊碼轉 `Consumed`） | 呼叫 `Consume(now)` 作廢未消耗舊碼，建立 5 分鐘效期新 OTP | `apps/identity-api/Sms/SmsOtpService.cs:13-96`, `SendSmsOtpHandler.cs:25-54` |

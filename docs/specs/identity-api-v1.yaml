@@ -491,9 +491,12 @@ paths:
       summary: 申請忘記密碼 (Forgot Password)
       description: |
         輸入會員 Email 申請重設密碼驗證信。
-        - **隱私防護 (Privacy-Preserving)**：無論輸入的 Email 是否已註冊，一律回傳通用的成功回應，阻斷攻擊者枚舉探測平台會員清單。
+        - **隱私防護 (Privacy-Preserving)**：回應不因 Email 是否已註冊而不同（受理回 200、冷卻中回 429），阻斷攻擊者枚舉探測平台會員清單。
+          帳號不存在、待驗證、已停權或未設定密碼時，回應的狀態碼、內容與標頭皆相同；不存在的 Email 不寄信、不產生權杖。
         - **權杖單一有效性**：若會員存在，既有尚未使用的重設密碼 Verification Token 即刻失效，僅最新派發的權杖有效。
-        - **頻率限制 (Rate Limit)**：同一個 Email 每次申請具備 60 秒冷卻間隔，防範信件派發服務被惡意濫用。
+        - **冷卻間隔**：同一個 Email（不分大小寫）兩次受理之間須間隔 60 秒，**不論該 Email 是否已註冊**；
+          冷卻中回 `429`，且被拒絕的請求不會延長冷卻。冷卻狀態存於資料庫，併發請求只有一筆受理，多個服務實例行為一致。
+        - **回應時間**：`200` 回應至少耗時 500 毫秒，避免以回應時間分辨帳號是否存在。
       operationId: forgotPassword
       security: []
       requestBody:
@@ -516,7 +519,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ValidationProblemDetails'
         '429':
-          description: 請求頻率過高，尚未度過冷卻間隔時間或超出業務限速上限
+          description: 此 Email 仍在 60 秒冷卻中（不論是否已註冊），或來源 IP 超出限速上限
           headers:
             Retry-After:
               schema:

@@ -12,6 +12,15 @@ public class MemberRepository(IdentityApiDbContext dbContext) : IMemberRepositor
         return dbContext.Members.SingleOrDefaultAsync(member => member.Email == email, cancellationToken);
     }
 
+    public async Task<Member?> FindByEmailIgnoreCaseAsync(string email, CancellationToken cancellationToken)
+    {
+        // EF 轉成 lower(email)，有對應的運算式索引。
+        var matches = await dbContext.Members
+            .Where(member => member.Email.ToLower() == email.ToLower())
+            .ToListAsync(cancellationToken);
+        return matches.FirstOrDefault(member => member.Email == email) ?? (matches.Count == 1 ? matches[0] : null);
+    }
+
     public Task<Member?> FindByPhoneAsync(string phoneNumber, CancellationToken cancellationToken)
     {
         // 只認「已驗證」的手機：未驗證的號碼（註冊時填寫）不代表擁有者，不能拿來登入，也不獨占號碼。

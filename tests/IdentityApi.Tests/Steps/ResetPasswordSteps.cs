@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using IdentityApi.Contracts;
 using IdentityApi.Entities;
+using IdentityApi.Handlers;
 using IdentityApi.Infrastructure.Persistence;
 using IdentityApi.Security;
 using IdentityApi.Tests.Support;
@@ -25,11 +26,14 @@ public class ResetPasswordSteps(PostgreSqlTestBase testBase, ScenarioContext sce
     private HttpResponseMessage _response = null!;
     private ForgotPasswordResponse? _forgotPasswordResponse;
 
+    [Given("使用者以 Email \"([^\"]*)\" 呼叫忘記密碼 API")]
     [When("使用者以 Email \"([^\"]*)\" 呼叫忘記密碼 API")]
     public async Task When使用者以Email呼叫忘記密碼Api(string email)
     {
         var request = new ForgotPasswordRequest(email);
+        var startedAt = System.Diagnostics.Stopwatch.GetTimestamp();
         this._response = await testBase.Client.PostAsJsonAsync("/api/v1/auth/forgot-password", request);
+        testBase.LastElapsed = System.Diagnostics.Stopwatch.GetElapsedTime(startedAt);
         testBase.LastResponse = this._response;
 
         if (this._response.StatusCode == HttpStatusCode.OK)
@@ -180,6 +184,11 @@ public class ResetPasswordSteps(PostgreSqlTestBase testBase, ScenarioContext sce
             Purpose = VerificationTokenPurpose.PasswordReset,
             CreatedAt = createdAt,
             ExpiresAt = createdAt.AddMinutes(15),
+        });
+        dbContext.PasswordResetCooldowns.Add(new PasswordResetCooldown
+        {
+            EmailHash = ForgotPasswordHandler.HashEmail(email),
+            RequestedAt = createdAt,
         });
         await dbContext.SaveChangesAsync();
     }

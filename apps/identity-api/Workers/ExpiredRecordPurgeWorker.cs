@@ -5,6 +5,7 @@ namespace IdentityApi.Workers;
 
 // 每小時清除已過期的信任裝置記錄與 Email 二階段驗證碼。先等待再清除：啟動當下不清，也讓測試能以假時鐘推進一個週期觸發。
 // 簡訊驗證碼（SmsOtps）保留 2 天（每日發送額度的視窗是 24 小時）後清除。
+// 忘記密碼冷卻紀錄保留 1 天後清除（任意 Email 都會產生一列）。
 // 只刪「已過期」的資料：有效期內的列（含已使用但未過期的驗證碼，它的 SentAt 還用來做 1 分鐘發送間隔）都不能動。
 public class ExpiredRecordPurgeWorker(IServiceScopeFactory scopeFactory, TimeProvider timeProvider, ILogger<ExpiredRecordPurgeWorker> logger)
     : BackgroundService
@@ -13,6 +14,9 @@ public class ExpiredRecordPurgeWorker(IServiceScopeFactory scopeFactory, TimePro
 
     // 簡訊驗證碼要保留到超過每日發送額度（每手機、每 IP 24 小時）的視窗之後，才能清除。
     public static readonly TimeSpan SmsOtpRetention = TimeSpan.FromDays(2);
+
+    // 冷卻只需 60 秒，保留 1 天留足多實例時鐘偏差的餘裕。
+    public static readonly TimeSpan PasswordResetCooldownRetention = TimeSpan.FromDays(1);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -29,6 +33,8 @@ public class ExpiredRecordPurgeWorker(IServiceScopeFactory scopeFactory, TimePro
                 var smsCutoff = now - SmsOtpRetention;
                 var smsOtps = await dbContext.SmsOtps.Where(otp => otp.CreatedAt < smsCutoff).ExecuteDeleteAsync(stoppingToken);
                 var signupTickets = await dbContext.SocialSignupTickets.Where(ticket => ticket.ExpiresAt < now).ExecuteDeleteAsync(stoppingToken);
+                var cooldownCutoff = now - PasswordResetCooldownRetention;
+                await dbContext.PasswordResetCooldowns.Where(cooldown => cooldown.RequestedAt < cooldownCutoff).ExecuteDeleteAsync(stoppingToken);
                 if (devices + otps + smsOtps + signupTickets > 0)
                 {
                     logger.LogInformation("已清除 {Devices} 筆過期的信任裝置、{Otps} 筆過期的 Email 驗證碼與 {SmsOtps} 筆超過保留期限的簡訊驗證碼", devices, otps, smsOtps);

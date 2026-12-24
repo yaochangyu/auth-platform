@@ -1,0 +1,149 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using IdentityApi.Domain;
+using IdentityApi.Entities;
+using IdentityApi.Infrastructure.Persistence;
+using IdentityApi.Tests.Support;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Reqnroll;
+
+namespace IdentityApi.Tests.Steps;
+
+[Binding]
+public class ForgotPasswordEnumerationSteps(PostgreSqlTestBase testBase)
+{
+    private const string Path = "/api/v1/auth/forgot-password";
+    private const string Subject = "重設您的密碼";
+
+    private readonly List<Snapshot> _memberResponses = [];
+    private readonly List<Snapshot> _unknownResponses = [];
+    private List<HttpStatusCode> _concurrentStatuses = [];
+
+    [Given("^系統已存在一筆(已啟用|待驗證|已停權|已啟用但未設密碼|登入鎖定中)的會員，Email 為 \"([^\"]*)\"$")]
+    public async Task Given會員(string state, string email)
+    {
+        var status = state switch
+        {
+            "待驗證" => MemberStatus.Pending,
+            "已停權" => MemberStatus.Suspended,
+            _ => MemberStatus.Active,
+        };
+        var seeded = await MemberSeeder.SeedMemberAsync(testBase.Factory, email, status);
+
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var member = await db.Members.SingleAsync(m => m.Id == seeded.Id);
+        if (state == "已啟用但未設密碼")
+        {
+            member.PasswordHash = null;
+        }
+        else if (state == "登入鎖定中")
+        {
+            member.ApplyLockout(new LoginLockoutState(5, testBase.TimeProvider.GetUtcNow().AddMinutes(15)));
+        }
+
+        await db.SaveChangesAsync();
+    }
+
+    [Given("^沒有任何會員使用 \"([^\"]*)\"$")]
+    public async Task Given沒有會員(string email)
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        Assert.False(await db.Members.AnyAsync(m => m.Email == email));
+    }
+
+    [When("^分別以 \"([^\"]*)\" 與未註冊的 \"([^\"]*)\" 各連續申請忘記密碼 2 次$")]
+    public async Task When各申請兩次(string memberEmail, string unknownEmail)
+    {
+        for (var i = 0; i < 2; i++)
+        {
+            this._memberResponses.Add(await this.SnapshotAsync(memberEmail));
+            this._unknownResponses.Add(await this.SnapshotAsync(unknownEmail));
+        }
+    }
+
+    [Then("^兩者每一次回應的狀態碼、內容與標頭應完全相同（不含 traceId 與 Date）$")]
+    public void Then回應相同()
+    {
+        foreach (var (member, unknown) in this._memberResponses.Zip(this._unknownResponses))
+        {
+            Assert.Equal(member.Status, unknown.Status);
+            Assert.Equal(member.Body, unknown.Body);
+            Assert.Equal(member.Headers, unknown.Headers);
+        }
+    }
+
+    [Then("^第 1 次回應狀態碼應為 200，第 2 次應為 429 且 Retry-After 為 60$")]
+    public void Then兩次狀態()
+    {
+        Assert.Equal(HttpStatusCode.OK, this._memberResponses[0].Status);
+        Assert.Equal(HttpStatusCode.TooManyRequests, this._memberResponses[1].Status);
+        Assert.Contains("Retry-After: 60", this._memberResponses[1].Headers);
+        // 限流的 429 帶 detail；這裡要的是 Email 冷卻的 429。
+        Assert.DoesNotContain("\"detail\"", this._memberResponses[1].Body);
+    }
+
+    [Then("^系統不應寄給 \"([^\"]*)\" 任何信件$")]
+    public async Task Then沒有信件(string email) => Assert.Equal(0, await this.CountMailAsync(email, subject: null));
+
+    [Then("^系統寄給 \"([^\"]*)\" 的重設密碼信應為 (\\d+) 封$")]
+    public async Task Then重設信數(string email, int count) => Assert.Equal(count, await this.CountMailAsync(email, Subject));
+
+    [When("^同時以 Email \"([^\"]*)\" 送出 (\\d+) 筆忘記密碼申請$")]
+    public async Task When併發申請(string email, int count)
+    {
+        var responses = await Task.WhenAll(Enumerable.Range(0, count)
+            .Select(_ => testBase.Client.PostAsJsonAsync(Path, new { email })));
+        this._concurrentStatuses = [.. responses.Select(response => response.StatusCode)];
+    }
+
+    [Then("^應恰有 1 筆回應 200，其餘 (\\d+) 筆回應 429$")]
+    public void Then併發結果(int rejected)
+    {
+        Assert.Equal(1, this._concurrentStatuses.Count(status => status == HttpStatusCode.OK));
+        Assert.Equal(rejected, this._concurrentStatuses.Count(status => status == HttpStatusCode.TooManyRequests));
+    }
+
+    [When("^使用者以 Email \"([^\"]*)\" 向另一個服務實例呼叫忘記密碼 API$")]
+    public async Task When另一實例(string email)
+    {
+        var other = new PostgreSqlTestBase();
+        await other.StartAsync();
+        try
+        {
+            testBase.LastResponse = await other.Client.PostAsJsonAsync(Path, new { email });
+        }
+        finally
+        {
+            await other.StopAsync();
+        }
+    }
+
+    [Then("^該次回應耗時應至少 (\\d+) 毫秒$")]
+    public void Then耗時(int milliseconds) =>
+        Assert.True(testBase.LastElapsed >= TimeSpan.FromMilliseconds(milliseconds), $"實際耗時 {testBase.LastElapsed}");
+
+    private async Task<Snapshot> SnapshotAsync(string email)
+    {
+        using var response = await testBase.Client.PostAsJsonAsync(Path, new { email });
+        var body = JsonNode.Parse(await response.Content.ReadAsStringAsync())!.AsObject();
+        body.Remove("traceId");
+        var headers = response.Headers.Concat(response.Content.Headers)
+            .Where(header => header.Key != "Date")
+            .Select(header => $"{header.Key}: {string.Join(",", header.Value)}")
+            .Order();
+        return new Snapshot(response.StatusCode, body.ToJsonString(), string.Join("\n", headers));
+    }
+
+    private async Task<int> CountMailAsync(string email, string? subject)
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        return await db.OutboxMessages.CountAsync(m => m.ToEmail == email && (subject == null || m.Subject == subject));
+    }
+
+    private record Snapshot(HttpStatusCode Status, string Body, string Headers);
+}

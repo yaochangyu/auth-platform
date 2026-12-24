@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using FluentValidation;
 using FluentValidation.Results;
 using IdentityApi.Contracts;
@@ -38,6 +39,7 @@ public class AuthController(
     TimeProvider timeProvider) : IdentityApiControllerBase
 {
     private const string ForgotPasswordAcceptedMessage = "若該信箱已在平台註冊，系統將寄出重設密碼說明信件，請於 15 分鐘內完成重設。";
+    private static readonly TimeSpan ForgotPasswordMinimumDuration = TimeSpan.FromMilliseconds(500);
 
     [HttpPost("register")]
     [EnableRateLimiting(RateLimitingPolicies.PublicAuth)]
@@ -339,7 +341,17 @@ public class AuthController(
             return this.ToValidationProblem(validationResult, "請求參數驗證失敗");
         }
 
+        var startedAt = Stopwatch.GetTimestamp();
         var outcome = await forgotPasswordHandler.HandleAsync(request, cancellationToken);
+
+        // 200 與冷卻 429 都補足到固定耗時，避免以回應時間分辨帳號是否存在。
+        // 放在交易結束之後，等待期間不占列鎖與連線；用真實時間（TimeProvider 在測試中是假時鐘）。
+        var remaining = ForgotPasswordMinimumDuration - Stopwatch.GetElapsedTime(startedAt);
+        if (remaining > TimeSpan.Zero)
+        {
+            await Task.Delay(remaining, cancellationToken);
+        }
+
         if (outcome == ForgotPasswordOutcome.RateLimited)
         {
             this.Response.Headers.RetryAfter = "60";
