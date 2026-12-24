@@ -27,6 +27,11 @@ public class SendSmsOtpHandler(
 
     public async Task<SendSmsOtpResult> HandleAsync(SendSmsOtpRequest request, string? requestIp, Guid? memberId, CancellationToken cancellationToken)
     {
+        // 冷卻／額度檢查與寫入必須不可分割（#129）：全站一把鎖，並行請求在此排隊。
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await dbContext.Database.ExecuteSqlAsync($"select pg_advisory_xact_lock(hashtext('sms-otp-quota'))", cancellationToken);
+
+        // 取得鎖之後才取時間，排隊等待的時間才會算進冷卻、額度與 Retry-After。
         var now = timeProvider.GetUtcNow();
 
         // 查詢該手機與該用途最新一筆 OTP 是否仍在 60 秒冷卻期內
@@ -62,6 +67,9 @@ public class SendSmsOtpHandler(
         }
 
         var otpResult = await smsOtpService.GenerateOtpAsync(request.PhoneNumber, request.Purpose, cancellationToken, requestIp, memberId);
+
+        // 提交（釋放鎖）後才呼叫簡訊供應商，不可持鎖等待外部服務。
+        await transaction.CommitAsync(cancellationToken);
 
         var smsMessage = $"【1111平台】您的驗證碼為 {otpResult.Code}，有效時間 5 分鐘，請勿提供他人。";
         try
