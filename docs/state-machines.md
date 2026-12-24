@@ -214,6 +214,12 @@ stateDiagram-v2
     VT_Active --> VT_Expired: 超過 ExpiresAt (驗證回 410 Gone)
   }
 
+  state "密碼變更票證 (ExpiredPasswordChange · 10m)" as ChangeToken {
+    [*] --> PC_Active: 密碼到期者通過登入驗證 · 舊票證作廢
+    PC_Active --> PC_Used: expired-password 成功 / 新票證、改密碼、重設、登出所有裝置取代
+    PC_Active --> PC_Expired: 超過 10 分鐘 (回 401)
+  }
+
   state "簡訊驗證碼 (SmsOtp · 5m / MaxAttempts=5)" as SmsOtp {
     [*] --> OTP_Active: POST send-sms-otp (60s 冷卻 · Consume 舊碼)
     OTP_Active --> OTP_Active: verify-phone 錯誤 (Attempts++, < 5)
@@ -230,6 +236,7 @@ stateDiagram-v2
 | `VerificationToken` | `[*]` / 舊 `Active` | 註冊 / 忘記密碼 `POST /auth/forgot-password` | `PasswordReset` 受 **60 秒**冷卻限制（以不分大小寫的 Email 記於 `password_reset_cooldowns`，不論是否已註冊） | `Active`（舊碼轉 `Used / Superseded`） | 先將同會員同 `Purpose` 未用權杖設 `UsedAt = now`，再發新碼並寫入 Outbox | `apps/identity-api/Handlers/RegisterMemberHandler.cs:48-75`, `ForgotPasswordHandler.cs:51-79` |
 | `VerificationToken` | `Active` | `verify-email` / `POST /auth/reset-password` | 權杖匹配且未用未過期 | `Used` | 寫入 `UsedAt = now`；若為重設密碼同步刷新 `SecurityStamp` 與撤銷 Token | `apps/identity-api/Handlers/VerifyEmailHandler.cs:19-35`, `ResetPasswordHandler.cs:20-35` |
 | `VerificationToken` | `Active` | 核銷請求發生於效期後 | `UsedAt == null && ExpiresAt < now` | `Expired` | 拒絕核銷並回傳 `410 Gone` | `apps/identity-api/Handlers/VerifyEmailHandler.cs:19-35`, `ResetPasswordHandler.cs:20-35` |
+| `VerificationToken` | `[*]` → `Active` → `Used` | 密碼到期的登入回 `403`；`POST /api/v1/auth/expired-password` | `ExpiredPasswordChange`：10 分鐘、單次；Security Stamp 改變、停權、密碼登入停用時無效 | `Used` | 成功即改密碼並登入（#113） | `apps/identity-api/Handlers/ExpiredPasswordHandler.cs` |
 | `SmsOtp` | `[*]` / 舊 `Active` | `POST /api/v1/auth/send-sms-otp` | 同手機號同 `Purpose` **60 秒**冷卻保護 | `Active`（舊碼轉 `Consumed`） | 呼叫 `Consume(now)` 作廢未消耗舊碼，建立 5 分鐘效期新 OTP | `apps/identity-api/Sms/SmsOtpService.cs:13-96`, `SendSmsOtpHandler.cs:25-54` |
 | `SmsOtp` | `Active` | `POST /api/v1/auth/verify-phone`（驗證碼錯誤） | 尚未過期且 `Attempts + 1 < 5` | `Active` | `Attempts++`；達第 5 次時轉為 `MaxAttemptsReached` 並回 `400 sms-otp-max-attempts` | `apps/identity-api/Entities/SmsOtp.cs:3-43`, `VerifyPhoneHandler.cs:29-78` |
 | `SmsOtp` | `Active` | `POST /api/v1/auth/verify-phone`（驗證碼正確） | 未過期且 `Attempts < 5` | `Consumed` | 呼叫 `Consume(now)`；若會員已登入則更新 `phone_number` 與 `phone_verified_at` | `apps/identity-api/Handlers/VerifyPhoneHandler.cs:29-78` |
@@ -322,7 +329,7 @@ stateDiagram-v2
 
 | 起點狀態 | 觸發事件 | 前置條件 | 目標狀態 | 副作用 |
 |---|---|---|---|---|
-| `[*]` | 登入成功；第一方 App 換 token | 已通過密碼與（若啟用）第二因子 | `Active` | 寫入 Session 與 LoginAttempt；網頁 Cookie 帶 SessionId，行動端 token 帶 `sid` |
+| `[*]` | 登入成功；第一方 App 換 token | 已通過密碼與（若啟用）第二因子；密碼到期者須先改密碼（社群登入除外，Session 記錄 `auth_method`） | `Active` | 寫入 Session 與 LoginAttempt；網頁 Cookie 帶 SessionId，行動端 token 帶 `sid` |
 | `Active` | 任何已驗證請求 | 距上次更新超過節流間隔 | `Active` | 更新 `LastSeenAt` 並延長滑動期限（不超過絕對上限） |
 | `Active` | 單機登出 | 會員本人於第一方 Cookie 操作 | `Revoked` | 寫入撤銷時間；該 Session 下一次請求立即被拒 |
 | `Active` | 登出所有裝置 | 重新輸入密碼；保留目前這台 | `Revoked` | 撤銷其他 Session、撤銷第三方 OAuth token、清除信任裝置 |

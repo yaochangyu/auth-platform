@@ -234,9 +234,11 @@ sequenceDiagram
   3. **簽發主網域 SSO Cookie**：驗證成功後清除失敗計數，寫入包含 `MemberId` 與當前 `SecurityStamp` 的 `.AspNetCore.Cookies`（`Domain=.1111.com.tw`、`HttpOnly`、`SameSite=Lax`）。若帶合法同主網域 `returnUrl`（如授權中心跳轉過來的請求），則回傳供前端跳轉。
   4. **忘記／重設／變更密碼與跨裝置註銷**：會員呼叫 `POST /api/v1/auth/forgot-password` → `reset-password`（或已登入呼叫 `PUT /api/v1/member/password`）時，系統立即重新產生資料庫中的 `SecurityStamp`（ADR 0002）。
   5. **Fail-Closed 即時踢出**：其他裝置拿著舊 Cookie 或歷史 Refresh Token 發出請求時，`OnValidatePrincipal` 與 `TokenController` 直接查資料庫比對 `SecurityStamp`（刻意不加 TTL 快取，消除時間窗），一旦不符立即拒絕並登出。
+  6. **密碼政策與稽核（#113）**：新密碼不可與目前及前 3 次相同；超過 180 天未變更時，登入回 `403 password-expired`，改密碼後直接登入（到期前 14 天起提示）。到期期間不發新的 OAuth 授權，社群登入不受影響。登入失敗與密碼異動永久寫入管理稽核紀錄（ADR 0016）。
 - **對應 API 端點**：
   - `POST /api/v1/auth/login`、`POST /api/v1/auth/logout`
   - `POST /api/v1/auth/forgot-password`、`POST /api/v1/auth/reset-password`、`PUT /api/v1/member/password`
+  - `POST /api/v1/auth/expired-password`、`GET /api/v1/member/password/status`
 
 <!-- diagram: 03-login-lockout-security-stamp | 雙軌登入、暴力破解退避與 Security Stamp 秒級註銷 -->
 ```mermaid

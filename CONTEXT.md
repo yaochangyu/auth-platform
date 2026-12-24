@@ -52,7 +52,7 @@ _避免使用_: MFA, OTP (動態密碼)
 _避免使用_: PasswordLog (密碼紀錄)
 
 **Password Expiry (密碼到期)**:
-密碼超過 180 天未變更的狀態；擋新的密碼登入與新的 OAuth 授權，只能先變更密碼。沒有密碼的會員不適用。
+密碼超過 180 天未變更的狀態；擋新的密碼登入、密碼登入 Session 的新 OAuth 授權與敏感操作，只能先變更密碼。社群登入與沒有密碼的會員不受限。
 _避免使用_: Password Login Disabled (密碼登入停用，指猜測次數過多)
 
 **Password Change Token (密碼變更票證)**:

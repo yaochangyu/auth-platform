@@ -961,6 +961,7 @@ paths:
         - 重複呼叫會取代尚未啟用的舊密鑰；已啟用時回 409；會員狀態非 Active 回 409（`…/errors/member-not-active`）。
         - 密鑰以 Data Protection 加密儲存，之後不會再從任何 API 回傳。
         - **重新輸入密碼的退避與限流**：輸錯目前密碼與登入失敗共用同一組退避與帳號累計（見 `POST /api/v1/auth/login`）。等待中回 `429`（`…/errors/login-backoff`，不比對密碼）、密碼登入已停用回 `403`（`…/errors/password-login-disabled`）；造成等待的失敗回應帶 `Retry-After` 與 `retryAfterSeconds`。此端點另套用與登入相同的 IP 限流（每 IP＋路徑每分鐘 15 次，超過回 `429`、`…/errors/too-many-requests`）。
+        - 密碼到期且 Session 由密碼登入建立時回 `403`（`…/errors/password-expired`）（#113）。
       operationId: setupTotp
       security:
         - SessionCookieAuth: []
@@ -1020,6 +1021,7 @@ paths:
         - 容許前後各一個 30 秒區間的時間誤差；同一個時間區間的驗證碼不可重複使用。
         - 啟用不撤銷任何既有 Session；成功後寄 Email 通知。
         - 待啟用的密鑰 10 分鐘內有效，且最多容許 5 次錯誤驗證碼，超過即作廢（這類錯誤不計入退避）；沒有可用的待啟用密鑰回 409（`…/errors/two-factor-setup-not-started`）；已啟用回 409（`…/errors/two-factor-already-enabled`）；驗證碼錯誤回 400（`…/errors/invalid-two-factor-code`）。
+        - 密碼到期且 Session 由密碼登入建立時回 `403`（`…/errors/password-expired`）（#113）。
       operationId: enableTotp
       security:
         - SessionCookieAuth: []
@@ -1073,6 +1075,7 @@ paths:
         - 每位會員每分鐘最多 1 封（超過回 429 與 `Retry-After`）、10 分鐘過期、新碼作廢舊碼（含不同 `purpose` 的舊碼）；驗證碼只存雜湊，信件以 Outbox 寄出。
         - 退避等待中回 429（`…/errors/login-backoff`）。
         - **重新輸入密碼的退避與限流**：輸錯目前密碼與登入失敗共用同一組退避與帳號累計（見 `POST /api/v1/auth/login`）。等待中回 `429`（`…/errors/login-backoff`，不比對密碼）、密碼登入已停用回 `403`（`…/errors/password-login-disabled`）；造成等待的失敗回應帶 `Retry-After` 與 `retryAfterSeconds`。此端點另套用與登入相同的 IP 限流（每 IP＋路徑每分鐘 15 次，超過回 `429`、`…/errors/too-many-requests`）。
+        - 密碼到期且 Session 由密碼登入建立時回 `403`（`…/errors/password-expired`）（#113）。
       operationId: sendEmailOtp
       security:
         - SessionCookieAuth: []
@@ -1135,6 +1138,7 @@ paths:
         - 這是會員的**第一種**第二因子時，**只在此回應**一次性回傳 10 組復原碼；已有其他第二因子（已有復原碼）時 `recoveryCodes` 為空陣列。
         - 驗證碼 10 分鐘有效，單一驗證碼最多容許 5 次錯誤輸入（超過即作廢，須重新寄送；綁定時的錯誤不計入退避，登入與管理操作的錯誤另計入退避與帳號累計）；驗證碼錯誤、過期或不存在回 400（`…/errors/invalid-two-factor-code`）；已綁定回 409。
         - 成功後寄 Email 通知；不撤銷任何 Session。
+        - 密碼到期且 Session 由密碼登入建立時回 `403`（`…/errors/password-expired`）（#113）。
       operationId: enableEmailOtp
       security:
         - SessionCookieAuth: []
@@ -1186,6 +1190,7 @@ paths:
         - 成功後只解除 Email 驗證碼；若這是最後一種第二因子，同時刪除全部復原碼並作廢登入票證（2FA 完全關閉）。回 204，寄 Email 通知。
         - Email 驗證碼未綁定回 409（`…/errors/two-factor-not-enabled`）。
         - **重新輸入密碼的退避與限流**：輸錯目前密碼與登入失敗共用同一組退避與帳號累計（見 `POST /api/v1/auth/login`）。等待中回 `429`（`…/errors/login-backoff`，不比對密碼）、密碼登入已停用回 `403`（`…/errors/password-login-disabled`）；造成等待的失敗回應帶 `Retry-After` 與 `retryAfterSeconds`。此端點另套用與登入相同的 IP 限流（每 IP＋路徑每分鐘 15 次，超過回 `429`、`…/errors/too-many-requests`）。
+        - 密碼到期且 Session 由密碼登入建立時回 `403`（`…/errors/password-expired`）（#113）。
       operationId: disableEmailOtp
       security:
         - SessionCookieAuth: []
@@ -1246,6 +1251,7 @@ paths:
         判斷順序：停用回 403 → 退避等待中回 429 → 密碼錯誤回 401 → 未啟用回 409（`…/errors/two-factor-not-enabled`）→ 第二因子錯誤回 400 並計入失敗次數（與關閉 2FA、密碼登入共用退避）。
         復原碼只存雜湊、用過即作廢。
         - **重新輸入密碼的退避與限流**：輸錯目前密碼與登入失敗共用同一組退避與帳號累計（見 `POST /api/v1/auth/login`）。等待中回 `429`（`…/errors/login-backoff`，不比對密碼）、密碼登入已停用回 `403`（`…/errors/password-login-disabled`）；造成等待的失敗回應帶 `Retry-After` 與 `retryAfterSeconds`。此端點另套用與登入相同的 IP 限流（每 IP＋路徑每分鐘 15 次，超過回 `429`、`…/errors/too-many-requests`）。
+        - 密碼到期且 Session 由密碼登入建立時回 `403`（`…/errors/password-expired`）（#113）。
       operationId: regenerateRecoveryCodes
       security:
         - SessionCookieAuth: []
@@ -1312,6 +1318,7 @@ paths:
         - 成功後刪除密鑰，回 204，並寄 Email 通知；不撤銷任何 Session。若 Email 驗證碼仍綁定，復原碼保留；若這是最後一種第二因子，同時刪除全部復原碼並作廢登入票證。
         - 同一個時間區間的驗證碼不可重複使用。Authenticator 未綁定回 409（`…/errors/two-factor-not-enabled`）。
         - **重新輸入密碼的退避與限流**：輸錯目前密碼與登入失敗共用同一組退避與帳號累計（見 `POST /api/v1/auth/login`）。等待中回 `429`（`…/errors/login-backoff`，不比對密碼）、密碼登入已停用回 `403`（`…/errors/password-login-disabled`）；造成等待的失敗回應帶 `Retry-After` 與 `retryAfterSeconds`。此端點另套用與登入相同的 IP 限流（每 IP＋路徑每分鐘 15 次，超過回 `429`、`…/errors/too-many-requests`）。
+        - 密碼到期且 Session 由密碼登入建立時回 `403`（`…/errors/password-expired`）（#113）。
       operationId: disableTwoFactor
       security:
         - SessionCookieAuth: []
@@ -1377,6 +1384,7 @@ paths:
         - 成功後寫入手機與驗證時間，並寄通知信到會員的 Email（手機只顯示末三碼）；不撤銷任何 Session。
         - 已啟用 2FA 時的第二因子要求不含在此（手機非 2FA 憑據）。
         - **重新輸入密碼的退避與限流**：輸錯目前密碼與登入失敗共用同一組退避與帳號累計（見 `POST /api/v1/auth/login`）。等待中回 `429`（`…/errors/login-backoff`，不比對密碼）、密碼登入已停用回 `403`（`…/errors/password-login-disabled`）；造成等待的失敗回應帶 `Retry-After` 與 `retryAfterSeconds`。此端點另套用與登入相同的 IP 限流（每 IP＋路徑每分鐘 15 次，超過回 `429`、`…/errors/too-many-requests`）。
+        - 密碼到期且 Session 由密碼登入建立時回 `403`（`…/errors/password-expired`）（#113）。
       operationId: changePhone
       security:
         - SessionCookieAuth: []
@@ -1441,6 +1449,7 @@ paths:
           - 未啟用 2FA 的流程不變，多帶的第二因子欄位會被忽略。
           - 確認步驟（權杖寄到新信箱）不再重驗第二因子，但啟用任一種第二因子時，尚未確認的變更權杖立即作廢（回 410）；確認成功時，尚未使用的 Email 二階段驗證碼一併作廢（Email 驗證碼因子本身保留）。
         - **重新輸入密碼的退避與限流**：輸錯目前密碼與登入失敗共用同一組退避與帳號累計（見 `POST /api/v1/auth/login`）。等待中回 `429`（`…/errors/login-backoff`，不比對密碼）、密碼登入已停用回 `403`（`…/errors/password-login-disabled`）；造成等待的失敗回應帶 `Retry-After` 與 `retryAfterSeconds`。此端點另套用與登入相同的 IP 限流（每 IP＋路徑每分鐘 15 次，超過回 `429`、`…/errors/too-many-requests`）。
+        - 密碼到期且 Session 由密碼登入建立時回 `403`（`…/errors/password-expired`）（#113）。
       operationId: requestEmailChange
       security:
         - SessionCookieAuth: []
@@ -1963,6 +1972,7 @@ paths:
         已登入會員導向此端點，經提供者驗證後把該社群身分綁定到**目前會員**，完成後 302 回 `returnUrl`（`social=linked`）。
         - 該社群身分已綁定到其他會員：302 回 `returnUrl` 並帶 `social=error&code=already-linked`，不變更任何資料。
         - 同一會員已綁定同一提供者：同上，`code=already-linked`。
+        - 密碼到期且 Session 由密碼登入建立時改 302 到 member-web `/password-expired`（#113）。
       operationId: startLinkSocialIdentity
       security:
         - SessionCookieAuth: []
@@ -2011,6 +2021,7 @@ paths:
         - 解除採軟刪除：同一個社群帳號之後再登入只會得到 `link-required`（不自動綁定、不建立新會員）；要先以原方式登入，再從會員中心重新綁定。
         - 目前密碼錯誤與其他敏感操作共用退避（429）與帳號累計（403）。
         - 未綁定該提供者回 404。
+        - 密碼到期且 Session 由密碼登入建立時回 `403`（`…/errors/password-expired`）（#113）。
       operationId: unlinkSocialIdentity
       security:
         - SessionCookieAuth: []

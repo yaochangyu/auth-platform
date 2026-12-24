@@ -51,6 +51,7 @@
 | 步驟 | HTTP Method & Path | 所屬服務 | 認證方式 | 關鍵規則與安全重點 |
 |---|---|---|---|---|
 | 1 | `POST /api/v1/auth/login` | Member API | 匿名 | 同一帳號＋IP 第 4 次起失敗須等待（5 秒、30 秒、5 分鐘；等待中回 `429` 且不比對密碼）；跨 IP 累計 **100 次** 停用密碼登入（`403`），重設密碼解除；登入成功歸零 |
+| 1a | `POST /api/v1/auth/expired-password`、`GET /api/v1/member/password/status` | Member API | 匿名（票證）／`FirstPartyCookie` | 密碼超過 180 天：登入回 `403 password-expired` 附 10 分鐘單次票證，改密碼後直接登入；到期前 14 天起提示。密碼登入的 Session 到期期間不發新的 OAuth 授權、不可做敏感操作。新密碼不可與目前及前 3 次相同；登入失敗與密碼異動永久寫入稽核 |
 | 2 | `POST /api/v1/auth/logout` | Member API | Cookie | 清除瀏覽器 `.AspNetCore.Cookies` 結束 SSO 會話 |
 | 3 | `POST /api/v1/auth/forgot-password` | Member API | 匿名 | 同一 Email **60 秒** 冷卻（不論是否已註冊，回應一致）；產生 **15 分鐘** 重設 Token 並透過 Outbox 派發 |
 | 4 | `POST /api/v1/auth/reset-password` | Member API | 匿名 | 逾期回 `410 Gone`；重設成功時刷新 `SecurityStamp` 並整批撤銷該會員全裝置 OAuth Token |
