@@ -8,7 +8,7 @@
 
 | 編號 | 狀態機領域 | 對應資料表 / 儲存位置 | 狀態值 / 衍生模型 | 核心安全不變量 | 已知實作邊界或差異註記 |
 |---|---|---|---|---|---|
-| **一** | 會員帳號與登入鎖定 | `members`（`MemberStatus` + `LoginLockoutPolicy`） | `Pending` / `Active` / `Suspended`；`Normal` / `Counting` / `Locked` / `LockoutExpired` | 連續失敗 5 次鎖 15m 並直接回 `423` 不比對密碼；成功登入即時歸零 | `Suspended` 目前僅於登入時攔截 `403`，尚無管理端停權 / 復權 API |
+| **一** | 會員帳號與登入退避 | `members`（`MemberStatus`）、`login_throttles`、`login_backoffs` | `Pending` / `Active` / `Suspended`；`Normal` / `Counting` / `Waiting` / `Disabled` | 第 4 次起退避（`429`）；累計 100 次停用密碼登入（`403`） |
 | **二** | OAuth Client Secret 雙金鑰 | `openiddict_applications.properties["client_secrets"]` | `Active` / `Expiring (24h)` / `Expired` / `Revoked` | 未過期且未撤銷金鑰最多 2 把，輪替時新舊並存 24h | 轉為 `Public` Client 時整批移除 `client_secrets` |
 | **三** | S2S API Key | `developer_api_keys`（`ApiKey`） | `Active` / `Expired` / `Revoked` | HMAC 驗簽雙重檢查：Key 與所屬 App 皆須為 `Active`（`±5m`） | 撤銷不可逆；管理員緊急斷路會整批寫入 `RevokedAt` |
 | **四** | 應用專案與審核申請單 | `developer_applications` + `openiddict_applications.properties` | `PendingReview` / `Active` / `Rejected` / `Suspended` | 僅 `Active` 可發 Secret / API Key；`Suspended` 單交易全作廢 | 已對齊 `fcaf367` 四狀態（`Rejected` 可編輯重送 `resubmit`） |
@@ -19,19 +19,19 @@
 | **九**（規劃） | 登入會話 | `sessions`（`Session`，規劃新增） | `Active` / `Revoked` / `Expired` | 每次請求查詢未撤銷；滑動 14 天、絕對上限 30 天；行動端以 `sid` 對應 | 尚未實作，見 ADR 0012 與 `member-security-and-devices-spec` |
 | **十一** | 社群身分與補填票證 | `external_identities` + `social_signup_tickets` | 身分：`Linked` / `Unlinked`；票證：`Issued` / `CodeSent` / `Used` / `Expired` | 身分以（提供者, sub）為準；解除採軟刪除，已解除的社群帳號不得自動綁回；票證 15 分鐘單次且綁定發起瀏覽器；驗證碼錯 5 次作廢 | 解除需目前密碼；已登入會員可重新啟用或轉移已解除的身分 |
 | **十二** | 平台角色 | `members.role` | `member` / `admin` | 管理員指派／撤銷時刷新 `SecurityStamp` 並撤銷全部 Session；併發時至少保留一位啟用中的管理員 | 可反覆指派與撤銷；撤銷前的 Token 不會恢復 |
-| **十**（規劃） | 2FA 登入挑戰 | 待驗證票證（規劃） | `Challenge Pending` / `Session Issued` / `Locked` / `Expired` | 密碼通過前後皆不發登入狀態；失敗計數以會員為單位，連錯 5 次鎖定 | 尚未實作，見 ADR 0012 |
+| **十** | 2FA 登入挑戰 | 待驗證票證 | `Challenge Pending` / `Session Issued` / `Voided` / `Expired` | 密碼通過前後皆不發登入狀態；第二因子失敗與密碼失敗共用退避與累計 |
 
 ---
 
-## 一、會員帳號生命週期與登入防暴力破解鎖定（MemberStatus & LoginLockout）
+## 一、會員帳號生命週期與登入防暴力破解（MemberStatus & LoginBackoff）
 
 會員體系由兩個緊密關聯卻獨立儲存的狀態模型構成：
 1. **帳號生命週期（`MemberStatus`）**：追蹤電子郵件註冊與驗證狀態（`Pending = 0` → `Active = 1` → `Suspended = 2`）。同一未驗證 Email 重複註冊會維持 `Pending` 並靜默重寄驗證信，避免洩漏帳號存在與否。
-2. **登入防暴力破解鎖定（`LoginLockoutPolicy`）**：利用 `members.failed_login_attempts` 與 `members.lockout_end_at` 搭配資料庫列級鎖定 `SELECT ... FOR UPDATE` 原子更新，防止併發競爭繞過 5 次失敗限制。
+2. **登入防暴力破解（`LoginBackoffPolicy`）**：`login_backoffs` 記帳號＋來源 IP 的退避，`login_throttles` 記跨 IP 累計與停用；`LoginGuard` 在帳號列鎖內完成判斷、比對與計數。規格見 `docs/specs/login-backoff.md`。
 
 > **實作缺口註記**：`MemberStatus.Suspended` 雖已定義於 Enum 與 `LoginHandler` 攔截檢查（回 `403 member-suspended`），目前後端**尚無管理員停權／復權會員的 API 端點**，僅在測試資料種子（`MemberSeeder`）寫入；首次啟動的初始設定（`FirstAdminSetupHandler`）可直接建立 `Active` 管理員，或把 `Pending` 會員升級並啟用。
 
-<!-- diagram: sm-01-member-account-lockout | 會員帳號生命週期與登入鎖定狀態機 -->
+<!-- diagram: sm-01-member-account-lockout | 會員帳號生命週期與登入退避狀態機 -->
 ```mermaid
 stateDiagram-v2
   state "會員帳號生命週期 (MemberStatus)" as Account {
@@ -43,15 +43,14 @@ stateDiagram-v2
     Active --> Suspended: 尚無停權 API (僅 LoginHandler 攔截 403)
   }
 
-  state "登入暴力破解鎖定 (LoginLockoutPolicy)" as Lockout {
+  state "登入退避與停用 (LoginBackoffPolicy)" as Backoff {
     [*] --> Normal
-    Normal --> Counting: 密碼錯誤 (1..4 次)
-    Counting --> Counting: 連續密碼錯誤 (<5 次)
-    Counting --> Locked: 第 5 次密碼錯誤 (鎖 15 分鐘, HTTP 423)
-    Counting --> Normal: 密碼驗證通過 (立即歸零)
-    Locked --> LockoutExpired: 時間經過 >= 15 分鐘自動解鎖
-    LockoutExpired --> Counting: 再次密碼錯誤 (計數重置從 1 起算)
-    LockoutExpired --> Normal: 密碼驗證通過 (先歸零再檢查 MemberStatus)
+    Normal --> Counting: 密碼或第二因子錯誤
+    Counting --> Waiting: 同 IP 第 4 次起 (401 附 retryAfterSeconds)
+    Waiting --> Counting: 等待期滿
+    Counting --> Normal: 登入成功
+    Counting --> Disabled: 跨 IP 累計 100 次 (403)
+    Disabled --> Normal: 重設密碼
   }
 ```
 
@@ -64,11 +63,12 @@ stateDiagram-v2
 | `MemberStatus` | `Pending` | `POST /api/v1/auth/verify-email` | Token 存在、未使用、未過期（非 `Pending` 回 `409`） | `Active` (`1`) | 寫入 `EmailVerifiedAt = now` 並核銷 Token | `apps/identity-api/Handlers/VerifyEmailHandler.cs:26-34` |
 | `MemberStatus` | `[*]` / `Pending` / `Active` | `POST /api/v1/setup/admin` | 沒有任何管理員且啟動權杖正確；既有會員須通過密碼驗證且未停權 | `Active` (`1`) | 寫入 `Role = "admin"`、`audit_logs`（`admin.bootstrap`）；升級時刷新 `SecurityStamp` 並撤銷全部 Session | `apps/identity-api/Handlers/FirstAdminSetupHandler.cs` |
 | `MemberStatus` | `Active` / `Pending` | 尚無 API 入口 | 登入檢核觸發 `403 member-suspended` | `Suspended` (`2`) | 無轉換 API；目前僅 `LoginHandler` 讀取阻擋 | `apps/identity-api/Handlers/LoginHandler.cs:52` |
-| `LoginLockout` | `Normal` / `Counting` | `POST /api/v1/auth/login`（密碼錯誤） | 累計失敗 `< 5` 次（鎖定中直接回 `423` 不比對密碼） | `Counting` | `MemberRepository` 使用 `SELECT ... FOR UPDATE` 原子遞增 `FailedLoginAttempts` | `apps/identity-api/Domain/LoginLockoutPolicy.cs:3-30`, `MemberRepository.cs:63-83` |
-| `LoginLockout` | `Counting` | `POST /api/v1/auth/login`（第 5 次錯誤） | `FailedLoginAttempts + 1 >= 5` | `Locked` | 寫入 `LockoutEndAt = now + 15m`；回傳 `423 Locked` | `apps/identity-api/Handlers/LoginHandler.cs:24-44` |
-| `LoginLockout` | `Locked` | 時間經過 | `now >= LockoutEndAt` | `LockoutExpired` | 被動時間過期自動解鎖，無需排程器 | `apps/identity-api/Domain/LoginLockoutPolicy.cs:15-24` |
-| `LoginLockout` | `LockoutExpired` | `POST /api/v1/auth/login`（密碼錯誤） | 解鎖後再次錯誤 | `Counting` (`1`) | 重置計數從 `1` 起算並清空 `LockoutEndAt` | `apps/identity-api/Entities/Member.cs:48-54` |
-| `LoginLockout` | `Counting` / `LockoutExpired` | `POST /api/v1/auth/login`（密碼正確） | `Locked` 尚未逾期前不會進此步驟 | `Normal` (`0`) | 先將失敗次數與鎖定日歸零，再判定 `Pending`/`Suspended` | `apps/identity-api/Handlers/LoginHandler.cs:46-56` |
+| `LoginBackoff` | `Normal` / `Counting` | 密碼或第二因子錯誤 | 同 IP 第 1～3 次 | `Counting` | 累計 `login_backoffs` 與 `login_throttles` | `apps/identity-api/Security/LoginGuard.cs` |
+| `LoginBackoff` | `Counting` | 第 4 次起失敗 | 5 秒／30 秒／5 分鐘 | `Waiting` | 回應附 `retryAfterSeconds`；等待中回 `429` 不比對 | `apps/identity-api/Domain/LoginBackoffPolicy.cs` |
+| `LoginBackoff` | `Waiting` | 時間經過 | 等待期滿 | `Counting` | 閒置 24 小時後該 IP 重新起算 | `apps/identity-api/Domain/LoginBackoffPolicy.cs` |
+| `LoginBackoff` | `Counting` | 失敗 | 帳號累計達 100 次 | `Disabled` | 作廢第二步票證、寄通知信；之後回 `403` | `apps/identity-api/Security/LoginGuard.cs` |
+| `LoginBackoff` | `Counting` / `Waiting` | 登入成功 | 完整登入（含第二步） | `Normal` | 帳號累計與該 IP 退避歸零 | `apps/identity-api/Security/LoginGuard.cs` |
+| `LoginBackoff` | `Disabled` | 重設／設定密碼 | — | `Normal` | 清除停用與所有 IP 退避 | `apps/identity-api/Security/LoginGuard.cs` |
 
 ---
 
@@ -332,17 +332,17 @@ stateDiagram-v2
 
 ---
 
-## 十、二階段驗證登入挑戰（Two-Factor Challenge，規劃中）
+## 十、二階段驗證登入挑戰（Two-Factor Challenge）
 
-> **狀態：規劃設計，尚未實作**。依據 ADR 0012。
+> 依據 ADR 0012；失敗處理依 ADR 0015。
 
-<!-- diagram: sm-10-two-factor-challenge | 二階段驗證登入挑戰狀態機（規劃中） -->
+<!-- diagram: sm-10-two-factor-challenge | 二階段驗證登入挑戰狀態機 -->
 ```mermaid
 stateDiagram-v2
   [*] --> ChallengePending: 密碼驗證通過，發待驗證票證
-  ChallengePending --> ChallengePending: 錯誤未滿 5 次，計數 +1
+  ChallengePending --> ChallengePending: 錯誤，計入退避與累計
   ChallengePending --> SessionIssued: 第二因子正確
-  ChallengePending --> Locked: 連錯 5 次
+  ChallengePending --> Voided: 密碼登入停用或第二步暫停
   ChallengePending --> Expired: 票證逾時
 ```
 
@@ -351,9 +351,9 @@ stateDiagram-v2
 | 起點狀態 | 觸發事件 | 前置條件 | 目標狀態 | 副作用 |
 |---|---|---|---|---|
 | `[*]` | 密碼驗證通過 | 會員已啟用 2FA 且該裝置不在信任名單 | `Challenge Pending` | 發短效、單次、綁定會員與回跳目標的票證；不建立 Session |
-| `Challenge Pending` | 第二因子錯誤 | 錯誤未滿 5 次 | `Challenge Pending` | 失敗計數 +1（以會員為單位，不因重登歸零） |
+| `Challenge Pending` | 第二因子錯誤 | 未達停用門檻 | `Challenge Pending` | 計入帳號＋IP 退避與帳號累計（不因重登歸零） |
 | `Challenge Pending` | 第二因子正確（TOTP、Email 驗證碼或復原碼） | 驗證碼未過期、未重複使用 | `Session Issued` | 建立 Session；若勾選信任裝置則寫入伺服器端記錄；復原碼用過即作廢 |
-| `Challenge Pending` | 連錯 5 次 | 沿用既有鎖定政策 | `Locked` | 暫時鎖定，鎖定期間拒絕所有登入嘗試 |
+| `Challenge Pending` | 密碼登入停用 | 跨 IP 累計達門檻 | `Voided` | 票證作廢，見第一組狀態機 |
 | `Challenge Pending` | 票證逾時 | — | `Expired` | 須重新輸入密碼取得新票證 |
 
 ---

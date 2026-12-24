@@ -371,14 +371,14 @@ function build02Registration() {
 }
 
 // =========================================================================
-// 03: 雙軌登入、暴力破解鎖定與密碼重設 (Security Stamp)
+// 03: 雙軌登入、暴力破解退避與密碼重設 (Security Stamp)
 // =========================================================================
 function build03LockoutAndStamp() {
   return buildSequenceDiagram({
     id: 'd03',
     width: 920,
-    title: '雙軌登入、暴力破解鎖定與 Security Stamp 秒級註銷',
-    desc: '展示連續失敗 5 次鎖定 15 分鐘與密碼變更後跨裝置即刻踢出',
+    title: '雙軌登入、暴力破解退避與 Security Stamp 秒級註銷',
+    desc: '展示連續失敗退避與密碼變更後跨裝置即刻踢出',
     actors: [
       { label: '會員裝置 A', sub: 'Primary Browser' },
       { label: '會員裝置 B', sub: 'Old Session' },
@@ -390,10 +390,10 @@ function build03LockoutAndStamp() {
       {
         type: 'fragment',
         kind: 'ALT',
-        guard: '[密碼連續失敗 >= 5 次]',
+        guard: '[退避等待中]',
         guard2: '[密碼驗證通過 (Status = Active)]',
         region1Steps: [
-          { type: 'msg', from: 2, to: 0, label: '423 Locked (鎖定 15 分鐘)', kind: 'return' },
+          { type: 'msg', from: 2, to: 0, label: '429 (retryAfterSeconds)', kind: 'return' },
         ],
         region2Steps: [
           { type: 'msg', from: 2, to: 0, label: '200 OK + Set-Cookie (Stamp v1)', kind: 'accent' },

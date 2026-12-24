@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 612" role="img" aria-labelledby="d03-title d03-desc" style="min-width:920px;width:100%;height:auto;display:block">
-  <title id="d03-title">雙軌登入、暴力破解鎖定與 Security Stamp 秒級註銷</title>
-  <desc id="d03-desc">展示連續失敗 5 次鎖定 15 分鐘與密碼變更後跨裝置即刻踢出</desc>
+  <title id="d03-title">雙軌登入、暴力破解退避與 Security Stamp 秒級註銷</title>
+  <desc id="d03-desc">展示連續失敗退避與密碼變更後跨裝置即刻踢出</desc>
   <defs>
     <marker id="d03-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
       <polygon points="0 0, 8 3, 0 6" fill="var(--svg-stroke)"/>
@@ -34,10 +34,10 @@
   <line x1="572" y1="544" x2="348" y2="544" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#d03-arrow)"/>
   <rect x="246" y="80" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
   <text x="344" y="92" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">POST /api/v1/auth/login (Email 或手機)</text>
-  <rect x="76" y="148" width="148" height="16" rx="2" fill="var(--svg-paper)"/>
-  <text x="80" y="160" fill="var(--muted)" font-size="11" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">[密碼連續失敗 &gt;= 5 次]</text>
-  <rect x="250" y="172" width="188" height="16" rx="2" fill="var(--svg-paper)"/>
-  <text x="344" y="184" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">423 Locked (鎖定 15 分鐘)</text>
+  <rect x="76" y="148" width="84" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="80" y="160" fill="var(--muted)" font-size="11" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">[退避等待中]</text>
+  <rect x="266" y="172" width="156" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="344" y="184" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">429 (retryAfterSeconds)</text>
   <rect x="76" y="232" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
   <text x="80" y="244" fill="var(--muted)" font-size="11" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">[密碼驗證通過 (Status = Active)]</text>
   <rect x="246" y="244" width="196" height="16" rx="2" fill="var(--svg-paper)"/>

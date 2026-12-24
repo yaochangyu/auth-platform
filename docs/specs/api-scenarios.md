@@ -42,7 +42,7 @@
 
 ---
 
-#### 場景 2｜雙軌登入、防暴力破解鎖定、登出與密碼異動（Security Stamp 秒級撤銷）
+#### 場景 2｜雙軌登入、防暴力破解退避、登出與密碼異動（Security Stamp 秒級撤銷）
 
 - **適用角色**：已啟用會員（多裝置瀏覽器與 App 併用情境）
 - **前置條件**：會員狀態為 `Active`
@@ -50,7 +50,7 @@
 
 | 步驟 | HTTP Method & Path | 所屬服務 | 認證方式 | 關鍵規則與安全重點 |
 |---|---|---|---|---|
-| 1 | `POST /api/v1/auth/login` | Member API | 匿名 | `SELECT ... FOR UPDATE` 原子計數；連續密碼錯誤 **5 次** 即鎖定 **15 分鐘**（鎖定期間不比對密碼，直接回 `423 Locked`）；登入成功立即歸零 |
+| 1 | `POST /api/v1/auth/login` | Member API | 匿名 | 同一帳號＋IP 第 4 次起失敗須等待（5 秒、30 秒、5 分鐘；等待中回 `429` 且不比對密碼）；跨 IP 累計 **100 次** 停用密碼登入（`403`），重設密碼解除；登入成功歸零 |
 | 2 | `POST /api/v1/auth/logout` | Member API | Cookie | 清除瀏覽器 `.AspNetCore.Cookies` 結束 SSO 會話 |
 | 3 | `POST /api/v1/auth/forgot-password` | Member API | 匿名 | 同一 Email **60 秒** 冷卻（不論是否已註冊，回應一致）；產生 **15 分鐘** 重設 Token 並透過 Outbox 派發 |
 | 4 | `POST /api/v1/auth/reset-password` | Member API | 匿名 | 逾期回 `410 Gone`；重設成功時刷新 `SecurityStamp` 並整批撤銷該會員全裝置 OAuth Token |
@@ -61,9 +61,9 @@
 | 9 | `PATCH /api/v1/member/profile`（`displayName`）| Member API | 第一方 Cookie 或具寫入範圍的 Bearer | 編輯顯示名稱（1–50 字，去除前後空白後不可為空白） |
 | 10 | `POST /api/v1/member/email-change`、`POST /api/v1/auth/confirm-email-change` | Member API | `FirstPartyCookie`／匿名（權杖） | 重新輸入密碼後對新 Email 寄確認信（60 秒冷卻、24 小時有效、單次）；確認前不生效，確認後換成新 Email 並通知舊 Email；新 Email 已被使用回 `409` |
 | 11 | `PUT /api/v1/member/phone` | Member API | `FirstPartyCookie` | 重新輸入密碼並通過新手機簡訊驗證後綁定／變更手機，成功後寄 Email 通知（手機只顯示末三碼）；`POST /api/v1/auth/verify-phone` 不再寫入會員資料 |
-| 12 | `GET /api/v1/member/two-factor`、`POST …/two-factor/totp/setup`、`…/totp/enable`、`…/recovery-codes`、`…/disable` | Member API | `FirstPartyCookie` | Authenticator（TOTP）綁定：設定需密碼、啟用需先輸入正確驗證碼並一次性取得 10 組復原碼；關閉需密碼＋第二因子（錯誤與密碼登入共用鎖定政策）；密鑰加密儲存、復原碼只存雜湊 |
-| 13 | `POST /api/v1/auth/login`（已啟用 2FA 回 `202`）、`POST /api/v1/auth/login/two-factor` | Member API | 匿名 | 密碼通過後只發 5 分鐘、單次、綁定會員與回跳目標的待驗證票證，不建 Session；第二因子（TOTP 或復原碼）正確才建立 Session；失敗計數以會員為單位，與密碼失敗共用，重新輸入密碼不歸零，連 5 次鎖 15 分鐘；登入紀錄方式為 `two-factor` |
-| 14 | `POST /api/v1/member/two-factor/email-otp/send`、`…/email-otp/enable`、`…/email-otp/disable`、`POST /api/v1/auth/login/two-factor/email-otp` | Member API | Session Cookie／票證 | 綁定與解除 Email 驗證碼，可與 Authenticator 並存；登入預設 Authenticator，可切換為 Email 驗證碼；每分鐘最多 1 封、10 分鐘過期、新碼作廢舊碼、只存雜湊；錯誤與其他第二因子共用失敗計數與鎖定；只綁 Email 驗證碼時介面須揭露信箱被盜風險 |
+| 12 | `GET /api/v1/member/two-factor`、`POST …/two-factor/totp/setup`、`…/totp/enable`、`…/recovery-codes`、`…/disable` | Member API | `FirstPartyCookie` | Authenticator（TOTP）綁定：設定需密碼、啟用需先輸入正確驗證碼並一次性取得 10 組復原碼；關閉需密碼＋第二因子（錯誤與密碼登入共用退避與累計）；密鑰加密儲存、復原碼只存雜湊 |
+| 13 | `POST /api/v1/auth/login`（已啟用 2FA 回 `202`）、`POST /api/v1/auth/login/two-factor` | Member API | 匿名 | 密碼通過後只發 5 分鐘、單次、綁定會員與回跳目標的待驗證票證，不建 Session；第二因子（TOTP 或復原碼）正確才建立 Session；失敗計數以會員為單位，與密碼失敗共用，重新輸入密碼不歸零，退避與累計同密碼登入；登入紀錄方式為 `two-factor` |
+| 14 | `POST /api/v1/member/two-factor/email-otp/send`、`…/email-otp/enable`、`…/email-otp/disable`、`POST /api/v1/auth/login/two-factor/email-otp` | Member API | Session Cookie／票證 | 綁定與解除 Email 驗證碼，可與 Authenticator 並存；登入預設 Authenticator，可切換為 Email 驗證碼；每分鐘最多 1 封、10 分鐘過期、新碼作廢舊碼、只存雜湊；錯誤與其他第二因子共用退避與累計；只綁 Email 驗證碼時介面須揭露信箱被盜風險 |
 | 15 | `POST /api/v1/auth/login/two-factor`（`trustDevice`）、`POST /api/v1/auth/login`（帶 `trusted_device` Cookie） | Member API | 匿名＋信任裝置 Cookie | 通過 2FA 後勾選信任此裝置，30 天內免再驗證；信任記錄只存雜湊並搭配獨立長效 Cookie；改密碼、重設密碼、登出所有裝置、2FA 完全關閉時清除所有信任記錄 |
 
 ---
@@ -189,9 +189,8 @@
 |---|---|
 | **`400 Bad Request`** | 欄位格式錯誤、OTP 錯滿 5 次（`sms-otp-max-attempts`）、OTP 逾期（`sms-otp-expired`）、Consent Ticket 過期或重複消費、管理員試圖設為 `PendingReview` |
 | **`401 Unauthorized`** | 缺少、逾期或無效之 Cookie / RS256 Bearer JWT / OAuth Client Secret / HMAC 簽章與時間窗逾 `±5m` |
-| **`403 Forbidden`** | 帳號為 `Suspended`（`member-suspended`）或 `Pending` 登入、Bearer Token 試圖呼叫 `FirstPartyCookie` 專屬高敏端點、非 `admin` 呼叫 Admin API |
+| **`403 Forbidden`** | 帳號為 `Suspended`（`member-suspended`）或 `Pending` 登入、Bearer Token 試圖呼叫 `FirstPartyCookie` 專屬高敏端點、非 `admin` 呼叫 Admin API、密碼登入已停用（`password-login-disabled`） |
 | **`404 Not Found`** | 應用、Secret、API Key 或會員紀錄不存在（或非本人所有） |
 | **`409 Conflict`** | 重複註冊已啟用會員、Write-Once `birthday` 重寫衝突、`PendingReview` 期間編輯應用、`Rejected` 遭管理員直接切換或未待審切換同狀態 |
 | **`410 Gone`** | Email 驗證權杖（24h）或密碼重設權杖（15m）已逾效期 |
-| **`423 Locked`** | 登入密碼連續錯誤達 5 次，帳號鎖定 **15 分鐘** |
-| **`429 Too Many Requests`** | 忘記密碼或簡訊 OTP 觸發 **60 秒** 發送冷卻限制 |
+| **`429 Too Many Requests`** | 登入或重新輸入密碼的退避等待中（`retryAfterSeconds`）；忘記密碼或簡訊 OTP 觸發 **60 秒** 發送冷卻限制 |

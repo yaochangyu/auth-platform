@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 492" role="img" aria-labelledby="sm01-title sm01-desc" style="min-width:920px;width:100%;height:auto;display:block">
-  <title id="sm01-title">會員帳號生命週期與登入鎖定狀態機</title>
-  <desc id="sm01-desc">上區為 MemberStatus 狀態轉換，下區為 LoginLockoutPolicy 連續 5 次失敗鎖定 15 分鐘之迴圈與自動解鎖邏輯</desc>
+  <title id="sm01-title">會員帳號生命週期與登入退避狀態機</title>
+  <desc id="sm01-desc">上區為 MemberStatus 狀態轉換，下區為 LoginBackoffPolicy 的退避、累計停用與重設密碼解除</desc>
   <defs>
     <marker id="sm01-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
       <polygon points="0 0, 8 3, 0 6" fill="var(--svg-stroke)"/>
@@ -17,8 +17,8 @@
   <rect x="36" y="24" width="258" height="14" rx="2" fill="var(--svg-paper)"/>
   <text x="42" y="35" fill="var(--muted)" font-size="10" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="start">會員帳號生命週期 (MemberStatus · members)</text>
   <rect x="24" y="236" width="872" height="240" rx="8" fill="var(--raised)" fill-opacity="0.45" stroke="var(--rule-strong)" stroke-width="1" stroke-dasharray="4,3"/>
-  <rect x="36" y="240" width="334" height="14" rx="2" fill="var(--svg-paper)"/>
-  <text x="42" y="251" fill="var(--muted)" font-size="10" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="start">登入暴力破解鎖定 (LoginLockoutPolicy · &gt;=5 次鎖 15 分)</text>
+  <rect x="36" y="240" width="326" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="42" y="251" fill="var(--muted)" font-size="10" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="start">登入退避與停用 (LoginBackoffPolicy · 累計 100 次停用)</text>
   <rect x="380" y="174" width="500" height="32" rx="6" fill="var(--raised)" stroke="var(--rule)" stroke-width="1"/>
   <text x="392" y="195" fill="var(--ink2)" font-size="11" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="start">註：MemberStatus.Suspended 目前僅於登入時攔截 403，尚未實作管理端停權/復權 API</text>
   <path d="M 54,116 H 176" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm01-arrow)"/>
@@ -29,9 +29,9 @@
   <path d="M 232,334 H 376" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm01-arrow)"/>
   <path d="M 456,308 V 290 Q 456,282 448,282 H 150 Q 142,282 142,290 V 308" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm01-arrow)"/>
   <path d="M 556,334 H 696" fill="none" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#sm01-arrow-accent)"/>
-  <path d="M 786,360 V 420 Q 786,428 778,428 H 556" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm01-arrow)"/>
-  <path d="M 466,402 V 360" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm01-arrow)"/>
-  <path d="M 376,428 H 150 Q 142,428 142,420 V 360" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm01-arrow)"/>
+  <path d="M 420,360 V 402" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm01-arrow)"/>
+  <path d="M 512,402 V 360" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm01-arrow)"/>
+  <path d="M 786,360 V 456 Q 786,464 778,464 H 150 Q 142,464 142,456 V 360" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm01-arrow)"/>
   <rect x="67" y="97" width="96" height="14" rx="2" fill="var(--svg-paper)"/>
   <text x="115" y="108" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">POST register</text>
   <rect x="182" y="39" width="140" height="14" rx="2" fill="var(--svg-paper)"/>
@@ -42,18 +42,18 @@
   <text x="204" y="186" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">初始設定 (第一位管理員)</text>
   <rect x="610" y="97" width="108" height="14" rx="2" fill="var(--svg-paper)"/>
   <text x="664" y="108" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">僅登入攔截 403</text>
-  <rect x="240" y="315" width="128" height="14" rx="2" fill="var(--svg-paper)"/>
-  <text x="304" y="326" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">密碼錯誤 (1~4 次)</text>
-  <rect x="231" y="265" width="136" height="14" rx="2" fill="var(--svg-paper)"/>
-  <text x="299" y="276" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">密碼正確 (立即歸零)</text>
+  <rect x="272" y="315" width="64" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="304" y="326" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">驗證失敗</text>
+  <rect x="243" y="265" width="112" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="299" y="276" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">登入成功 (歸零)</text>
   <rect x="560" y="315" width="132" height="14" rx="2" fill="var(--svg-paper)"/>
-  <text x="626" y="326" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">第 5 次失敗 (423)</text>
-  <rect x="602" y="433" width="144" height="14" rx="2" fill="var(--svg-paper)"/>
-  <text x="674" y="444" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">經過 15 分鐘自動解鎖</text>
-  <rect x="460" y="373" width="132" height="14" rx="2" fill="var(--svg-paper)"/>
-  <text x="526" y="384" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">再錯 (重置從 1 起)</text>
-  <rect x="185" y="433" width="148" height="14" rx="2" fill="var(--svg-paper)"/>
-  <text x="259" y="444" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">密碼正確 (先歸零再判)</text>
+  <text x="626" y="326" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">累計 100 次 (403)</text>
+  <rect x="318" y="373" width="72" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="354" y="384" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">第 4 次起</text>
+  <rect x="536" y="373" width="64" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="568" y="384" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">等待期滿</text>
+  <rect x="608" y="445" width="112" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="664" y="456" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">重設密碼解除停用</text>
   <circle cx="48" cy="116" r="6" fill="var(--ink)"/>
   
   <rect x="176" y="90" width="152" height="52" rx="8" fill="var(--svg-paper)"/>
@@ -70,18 +70,18 @@
   <text x="802" y="128" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Status = 2 · 無 API</text>
   <rect x="52" y="308" width="180" height="52" rx="8" fill="var(--svg-paper)"/>
   <rect x="52" y="308" width="180" height="52" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
-  <text x="142" y="330" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Normal (Cleared)</text>
-  <text x="142" y="346" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Failed=0, Lock=null</text>
+  <text x="142" y="330" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Normal</text>
+  <text x="142" y="346" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">無累計</text>
   <rect x="376" y="308" width="180" height="52" rx="8" fill="var(--svg-paper)"/>
   <rect x="376" y="308" width="180" height="52" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
   <text x="466" y="330" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Counting</text>
-  <text x="466" y="346" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">1 &lt;= Failed &lt;= 4</text>
+  <text x="466" y="346" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">帳號＋IP 與帳號累計</text>
   <rect x="696" y="308" width="180" height="52" rx="8" fill="var(--svg-paper)"/>
   <rect x="696" y="308" width="180" height="52" rx="8" fill="var(--svg-accent-fill)" stroke="var(--svg-accent)" stroke-width="1.6"/>
-  <text x="786" y="330" fill="var(--svg-accent)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Locked (15m)</text>
-  <text x="786" y="346" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Failed &gt;= 5 · HTTP 423</text>
+  <text x="786" y="330" fill="var(--svg-accent)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Disabled</text>
+  <text x="786" y="346" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">密碼登入停用 · HTTP 403</text>
   <rect x="376" y="402" width="180" height="52" rx="8" fill="var(--svg-paper)"/>
   <rect x="376" y="402" width="180" height="52" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
-  <text x="466" y="424" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">LockoutExpired</text>
-  <text x="466" y="440" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">LockoutEndAt &lt;= now</text>
+  <text x="466" y="424" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Waiting</text>
+  <text x="466" y="440" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">5s / 30s / 5m · HTTP 429</text>
 </svg>

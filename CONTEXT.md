@@ -47,14 +47,17 @@ _避免使用_: MFA, OTP (動態密碼)
 **Trusted Device (信任裝置)**:
 通過第二因子後勾選信任、30 天內免再驗證的伺服器端記錄；改密碼、重設密碼、關閉 2FA、登出所有裝置時全部清除。
 
-**Lockout (暫時鎖定)**:
-因連續憑據驗證失敗而對會員施加的暫時性安全限制，在鎖定期間內拒絕所有登入嘗試。
-_避免使用_: Ban (封鎖), Block (封阻), Blacklist (黑名單)
-「鎖定」專指 Lockout；Suspended 一律稱「停權」，兩者不混用。
+**Login Backoff (登入退避)**:
+同一帳號從同一來源 IP 連續驗證失敗後，下一次嘗試前必須等待的時間，越錯越久；只影響該來源，不影響其他來源的登入。
+_避免使用_: Lockout (鎖定), Ban (封鎖), Rate Limiting (限流，指不分帳號的請求量限制)
 
-**Login Lockout Policy (登入鎖定政策)**:
-管理連續登入失敗計數、暫時鎖定與鎖定到期自動解除的領域規則；Lockout 是它施加的結果。
-_避免使用_: RateLimiter (限流器), BlockRule (封阻規則), LockoutService (鎖定服務)
+**Password Login Disabled (密碼登入停用)**:
+帳號跨來源累計 100 次驗證失敗後，密碼登入一律拒絕，直到重設密碼；社群登入不受影響。
+_避免使用_: Lockout (鎖定), Suspended (停權是管理上的處分，兩者不混用)
+
+**Login Backoff Policy (登入退避政策)**:
+管理失敗計數、等待時間、停用門檻與歸零條件的領域規則。
+_避免使用_: RateLimiter (限流器), BlockRule (封阻規則)
 
 **Member Snapshot (會員快照)**:
 授權中心為了簽發 Token、驗證同意與檢查 Session，從會員中心取得的唯讀、不可變會員資料。

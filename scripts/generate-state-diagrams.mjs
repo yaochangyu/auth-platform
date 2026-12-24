@@ -106,13 +106,13 @@ function drawNode(x, y, w, h, title, sub = '', { accent = false, dashed = false 
 }
 
 // =========================================================================
-// SM-01: 會員帳號生命週期與登入防暴力破解鎖定 (MemberStatus & LoginLockout)
+// SM-01: 會員帳號生命週期與登入防暴力破解 (MemberStatus & LoginBackoff)
 // =========================================================================
 function genSm01() {
   const id = 'sm01';
   const zones = [
     drawZone(24, 20, 872, 200, '會員帳號生命週期 (MemberStatus · members)'),
-    drawZone(24, 236, 872, 240, '登入暴力破解鎖定 (LoginLockoutPolicy · >=5 次鎖 15 分)'),
+    drawZone(24, 236, 872, 240, '登入退避與停用 (LoginBackoffPolicy · 累計 100 次停用)'),
     drawNoteBar(380, 174, 500, 32, '註：MemberStatus.Suspended 目前僅於登入時攔截 403，尚未實作管理端停權/復權 API'),
   ].join('\n  ');
 
@@ -128,9 +128,9 @@ function genSm01() {
     `<path d="M 232,334 H 376" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
     `<path d="M 456,308 V 290 Q 456,282 448,282 H 150 Q 142,282 142,290 V 308" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
     `<path d="M 556,334 H 696" fill="none" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#${id}-arrow-accent)"/>`,
-    `<path d="M 786,360 V 420 Q 786,428 778,428 H 556" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
-    `<path d="M 466,402 V 360" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
-    `<path d="M 376,428 H 150 Q 142,428 142,420 V 360" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
+    `<path d="M 420,360 V 402" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
+    `<path d="M 512,402 V 360" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
+    `<path d="M 786,360 V 456 Q 786,464 778,464 H 150 Q 142,464 142,456 V 360" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
   ].join('\n  ');
 
   const labels = [
@@ -140,12 +140,12 @@ function genSm01() {
     arrowLabel(204, 186, '初始設定 (第一位管理員)'),
     arrowLabel(664, 108, '僅登入攔截 403', true),
 
-    arrowLabel(304, 326, '密碼錯誤 (1~4 次)'),
-    arrowLabel(299, 276, '密碼正確 (立即歸零)'),
-    arrowLabel(626, 326, '第 5 次失敗 (423)', true),
-    arrowLabel(674, 444, '經過 15 分鐘自動解鎖'),
-    arrowLabel(526, 384, '再錯 (重置從 1 起)'),
-    arrowLabel(259, 444, '密碼正確 (先歸零再判)'),
+    arrowLabel(304, 326, '驗證失敗'),
+    arrowLabel(299, 276, '登入成功 (歸零)'),
+    arrowLabel(626, 326, '累計 100 次 (403)', true),
+    arrowLabel(354, 384, '第 4 次起'),
+    arrowLabel(568, 384, '等待期滿'),
+    arrowLabel(664, 456, '重設密碼解除停用'),
   ].join('\n  ');
 
   const nodes = [
@@ -154,18 +154,18 @@ function genSm01() {
     drawNode(448, 90, 156, 52, 'Active', 'Status = 1 · 可登入'),
     drawNode(724, 90, 156, 52, 'Suspended', 'Status = 2 · 無 API', { accent: true, dashed: true }),
 
-    drawNode(52, 308, 180, 52, 'Normal (Cleared)', 'Failed=0, Lock=null'),
-    drawNode(376, 308, 180, 52, 'Counting', '1 <= Failed <= 4'),
-    drawNode(696, 308, 180, 52, 'Locked (15m)', 'Failed >= 5 · HTTP 423', { accent: true }),
-    drawNode(376, 402, 180, 52, 'LockoutExpired', 'LockoutEndAt <= now'),
+    drawNode(52, 308, 180, 52, 'Normal', '無累計'),
+    drawNode(376, 308, 180, 52, 'Counting', '帳號＋IP 與帳號累計'),
+    drawNode(696, 308, 180, 52, 'Disabled', '密碼登入停用 · HTTP 403', { accent: true }),
+    drawNode(376, 402, 180, 52, 'Waiting', '5s / 30s / 5m · HTTP 429'),
   ].join('\n  ');
 
   return svgWrap(
     id,
     920,
     492,
-    '會員帳號生命週期與登入鎖定狀態機',
-    '上區為 MemberStatus 狀態轉換，下區為 LoginLockoutPolicy 連續 5 次失敗鎖定 15 分鐘之迴圈與自動解鎖邏輯',
+    '會員帳號生命週期與登入退避狀態機',
+    '上區為 MemberStatus 狀態轉換，下區為 LoginBackoffPolicy 的退避、累計停用與重設密碼解除',
     [zones, arrows, labels, nodes].join('\n  ')
   );
 }
@@ -580,9 +580,9 @@ function genSm10() {
 
   const labels = [
     arrowLabel(157, 166, '密碼驗證通過'),
-    arrowLabel(360, 102, '錯誤未滿 5 次：計數 +1'),
+    arrowLabel(360, 102, '驗證錯誤：退避與累計'),
     arrowLabel(632, 66, '第二因子正確'),
-    arrowLabel(632, 166, '連錯 5 次', true),
+    arrowLabel(632, 166, '停用或暫停', true),
     arrowLabel(632, 266, '票證逾時'),
   ].join('\n  ');
 
@@ -590,7 +590,7 @@ function genSm10() {
     drawStartDot(48, 176),
     drawNode(260, 148, 200, 56, 'Challenge Pending', '單次短效票證 · 無登入狀態'),
     drawNode(700, 48, 172, 56, 'Session Issued', '建立 Session'),
-    drawNode(700, 148, 172, 56, 'Locked', '沿用既有鎖定政策', { accent: true }),
+    drawNode(700, 148, 172, 56, 'Voided', '票證作廢', { accent: true }),
     drawNode(700, 248, 172, 56, 'Expired', '須重新輸入密碼'),
   ].join('\n  ');
 
@@ -599,7 +599,7 @@ function genSm10() {
     920,
     348,
     '二階段驗證登入挑戰狀態機',
-    '密碼通過後僅發待驗證票證；第二因子正確建立 Session，連錯 5 次暫時鎖定，票證逾時須重新輸入密碼',
+    '密碼通過後僅發待驗證票證；第二因子正確建立 Session，密碼登入停用時票證作廢，票證逾時須重新輸入密碼',
     [zones, arrows, labels, nodes].join('\n  ')
   );
 }

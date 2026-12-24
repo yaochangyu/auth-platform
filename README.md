@@ -13,7 +13,7 @@
 | 服務模組 | 容器名稱 | 公開埠號 / 模擬網域 | 技術棧 | 職責與架構邊界 |
 |---|---|---|---|---|
 | **核心資料庫** | `postgres` | `5432` | PostgreSQL 17 | 實體共享資料庫，各服務獨立維護 Migration 歷程表記錄；內建防篡改觸發器。 |
-| **會員中心** | `identity-api`<br>`member-web` | **`8080`**<br>`member.1111.com.tw:8080` | .NET 10 Web API<br>Vue 3 + Tailwind + Nginx | 自然人註冊、Email 驗證、防爆力破解帳號鎖定、密碼重設；核發主網域 SSO Cookie。 |
+| **會員中心** | `identity-api`<br>`member-web` | **`8080`**<br>`member.1111.com.tw:8080` | .NET 10 Web API<br>Vue 3 + Tailwind + Nginx | 自然人註冊、Email 驗證、防暴力破解退避與停用、密碼重設；核發主網域 SSO Cookie。 |
 | **授權中心** | 併入 `identity-api`（ADR 0013） | **`8091`**<br>`auth.1111.com.tw:8091` | OpenIddict + .NET 10 | OAuth 2.1 發號核心：強制 PKCE、JWKS 非對稱驗證、換票、Refresh Token 輪替、UserInfo。與會員中心同一個服務、同一個程序，另開 8091 埠供對外的 auth 網域使用。 |
 | **開發者後台** | `developer-api`<br>`developer-web` | **`8092`**<br>`developer.1111.com.tw:8092` | .NET 10 Web API<br>Vue 3 + shadcn-vue + Nginx | 應用專案 CRUD (Application Ownership)、OAuth 客戶端設定、雙金鑰過渡輪替、API 金鑰。 |
 | **管理員後台** | `admin-api`<br>`admin-web` | **`8093`**<br>`admin.1111.com.tw:8093` | .NET 10 Web API<br>Vue 3 + shadcn-vue + Nginx | 限定 `role: admin` 存取，全域應用審核、一鍵斷路器 (Circuit Breaker)、不可篡改 Audit Log。 |

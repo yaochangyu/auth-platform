@@ -20,6 +20,8 @@
 - 保留 Handler 本身的用例職責劃分，精簡依賴定義，提升代碼導航與維護槓桿。
 
 ### 2. 建立領域純邏輯深模組 LoginLockoutPolicy
+
+> 已由 [ADR-0015](0015-login-backoff-replaces-lockout.md) 取代（#112）。
 - 於 `MemberApi.Domain` 建立純邏輯的 `LoginLockoutPolicy` 領域模型。
 - 將連續失敗計數累加、鎖定時間計算、是否處於鎖定狀態、鎖定是否過期重設等邏輯完整收斂至該模型。
 - `MemberRepository` 僅作為儲存接縫（Persistence Seam），只負責將狀態寫入與讀出，不再內嵌業務時間與次數規則運算。

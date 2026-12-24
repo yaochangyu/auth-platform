@@ -30,7 +30,7 @@
   - Consent Ticket（`consent_id`）：`5 分鐘`（Data Protection 加密、單次消費）
   - Access Token：`15 分鐘`（RS256 非對稱簽章 JWT、不加密以利各服務透過 JWKS 離線驗證）
   - Refresh Token：`30 天`滑動效期、`ReuseLeeway = 0`（偵測到任何舊 Token 重用即觸發家族全撤銷）
-  - 帳號暴力破解鎖定：連續失敗 `5 次`鎖定 `15 分鐘`
+  - 暴力破解防護：同一帳號＋IP 連續失敗第 4 次起須等待（最長 5 分鐘），累計 `100 次`停用密碼登入
   - 簡訊 SMS OTP：`60 秒`發送冷卻期、`5 分鐘`有效時間
   - HMAC S2S 請求時差容許：`±5 分鐘`（300 秒）、Body 上限 `1 MB`
 - **錯誤回應格式**：所有業務 API 錯誤統一採用 **RFC 7807 Problem Details**（`application/problem+json`），OAuth 2.1 端點依規範回傳標準 JSON error 物件。
@@ -48,7 +48,7 @@
 | **核心資料庫** | `postgres` | 內部網路 `5432` | PostgreSQL 16 Alpine | 單一共享實體資料庫，各微服務維護獨立 `DbContext` 與 Migration 歷程表；`audit_logs` 內建防篡改觸發器 |
 | **虛擬郵件截獲** | `mailpit` | SMTP `1025` / Web UI `:8025` | Mailpit | 本機與 E2E 驗收環境取代真實 SMTP，攔截註冊驗證信與密碼重設信供檢視與自動化讀取 |
 | **虛擬簡訊截獲** | `smspit` | HTTP `:8026` | Node.js (tools/smspit) | 模擬台灣三竹簡訊（Mitake SMS）閘道，攔截 6 碼 SMS OTP 供測試撈取 |
-| **會員中心 API** | `identity-api` | 經 `member-web` Nginx 代理 | .NET 10 Web API | 自然人註冊、Email/SMS 驗證、登入鎖定、密碼重設、簽發 `.1111.com.tw` Cookie、雙軌鑑權個人檔案 |
+| **會員中心 API** | `identity-api` | 經 `member-web` Nginx 代理 | .NET 10 Web API | 自然人註冊、Email/SMS 驗證、登入退避、密碼重設、簽發 `.1111.com.tw` Cookie、雙軌鑑權個人檔案 |
 | **會員中心前端** | `member-web` | `http://member.1111.com.tw:8080` | Vue 3 + Tailwind + Nginx | 會員登入／註冊／個人資料／已連結應用程式撤銷；同時將 `/api/v1/oauth/consent/*` 代理至 `identity-api` |
 | **授權中心** | 併入 `identity-api`（ADR 0013） | `http://auth.1111.com.tw:8091` | OpenIddict + .NET 10 | OIDC Discovery、JWKS、`/connect/authorize`、Consent Ticket、`/connect/token`、UserInfo、Revocation |
 | **開發者 API** | `developer-api` | 經 `developer-web` Nginx 代理 | .NET 10 Web API | 開發者應用專案 CRUD、OAuth Client 設定、雙 Secret 輪替、API Key 發行與 M2M HMAC 驗簽 |
@@ -224,13 +224,13 @@ sequenceDiagram
 
 ---
 
-### 場景 3：雙軌登入、暴力破解鎖定與密碼重設（Security Stamp 秒級撤銷）
+### 場景 3：雙軌登入、暴力破解退避與密碼重設（Security Stamp 秒級撤銷）
 
 - **適用角色**：已啟用會員（多裝置瀏覽器使用者）
 - **前置條件**：會員狀態為 `Active`；已設定 Email 或已驗證手機號碼。
 - **互動步驟拆解**：
   1. **雙軌登入**：會員可在 `POST /api/v1/auth/login` 傳入 Email（含 `@`）或手機號碼。
-  2. **暴力破解防禦（Lockout）**：若密碼錯誤累計達 `5 次`，`LoginLockoutPolicy` 鎖定帳號 `15 分鐘`，後續請求回 `423 Locked`（附 `lockoutEndAt`）。
+  2. **暴力破解防禦（退避與停用）**：同一帳號＋IP 第 4 次起失敗須等待 5 秒、30 秒、5 分鐘（等待中回 `429`，附 `retryAfterSeconds`）；跨 IP 累計 `100 次`停用密碼登入（`403`），以忘記密碼重設後恢復。
   3. **簽發主網域 SSO Cookie**：驗證成功後清除失敗計數，寫入包含 `MemberId` 與當前 `SecurityStamp` 的 `.AspNetCore.Cookies`（`Domain=.1111.com.tw`、`HttpOnly`、`SameSite=Lax`）。若帶合法同主網域 `returnUrl`（如授權中心跳轉過來的請求），則回傳供前端跳轉。
   4. **忘記／重設／變更密碼與跨裝置註銷**：會員呼叫 `POST /api/v1/auth/forgot-password` → `reset-password`（或已登入呼叫 `PUT /api/v1/member/password`）時，系統立即重新產生資料庫中的 `SecurityStamp`（ADR 0002）。
   5. **Fail-Closed 即時踢出**：其他裝置拿著舊 Cookie 或歷史 Refresh Token 發出請求時，`OnValidatePrincipal` 與 `TokenController` 直接查資料庫比對 `SecurityStamp`（刻意不加 TTL 快取，消除時間窗），一旦不符立即拒絕並登出。
@@ -238,7 +238,7 @@ sequenceDiagram
   - `POST /api/v1/auth/login`、`POST /api/v1/auth/logout`
   - `POST /api/v1/auth/forgot-password`、`POST /api/v1/auth/reset-password`、`PUT /api/v1/member/password`
 
-<!-- diagram: 03-login-lockout-security-stamp | 雙軌登入、暴力破解鎖定與 Security Stamp 秒級註銷 -->
+<!-- diagram: 03-login-lockout-security-stamp | 雙軌登入、暴力破解退避與 Security Stamp 秒級註銷 -->
 ```mermaid
 sequenceDiagram
   autonumber
@@ -247,11 +247,11 @@ sequenceDiagram
   participant DB as PostgreSQL (members)
   participant AS as identity-api OAuth
 
-  Note over U,M: 1. 裝置 A 雙軌登入與暴力破解鎖定
+  Note over U,M: 1. 裝置 A 雙軌登入與暴力破解退避
   U->>M: POST /api/v1/auth/login (Email 或手機 + 密碼)
-  M->>DB: 查詢會員與 Lockout 狀態
-  alt 連續失敗 >= 5 次且仍在 15 分鐘鎖定期
-    M-->>U: 423 Locked (回傳 lockoutEndAt)
+  M->>DB: 查詢會員、帳號累計與退避狀態
+  alt 退避等待中
+    M-->>U: 429 Too Many Requests (retryAfterSeconds)
   else 密碼驗證通過 (Status = Active)
     M->>DB: 重設失敗計數為 0
     M-->>U: 200 OK + Set-Cookie (.AspNetCore.Cookies, 含 SecurityStamp v1)
@@ -603,7 +603,7 @@ sequenceDiagram
 flowchart TD
   A[登入頁選擇社群登入] --> B[提供者驗證，回呼 identity-api]
   B --> C{已有此 提供者+sub 的綁定？}
-  C -- 是 --> L[登入後處理：鎖定、2FA、登入紀錄]
+  C -- 是 --> L[登入後處理：退避、2FA、登入紀錄]
   C -- 曾被解除 --> R[link-required：先以原方式登入再綁定]
   C -- 否 --> D{本站有同 Email 會員？}
   D -- 是，兩邊 Email 皆已驗證 --> L

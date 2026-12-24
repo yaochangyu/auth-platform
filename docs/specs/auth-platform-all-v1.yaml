@@ -94,7 +94,7 @@ info:
     ---
 
 
-    #### 場景 2｜雙軌登入、防暴力破解鎖定、登出與密碼異動（Security Stamp 秒級撤銷）
+    #### 場景 2｜雙軌登入、防暴力破解退避、登出與密碼異動（Security Stamp 秒級撤銷）
 
 
     - **適用角色**：已啟用會員（多裝置瀏覽器與 App 併用情境）
@@ -108,8 +108,8 @@ info:
 
     |---|---|---|---|---|
 
-    | 1 | `POST /api/v1/auth/login` | Member API | 匿名 | `SELECT ... FOR UPDATE` 原子計數；連續密碼錯誤 **5 次** 即鎖定 **15
-    分鐘**（鎖定期間不比對密碼，直接回 `423 Locked`）；登入成功立即歸零 |
+    | 1 | `POST /api/v1/auth/login` | Member API | 匿名 | 同一帳號＋IP 第 4 次起失敗須等待（5 秒、30 秒、5 分鐘；等待中回 `429` 且不比對密碼）；跨 IP 累計
+    **100 次** 停用密碼登入（`403`），重設密碼解除；登入成功歸零 |
 
     | 2 | `POST /api/v1/auth/logout` | Member API | Cookie | 清除瀏覽器 `.AspNetCore.Cookies` 結束 SSO 會話 |
 
@@ -142,15 +142,15 @@ info:
 
     | 12 | `GET /api/v1/member/two-factor`、`POST …/two-factor/totp/setup`、`…/totp/enable`、`…/recovery-codes`、`…/disable`
     | Member API | `FirstPartyCookie` | Authenticator（TOTP）綁定：設定需密碼、啟用需先輸入正確驗證碼並一次性取得 10
-    組復原碼；關閉需密碼＋第二因子（錯誤與密碼登入共用鎖定政策）；密鑰加密儲存、復原碼只存雜湊 |
+    組復原碼；關閉需密碼＋第二因子（錯誤與密碼登入共用退避與累計）；密鑰加密儲存、復原碼只存雜湊 |
 
     | 13 | `POST /api/v1/auth/login`（已啟用 2FA 回 `202`）、`POST /api/v1/auth/login/two-factor` | Member API | 匿名 | 密碼通過後只發 5
-    分鐘、單次、綁定會員與回跳目標的待驗證票證，不建 Session；第二因子（TOTP 或復原碼）正確才建立 Session；失敗計數以會員為單位，與密碼失敗共用，重新輸入密碼不歸零，連 5 次鎖 15 分鐘；登入紀錄方式為
+    分鐘、單次、綁定會員與回跳目標的待驗證票證，不建 Session；第二因子（TOTP 或復原碼）正確才建立 Session；失敗計數以會員為單位，與密碼失敗共用，重新輸入密碼不歸零，退避與累計同密碼登入；登入紀錄方式為
     `two-factor` |
 
     | 14 | `POST /api/v1/member/two-factor/email-otp/send`、`…/email-otp/enable`、`…/email-otp/disable`、`POST
     /api/v1/auth/login/two-factor/email-otp` | Member API | Session Cookie／票證 | 綁定與解除 Email 驗證碼，可與 Authenticator 並存；登入預設
-    Authenticator，可切換為 Email 驗證碼；每分鐘最多 1 封、10 分鐘過期、新碼作廢舊碼、只存雜湊；錯誤與其他第二因子共用失敗計數與鎖定；只綁 Email 驗證碼時介面須揭露信箱被盜風險 |
+    Authenticator，可切換為 Email 驗證碼；每分鐘最多 1 封、10 分鐘過期、新碼作廢舊碼、只存雜湊；錯誤與其他第二因子共用退避與累計；只綁 Email 驗證碼時介面須揭露信箱被盜風險 |
 
     | 15 | `POST /api/v1/auth/login/two-factor`（`trustDevice`）、`POST /api/v1/auth/login`（帶 `trusted_device` Cookie） |
     Member API | 匿名＋信任裝置 Cookie | 通過 2FA 後勾選信任此裝置，30 天內免再驗證；信任記錄只存雜湊並搭配獨立長效 Cookie；改密碼、重設密碼、登出所有裝置、2FA 完全關閉時清除所有信任記錄 |
@@ -402,7 +402,7 @@ info:
     | **`401 Unauthorized`** | 缺少、逾期或無效之 Cookie / RS256 Bearer JWT / OAuth Client Secret / HMAC 簽章與時間窗逾 `±5m` |
 
     | **`403 Forbidden`** | 帳號為 `Suspended`（`member-suspended`）或 `Pending` 登入、Bearer Token 試圖呼叫 `FirstPartyCookie`
-    專屬高敏端點、非 `admin` 呼叫 Admin API |
+    專屬高敏端點、非 `admin` 呼叫 Admin API、密碼登入已停用（`password-login-disabled`） |
 
     | **`404 Not Found`** | 應用、Secret、API Key 或會員紀錄不存在（或非本人所有） |
 
@@ -410,9 +410,7 @@ info:
 
     | **`410 Gone`** | Email 驗證權杖（24h）或密碼重設權杖（15m）已逾效期 |
 
-    | **`423 Locked`** | 登入密碼連續錯誤達 5 次，帳號鎖定 **15 分鐘** |
-
-    | **`429 Too Many Requests`** | 忘記密碼或簡訊 OTP 觸發 **60 秒** 發送冷卻限制 |
+    | **`429 Too Many Requests`** | 登入或重新輸入密碼的退避等待中（`retryAfterSeconds`）；忘記密碼或簡訊 OTP 觸發 **60 秒** 發送冷卻限制 |
   version: 1.0.0
 servers:
   - url: http://member.1111.com.tw:8080
@@ -621,8 +619,11 @@ paths:
 
         - 票證不存在、已逾時（5 分鐘）、已使用、不是登入票證，或該會員已不再啟用 2FA／已非 Active：回 `401`（`…/errors/two-factor-challenge-invalid`），須重新輸入密碼。
 
-        - 第二因子錯誤：回 `400`（`…/errors/invalid-two-factor-code`），票證仍可再試；失敗計數**以會員為單位**，與密碼登入失敗共用（重新輸入密碼不會歸零），連續 5 次鎖定 15
-        分鐘，鎖定中回 `423`（不比對第二因子）。
+        - 第二因子錯誤：回 `400`（`…/errors/invalid-two-factor-code`），票證仍可再試；失敗與密碼登入**共用同一組退避與帳號累計**（重新輸入密碼不會歸零）；等待中回
+        `429`（`…/errors/login-backoff`，不比對第二因子），造成等待的失敗回應帶 `retryAfterSeconds`。帳號累計達上限時本次回
+        `403`（`…/errors/password-login-disabled`），該會員尚未使用的登入票證一併作廢。取得列鎖後重新確認票證，已作廢者回 `401`。
+
+        - 密碼登入停用期間，社群登入發的票證仍可驗證，但跨 IP 另計第二因子失敗；滿 10 次回 `403`、作廢全部票證並暫停第二步（寄碼與驗證一律 `403`），直到重設密碼。
 
         - 同一個時間區間的 Authenticator 驗證碼不可重複使用。
 
@@ -631,8 +632,7 @@ paths:
         `trusted-device`。30 天內以該 Cookie 登入第一步不必再輸入第二因子；改密碼、重設密碼、登出所有裝置、最後一種第二因子解除（2FA
         完全關閉）時，該會員全部信任記錄一併清除。只解除其中一種、另一種仍在時不清除。
 
-        - 紀錄：第 5 次第二因子錯誤本身記 `invalid-second-factor`，之後被鎖定擋下的請求記 `account-locked`（登入方式皆為 `two-factor`）。關閉 2FA
-        時，該會員尚未使用的登入票證一併作廢。
+        - 紀錄：比對過的第二因子錯誤記 `invalid-second-factor`，等待中被擋下的請求記 `backoff`（登入方式皆為 `two-factor`）。關閉 2FA 時，該會員尚未使用的登入票證一併作廢。
       operationId: loginTwoFactor
       security: []
       requestBody:
@@ -655,28 +655,25 @@ paths:
                 $ref: '#/components/schemas/Member_LoginResponse'
         '400':
           description: 參數驗證失敗（`challengeToken` 必填，`code`、`recoveryCode`、`emailCode` 須擇一），或第二因子不正確
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/Member_ValidationProblemDetails'
+                $ref: '#/components/schemas/Member_BackoffValidationProblemDetails'
         '401':
           description: 票證無效或已逾時，須重新輸入密碼
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Member_ProblemDetails'
-        '423':
-          description: 帳號因連續失敗暫時鎖定
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Member_LockoutProblemDetails'
+        '403':
+          $ref: '#/components/responses/Member_PasswordLoginDisabled'
         '429':
-          description: 請求頻率過高，超出業務層限速上限
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Member_ProblemDetails'
+          $ref: '#/components/responses/Member_TooManyAttempts'
     servers:
       - url: http://member.1111.com.tw:8080
         description: 本地 Docker Compose 開發／驗收環境
@@ -689,11 +686,15 @@ paths:
       tags:
         - '[Member] Authentication'
       summary: 登入第二步：寄出 Email 驗證碼 (Send Login Email OTP)
-      description: |
+      description: >
         已綁定 Email 驗證碼的會員，以登入票證要求寄 6 碼驗證碼到帳號 Email，之後以 `emailCode` 呼叫 `POST /api/v1/auth/login/two-factor`。
-        - 票證無效（同 `login/two-factor` 的條件）回 401；Email 驗證碼未綁定回 409（`…/errors/two-factor-not-enabled`）；鎖定中回 423。
+
+        - 票證無效（同 `login/two-factor` 的條件）回 401；Email 驗證碼未綁定回 409（`…/errors/two-factor-not-enabled`）；退避等待中回
+        429（`login-backoff`）。
+
         - 每位會員每分鐘最多 1 封（429 與 `Retry-After`）、10 分鐘過期、新碼作廢舊碼，只存雜湊；寄信不消耗票證，也不計失敗次數。
-        - 驗證碼錯誤的後果與其他第二因子相同：計入同一組失敗次數與鎖定。
+
+        - 驗證碼錯誤的後果與其他第二因子相同：計入同一組退避與帳號累計。
       operationId: sendLoginEmailOtp
       security: []
       requestBody:
@@ -717,20 +718,18 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Member_ProblemDetails'
+        '403':
+          $ref: '#/components/responses/Member_PasswordLoginDisabled'
         '409':
           description: Email 驗證碼尚未綁定
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Member_ProblemDetails'
-        '423':
-          description: 帳號因連續失敗暫時鎖定
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Member_LockoutProblemDetails'
         '429':
-          description: 一分鐘內已寄過（`…/errors/email-otp-rate-limited`）
+          description: >-
+            一分鐘內已寄過（`…/errors/email-otp-rate-limited`）；或退避等待中（`…/errors/login-backoff`，帶 `retryAfterSeconds`）；或超過 IP
+            限流（`…/errors/too-many-requests`）
           headers:
             Retry-After:
               schema:
@@ -738,7 +737,7 @@ paths:
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/Member_ProblemDetails'
+                $ref: '#/components/schemas/Member_BackoffProblemDetails'
     servers:
       - url: http://member.1111.com.tw:8080
         description: 本地 Docker Compose 開發／驗收環境
@@ -825,21 +824,26 @@ paths:
 
         - **已啟用二階段驗證（2FA）的會員**：密碼正確時**不建立 Session、不發 Cookie**，回 `202` 與一張待驗證票證（`challengeToken`：5
         分鐘有效、成功使用一次後作廢、綁定該會員與本次的 `returnUrl`），再呼叫 `POST /api/v1/auth/login/two-factor` 提交第二因子才會建立
-        Session。此時失敗計數**不歸零**（與第二因子失敗共用同一組計數與鎖定政策）；也不寫成功的登入紀錄。
+        Session。此時退避與帳號累計**不歸零**（與第二因子失敗共用）；也不寫成功的登入紀錄。
 
         - **OAuth 授權流程**：授權端點（identity-api 的 OAuth 部分）沒有自己的登入端點，會員未登入時只會 302 到會員登入頁（`returnUrl` 為原授權網址）；唯一能發出 Session
         Cookie 的是本端點與 `login/two-factor`，所以已啟用 2FA 的會員走授權流程同樣必須通過第二步，不存在繞過路徑。授權網址作為 `returnUrl`
         原樣（含查詢字串）在兩步之間保留，第二步通過後由前端導回；非 `.1111.com.tw` 的 `returnUrl` 在第一步即回 400。
 
         - **信任此裝置**：請求若帶有有效的 `trusted_device` Cookie（見 `POST /api/v1/auth/login/two-factor`，屬於該會員、未過期、未被清除），密碼正確時視同沒有啟用
-        2FA，直接登入（不發待驗證票證）；失敗計數同一般登入歸零。Cookie 無效、過期、已被清除或屬於別的會員時一律忽略，照常走 2FA 挑戰。密碼錯誤、鎖定、停權的處理與有無 Cookie 無關。
+        2FA，直接登入（不發待驗證票證）；退避與帳號累計同一般登入歸零。Cookie 無效、過期、已被清除或屬於別的會員時一律忽略，照常走 2FA 挑戰。密碼錯誤、退避、停用、停權的處理與有無 Cookie 無關。
 
         - 驗證成功後，伺服器端建立一筆 Session，並於 Response Header 發行作用域為 `.1111.com.tw` 之 HttpOnly Session Cookie（Cookie 帶有該 Session
         的識別碼）。
 
         - Session Cookie 為持久 Cookie：滑動有效期 14 天（有活動即延長），自建立起絕對上限 30 天；兩者期限一致。
 
-        - 包含連續憑據錯誤防護：連續失敗 5 次將啟動 15 分鐘的暫時鎖定 (Lockout)。
+        - **失敗退避（帳號＋來源 IP）**：第 4 次失敗後須等 5 秒、第 5 次 30 秒、第 6 次起每次 5 分鐘。造成等待的那次仍回 `401`，另帶 `Retry-After` 與
+        `retryAfterSeconds`。等待中一律回 `429`（`…/errors/login-backoff`），密碼正確也不受理、不計次、不延長。登入成功（2FA 需完成第二步）或閒置 24 小時歸零。
+
+        - **帳號累計上限（跨所有 IP）**：連續失敗滿 100 次停用密碼登入直到重設密碼，回 `403`（`…/errors/password-login-disabled`）。
+
+        - 不存在的帳號套用相同的退避與停用，回應完全一致。
 
         - 未完成信箱驗證的待驗證會員 (Pending Member) 將被明確拒絕登入。
 
@@ -886,34 +890,23 @@ paths:
                 $ref: '#/components/schemas/Member_ValidationProblemDetails'
         '401':
           description: 認證憑據錯誤（Email 或密碼不正確）
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Member_ProblemDetails'
-        '403':
-          description: 會員身分尚未啟用（信箱未驗證）或會員處於停權狀態
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Member_ProblemDetails'
-        '423':
-          description: 連續憑據錯誤達上限，會員已進入暫時鎖定 (Lockout) 狀態
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Member_LockoutProblemDetails'
-        '429':
-          description: 請求頻率過高，超出業務層限速上限
           headers:
             Retry-After:
               schema:
                 type: integer
-                example: 60
-              description: 建議重試等待時間（秒）
+              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_BackoffProblemDetails'
+        '403':
+          description: 會員身分尚未啟用（信箱未驗證）或會員處於停權狀態；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Member_ProblemDetails'
+        '429':
+          $ref: '#/components/responses/Member_TooManyAttempts'
     servers:
       - url: http://member.1111.com.tw:8080
         description: 本地 Docker Compose 開發／驗收環境
@@ -1024,6 +1017,7 @@ paths:
         重設成功後：
         1. 標記該 Verification Token 為已使用。
         2. 會員之安全戳記 (Security Stamp) 立即重新生成更新，並撤銷該會員的**全部** Session（含目前這台與行動端），所有既有裝置的歷史 Session Cookie 瞬間作廢。
+        3. 解除密碼登入停用，清除該帳號的累計次數與所有 IP 的退避。
         權杖無效、過期或已使用時不做任何撤銷。
       operationId: resetPassword
       security: []
@@ -1308,8 +1302,9 @@ paths:
 
         舊密碼不正確時不做任何撤銷。
 
-        - **重新輸入密碼的失敗計數與限流**：輸錯目前密碼與登入失敗共用同一組計數與鎖定政策（連續 5 次鎖 15 分鐘，第 5 次起回 `423`，鎖定中不比對密碼；密碼正確且未啟用 2FA 時失敗次數歸零，已啟用 2FA
-        則不歸零）；此端點另套用與登入相同的限流（每 IP＋路徑每分鐘 15 次，超過回 `429`）。
+        - **重新輸入密碼的退避與限流**：輸錯目前密碼與登入失敗共用同一組退避與帳號累計（見 `POST /api/v1/auth/login`）。等待中回
+        `429`（`…/errors/login-backoff`，不比對密碼）、密碼登入已停用回 `403`（`…/errors/password-login-disabled`）；造成等待的失敗回應帶
+        `Retry-After` 與 `retryAfterSeconds`。此端點另套用與登入相同的 IP 限流（每 IP＋路徑每分鐘 15 次，超過回 `429`、`…/errors/too-many-requests`）。
       operationId: changeMemberPassword
       security:
         - Member_SessionCookieAuth: []
@@ -1340,28 +1335,23 @@ paths:
                 $ref: '#/components/schemas/Member_ValidationProblemDetails'
         '401':
           description: 目前舊密碼錯誤或未通過會話認證
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/Member_ProblemDetails'
+                $ref: '#/components/schemas/Member_BackoffProblemDetails'
         '403':
-          description: 權限不足，高敏感密碼變更操作僅限第一方瀏覽器會話 (Cookie) 存取
+          description: 權限不足，高敏感密碼變更操作僅限第一方瀏覽器會話 (Cookie) 存取；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Member_ProblemDetails'
-        '423':
-          description: 帳號因連續驗證失敗暫時鎖定（`…/errors/account-locked`）
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Member_LockoutProblemDetails'
         '429':
-          description: 超過限流上限
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Member_ProblemDetails'
+          $ref: '#/components/responses/Member_TooManyAttempts'
     servers:
       - url: http://member.1111.com.tw:8080
         description: 本地 Docker Compose 開發／驗收環境
@@ -1420,8 +1410,9 @@ paths:
 
         - 密鑰以 Data Protection 加密儲存，之後不會再從任何 API 回傳。
 
-        - **重新輸入密碼的失敗計數與限流**：輸錯目前密碼與登入失敗共用同一組計數與鎖定政策（連續 5 次鎖 15 分鐘，第 5 次起回 `423`，鎖定中不比對密碼；密碼正確且未啟用 2FA 時失敗次數歸零，已啟用 2FA
-        則不歸零）；此端點另套用與登入相同的限流（每 IP＋路徑每分鐘 15 次，超過回 `429`）。
+        - **重新輸入密碼的退避與限流**：輸錯目前密碼與登入失敗共用同一組退避與帳號累計（見 `POST /api/v1/auth/login`）。等待中回
+        `429`（`…/errors/login-backoff`，不比對密碼）、密碼登入已停用回 `403`（`…/errors/password-login-disabled`）；造成等待的失敗回應帶
+        `Retry-After` 與 `retryAfterSeconds`。此端點另套用與登入相同的 IP 限流（每 IP＋路徑每分鐘 15 次，超過回 `429`、`…/errors/too-many-requests`）。
       operationId: setupTotp
       security:
         - Member_SessionCookieAuth: []
@@ -1446,12 +1437,17 @@ paths:
                 $ref: '#/components/schemas/Member_ValidationProblemDetails'
         '401':
           description: 未登入（或目前密碼不正確，type 為 `…/errors/invalid-credentials`）
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/Member_ProblemDetails'
+                $ref: '#/components/schemas/Member_BackoffProblemDetails'
         '403':
-          description: 非第一方 Cookie 呼叫
+          description: 非第一方 Cookie 呼叫；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
           content:
             application/problem+json:
               schema:
@@ -1462,18 +1458,8 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Member_ProblemDetails'
-        '423':
-          description: 帳號因連續驗證失敗暫時鎖定（`…/errors/account-locked`）
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Member_LockoutProblemDetails'
         '429':
-          description: 超過限流上限
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Member_ProblemDetails'
+          $ref: '#/components/responses/Member_TooManyAttempts'
     servers:
       - url: http://member.1111.com.tw:8080
         description: 本地 Docker Compose 開發／驗收環境
@@ -1493,9 +1479,8 @@ paths:
 
         - 啟用不撤銷任何既有 Session；成功後寄 Email 通知。
 
-        - 待啟用的密鑰 10 分鐘內有效，且最多容許 5 次錯誤驗證碼，超過即作廢（這類錯誤不計入帳號鎖定）；沒有可用的待啟用密鑰回
-        409（`…/errors/two-factor-setup-not-started`）；已啟用回 409（`…/errors/two-factor-already-enabled`）；驗證碼錯誤回
-        400（`…/errors/invalid-two-factor-code`）。
+        - 待啟用的密鑰 10 分鐘內有效，且最多容許 5 次錯誤驗證碼，超過即作廢（這類錯誤不計入退避）；沒有可用的待啟用密鑰回 409（`…/errors/two-factor-setup-not-started`）；已啟用回
+        409（`…/errors/two-factor-already-enabled`）；驗證碼錯誤回 400（`…/errors/invalid-two-factor-code`）。
       operationId: enableTotp
       security:
         - Member_SessionCookieAuth: []
@@ -1558,10 +1543,11 @@ paths:
 
         - 每位會員每分鐘最多 1 封（超過回 429 與 `Retry-After`）、10 分鐘過期、新碼作廢舊碼（含不同 `purpose` 的舊碼）；驗證碼只存雜湊，信件以 Outbox 寄出。
 
-        - 鎖定中回 423。
+        - 退避等待中回 429（`…/errors/login-backoff`）。
 
-        - **重新輸入密碼的失敗計數與限流**：輸錯目前密碼與登入失敗共用同一組計數與鎖定政策（連續 5 次鎖 15 分鐘，第 5 次起回 `423`，鎖定中不比對密碼；密碼正確且未啟用 2FA 時失敗次數歸零，已啟用 2FA
-        則不歸零）；此端點另套用與登入相同的限流（每 IP＋路徑每分鐘 15 次，超過回 `429`）。
+        - **重新輸入密碼的退避與限流**：輸錯目前密碼與登入失敗共用同一組退避與帳號累計（見 `POST /api/v1/auth/login`）。等待中回
+        `429`（`…/errors/login-backoff`，不比對密碼）、密碼登入已停用回 `403`（`…/errors/password-login-disabled`）；造成等待的失敗回應帶
+        `Retry-After` 與 `retryAfterSeconds`。此端點另套用與登入相同的 IP 限流（每 IP＋路徑每分鐘 15 次，超過回 `429`、`…/errors/too-many-requests`）。
       operationId: sendEmailOtp
       security:
         - Member_SessionCookieAuth: []
@@ -1582,12 +1568,17 @@ paths:
                 $ref: '#/components/schemas/Member_ValidationProblemDetails'
         '401':
           description: 未登入（或目前密碼不正確，type 為 `…/errors/invalid-credentials`）
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/Member_ProblemDetails'
+                $ref: '#/components/schemas/Member_BackoffProblemDetails'
         '403':
-          description: 非第一方 Cookie 呼叫
+          description: 非第一方 Cookie 呼叫；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
           content:
             application/problem+json:
               schema:
@@ -1598,14 +1589,10 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Member_ProblemDetails'
-        '423':
-          description: 帳號因連續失敗暫時鎖定
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Member_LockoutProblemDetails'
         '429':
-          description: 一分鐘內已寄過（`…/errors/email-otp-rate-limited`）
+          description: >-
+            一分鐘內已寄過（`…/errors/email-otp-rate-limited`）；或退避等待中（`…/errors/login-backoff`，帶 `retryAfterSeconds`）；或超過 IP
+            限流（`…/errors/too-many-requests`）
           headers:
             Retry-After:
               schema:
@@ -1613,7 +1600,7 @@ paths:
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/Member_ProblemDetails'
+                $ref: '#/components/schemas/Member_BackoffProblemDetails'
     servers:
       - url: http://member.1111.com.tw:8080
         description: 本地 Docker Compose 開發／驗收環境
@@ -1631,7 +1618,7 @@ paths:
 
         - 這是會員的**第一種**第二因子時，**只在此回應**一次性回傳 10 組復原碼；已有其他第二因子（已有復原碼）時 `recoveryCodes` 為空陣列。
 
-        - 驗證碼 10 分鐘有效，單一驗證碼最多容許 5 次錯誤輸入（超過即作廢，須重新寄送；綁定時的錯誤不計入帳號鎖定，登入與管理操作的錯誤另計入帳號鎖定）；驗證碼錯誤、過期或不存在回
+        - 驗證碼 10 分鐘有效，單一驗證碼最多容許 5 次錯誤輸入（超過即作廢，須重新寄送；綁定時的錯誤不計入退避，登入與管理操作的錯誤另計入退避與帳號累計）；驗證碼錯誤、過期或不存在回
         400（`…/errors/invalid-two-factor-code`）；已綁定回 409。
 
         - 成功後寄 Email 通知；不撤銷任何 Session。
@@ -1689,14 +1676,15 @@ paths:
       summary: 解除綁定 Email 驗證碼 (Disable Email OTP)
       description: >
         須重新輸入目前密碼並通過第二因子（`code`／`recoveryCode`／`emailCode` 擇一，任何已啟用的皆可），規則與 `POST /api/v1/member/two-factor/disable`
-        相同（共用失敗計數與鎖定）。
+        相同（共用退避與帳號累計）。
 
         - 成功後只解除 Email 驗證碼；若這是最後一種第二因子，同時刪除全部復原碼並作廢登入票證（2FA 完全關閉）。回 204，寄 Email 通知。
 
         - Email 驗證碼未綁定回 409（`…/errors/two-factor-not-enabled`）。
 
-        - **重新輸入密碼的失敗計數與限流**：輸錯目前密碼與登入失敗共用同一組計數與鎖定政策（連續 5 次鎖 15 分鐘，第 5 次起回 `423`，鎖定中不比對密碼；密碼正確且未啟用 2FA 時失敗次數歸零，已啟用 2FA
-        則不歸零）；此端點另套用與登入相同的限流（每 IP＋路徑每分鐘 15 次，超過回 `429`）。
+        - **重新輸入密碼的退避與限流**：輸錯目前密碼與登入失敗共用同一組退避與帳號累計（見 `POST /api/v1/auth/login`）。等待中回
+        `429`（`…/errors/login-backoff`，不比對密碼）、密碼登入已停用回 `403`（`…/errors/password-login-disabled`）；造成等待的失敗回應帶
+        `Retry-After` 與 `retryAfterSeconds`。此端點另套用與登入相同的 IP 限流（每 IP＋路徑每分鐘 15 次，超過回 `429`、`…/errors/too-many-requests`）。
       operationId: disableEmailOtp
       security:
         - Member_SessionCookieAuth: []
@@ -1711,18 +1699,28 @@ paths:
           description: 已解除
         '400':
           description: 參數驗證失敗，或第二因子不正確
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/Member_ValidationProblemDetails'
+                $ref: '#/components/schemas/Member_BackoffValidationProblemDetails'
         '401':
           description: 未登入（或目前密碼不正確）
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/Member_ProblemDetails'
+                $ref: '#/components/schemas/Member_BackoffProblemDetails'
         '403':
-          description: 非第一方 Cookie 呼叫
+          description: 非第一方 Cookie 呼叫；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
           content:
             application/problem+json:
               schema:
@@ -1733,18 +1731,8 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Member_ProblemDetails'
-        '423':
-          description: 帳號因連續失敗暫時鎖定
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Member_LockoutProblemDetails'
         '429':
-          description: 超過限流上限
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Member_ProblemDetails'
+          $ref: '#/components/responses/Member_TooManyAttempts'
     servers:
       - url: http://member.1111.com.tw:8080
         description: 本地 Docker Compose 開發／驗收環境
@@ -1760,13 +1748,14 @@ paths:
       description: >
         已啟用 2FA 的會員須重新輸入目前密碼並通過第二因子（`code` 或 `recoveryCode` 擇一），作廢全部舊復原碼並產生新的 10 組，只在此回應顯示一次；成功後寄 Email 通知。
 
-        判斷順序：鎖定中回 423 → 密碼錯誤回 401 → 未啟用回 409（`…/errors/two-factor-not-enabled`）→ 第二因子錯誤回 400 並計入失敗次數（與關閉
-        2FA、密碼登入共用鎖定政策）。
+        判斷順序：停用回 403 → 退避等待中回 429 → 密碼錯誤回 401 → 未啟用回 409（`…/errors/two-factor-not-enabled`）→ 第二因子錯誤回 400 並計入失敗次數（與關閉
+        2FA、密碼登入共用退避）。
 
         復原碼只存雜湊、用過即作廢。
 
-        - **重新輸入密碼的失敗計數與限流**：輸錯目前密碼與登入失敗共用同一組計數與鎖定政策（連續 5 次鎖 15 分鐘，第 5 次起回 `423`，鎖定中不比對密碼；密碼正確且未啟用 2FA 時失敗次數歸零，已啟用 2FA
-        則不歸零）；此端點另套用與登入相同的限流（每 IP＋路徑每分鐘 15 次，超過回 `429`）。
+        - **重新輸入密碼的退避與限流**：輸錯目前密碼與登入失敗共用同一組退避與帳號累計（見 `POST /api/v1/auth/login`）。等待中回
+        `429`（`…/errors/login-backoff`，不比對密碼）、密碼登入已停用回 `403`（`…/errors/password-login-disabled`）；造成等待的失敗回應帶
+        `Retry-After` 與 `retryAfterSeconds`。此端點另套用與登入相同的 IP 限流（每 IP＋路徑每分鐘 15 次，超過回 `429`、`…/errors/too-many-requests`）。
       operationId: regenerateRecoveryCodes
       security:
         - Member_SessionCookieAuth: []
@@ -1785,18 +1774,28 @@ paths:
                 $ref: '#/components/schemas/Member_RecoveryCodesResponse'
         '400':
           description: 參數驗證失敗
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/Member_ValidationProblemDetails'
+                $ref: '#/components/schemas/Member_BackoffValidationProblemDetails'
         '401':
           description: 未登入（或目前密碼不正確，type 為 `…/errors/invalid-credentials`）
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/Member_ProblemDetails'
+                $ref: '#/components/schemas/Member_BackoffProblemDetails'
         '403':
-          description: 非第一方 Cookie 呼叫
+          description: 非第一方 Cookie 呼叫；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
           content:
             application/problem+json:
               schema:
@@ -1807,18 +1806,8 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Member_ProblemDetails'
-        '423':
-          description: 帳號因連續驗證失敗暫時鎖定（`…/errors/account-locked`）
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Member_LockoutProblemDetails'
         '429':
-          description: 超過限流上限
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Member_ProblemDetails'
+          $ref: '#/components/responses/Member_TooManyAttempts'
     servers:
       - url: http://member.1111.com.tw:8080
         description: 本地 Docker Compose 開發／驗收環境
@@ -1837,14 +1826,15 @@ paths:
 
         - 先驗密碼（錯誤回 401，不計第二因子失敗）；第二因子錯誤回 400（`…/errors/invalid-two-factor-code`）並計入失敗次數。
 
-        - 失敗次數與密碼登入失敗**共用同一組計數與鎖定政策**（連續 5 次鎖定 15 分鐘，鎖定中回 423 且不比對第二因子）；成功後計數歸零。
+        - 失敗與密碼登入**共用同一組退避與帳號累計**（等待中回 429 且不比對第二因子）；成功後計數歸零。
 
         - 成功後刪除密鑰，回 204，並寄 Email 通知；不撤銷任何 Session。若 Email 驗證碼仍綁定，復原碼保留；若這是最後一種第二因子，同時刪除全部復原碼並作廢登入票證。
 
         - 同一個時間區間的驗證碼不可重複使用。Authenticator 未綁定回 409（`…/errors/two-factor-not-enabled`）。
 
-        - **重新輸入密碼的失敗計數與限流**：輸錯目前密碼與登入失敗共用同一組計數與鎖定政策（連續 5 次鎖 15 分鐘，第 5 次起回 `423`，鎖定中不比對密碼；密碼正確且未啟用 2FA 時失敗次數歸零，已啟用 2FA
-        則不歸零）；此端點另套用與登入相同的限流（每 IP＋路徑每分鐘 15 次，超過回 `429`）。
+        - **重新輸入密碼的退避與限流**：輸錯目前密碼與登入失敗共用同一組退避與帳號累計（見 `POST /api/v1/auth/login`）。等待中回
+        `429`（`…/errors/login-backoff`，不比對密碼）、密碼登入已停用回 `403`（`…/errors/password-login-disabled`）；造成等待的失敗回應帶
+        `Retry-After` 與 `retryAfterSeconds`。此端點另套用與登入相同的 IP 限流（每 IP＋路徑每分鐘 15 次，超過回 `429`、`…/errors/too-many-requests`）。
       operationId: disableTwoFactor
       security:
         - Member_SessionCookieAuth: []
@@ -1859,18 +1849,28 @@ paths:
           description: 已關閉
         '400':
           description: 參數驗證失敗（`code` 與 `recoveryCode` 須擇一），或第二因子不正確
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/Member_ValidationProblemDetails'
+                $ref: '#/components/schemas/Member_BackoffValidationProblemDetails'
         '401':
           description: 未登入（或目前密碼不正確，type 為 `…/errors/invalid-credentials`）
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/Member_ProblemDetails'
+                $ref: '#/components/schemas/Member_BackoffProblemDetails'
         '403':
-          description: 非第一方 Cookie 呼叫
+          description: 非第一方 Cookie 呼叫；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
           content:
             application/problem+json:
               schema:
@@ -1881,18 +1881,8 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Member_ProblemDetails'
-        '423':
-          description: 帳號因連續失敗暫時鎖定
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Member_LockoutProblemDetails'
         '429':
-          description: 超過限流上限
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Member_ProblemDetails'
+          $ref: '#/components/responses/Member_TooManyAttempts'
     servers:
       - url: http://member.1111.com.tw:8080
         description: 本地 Docker Compose 開發／驗收環境
@@ -1922,8 +1912,9 @@ paths:
 
         - 已啟用 2FA 時的第二因子要求不含在此（手機非 2FA 憑據）。
 
-        - **重新輸入密碼的失敗計數與限流**：輸錯目前密碼與登入失敗共用同一組計數與鎖定政策（連續 5 次鎖 15 分鐘，第 5 次起回 `423`，鎖定中不比對密碼；密碼正確且未啟用 2FA 時失敗次數歸零，已啟用 2FA
-        則不歸零）；此端點另套用與登入相同的限流（每 IP＋路徑每分鐘 15 次，超過回 `429`）。
+        - **重新輸入密碼的退避與限流**：輸錯目前密碼與登入失敗共用同一組退避與帳號累計（見 `POST /api/v1/auth/login`）。等待中回
+        `429`（`…/errors/login-backoff`，不比對密碼）、密碼登入已停用回 `403`（`…/errors/password-login-disabled`）；造成等待的失敗回應帶
+        `Retry-After` 與 `retryAfterSeconds`。此端點另套用與登入相同的 IP 限流（每 IP＋路徑每分鐘 15 次，超過回 `429`、`…/errors/too-many-requests`）。
       operationId: changePhone
       security:
         - Member_SessionCookieAuth: []
@@ -1948,12 +1939,17 @@ paths:
                 $ref: '#/components/schemas/Member_ValidationProblemDetails'
         '401':
           description: 未登入，或目前密碼不正確（type 為 `…/errors/invalid-credentials`）
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/Member_ProblemDetails'
+                $ref: '#/components/schemas/Member_BackoffProblemDetails'
         '403':
-          description: 非第一方 Cookie 呼叫
+          description: 非第一方 Cookie 呼叫；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
           content:
             application/problem+json:
               schema:
@@ -1964,18 +1960,8 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Member_ProblemDetails'
-        '423':
-          description: 帳號因連續驗證失敗暫時鎖定（`…/errors/account-locked`）
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Member_LockoutProblemDetails'
         '429':
-          description: 超過限流上限
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Member_ProblemDetails'
+          $ref: '#/components/responses/Member_TooManyAttempts'
     servers:
       - url: http://member.1111.com.tw:8080
         description: 本地 Docker Compose 開發／驗收環境
@@ -1999,11 +1985,12 @@ paths:
 
         - **已啟用 2FA 的會員**，除密碼外還須帶第二因子（`code`、`recoveryCode`、`emailCode` 擇一）。驗證發生在改信箱之前：Email 驗證碼（先以 `POST
         /api/v1/member/two-factor/email-otp/send` 取得）寄到**目前**信箱，所以僅憑密碼無法把驗證碼轉到他人信箱。
-          - 缺少第二因子回 400（`…/errors/two-factor-required`），不計入失敗次數；第二因子錯誤回 400（`…/errors/invalid-two-factor-code`），與登入密碼錯誤、關閉 2FA 共用失敗計數與鎖定（連續 5 次鎖 15 分鐘，鎖定中回 423）。
+          - 缺少第二因子回 400（`…/errors/two-factor-required`），不計入失敗次數；第二因子錯誤回 400（`…/errors/invalid-two-factor-code`），與登入密碼錯誤、關閉 2FA 共用退避與帳號累計（等待中回 429）。
           - 未啟用 2FA 的流程不變，多帶的第二因子欄位會被忽略。
           - 確認步驟（權杖寄到新信箱）不再重驗第二因子，但啟用任一種第二因子時，尚未確認的變更權杖立即作廢（回 410）；確認成功時，尚未使用的 Email 二階段驗證碼一併作廢（Email 驗證碼因子本身保留）。
-        - **重新輸入密碼的失敗計數與限流**：輸錯目前密碼與登入失敗共用同一組計數與鎖定政策（連續 5 次鎖 15 分鐘，第 5 次起回 `423`，鎖定中不比對密碼；密碼正確且未啟用 2FA 時失敗次數歸零，已啟用 2FA
-        則不歸零）；此端點另套用與登入相同的限流（每 IP＋路徑每分鐘 15 次，超過回 `429`）。
+        - **重新輸入密碼的退避與限流**：輸錯目前密碼與登入失敗共用同一組退避與帳號累計（見 `POST /api/v1/auth/login`）。等待中回
+        `429`（`…/errors/login-backoff`，不比對密碼）、密碼登入已停用回 `403`（`…/errors/password-login-disabled`）；造成等待的失敗回應帶
+        `Retry-After` 與 `retryAfterSeconds`。此端點另套用與登入相同的 IP 限流（每 IP＋路徑每分鐘 15 次，超過回 `429`、`…/errors/too-many-requests`）。
       operationId: requestEmailChange
       security:
         - Member_SessionCookieAuth: []
@@ -2024,18 +2011,28 @@ paths:
           description: >-
             參數驗證失敗；新 Email 與目前 Email 相同（`…/errors/email-unchanged`）；已啟用 2FA
             卻缺少第二因子（`…/errors/two-factor-required`）；第二因子錯誤（`…/errors/invalid-two-factor-code`）
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/Member_ValidationProblemDetails'
+                $ref: '#/components/schemas/Member_BackoffValidationProblemDetails'
         '401':
           description: 未登入，或目前密碼不正確（type 為 `…/errors/invalid-credentials`）
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/Member_ProblemDetails'
+                $ref: '#/components/schemas/Member_BackoffProblemDetails'
         '403':
-          description: 非第一方 Cookie 呼叫
+          description: 非第一方 Cookie 呼叫；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
           content:
             application/problem+json:
               schema:
@@ -2046,24 +2043,16 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Member_ProblemDetails'
-        '423':
-          description: 帳號因連續驗證失敗暫時鎖定（`…/errors/account-locked`）
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Member_LockoutProblemDetails'
         '429':
-          description: 60 秒內重複申請
+          description: 60 秒內重複申請；或退避等待中（`…/errors/login-backoff`，帶 `retryAfterSeconds`）；或超過 IP 限流（`…/errors/too-many-requests`）
           headers:
             Retry-After:
               schema:
                 type: integer
-                example: 60
-              description: 建議重試等待時間（秒）
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/Member_ProblemDetails'
+                $ref: '#/components/schemas/Member_BackoffProblemDetails'
     servers:
       - url: http://member.1111.com.tw:8080
         description: 本地 Docker Compose 開發／驗收環境
@@ -2189,8 +2178,9 @@ paths:
 
         密碼不正確時不做任何撤銷。僅限第一方瀏覽器會話 (Cookie)。
 
-        - **重新輸入密碼的失敗計數與限流**：輸錯目前密碼與登入失敗共用同一組計數與鎖定政策（連續 5 次鎖 15 分鐘，第 5 次起回 `423`，鎖定中不比對密碼；密碼正確且未啟用 2FA 時失敗次數歸零，已啟用 2FA
-        則不歸零）；此端點另套用與登入相同的限流（每 IP＋路徑每分鐘 15 次，超過回 `429`）。
+        - **重新輸入密碼的退避與限流**：輸錯目前密碼與登入失敗共用同一組退避與帳號累計（見 `POST /api/v1/auth/login`）。等待中回
+        `429`（`…/errors/login-backoff`，不比對密碼）、密碼登入已停用回 `403`（`…/errors/password-login-disabled`）；造成等待的失敗回應帶
+        `Retry-After` 與 `retryAfterSeconds`。此端點另套用與登入相同的 IP 限流（每 IP＋路徑每分鐘 15 次，超過回 `429`、`…/errors/too-many-requests`）。
       operationId: logoutAllDevices
       security:
         - Member_SessionCookieAuth: []
@@ -2215,28 +2205,23 @@ paths:
                 $ref: '#/components/schemas/Member_ValidationProblemDetails'
         '401':
           description: 目前密碼錯誤或未通過會話認證
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/Member_ProblemDetails'
+                $ref: '#/components/schemas/Member_BackoffProblemDetails'
         '403':
-          description: 權限不足，僅限第一方瀏覽器會話 (Cookie) 存取
+          description: 權限不足，僅限第一方瀏覽器會話 (Cookie) 存取；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Member_ProblemDetails'
-        '423':
-          description: 帳號因連續驗證失敗暫時鎖定（`…/errors/account-locked`）
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Member_LockoutProblemDetails'
         '429':
-          description: 超過限流上限
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Member_ProblemDetails'
+          $ref: '#/components/responses/Member_TooManyAttempts'
     servers:
       - url: http://member.1111.com.tw:8080
         description: 本地 Docker Compose 開發／驗收環境
@@ -2462,7 +2447,7 @@ paths:
 
 
         1. **已有此社群身分**，或**可自動綁定**（提供者回報 email 已驗證，且本站同 email 會員的 Email 也已驗證；Microsoft 因 email
-        一律視為未驗證，永不自動綁定）：套用與密碼登入相同的登入後處理（鎖定、停用、登入紀錄、新位置通知）。
+        一律視為未驗證，永不自動綁定）：套用與密碼登入相同的登入後處理（停用、登入紀錄、新位置通知）。
            - 無需第二因子（未啟用 2FA，或帶有效 `trusted_device` Cookie）：發行 Session Cookie，302 到 `returnUrl`（未帶則為會員中心首頁）。
            - 須第二因子：不發 Cookie，302 到會員登入頁，查詢字串 `social=two-factor`、`challengeToken`（沿用 `POST /api/v1/auth/login` 的待驗證票證）與 `returnUrl`，前端再呼叫 `POST /api/v1/auth/login/two-factor`。
         2. **本站已有同 email 的會員但不能自動綁定**：不建立、不綁定，302 到登入頁 `social=link-required&provider=…`，請會員先用原方式登入，再到會員中心綁定。
@@ -2474,7 +2459,7 @@ paths:
         Cookie（`SocialSignup-…`，Path `/api/v1/auth/external`，15 分鐘），由別的瀏覽器取得票證也不能使用；前端以 `POST
         /api/v1/auth/external/complete` 補填（須帶 Cookie）。
 
-        5. **會員被鎖定或停用**：302 到登入頁 `social=error&code=locked` 或 `code=suspended`，不發 Cookie。
+        5. **會員被停權**：302 到登入頁 `social=error&code=suspended`，不發 Cookie。密碼退避與停用不影響社群登入。
 
         6. **state 或 nonce 不符、`id_token` 驗證失敗、使用者在提供者端取消**：302 到登入頁 `social=error&code=failed`（不洩漏細節）。
       operationId: socialLoginCallback
@@ -2636,7 +2621,6 @@ paths:
         已登入會員導向此端點，經提供者驗證後把該社群身分綁定到**目前會員**，完成後 302 回 `returnUrl`（`social=linked`）。
         - 該社群身分已綁定到其他會員：302 回 `returnUrl` 並帶 `social=error&code=already-linked`，不變更任何資料。
         - 同一會員已綁定同一提供者：同上，`code=already-linked`。
-        - 會員在暫時鎖定（Lockout）期間：回 `423`，與社群登入一致。
       operationId: startLinkSocialIdentity
       security:
         - Member_SessionCookieAuth: []
@@ -2672,12 +2656,6 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Member_ProblemDetails'
-        '423':
-          description: 會員在暫時鎖定（Lockout）期間
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Member_LockoutProblemDetails'
     servers:
       - url: http://member.1111.com.tw:8080
         description: 本地 Docker Compose 開發／驗收環境
@@ -2695,7 +2673,7 @@ paths:
         - 會員沒有設定密碼時回 400（請先設定密碼）。
         - 解除一定要密碼，所以解除後會員必定還能用密碼登入（不會有「唯一登入方式」的情況）。
         - 解除採軟刪除：同一個社群帳號之後再登入只會得到 `link-required`（不自動綁定、不建立新會員）；要先以原方式登入，再從會員中心重新綁定。
-        - 目前密碼錯誤與其他敏感操作共用失敗計數與鎖定（423）。
+        - 目前密碼錯誤與其他敏感操作共用退避（429）與帳號累計（403）。
         - 未綁定該提供者回 404。
       operationId: unlinkSocialIdentity
       security:
@@ -2717,22 +2695,31 @@ paths:
           description: 已解除綁定
         '400':
           description: 目前密碼錯誤，或會員尚未設定密碼
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/Member_ProblemDetails'
+                $ref: '#/components/schemas/Member_BackoffProblemDetails'
         '401':
           description: 未登入或會話已逾期
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Member_ProblemDetails'
+        '403':
+          $ref: '#/components/responses/Member_PasswordLoginDisabled'
         '404':
           description: 未綁定該提供者
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Member_ProblemDetails'
+        '429':
+          $ref: '#/components/responses/Member_TooManyAttempts'
     servers:
       - url: http://member.1111.com.tw:8080
         description: 本地 Docker Compose 開發／驗收環境
@@ -2750,7 +2737,7 @@ paths:
 
 
         **沒有密碼的會員做需要「目前密碼」的操作**（變更密碼、變更 Email、變更手機、啟用／停用二階段驗證、產生復原碼、登出所有裝置）一律回 `400`，`type` 為
-        `https://auth.1111.com.tw/errors/password-not-set`（「請先設定密碼」），不累計失敗次數、不鎖定、不寫入失敗紀錄；請先走本流程設定密碼，或使用「忘記密碼」。
+        `https://auth.1111.com.tw/errors/password-not-set`（「請先設定密碼」），不計入退避與累計、不寫入失敗紀錄；請先走本流程設定密碼，或使用「忘記密碼」。
 
         - 會員已有密碼時回 409（請改用變更密碼）。
 
@@ -2798,6 +2785,8 @@ paths:
         - '[Member] Social Login'
       summary: 以驗證碼設定密碼 (Set Password)
       description: >
+        設定成功時一併解除密碼登入停用（清除帳號累計次數與所有 IP 的退避）。
+
         提交驗證碼與新密碼（強度規則同變更密碼）。成功後：設定密碼、輪替 Security Stamp、登出**其他**裝置的 Session、清除信任裝置、撤銷已授權應用程式的 Token（與變更密碼一致），回應重新發行目前這台的
         Session Cookie（帶新的 Security Stamp），目前這台維持登入。驗證碼錯誤累計 5 次即作廢，需重新寄送。
       operationId: setPassword
@@ -2872,7 +2861,7 @@ paths:
         以啟動權杖建立第一位平台管理員。啟動權杖於無管理員時每次啟動重新產生、印在 identity-api 日誌、只存記憶體，成功後失效（僅支援單一實例）。
         Email 未註冊時建立 Active 且 Email 已驗證的會員；已註冊時須提供該會員的現有密碼（不覆蓋密碼、不套用強度規則），驗證通過後升級為 admin。
         Email 比對不分大小寫。升級時刷新 SecurityStamp 並撤銷該會員所有既有 Session，須重新登入。
-        密碼錯誤與登入共用失敗計數與鎖定政策。不自動登入。
+        密碼錯誤與登入共用退避與帳號累計。不自動登入。
         成功時在同一交易寫入 audit_logs：action=admin.bootstrap、occurred_at、client_ip、actor_member_id 與 target_id 為該會員、
         target_type=member、details 含 email 與 method（created｜promoted）；不含啟動權杖與密碼。
       operationId: createFirstAdmin
@@ -2927,12 +2916,17 @@ paths:
                     description: true 表示由既有會員升級
         '400':
           description: 欄位驗證失敗、新帳號密碼強度不足，或既有會員密碼錯誤／尚未設定密碼（errors/setup-credentials-invalid）
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/Member_ProblemDetails'
+                $ref: '#/components/schemas/Member_BackoffProblemDetails'
         '403':
-          description: 啟動權杖錯誤（errors/setup-token-invalid），或既有會員已停權（errors/member-suspended）
+          description: 啟動權杖錯誤（errors/setup-token-invalid），或既有會員已停權（errors/member-suspended）；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
           content:
             application/problem+json:
               schema:
@@ -2943,18 +2937,8 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Member_ProblemDetails'
-        '423':
-          description: 既有會員帳號鎖定中
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Member_LockoutProblemDetails'
         '429':
-          description: 請求頻率過高
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Member_ProblemDetails'
+          $ref: '#/components/responses/Member_TooManyAttempts'
         '503':
           description: 稽核資料表尚未建立（admin-api 尚未就緒），未建立任何資料（errors/setup-not-ready）
           content:
@@ -3010,7 +2994,7 @@ paths:
       summary: 指派管理員
       description: |
         只能指派既有且狀態為 Active 的會員。
-        操作者須重新輸入目前密碼（與登入共用失敗計數、鎖定與限流）。成功時在同一交易：更新角色、刷新對象的 SecurityStamp、
+        操作者須重新輸入目前密碼（與登入共用退避、帳號累計與限流）。成功時在同一交易：更新角色、刷新對象的 SecurityStamp、
         撤銷對象所有 Session、寫入稽核紀錄、經 Transactional Outbox 寄通知信給對象。任一步失敗整個回滾；失敗的操作不寫稽核、不寄信。
       operationId: grantAdministrator
       security:
@@ -3037,12 +3021,19 @@ paths:
                 $ref: '#/components/schemas/Member_ProblemDetails'
         '401':
           description: 未帶、無效或過期的 Access Token，或 sid 指向的 Session 已失效（只帶 Cookie 也回 401）
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/Member_ProblemDetails'
+                $ref: '#/components/schemas/Member_BackoffProblemDetails'
         '403':
-          description: 缺少 admin_api 範疇、role 不是 admin、沒有 sid、sub 不是會員識別碼，或該會員目前不是啟用中的管理員
+          description: >-
+            缺少 admin_api 範疇、role 不是 admin、沒有 sid、sub
+            不是會員識別碼，或該會員目前不是啟用中的管理員；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
           content:
             application/problem+json:
               schema:
@@ -3059,18 +3050,8 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Member_ProblemDetails'
-        '423':
-          description: 操作者帳號因連續驗證失敗暫時鎖定（errors/account-locked）
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Member_LockoutProblemDetails'
         '429':
-          description: 超過限流上限（與登入相同）
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Member_ProblemDetails'
+          $ref: '#/components/responses/Member_TooManyAttempts'
         '500':
           description: 非預期錯誤，整個操作已回滾
           content:
@@ -3155,7 +3136,7 @@ paths:
       summary: 撤銷管理員
       description: |
         不能撤銷自己。併發互相撤銷時只有一個成功，系統至少保留一位管理員。
-        操作者須重新輸入目前密碼（與登入共用失敗計數、鎖定與限流）。成功時在同一交易：更新角色、刷新對象的 SecurityStamp、
+        操作者須重新輸入目前密碼（與登入共用退避、帳號累計與限流）。成功時在同一交易：更新角色、刷新對象的 SecurityStamp、
         撤銷對象所有 Session、寫入稽核紀錄、經 Transactional Outbox 寄通知信給對象。任一步失敗整個回滾；失敗的操作不寫稽核、不寄信。
       operationId: revokeAdministrator
       security:
@@ -3178,12 +3159,19 @@ paths:
                 $ref: '#/components/schemas/Member_ProblemDetails'
         '401':
           description: 未帶、無效或過期的 Access Token，或 sid 指向的 Session 已失效（只帶 Cookie 也回 401）
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/Member_ProblemDetails'
+                $ref: '#/components/schemas/Member_BackoffProblemDetails'
         '403':
-          description: 缺少 admin_api 範疇、role 不是 admin、沒有 sid、sub 不是會員識別碼，或該會員目前不是啟用中的管理員
+          description: >-
+            缺少 admin_api 範疇、role 不是 admin、沒有 sid、sub
+            不是會員識別碼，或該會員目前不是啟用中的管理員；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
           content:
             application/problem+json:
               schema:
@@ -3200,18 +3188,8 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Member_ProblemDetails'
-        '423':
-          description: 操作者帳號因連續驗證失敗暫時鎖定（errors/account-locked）
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Member_LockoutProblemDetails'
         '429':
-          description: 超過限流上限（與登入相同）
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Member_ProblemDetails'
+          $ref: '#/components/responses/Member_TooManyAttempts'
         '500':
           description: 非預期錯誤，整個操作已回滾
           content:
@@ -4482,20 +4460,26 @@ components:
                   - Email 格式無效。
                 password:
                   - 密碼長度至少需 8 碼，且必須包含英文字母與數字。
-    Member_LockoutProblemDetails:
+    Member_BackoffValidationProblemDetails:
+      description: 輸入驗證失敗，或第二因子不正確（造成等待時帶 retryAfterSeconds）
+      allOf:
+        - $ref: '#/components/schemas/Member_ValidationProblemDetails'
+        - type: object
+          properties:
+            retryAfterSeconds:
+              type: integer
+              minimum: 1
+    Member_BackoffProblemDetails:
+      description: 退避等待中（429），或造成等待的那次驗證失敗（401／400）
       allOf:
         - $ref: '#/components/schemas/Member_ProblemDetails'
         - type: object
           properties:
-            failedLoginAttempts:
+            retryAfterSeconds:
               type: integer
-              description: 當前累積之連續憑據驗證失敗次數
-              example: 5
-            lockoutEndAt:
-              type: string
-              format: date-time
-              description: 暫時鎖定截止時間（鎖定 15 分鐘後解除）
-              example: '2026-09-28T16:00:00Z'
+              minimum: 1
+              description: 距離下次可嘗試的秒數（無條件進位），與 Retry-After 標頭相同；不需等待的失敗回應沒有此欄位
+              example: 30
     Member_HealthResponse:
       type: object
       required:
@@ -5132,11 +5116,15 @@ components:
           enum:
             - invalid-password
             - account-locked
+            - backoff
+            - password-disabled
             - member-not-active
             - member-suspended
             - invalid-second-factor
             - null
-          description: 失敗原因（成功時為 null）；含 `invalid-second-factor`（2FA 第二步失敗）；日後可能新增值，client 應容忍未知值
+          description: >-
+            失敗原因（成功時為 null）；含 `invalid-second-factor`（2FA
+            第二步失敗）、`backoff`（退避等待中被拒）、`password-disabled`（密碼登入已停用）；`account-locked` 僅見於歷史紀錄；日後可能新增值，client 應容忍未知值
         method:
           type: string
           enum:
@@ -5148,7 +5136,7 @@ components:
             - microsoft
           description: >-
             登入方式（`google`、`microsoft` 為社群登入，值為提供者名稱；`two-factor` 為密碼加第二因子；`trusted-device` 為密碼加信任裝置
-            Cookie、略過第二因子；`reentry` 為已登入會員在敏感操作重新輸入密碼的失敗紀錄（只記失敗與鎖定中被拒）；之後的 OAuth 登入沿用此欄位擴充，client 應容忍未知值）
+            Cookie、略過第二因子；`reentry` 為已登入會員在敏感操作重新輸入密碼的失敗紀錄（只記失敗與被拒）；之後的 OAuth 登入沿用此欄位擴充，client 應容忍未知值）
         ipAddress:
           type: string
           description: 完整客戶端 IP
@@ -6250,6 +6238,24 @@ components:
           type: string
           example: Healthy
   responses:
+    Member_TooManyAttempts:
+      description: 退避等待中（`…/errors/login-backoff`，帶 `retryAfterSeconds`）或超過 IP 限流（`…/errors/too-many-requests`）
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+            example: 30
+          description: 建議重試等待時間（秒）
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Member_BackoffProblemDetails'
+    Member_PasswordLoginDisabled:
+      description: 帳號累計失敗達上限，密碼登入已停用直到重設密碼（`…/errors/password-login-disabled`）
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Member_ProblemDetails'
     Developer_ValidationFailed:
       description: 請求參數驗證失敗
       content:
