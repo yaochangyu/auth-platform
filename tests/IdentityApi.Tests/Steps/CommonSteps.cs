@@ -70,4 +70,13 @@ public class CommonSteps(PostgreSqlTestBase testBase, AuthServerTestBase oauthTe
         var entity = await dbContext.VerificationTokens.SingleAsync(t => t.TokenHash == tokenHash);
         Assert.NotNull(entity.UsedAt);
     }
+
+    [Then("欄位 \"([^\"]*)\" 的錯誤訊息應包含 \"([^\"]*)\"")]
+    public void Then欄位錯誤訊息應包含(string field, string expected)
+    {
+        var errors = testBase.LastProblemDetails?.Errors;
+        Assert.NotNull(errors);
+        var messages = errors!.Single(pair => string.Equals(pair.Key, field, StringComparison.OrdinalIgnoreCase)).Value;
+        Assert.Contains(messages, message => message.Contains(expected, StringComparison.Ordinal));
+    }
 }
