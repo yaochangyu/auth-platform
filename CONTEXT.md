@@ -5,7 +5,7 @@
 ## 統一領域語言 (Ubiquitous Language)
 
 **Member (會員)**:
-在平台註冊且具備經驗證之 Email 憑據的自然人。
+在平台上有一筆身分紀錄的自然人，以 Email 為全域唯一識別。自行註冊者須驗證 Email 才啟用；員工帳號由超級管理員建立，建立當下即啟用、Email 尚未驗證（#119，尚未實作）。
 _避免使用_: User (使用者), Account (帳號), Client (客戶端), Customer (顧客)
 
 **Pending Member (待驗證會員)**:
@@ -15,6 +15,32 @@ _避免使用_: UnverifiedUser (未驗證使用者), InactiveAccount (未啟用�
 **Member Status (會員狀態)**:
 會員紀錄在系統中的生命週期階段（`Pending` 待驗證、`Active` 已啟用、`Suspended` 停權）。
 _避免使用_: AccountState (帳號狀態), UserStatus (使用者狀態)
+
+以下標 #119 的詞彙為已定案、尚未實作的設計（ADR-0017、ADR-0018）。
+
+**Member Suspension (會員停權，#119)**:
+管理員對員工或一般會員的處分：擋下所有登入、撤銷 Session 與授權，並對其啟用中的應用專案觸發緊急斷路。復權不會自動恢復應用專案。不能直接停權管理員。
+_避免使用_: Ban (封鎖), Disable (停用), Password Login Disabled (密碼登入停用)
+
+**Authentication Source (密碼來源，#119)**:
+每個會員固定的密碼驗證依據：`database` 或 `ldap`，建立後不可變更，沒有失敗後改驗另一來源的機制。
+_避免使用_: Provider (提供者，指社群登入), Login Type (登入類型)
+
+**Employee (員工，#119)**:
+密碼來源為 LDAP、由超級管理員建立帳號的內部人員，角色為 `employee` 或 `admin`。不能用社群登入、不能自行改 Email。
+_避免使用_: Staff (職員), Internal User (內部使用者), LDAP User (LDAP 使用者)
+
+**Account Type (帳號類型，#119)**:
+發給第三方的 `account_type` claim：`general` 或 `employee`，依密碼來源決定，與角色無關。
+_避免使用_: Role (角色), User Type (使用者類型)
+
+**Temporary Password (臨時密碼，#119)**:
+超級管理員建立員工帳號或重設密碼時產生、只在畫面顯示一次的密碼，首次登入必須變更。
+_避免使用_: Initial Password (初始密碼), Password Change Token (密碼變更票證)
+
+**Email Voiding (Email 作廢，#119)**:
+超級管理員把佔用公司 Email 的**未驗證**一般帳號的 Email 換成 `@void.invalid` 佔位值，以便建立員工帳號；帳號不停權、不刪除。
+_避免使用_: Account Deletion (刪除帳號), Email Change (變更 Email，指本人操作)
 
 **Credential (認證憑據)**:
 綁定於會員身上、用於驗證身分真偽的安全機密（如加鹽密碼雜湊）。
@@ -33,7 +59,7 @@ _避免使用_: BearerToken (持有者權杖), JWT, AccessToken (存取權杖)
 _避免使用_: Salt (鹽值), TokenVersion (權杖版本)
 
 **Session (登入會話)**:
-伺服器端記錄的一次有效登入，網頁以 Cookie 帶 SessionId、第一方行動端以 `sid` claim 對應；可被單獨撤銷，滑動 14 天、絕對上限 30 天。
+伺服器端記錄的一次有效登入，網頁以 Cookie 帶 SessionId、第一方行動端以 `sid` claim 對應；可被單獨撤銷，滑動 14 天、絕對上限 30 天。#119 起第三方 Token 也綁定 Session：登出、切換帳號或 Session 過期即失效，第三方換票算活動；同一瀏覽器同時只登入一個帳號。
 _避免使用_: Device (裝置，僅指其顯示資訊)
 
 **LoginAttempt (登入紀錄)**:
@@ -142,8 +168,12 @@ _避免使用_: TenantBinding (租戶綁定), AppUser (應用使用者)
 _避免使用_: History (歷史), OperationTrace (操作追蹤), EventHistory (事件歷史)
 
 **Administrator (平台管理員)**:
-`members.role` 為 `admin` 的會員，可在管理後台審核所有應用專案並觸發斷路。沒有任何管理員時，部署者以 identity-api 啟動日誌中的啟動權杖，於管理後台的初始設定頁建立第一位（新會員，或以現有密碼升級既有會員並撤銷其所有 Session）；之後沒有自助升級管道，由任一管理員在管理後台對啟用中的會員**指派**或**撤銷**（須重新輸入自己的密碼；不能撤銷自己；對象的所有登入立即失效並收到通知信）。auth-server 只在授權範疇含 `admin_api` 時，於換票當下讀取最新角色寫入 Access Token 的 `role` claim。
+`members.role` 為 `admin` 的會員，可在管理後台審核所有應用專案並觸發斷路。沒有任何管理員時，部署者以 identity-api 啟動日誌中的啟動權杖，於管理後台的初始設定頁建立第一位（新會員，或以現有密碼升級既有會員並撤銷其所有 Session）；之後沒有自助升級管道，由任一管理員在管理後台對啟用中的會員**指派**或**撤銷**（須重新輸入自己的密碼；不能撤銷自己；對象的所有登入立即失效並收到通知信）。auth-server 只在授權範疇含 `admin_api` 時，於換票當下讀取最新角色寫入 Access Token 的 `role` claim。#119 起指派與撤銷改由超級管理員執行，另可停權員工與一般會員；初始設定建立的第一位為超級管理員。
 _避免使用_: SuperUser (超級使用者), Root (根使用者), Operator (操作員)
+
+**Super Administrator (超級管理員，#119)**:
+`members.role` 為 `super_admin` 的會員：具備管理員的全部權限，另可指派／撤銷管理員、新增與降級超級管理員（不能降級自己）、建立員工帳號、重設 LDAP 密碼、改員工 Email。密碼來源一律為資料庫，強制二階段驗證；系統至少保留一位啟用中的。
+_避免使用_: SuperUser (超級使用者), Root (根使用者，亦勿與 LDAP rootdn 混用)
 
 **Setup Token (啟動權杖)**:
 沒有任何管理員時，identity-api 每次啟動產生並印在日誌的一次性權杖，只存記憶體，第一位管理員建立後失效。

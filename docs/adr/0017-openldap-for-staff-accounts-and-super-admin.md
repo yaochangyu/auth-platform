@@ -2,7 +2,7 @@
 
 ## 狀態
 
-提議（#119）。規格見 [`docs/specs/openldap-integration.md`](../specs/openldap-integration.md)；設計問題已全部定案，使用者確認採納後改為已接受。
+已接受（#119，2026-12-25）。尚未實作。規格見 [`docs/specs/openldap-integration.md`](../specs/openldap-integration.md)。
 
 ## 背景
 
@@ -28,7 +28,7 @@
 
 - 多一個有狀態的服務要部署、備份、監控；identity-api 需要 `libldap2`。
 - LDAP 故障時員工帳號登入回 503（外部可藉此得知是員工帳號）；一般帳號與既有 Session 不受影響。
-- 公司 Email 已被一般帳號使用時建不了員工帳號（規格 C11）。
+- 公司 Email 被一般帳號佔用時：已驗證者由本人改 Email；未驗證者由 `super_admin` 在建立員工帳號的同一交易內作廢（換成 `@void.invalid`，不停權、不刪除）。已驗證但無法聯絡的佔用者沒有處理手段（規格 §5.12）。
 - 到期的員工在登入畫面只看到一般的帳密錯誤，需靠固定提示走到期重設。
 - `password_hash` 為空不再代表「沒有密碼」。
 - `admin` 失去指派／撤銷管理員的權限（改變 #111）。

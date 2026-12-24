@@ -1,6 +1,6 @@
 # 功能規格書：整合 OpenLDAP（員工／管理員帳號）與 `super_admin` 角色（#119）
 
-狀態：**草案**。決策見 [ADR-0017](../adr/0017-openldap-for-staff-accounts-and-super-admin.md)、[ADR-0018](../adr/0018-bind-third-party-tokens-to-session.md)（皆為提議）。
+狀態：**已定案，未實作、未做 PoC**。決策見 [ADR-0017](../adr/0017-openldap-for-staff-accounts-and-super-admin.md)、[ADR-0018](../adr/0018-bind-third-party-tokens-to-session.md)（已接受）。
 本文只做設計，未實作、未做 PoC。標「**預設**」者是未經詢問、本文自行填上的作法；標「**待驗證**」者須由拆單 1 驗證。出處代號 `[S n]` 見 [§15](#15-出處)。
 
 ## 1. 範圍與已定案
@@ -14,6 +14,7 @@
 - `super_admin`：指派／撤銷管理員、新增與降級 `super_admin`（不可撤銷自己）、建立 LDAP 帳號、重設 LDAP 密碼；也可做 `admin` 的應用審核與稽核查詢；一律資料庫來源；強制 2FA。
 - `admin` 與 `super_admin` 可停用非管理員（員工與一般會員）。**會員停權是新功能**。
 - **Email 全域唯一**，一般帳號與員工帳號不共用。單一登入頁，由帳號本身的 `auth_source` 決定密碼來源。
+- 公司 Email 已被一般帳號使用時：已驗證者由本人改 Email；未驗證者由 `super_admin` 作廢其 Email。
 - 臨時密碼在畫面顯示一次；首次登入須改密碼。
 - LDAP 保留 `pwdMaxAge`、寬限登入 0。到期者走重設密碼流程，**僅到期時**開放 Email 自助重設，其他忘記密碼由 `super_admin` 重設。
 - LDAP 帳號不支援社群登入。
@@ -185,7 +186,7 @@ LDAP 與 PostgreSQL 沒有共同交易。密碼異動一律：
 
 ### 5.5 建立員工帳號（super_admin）
 
-1. 輸入 Email、顯示名稱。**任何**帳號（不分來源、大小寫、狀態）已使用該 Email 即回 409。該 Email 已有一般帳號時，須先由本人把一般帳號改用其他 Email（見 **C11**）。
+1. 輸入 Email、顯示名稱。**任何**帳號（不分來源、大小寫、狀態）已使用該 Email 即回 409。佔用者是一般帳號時依 §5.12 處理。
 2. 產生臨時密碼（符合政策的亂數）。
 3. LDAP 新增條目（`userPassword`、`pwdReset: TRUE`），取得 `entryUUID`。
 4. 資料庫交易：新增會員（`Active`、`role = employee`、`auth_source = ldap`；`EmailVerifiedAt = null`，§5.9）＋稽核 `member.ldap_create`。
@@ -275,7 +276,7 @@ LDAP 與 PostgreSQL 沒有共同交易。密碼異動一律：
 **變更**
 
 - 員工（`auth_source = ldap`，含 LDAP 來源的 `admin`）不可自行改：變更 Email 端點回 `403`，member-web 隱藏入口。
-- `super_admin` 修改：`POST /api/v1/admin/employees/email-changes`（需重新輸入密碼）。和**所有**帳號比對重複；更新 `members.email`、清 `EmailVerifiedAt`、作廢未用權杖（舊信箱裡的重設連結要失效）、撤銷 Session、稽核 `member.email_change`、通知新舊信箱；再更新 LDAP `mail`（失敗由定期比對補寫）。
+- `super_admin` 修改：`POST /api/v1/admin/employees/email-changes`（需重新輸入密碼）。和**所有**帳號比對重複（佔用者處理同 §5.12）；更新 `members.email`、清 `EmailVerifiedAt`、作廢未用權杖（舊信箱裡的重設連結要失效）、撤銷 Session、稽核 `member.email_change`、通知新舊信箱；再更新 LDAP `mail`（失敗由定期比對補寫）。
 
 ### 5.10 第三方 Token 綁定 Session
 
@@ -342,6 +343,7 @@ LDAP 與 PostgreSQL 沒有共同交易。密碼異動一律：
 | 社群登入，提供者沒給 Email，使用者補填員工 Email | `IsEmailTakenAsync` 比對所有會員 → `409 email-taken` | 不變 |
 | 社群登入，提供者回傳**其他** Email（如私人信箱） | 建立一般帳號 | 不變：系統無法得知是同一人 |
 | 會員中心綁定社群帳號 | 允許 | 員工帳號拒絕（403） |
+| 已綁定在一般帳號的社群身分，其 Email 後來成為員工 Email | 依（提供者, `sub`）登入該一般帳號 | 不變（**預設**）：不會進到員工帳號、不建帳號 |
 | 註冊員工 Email | 非 `Pending` 回 `409 email-already-active`（區分大小寫） | 改不分大小寫；員工與一般帳號回應相同。標題不再寫「已完成驗證」（員工可能未驗證） |
 | 忘記密碼 | 不分大小寫查找 | §5.6；回應相同 |
 | 變更 Email 成員工 Email | 區分大小寫比對 | 改不分大小寫 |
@@ -357,6 +359,45 @@ LDAP 與 PostgreSQL 沒有共同交易。密碼異動一律：
 | 註冊回 409 | Email 已被使用（不分類型） | 與現況相同 |
 | 社群 `link-required` | Email 已被使用（不分類型） | 與現況相同 |
 | 忘記密碼 | 無：回應與耗時一致 | — |
+
+### 5.12 公司 Email 被一般帳號佔用
+
+適用於建立員工帳號與 `super_admin` 修改員工 Email。撞到一般帳號時回 `409 …/errors/email-in-use`，回應（僅 `super_admin` 可見）含佔用帳號的 `memberId`、狀態、角色、是否已驗證。
+
+| 佔用者 | 處理 |
+|---|---|
+| `EmailVerifiedAt` 有值 | 由本人改 Email 後再建立。有密碼者用現行變更 Email；只有社群登入者先用 Email 驗證碼設定密碼 |
+| `EmailVerifiedAt` 為空（`Pending`，或提供者未驗證 Email 的社群帳號） | `super_admin` 確認後作廢其 Email |
+| 角色為 `admin`／`super_admin` | 不可作廢，須先撤銷或降級 |
+| 另一個員工帳號 | 一般的重複錯誤 |
+
+**作廢 Email（新功能）**
+
+- 介面：建立員工帳號與修改員工 Email 的請求加選填欄位 `releaseUnverifiedMemberId`，不另開端點，作廢與建立在**同一個資料庫交易**，不留下可被重新佔用的空檔。需重新輸入密碼。
+- 交易內鎖定佔用者資料列，重查：資料庫來源、`EmailVerifiedAt` 為空、角色 `member`、Email 仍相同；不符回 `409`。
+- 動作：Email 改為 `<members.id>@void.invalid`（`.invalid` 為保留網域）；作廢所有未用權杖與 Email 驗證碼；輪替 Security Stamp；撤銷 Session、第三方 Token、信任裝置；稽核 `member.email_void`（`details` 含原 Email 與操作原因）。
+- **不停權、不刪除**，狀態與其他登入方式保留。不寄通知：原 Email 就是公司信箱。
+
+**作廢後該帳號**
+
+| 原帳號 | 結果 |
+|---|---|
+| `Pending` | 驗證連結失效，永遠無法啟用 |
+| 社群登入的 `Active` | 仍可用社群登入；`email` claim 為佔位值、`email_verified = false`。沒有密碼且 Email 未驗證，**無法自行換回可用的 Email** |
+
+**受影響位置**
+
+| 位置 | 變更 |
+|---|---|
+| identity-api 員工帳號管理（新）、`admin-api-v1.yaml`／`identity-api-v1.yaml` | `409` 內容、`releaseUnverifiedMemberId` |
+| `Security/SecurityAudit.cs`、稽核動作篩選 | `member.email_void` |
+| `Workers/EmailDispatchWorker.cs` | 收件者為 `@void.invalid` 時不寄、直接標記完成（各寄信處不必改） |
+| 註冊、變更 Email、社群補填 Email 的 Validator | 拒收 `@void.invalid` |
+| admin-web | 衝突對話框：顯示佔用帳號、確認作廢 |
+| 資料庫 | 不需改結構 |
+| BDD | 已驗證／未驗證／管理者佔用、作廢與驗證併發、作廢後舊驗證連結失效 |
+
+**限制**：已驗證的佔用者無法聯絡、已停權，或公司信箱轉給新人而舊持有者的帳號仍在時，本設計沒有讓 `super_admin` 介入的方法。
 
 ## 6. 角色與權限
 
@@ -521,12 +562,12 @@ to * by * none
 | Cookie 過期後切換帳號 | 撤不到舊身分的第三方 Token，最長到 Session 30 天上限。定案接受（§5.10） |
 | 未驗證 Email 的到期重設 | Email 打錯且員工從未驗證時，該信箱持有者可在到期後重設（仍受 2FA 限制）。定案接受 |
 | 臨時密碼長期有效 | `pwdReset` 帳號不受 `pwdMaxAge` 限制；首次登入前持有臨時密碼者可接管 |
-| 一般帳號佔用員工 Email | 任何人可先註冊（或以社群建立）公司 Email，使員工帳號建不起來（**C11**） |
+| 一般帳號佔用員工 Email | 任何人可先註冊（或以社群建立）公司 Email。未驗證者由 `super_admin` 作廢（§5.12） |
 | 帳號類型探測 | §5.11 |
 | 舊流程替 LDAP 帳號建立第二條登入路徑 | SetPassword、社群自動綁定、社群發起綁定依 `auth_source` 拒絕；ForgotPassword／ResetPassword 僅依 §5.6 放行；check constraint 兜底；以 BDD 逐一覆蓋 |
 | 時間差探測 | LDAP bind 與 PBKDF2 耗時不同，可能分辨帳號類型。殘留風險 |
 | 100 次停用 | LDAP 帳號由 super_admin 重設解除（到期者自助重設亦解除） |
-| 稽核 | 新增 `member.ldap_create`、`member.ldap_password_reset`、`member.disable`、`member.enable`、`super_admin.grant`、`super_admin.revoke`、`super_admin.migrate`、`member.email_change`、`ldap.drift`；`details` 含 `authSource`，不含密碼 |
+| 稽核 | 新增 `member.ldap_create`、`member.ldap_password_reset`、`member.disable`、`member.enable`、`super_admin.grant`、`super_admin.revoke`、`super_admin.migrate`、`member.email_change`、`member.email_void`、`ldap.drift`；`details` 含 `authSource`，不含密碼 |
 
 ## 12. 受影響位置
 
@@ -590,11 +631,7 @@ to * by * none
 
 ## 13. 待確認事項
 
-| # | 問題 | 選項（★建議） |
-|---|---|---|
-| C11 | Email 全域唯一、又不做帳號轉換：公司 Email 已被一般帳號使用時（員工自己註冊過，或他人未驗證佔用），`super_admin` 建不了員工帳號。目前沒有刪除帳號功能；`Pending` 帳號本人也改不了 Email | ★A. 已驗證的一般帳號請本人先改 Email；**未驗證**（`EmailVerifiedAt` 為空）的一般帳號由 `super_admin` 在建立時作廢其 Email（改為保留值並停權，寫稽核）<br>B. 一律由本人處理，佔用情況由 DBA 手動處理<br>C. 允許 `super_admin` 作廢任何一般帳號的 Email |
-
-其他標「**預設**」者是未經詢問的作法，可在審閱時推翻。
+無。標「**預設**」者是未經詢問的作法；標「**待驗證**」者由拆單 1 驗證。
 
 ## 14. 後續拆單
 
@@ -606,7 +643,7 @@ to * by * none
 | 4 | 會員停權與連帶斷路（資料庫帳號部分，不依賴 LDAP） | 3 |
 | 7 | 第三方 Token 綁定 Session（§5.10，不依賴 LDAP，可最先做） | — |
 | 5 | `auth_source`、Email 唯一索引、LDAP 登入與改密碼、到期自助重設、故障行為、社群與註冊的員工 Email 防護、單一登入、員工 Email 驗證與 `account_type` | 1、3、7 |
-| 6 | 建立員工帳號、LDAP 重設、員工停用同步、改員工 Email、定期比對 | 4、5、C11 |
+| 6 | 建立員工帳號、LDAP 重設、員工停用同步、改員工 Email、作廢佔用的 Email（§5.12）、定期比對 | 4、5 |
 
 每單依專案規範：OpenAPI → BDD → 審核 → 實作。
 
