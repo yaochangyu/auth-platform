@@ -1,16 +1,21 @@
 using System.Collections.Concurrent;
 using System.Data.Common;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
 using IdentityApi.Email;
 using IdentityApi.Entities;
 using IdentityApi.Infrastructure.Persistence;
 using IdentityApi.OAuth;
 using IdentityApi.Tests.Support;
 using IdentityApi.Workers;
+using MailKit.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Npgsql;
 using Reqnroll;
@@ -30,6 +35,7 @@ public class EmailDispatchWorkerResilienceSteps(PostgreSqlTestBase testBase)
     private CountingEmailSender? _countingSender;
     private SignalingFakeTimeProvider? _fakeTimeProvider;
     private RecordingLogger<EmailDispatchWorker>? _recordingLogger;
+    private FakeSmtpServer? _fakeSmtpServer;
 
     [AfterScenario("email-dispatch-resilience")]
     public async Task 清除獨立資料庫()
@@ -43,6 +49,8 @@ public class EmailDispatchWorkerResilienceSteps(PostgreSqlTestBase testBase)
         {
             await this._workerServices.DisposeAsync();
         }
+
+        this._fakeSmtpServer?.Dispose();
 
         if (this._connectionString is null)
         {
@@ -199,7 +207,8 @@ public class EmailDispatchWorkerResilienceSteps(PostgreSqlTestBase testBase)
     [Then("寄給 \"([^\"]*)\" 的 Outbox 信件應已完成派發")]
     public async Task ThenOutbox信件應已完成派發(string email)
     {
-        using var scope = testBase.Factory.Services.CreateScope();
+        var services = (IServiceProvider?)this._workerServices ?? testBase.Factory.Services;
+        using var scope = services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
         var message = await db.OutboxMessages.AsNoTracking().SingleAsync(m => m.ToEmail == email);
         Assert.NotNull(message.ProcessedAt);
@@ -303,6 +312,206 @@ public class EmailDispatchWorkerResilienceSteps(PostgreSqlTestBase testBase)
         var expected = expectedSecondsCsv.Split(',').Select(int.Parse).ToArray();
         var actual = this._countingSender!.SentSecondsFor(email);
         Assert.Equal(expected, actual);
+    }
+
+    [Given("獨立資料庫有一筆待派發的 Outbox 信件給 \"([^\"]*)\"，且本機 SMTP 伺服器在收到信件後於 QUIT 階段中斷連線")]
+    public Task Given獨立資料庫與Quit中斷連線的Smtp伺服器(string email) =>
+        this.SetupSmtpWorkerAsync(email, FakeSmtpQuitBehavior.CloseWithoutReply);
+
+    [Given("獨立資料庫有一筆待派發的 Outbox 信件給 \"([^\"]*)\"，且本機 SMTP 伺服器在收到信件後於 QUIT 階段保持靜默")]
+    public Task Given獨立資料庫與Quit保持靜默的Smtp伺服器(string email) =>
+        this.SetupSmtpWorkerAsync(email, FakeSmtpQuitBehavior.HoldFirstQuitThenReply);
+
+    [When("EmailDispatchWorker 執行輪詢並在失敗後推進時間至退避週期再次輪詢")]
+    public async Task WhenWorker執行輪詢並在失敗後推進時間再次輪詢()
+    {
+        await this._worker!.StartAsync(CancellationToken.None);
+        Assert.True(await this._fakeTimeProvider!.WaitForNextPollAsync(TimeSpan.FromSeconds(5)), "第一輪輪詢逾時");
+
+        this._fakeTimeProvider.Advance(TimeSpan.FromSeconds(5));
+        Assert.True(await this._fakeTimeProvider.WaitForNextPollAsync(TimeSpan.FromSeconds(5)), "退避重試輪詢逾時");
+
+        await this._worker.StopAsync(CancellationToken.None);
+    }
+
+    [When("EmailDispatchWorker 寄出信件進入 QUIT 階段後觸發停機，並重新啟動新的 EmailDispatchWorker 執行輪詢")]
+    public async Task WhenWorker進入Quit後停機並重啟再次輪詢()
+    {
+        await this._worker!.StartAsync(CancellationToken.None);
+        await this._fakeSmtpServer!.FirstQuitEntered.WaitAsync(TimeSpan.FromSeconds(5));
+        await this._worker.StopAsync(CancellationToken.None);
+        this._worker.Dispose();
+
+        this._worker = this.CreateSmtpWorker();
+        await this._worker.StartAsync(CancellationToken.None);
+        Assert.True(await this._fakeTimeProvider!.WaitForNextPollAsync(TimeSpan.FromSeconds(5)), "重啟後輪詢逾時");
+        await this._worker.StopAsync(CancellationToken.None);
+    }
+
+    [Then("本機 SMTP 伺服器應只收到 (\\d+) 封信件")]
+    public void ThenSmtp伺服器應收到指定封數(int expectedCount)
+    {
+        Assert.Equal(expectedCount, this._fakeSmtpServer!.ReceivedMessageCount);
+    }
+
+    [Then("寄給 \"([^\"]*)\" 的 Outbox 信件 RetryCount 應為 (\\d+)")]
+    public async Task ThenOutbox信件RetryCount應為(string email, int expectedRetryCount)
+    {
+        using var scope = this._workerServices!.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var message = await db.OutboxMessages.AsNoTracking().SingleAsync(m => m.ToEmail == email);
+        Assert.Equal(expectedRetryCount, message.RetryCount);
+    }
+
+    private async Task SetupSmtpWorkerAsync(string email, FakeSmtpQuitBehavior quitBehavior)
+    {
+        await this.SetupIsolatedDatabaseWithOutboxAsync(email, withOAuthMigrations: false);
+
+        this._fakeSmtpServer = new FakeSmtpServer(quitBehavior);
+        this._fakeTimeProvider = new SignalingFakeTimeProvider(DateTimeOffset.UtcNow);
+        this._recordingLogger = new RecordingLogger<EmailDispatchWorker>();
+
+        var smtpOptions = Options.Create(new SmtpOptions
+        {
+            Host = IPAddress.Loopback.ToString(),
+            Port = this._fakeSmtpServer.Port,
+            Security = SecureSocketOptions.None,
+            FromEmail = "noreply@example.com",
+            FromName = "Test",
+        });
+
+        this._workerServices = new ServiceCollection()
+            .AddDbContext<IdentityApiDbContext>(options =>
+                options.UseNpgsql(this._connectionString!).UseSnakeCaseNamingConvention())
+            .AddSingleton<IEmailSender>(new SmtpEmailSender(smtpOptions, new RecordingLogger<SmtpEmailSender>()))
+            .BuildServiceProvider();
+
+        this._worker = this.CreateSmtpWorker();
+    }
+
+    private EmailDispatchWorker CreateSmtpWorker() => new(
+        this._workerServices!.GetRequiredService<IServiceScopeFactory>(),
+        this._fakeTimeProvider!,
+        this._recordingLogger!);
+
+    private enum FakeSmtpQuitBehavior
+    {
+        CloseWithoutReply,
+        HoldFirstQuitThenReply,
+    }
+
+    private sealed class FakeSmtpServer : IDisposable
+    {
+        private readonly CancellationTokenSource _cts = new();
+        private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+        private readonly TaskCompletionSource _firstQuitEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly FakeSmtpQuitBehavior _quitBehavior;
+        private int _receivedMessageCount;
+        private int _quitCount;
+
+        public FakeSmtpServer(FakeSmtpQuitBehavior quitBehavior)
+        {
+            this._quitBehavior = quitBehavior;
+            this._listener.Start();
+            this.Port = ((IPEndPoint)this._listener.LocalEndpoint).Port;
+            _ = this.AcceptLoopAsync();
+        }
+
+        public int Port { get; }
+        public int ReceivedMessageCount => Volatile.Read(ref this._receivedMessageCount);
+        public Task FirstQuitEntered => this._firstQuitEntered.Task;
+
+        private async Task AcceptLoopAsync()
+        {
+            while (!this._cts.IsCancellationRequested)
+            {
+                try
+                {
+                    var client = await this._listener.AcceptTcpClientAsync(this._cts.Token);
+                    _ = this.HandleClientAsync(client);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+            }
+        }
+
+        private async Task HandleClientAsync(TcpClient client)
+        {
+            using (client)
+            using (var stream = client.GetStream())
+            using (var reader = new StreamReader(stream, Encoding.ASCII, leaveOpen: true))
+            using (var writer = new StreamWriter(stream, Encoding.ASCII, leaveOpen: true) { AutoFlush = true, NewLine = "\r\n" })
+            {
+                try
+                {
+                    await writer.WriteLineAsync("220 localhost ESMTP");
+                    var inData = false;
+
+                    while (await reader.ReadLineAsync(this._cts.Token) is { } line)
+                    {
+                        if (inData)
+                        {
+                            if (line == ".")
+                            {
+                                inData = false;
+                                Interlocked.Increment(ref this._receivedMessageCount);
+                                await writer.WriteLineAsync("250 OK");
+                            }
+
+                            continue;
+                        }
+
+                        if (line.StartsWith("EHLO", StringComparison.OrdinalIgnoreCase)
+                            || line.StartsWith("HELO", StringComparison.OrdinalIgnoreCase))
+                        {
+                            await writer.WriteLineAsync("250-localhost");
+                            await writer.WriteLineAsync("250 SIZE 35882577");
+                        }
+                        else if (line.StartsWith("DATA", StringComparison.OrdinalIgnoreCase))
+                        {
+                            inData = true;
+                            await writer.WriteLineAsync("354 End data with <CR><LF>.<CR><LF>");
+                        }
+                        else if (line.StartsWith("QUIT", StringComparison.OrdinalIgnoreCase))
+                        {
+                            var quitNumber = Interlocked.Increment(ref this._quitCount);
+                            this._firstQuitEntered.TrySetResult();
+
+                            if (this._quitBehavior == FakeSmtpQuitBehavior.CloseWithoutReply)
+                            {
+                                client.Close();
+                                break;
+                            }
+
+                            if (this._quitBehavior == FakeSmtpQuitBehavior.HoldFirstQuitThenReply && quitNumber == 1)
+                            {
+                                await Task.Delay(Timeout.Infinite, this._cts.Token);
+                                break;
+                            }
+
+                            await writer.WriteLineAsync("221 Bye");
+                            break;
+                        }
+                        else
+                        {
+                            await writer.WriteLineAsync("250 OK");
+                        }
+                    }
+                }
+                catch (Exception)
+                {
+                }
+            }
+        }
+
+        public void Dispose()
+        {
+            this._cts.Cancel();
+            this._listener.Stop();
+            this._cts.Dispose();
+        }
     }
 
     private static bool HasRetryWarning(ConcurrentQueue<(EventId Id, string Message, LogLevel Level)> logs) =>
