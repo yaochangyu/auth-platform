@@ -64,6 +64,7 @@ export interface AuditLogList {
 }
 
 export type PlatformRole = 'member' | 'employee' | 'admin' | 'super_admin'
+export type AuthSource = 'database' | 'ldap'
 
 export interface Administrator {
   memberId: string
@@ -71,6 +72,7 @@ export interface Administrator {
   displayName: string
   status: MemberStatus
   role: PlatformRole
+  authSource: AuthSource
   isAdministrator: boolean
   createdAt: string
 }
@@ -85,6 +87,7 @@ export interface MemberSuspensionResponse {
   member: Administrator
   suspendedApplications: SuspendedApplicationSummary[]
   circuitBreaker: CircuitBreakerResult
+  directorySynced: boolean
 }
 
 export interface MemberReinstatementResponse {
@@ -109,4 +112,21 @@ export interface EmailInUseOccupier {
   memberStatus: MemberStatus
   role: PlatformRole
   emailVerified: boolean
+}
+
+export interface ResetEmployeePasswordResponse {
+  member: Administrator
+  temporaryPassword: string
+}
+
+export interface ChangeEmployeeEmailRequestPayload {
+  memberId: string
+  newEmail: string
+  currentPassword: string
+  releaseUnverifiedMemberId?: string
+}
+
+export interface ChangeEmployeeEmailResponse {
+  member: Administrator
+  directorySynced: boolean
 }

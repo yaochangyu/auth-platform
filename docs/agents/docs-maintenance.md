@@ -1,33 +1,33 @@
 # 文件、流程圖與整合 HTML 維護
 
-流程圖、狀態機圖與整合 HTML 一律由「Markdown + 腳本」產生。只編輯來源檔，再重新建置。
+先改來源檔，再執行指令重新產生；產出物一律不手改。
 
-## 來源檔
+| 要改的內容 | 來源檔 | 產出物 |
+|---|---|---|
+| 平台導讀與使用場景 | `docs/auth-platform-guide.md` | 整合 HTML |
+| 狀態機總覽 | `docs/state-machines.md` | 整合 HTML |
+| C4 架構說明 | `docs/architecture/c4-*.md` | 整合 HTML |
+| 各服務 API | `docs/specs/` 的 `identity-api-v1.yaml`、`auth-server-v1.yaml`、`developer-api-v1.yaml`、`admin-api-v1.yaml` | `docs/specs/auth-platform-all-v1.yaml`、整合 HTML |
+| 「全部服務合併」的 API 使用場景 | `docs/specs/api-scenarios.md` | 同上 |
+| 導讀的圖 `01`～`08`、`10` | `scripts/generate-guide-diagrams.mjs` | `docs/diagrams/*.svg` |
+| 狀態機的圖 `sm-*`、`09` | `scripts/generate-state-diagrams.mjs` | `docs/diagrams/*.svg` |
+| C4 的圖 `c4-*` | `scripts/generate-c4-diagrams.mjs` | `docs/diagrams/*.svg` |
+| C4 互動圖 | `docs/architecture/archify/*.json` | `docs/diagrams-interactive/*.html` |
 
-| 內容 | 來源檔 |
-|---|---|
-| `docs/diagrams/*.svg` 的圖面內容 | 下方對應的 `scripts/generate-*-diagrams.mjs`（圖的內容寫在腳本裡） |
-| 平台導讀與使用場景 | `docs/auth-platform-guide.md` |
-| 狀態機總覽（整合 HTML 的「狀態機總覽」分頁，對應 `sm-*.svg` 與 `09-admin-status-state-machine.svg`） | `docs/state-machines.md` |
-| 各服務 OpenAPI 3.0 規格 | `docs/specs/identity-api-v1.yaml`、`auth-server-v1.yaml`、`developer-api-v1.yaml`、`admin-api-v1.yaml` |
-| 「全部服務合併」的 API 使用場景（嵌入 `auth-platform-all-v1.yaml` 的 `info.description`） | `docs/specs/api-scenarios.md` |
+整合 HTML 為 `docs/auth-platform-spec-guide.html`。
 
-`auth-platform-guide.md` 沿用 `/to-html` 規範：首行 `# Title` 與 `> **一句話定位**：` 會抽為頁頂 Masthead；`mermaid` 區塊以 `<!-- diagram: <id> | <說明> -->` 對應預產 SVG，沒對應的由 Mermaid 渲染。
+## 改圖
 
-## 產出腳本（禁止繞過）
+- Markdown 裡標了 `<!-- diagram: <id> | <說明> -->` 的 `mermaid` 區塊，畫面顯示的是同名的預產 SVG。**只改 `mermaid` 不會改到圖**，要連同上表的產圖腳本一起改。沒有對應 SVG 的才由 Mermaid 渲染。
+- 靜態圖依 `diagram-design` skill 規範，使用 CSS 變數且無陰影，並通過該 skill 的 `scripts/verify_geometry.py`，結果須為 `0 finding(s)`。
+- 互動圖用 `archify` skill。
 
-| 腳本 | 產出 |
-|---|---|
-| `scripts/generate-guide-diagrams.mjs` | `01`～`08`、`10` |
-| `scripts/generate-state-diagrams.mjs` | `sm-01`～`sm-11`、`09` |
-| `scripts/generate-c4-diagrams.mjs` | `c4-01`～`c4-06` |
-| `scripts/build-docs.mjs`、`scripts/docs-themes.mjs` | 合併 OpenAPI、整合 HTML 與 30 組亮／暗配色 |
+## 改導讀
 
-新增或更新圖表時依 `diagram-design` skill 規範，使用 CSS 變數且無陰影，並通過 `verify_geometry.py`，結果須為 `0 finding(s)`。
+`auth-platform-guide.md` 的首行 `# Title` 與 `> **一句話定位**：` 會抽為頁頂 Masthead，須保留（`/to-html` 規範）。
 
-## 重新建置
+## 重新產生
 
-- `npm run docs:build`：重產 SVG、合併 OpenAPI、編譯整合 HTML。
-- `npm run docs:diagrams`：只重產 SVG。
-- `node scripts/build-docs.mjs --list-themes`：列出配色。
-- `node scripts/build-docs.mjs --theme <id|slug|名稱> [--out <路徑>]`：指定預設配色或輸出位置。
+- `npm run docs:build`：重產 SVG、合併 OpenAPI、編譯整合 HTML；只要 SVG 時用 `npm run docs:diagrams`。
+- `npm run docs:interactive`：重產互動圖。`docs:build` 不含這一步，改了互動圖要先跑它。
+- 換配色：`node scripts/build-docs.mjs --list-themes` 列出，`--theme <id|slug|名稱> [--out <路徑>]` 指定。

@@ -39,23 +39,36 @@ public sealed class LdapServer : IAsyncDisposable
     {
         await BuildImageAsync();
         var server = new LdapServer { Port = Cli.NextPort() };
-        var builder = new ContainerBuilder(Image)
-            .WithPortBinding(server.Port, 636)
-            .WithWaitStrategy(Wait.ForUnixContainer().UntilCommandIsCompleted(
-                "ldapsearch", "-Q", "-Y", "EXTERNAL", "-H", "ldapi:///", "-b", Base, "-s", "base"));
-        if (dataVolume is not null)
+        try
         {
-            builder = builder.WithVolumeMount(dataVolume, "/var/lib/ldap");
-        }
+            var builder = new ContainerBuilder(Image)
+                .WithPortBinding(server.Port, 636)
+                .WithWaitStrategy(Wait.ForUnixContainer().UntilCommandIsCompleted(
+                    "ldapsearch", "-Q", "-Y", "EXTERNAL", "-H", "ldapi:///", "-b", Base, "-s", "base"));
+            if (dataVolume is not null)
+            {
+                builder = builder.WithVolumeMount(dataVolume, "/var/lib/ldap");
+            }
 
-        server._container = builder.Build();
-        // 容器啟動即結束時等待策略不會返回，給期限。
-        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
-        await server._container.StartAsync(deadline.Token);
-        server.CaFile = Path.Combine(Directory.CreateTempSubdirectory("ldap-ca-").FullName, "ca.crt");
-        await File.WriteAllTextAsync(server.CaFile, await server.ExecAsync("cat", "/ldap-client/ca.crt"));
-        server.ServicePassword = await server.ExecAsync("cat", "/ldap-client/service-password");
-        return server;
+            server._container = builder.Build();
+            // 容器啟動即結束時等待策略不會返回，給期限。
+            using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+            await server._container.StartAsync(deadline.Token);
+            server.CaFile = Path.Combine(Directory.CreateTempSubdirectory("ldap-ca-").FullName, "ca.crt");
+            await File.WriteAllTextAsync(server.CaFile, await server.ExecAsync("cat", "/ldap-client/ca.crt"));
+            server.ServicePassword = await server.ExecAsync("cat", "/ldap-client/service-password");
+            return server;
+        }
+        catch
+        {
+            if (server._container is not null)
+            {
+                await server._container.DisposeAsync();
+            }
+
+            Cli.ReleasePort(server.Port);
+            throw;
+        }
     }
 
     public static async Task StopSharedAsync()
@@ -108,7 +121,17 @@ public sealed class LdapServer : IAsyncDisposable
 
     public LdapConnection Service() => this.Bind(ServiceDn, this.ServicePassword);
 
-    public async ValueTask DisposeAsync() => await this._container.DisposeAsync();
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            await this._container.DisposeAsync();
+        }
+        finally
+        {
+            Cli.ReleasePort(this.Port);
+        }
+    }
 }
 
 [Binding]

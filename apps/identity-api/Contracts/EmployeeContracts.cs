@@ -17,3 +17,21 @@ public record EmailInUseOccupier(
     MemberStatus Status,
     string Role,
     bool EmailVerified);
+
+public record ResetEmployeePasswordRequest(
+    Guid MemberId,
+    string CurrentPassword);
+
+public record ResetEmployeePasswordResponse(
+    AdministratorResponse Member,
+    string TemporaryPassword);
+
+public record ChangeEmployeeEmailRequest(
+    Guid MemberId,
+    string NewEmail,
+    string CurrentPassword,
+    Guid? ReleaseUnverifiedMemberId = null);
+
+public record ChangeEmployeeEmailResponse(
+    AdministratorResponse Member,
+    bool DirectorySynced);

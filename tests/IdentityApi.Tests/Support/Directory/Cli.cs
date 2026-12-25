@@ -51,6 +51,15 @@ public static class Cli
         throw new InvalidOperationException($"{PortBase}-{PortBase + 99} 沒有可用的埠。");
     }
 
+    /// <summary>釋放已配置的主機埠號，供後續隔離測試重複使用。</summary>
+    public static void ReleasePort(int port)
+    {
+        lock (Handed)
+        {
+            Handed.Remove(port);
+        }
+    }
+
     private static int ResolvePortBase()
     {
         var raw = Environment.GetEnvironmentVariable("LDAP_TEST_PORT_BASE");

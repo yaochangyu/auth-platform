@@ -113,7 +113,7 @@ Feature: 管理員指派與撤銷
     When 管理員 "root@1111.com.tw" 查詢管理員清單
     Then 回應狀態碼應為 200
     And 管理員清單應依序為 "root@1111.com.tw、second@1111.com.tw"
-    And 清單每筆只含規格定義的七個欄位
+    And 清單每筆只含規格定義的八個欄位
     And 清單中 "root@1111.com.tw" 的 role 應為 "super_admin" 且 isAdministrator 為 true
     And 清單中 "second@1111.com.tw" 的 role 應為 "admin" 且 isAdministrator 為 true
 
@@ -121,7 +121,7 @@ Feature: 管理員指派與撤銷
     When 管理員 "root@1111.com.tw" 以 Email "<查詢>" 搜尋指派對象
     Then 回應狀態碼應為 200
     And 搜尋結果應有 <筆數> 筆
-    And 清單每筆只含規格定義的七個欄位
+    And 清單每筆只含規格定義的八個欄位
 
     Examples:
       | 查詢               | 筆數 |

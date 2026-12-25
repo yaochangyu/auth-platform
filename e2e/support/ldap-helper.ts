@@ -114,3 +114,30 @@ export function isEmailVerifiedInDb(email: string): boolean {
   if (!EMAIL.test(email)) throw new Error(`非法 email：${email}`)
   return psql(`SELECT email_verified_at IS NOT NULL FROM members WHERE lower(email)=lower('${email}')`) === 't'
 }
+
+/** 查詢 OpenLDAP 條目是否設有 pwdEndTime。 */
+export function hasPwdEndTimeInLdap(memberId: string): boolean {
+  if (!GUID.test(memberId)) throw new Error(`非法 memberId：${memberId}`)
+  const dn = `uid=${memberId},${PEOPLE_DN}`
+  const out = ldapExec('ldapsearch', ['-LLL', '-b', dn, '-s', 'base', 'pwdEndTime'])
+  return /^pwdEndTime:/m.test(out)
+}
+
+/** 以員工 DN 與密碼直接向隔離環境 OpenLDAP 嘗試 simple bind，回傳是否成功。 */
+export function canBindInLdap(memberId: string, password: string): boolean {
+  if (!GUID.test(memberId)) throw new Error(`非法 memberId：${memberId}`)
+  const dn = `uid=${memberId},${PEOPLE_DN}`
+  try {
+    execFileSync(
+      'docker',
+      [
+        'compose', '-p', getProject(), 'exec', '-T', '-e', 'LDAPTLS_REQCERT=never',
+        'openldap', 'ldapwhoami', '-x', '-H', 'ldaps://localhost:636', '-D', dn, '-w', password,
+      ],
+      { cwd: process.cwd(), stdio: 'pipe', encoding: 'utf8' },
+    )
+    return true
+  } catch {
+    return false
+  }
+}

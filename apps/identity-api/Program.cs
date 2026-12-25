@@ -467,6 +467,10 @@ if (builder.Configuration.GetValue("LoginHistory:PurgeEnabled", true))
 {
     builder.Services.AddHostedService<LoginAttemptPurgeWorker>();
 }
+if (builder.Configuration.GetValue("Ldap:ReconciliationEnabled", true))
+{
+    builder.Services.AddHostedService<LdapReconciliationWorker>();
+}
 builder.Services.Configure<MitakeSmsOptions>(builder.Configuration.GetSection(MitakeSmsOptions.SectionName));
 builder.Services.AddHttpClient<MitakeSmsSender>((sp, client) =>
 {
@@ -498,6 +502,9 @@ builder.Services.AddScoped<IValidator<MemberSuspensionRequest>, MemberSuspension
 builder.Services.AddScoped<IValidator<MemberReinstatementRequest>, MemberReinstatementRequestValidator>();
 builder.Services.AddScoped<CreateEmployeeHandler>();
 builder.Services.AddScoped<IValidator<CreateEmployeeRequest>, CreateEmployeeRequestValidator>();
+builder.Services.AddScoped<EmployeeManagementHandler>();
+builder.Services.AddScoped<IValidator<ResetEmployeePasswordRequest>, ResetEmployeePasswordRequestValidator>();
+builder.Services.AddScoped<IValidator<ChangeEmployeeEmailRequest>, ChangeEmployeeEmailRequestValidator>();
 builder.Services.AddOAuthServer(builder.Configuration, requireHttps);
 builder.Services.AddSocialLogin(builder.Configuration, requireHttps);
 
