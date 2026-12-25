@@ -103,8 +103,7 @@ test('待審核應用退件：顯示退件原因並允許開發者修改後重�
   await expect(page.getByText('已退件', { exact: true })).toBeVisible()
   await expect(page.getByText(`退件原因：${rejectReason}`)).toBeVisible()
   const updatedPurpose = 'E2E 測試用途（已依退件意見補充）'
-  await page.locator('#purpose').fill(updatedPurpose)
-  await page.getByRole('button', { name: '重新送出審核' }).click()
+  await dev.resubmitApp(updatedPurpose)
   await expect(page.getByText('已重新送出審核申請，目前狀態為「待審核」。')).toBeVisible()
   await expect(page.getByText('待審核', { exact: true })).toBeVisible()
   await page.reload()

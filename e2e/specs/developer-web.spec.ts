@@ -128,7 +128,7 @@ test('API Key 發行：ak_test_ 前綴與明文警告', async ({ page, browser, 
 test('開發者後台跨站登出（Single Sign-Out）：撤銷 SSO Session 並使會員中心失效', async ({ page, mailpit }) => {
   const { dev } = await signedInDeveloper(page, mailpit)
 
-  await page.getByRole('button', { name: '登出' }).click()
+  await dev.clickLogout()
   await expect(page).toHaveURL(/member\.1111\.com\.tw:8080\/login/)
 
   // SSO Session 已撤銷：前往會員中心受保護頁應被導向登入頁
