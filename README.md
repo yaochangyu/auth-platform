@@ -103,8 +103,8 @@ docker compose ps
 - **Node.js 20+** 與 **npm**
 - **Docker**（供 BDD 測試套件啟動 Testcontainers 測試資料庫與 OpenLDAP）
 - **libldap 2.6**（`libldap2`；Directory 情境在主機上連 OpenLDAP）
-- Directory 情境使用主機埠 11200–11299；部署情境（`@slow`）另使用網段 `10.201.120.0/24`、`10.201.121.0/24`，部署情境會建置映像。可用 `dotnet test --filter "Category!=deployment"` 略過
-- 多個 worktree 同時跑測試時，以 `LDAP_TEST_NET_PREFIX_1`、`LDAP_TEST_NET_PREFIX_2`（只填前三段）換網段
+- Directory 情境預設依 worktree 路徑錯開 100 個連續主機埠（26000–31999 區段）；部署情境（`@slow`）另使用網段 `10.201.120.0/24`、`10.201.121.0/24`，部署情境會建置映像。可用 `dotnet test --filter "Category!=deployment"` 略過
+- 多個 worktree 同時跑測試時，以 `LDAP_TEST_PORT_BASE` 指定起始埠（使用該埠起算 100 埠），並以 `LDAP_TEST_NET_PREFIX_1`、`LDAP_TEST_NET_PREFIX_2`（只填前三段）換網段
 
 #### 執行全套自動化 BDD 測試（1314 項）
 整合測試採用最高測試接縫（Single High Seam Policy），透過 Testcontainers 自動拉起真實 PostgreSQL 容器驗證業務情境：
