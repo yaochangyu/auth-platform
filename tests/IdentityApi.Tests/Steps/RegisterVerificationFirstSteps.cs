@@ -662,20 +662,27 @@ public partial class RegisterVerificationFirstSteps(PostgreSqlTestBase testBase)
         return tokens[index];
     }
 
-    [When("以不同來源 IP 連續呼叫申請註冊 API (\\d+) 次")]
-    public async Task BatchRegisterAsync(int count)
+    [When("以不同來源 IP 對 (\\d+) 組不同 Email 各連續呼叫申請註冊 API (\\d+) 次")]
+    public async Task BatchRegisterAsync(int groupCount, int repeatCount)
     {
         this._batchRegisterResults.Clear();
-        for (var i = 0; i < count; i++)
+        var runPrefix = Guid.NewGuid().ToString("N")[..8];
+        var requestIndex = 0;
+        for (var g = 0; g < groupCount; g++)
         {
-            using var req = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/register")
+            var email = $"r162-reg-{runPrefix}-{g}@1111.com.tw";
+            for (var r = 0; r < repeatCount; r++)
             {
-                Content = JsonContent.Create(new { email = $"r162-reg-{i}@1111.com.tw" }),
-            };
-            req.Headers.Add("X-Forwarded-For", $"10.162.{i / 250 + 1}.{i % 250 + 1}");
-            var startedAt = Stopwatch.GetTimestamp();
-            using var res = await testBase.Client.SendAsync(req);
-            this._batchRegisterResults.Add((res.StatusCode, Stopwatch.GetElapsedTime(startedAt)));
+                using var req = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/register")
+                {
+                    Content = JsonContent.Create(new { email }),
+                };
+                req.Headers.Add("X-Forwarded-For", $"10.162.{requestIndex / 250 + 1}.{requestIndex % 250 + 1}");
+                requestIndex++;
+                var startedAt = Stopwatch.GetTimestamp();
+                using var res = await testBase.Client.SendAsync(req);
+                this._batchRegisterResults.Add((res.StatusCode, Stopwatch.GetElapsedTime(startedAt)));
+            }
         }
     }
 

@@ -242,8 +242,8 @@ Feature: 註冊防探測與先驗證 Email 再設密碼
     And 錯誤類型應為 "https://auth.1111.com.tw/errors/email-already-active"
     And 資料庫中 Email 為 "r159-ldap-pending-race@1111.com.tw" 的 LDAP 員工會員狀態應為 "Pending" 且無本機密碼
 
-  # 規格：issue #162（Task.Delay 加上 5ms 餘裕，避免提早結束導致耗時低於 500ms）
-  Scenario: 暖機後連續申請註冊，每一次回應耗時都應至少 500 毫秒（#162）
+  # 規格：issue #162（申請註冊端點須確保每次回應耗時不少於 500ms，不可提早結束）
+  Scenario: 暖機後以多組 Email 各連續申請註冊 2 次，每一次回應耗時都應至少 500 毫秒（#162）
     Given 使用者僅以 Email "r162-reg-warmup@1111.com.tw" 呼叫申請註冊 API
-    When 以不同來源 IP 連續呼叫申請註冊 API 20 次
+    When 以不同來源 IP 對 10 組不同 Email 各連續呼叫申請註冊 API 2 次
     Then 這 20 次申請註冊回應狀態碼應皆為 200，且每一次耗時應至少 500 毫秒
