@@ -9,7 +9,7 @@
 _避免使用_: User (使用者), Account (帳號), Client (客戶端), Customer (顧客)
 
 **Pending Member (待驗證會員)**:
-`#117` 改為「先驗證 Email 再設密碼」前遺留之未驗證會員狀態；新註冊流程不再建立 `Pending` 會員，存量 `Pending` 會員可重新申請註冊或使用忘記密碼（#156 改寄註冊驗證信），於完成驗證後轉為 `Active`。
+`#117` 改為「先驗證 Email 再設密碼」前遺留之未驗證會員狀態；新註冊流程不再建立 `Pending` 會員，存量 `Pending` 會員可重新申請註冊或使用忘記密碼（#156 改寄註冊驗證信），於完成驗證後轉為 `Active`（#159：密碼來源為 LDAP 者除外）。
 _避免使用_: UnverifiedUser (未驗證使用者), InactiveAccount (未啟用帳號)
 
 **Member Status (會員狀態)**:

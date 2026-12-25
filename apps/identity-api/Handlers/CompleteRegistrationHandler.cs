@@ -61,7 +61,7 @@ public class CompleteRegistrationHandler(
         }
 
         var existingMember = await memberRepository.FindByEmailIgnoreCaseAsync(token.Email, cancellationToken);
-        if (existingMember is not null && existingMember.Status != MemberStatus.Pending)
+        if (existingMember is not null && (existingMember.Status != MemberStatus.Pending || existingMember.AuthSource == AuthSources.Ldap))
         {
             await transaction.RollbackAsync(cancellationToken);
             return new CompleteRegistrationResult(CompleteRegistrationOutcome.EmailAlreadyActive, null);
