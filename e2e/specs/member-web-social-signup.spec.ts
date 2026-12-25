@@ -186,7 +186,15 @@ test('社群補填 Email 改填遇 429 時可返回輸入原 Email 的驗證碼'
 })
 
 test('社群補填 Email 發生網路斷線時顯示錯誤提示並恢復可送出狀態', async ({ page }) => {
-  await page.route('**/api/v1/auth/external/complete', (route) => route.abort())
+  let attempts = 0
+  await page.route('**/api/v1/auth/external/complete', async (route) => {
+    attempts += 1
+    if (attempts === 1) {
+      await route.abort()
+      return
+    }
+    await route.fulfill({ status: 202, body: '' })
+  })
 
   await page.goto(
     `${BASE}/login?social=email-required&ticket=fake-ticket&returnUrl=${encodeURIComponent(`${BASE}/profile`)}`,
@@ -196,9 +204,16 @@ test('社群補填 Email 發生網路斷線時顯示錯誤提示並恢復可送�
   const submit = page.getByRole('button', { name: '寄送驗證碼' })
   await submit.click()
 
-  await expect(page.getByRole('alert')).toBeVisible()
+  const alert = page.getByRole('alert')
+  await expect(alert).toBeVisible()
+  await expect(alert).toContainText(/\S+/)
+  await expect(page.getByRole('link', { name: '重新登入' })).toBeHidden()
   await expect(submit).toBeEnabled()
   await expect(page.locator('#social-code')).toBeHidden()
+
+  await submit.click()
+  await expect(page.locator('#social-code')).toBeVisible()
+  await expect(alert).toBeHidden()
 })
 
 test('社群補填 Email 票證無效或過期時顯示重新登入入口並可回到登入頁', async ({ page }) => {
@@ -214,8 +229,9 @@ test('社群補填 Email 票證無效或過期時顯示重新登入入口並可�
     }),
   )
 
+  const returnUrl = `${BASE}/profile`
   await page.goto(
-    `${BASE}/login?social=email-required&ticket=expired-ticket&returnUrl=${encodeURIComponent(`${BASE}/profile`)}`,
+    `${BASE}/login?social=email-required&ticket=expired-ticket&returnUrl=${encodeURIComponent(returnUrl)}`,
   )
 
   await page.locator('#social-email').fill('expired@example.com')
@@ -229,20 +245,108 @@ test('社群補填 Email 票證無效或過期時顯示重新登入入口並可�
   await expect(reloginLink).toBeVisible()
   await reloginLink.click()
 
-  await expect(page).not.toHaveURL(/social=email-required/)
+  await expect(page).not.toHaveURL(/social=/)
+  await expect(page).not.toHaveURL(/ticket=/)
+  expect(new URL(page.url()).searchParams.get('returnUrl')).toBe(returnUrl)
   await expect(page.getByRole('button', { name: '登入' })).toBeVisible()
+})
+
+test('社群補填 Email 驗證碼步驟票證過期或無效時保留欄位並顯示重新登入入口', async ({ page }) => {
+  await page.route('**/api/v1/auth/external/complete', (route) =>
+    route.fulfill({ status: 202, body: '' }),
+  )
+  await page.route('**/api/v1/auth/external/complete/verify', (route) =>
+    route.fulfill({
+      status: 400,
+      contentType: 'application/problem+json',
+      body: JSON.stringify({
+        type: 'https://auth.1111.com.tw/errors/invalid-signup-ticket',
+        title: '票證或驗證碼無效、已過期或已使用',
+        status: 400,
+      }),
+    }),
+  )
+
+  const returnUrl = `${BASE}/profile`
+  await page.goto(
+    `${BASE}/login?social=email-required&ticket=expired-ticket&returnUrl=${encodeURIComponent(returnUrl)}`,
+  )
+
+  await page.locator('#social-email').fill('verify-expired@example.com')
+  await page.getByRole('button', { name: '寄送驗證碼' }).click()
+  await expect(page.locator('#social-code')).toBeVisible()
+
+  await page.locator('#social-code').fill('123456')
+  await page.getByRole('button', { name: '驗證並完成註冊' }).click()
+
+  const alert = page.getByRole('alert')
+  await expect(alert).toBeVisible()
+  await expect(alert).toContainText('票證或驗證碼無效、已過期或已使用')
+  await expect(page.locator('#social-code')).toBeVisible()
+  await expect(page.locator('#social-code')).toBeEditable()
+
+  const reloginLink = page.getByRole('link', { name: '重新登入' })
+  await expect(reloginLink).toBeVisible()
+  await reloginLink.click()
+
+  await expect(page).not.toHaveURL(/social=/)
+  await expect(page).not.toHaveURL(/ticket=/)
+  expect(new URL(page.url()).searchParams.get('returnUrl')).toBe(returnUrl)
+  await expect(page.getByRole('button', { name: '登入' })).toBeVisible()
+})
+
+test('社群補填 Email 驗證碼步驟發生網路斷線時保留輸入並可再次送出', async ({ page }) => {
+  await page.route('**/api/v1/auth/external/complete', (route) =>
+    route.fulfill({ status: 202, body: '' }),
+  )
+  let verifyAttempts = 0
+  await page.route('**/api/v1/auth/external/complete/verify', async (route) => {
+    verifyAttempts += 1
+    if (verifyAttempts === 1) {
+      await route.abort()
+      return
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ returnUrl: `${BASE}/profile` }),
+    })
+  })
+
+  await page.goto(
+    `${BASE}/login?social=email-required&ticket=fake-ticket&returnUrl=${encodeURIComponent(`${BASE}/profile`)}`,
+  )
+
+  await page.locator('#social-email').fill('verify-offline@example.com')
+  await page.getByRole('button', { name: '寄送驗證碼' }).click()
+  await expect(page.locator('#social-code')).toBeVisible()
+
+  await page.locator('#social-code').fill('123456')
+  const verifySubmit = page.getByRole('button', { name: '驗證並完成註冊' })
+  await verifySubmit.click()
+
+  const alert = page.getByRole('alert')
+  await expect(alert).toBeVisible()
+  await expect(alert).toContainText(/\S+/)
+  await expect(page.getByRole('link', { name: '重新登入' })).toBeHidden()
+  await expect(page.locator('#social-code')).toBeVisible()
+  await expect(page.locator('#social-code')).toHaveValue('123456')
+  await expect(verifySubmit).toBeEnabled()
+
+  await verifySubmit.click()
+  await expect(page).toHaveURL(`${BASE}/profile`)
 })
 
 test('社群補填 Email 錯誤使用 ProblemNotice 顯示退避倒數並停用送出鈕', async ({ page }) => {
   await page.route('**/api/v1/auth/external/complete', (route) =>
     route.fulfill({
       status: 429,
+      headers: { 'Retry-After': '3' },
       contentType: 'application/problem+json',
       body: JSON.stringify({
         type: 'https://auth.1111.com.tw/errors/email-otp-rate-limited',
         title: 'Email 驗證碼每分鐘最多寄送 1 封，請稍後再試',
         status: 429,
-        retryAfterSeconds: 3,
       }),
     }),
   )
@@ -259,6 +363,7 @@ test('社群補填 Email 錯誤使用 ProblemNotice 顯示退避倒數並停用�
   await expect(alert).toBeVisible()
   await expect(alert).toContainText('Email 驗證碼每分鐘最多寄送 1 封，請稍後再試')
   await expect(alert.getByText(/請於 .*後再試/)).toBeVisible()
+  await expect(page.getByRole('link', { name: '重新登入' })).toBeHidden()
   await expect(submit).toBeDisabled()
 
   await expect(submit).toBeEnabled({ timeout: 10_000 })
