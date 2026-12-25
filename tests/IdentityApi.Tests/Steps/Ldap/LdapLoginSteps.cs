@@ -1407,33 +1407,30 @@ public sealed class LdapLoginSteps(
         var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
         var hasher = scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Identity.IPasswordHasher<Member>>();
         var now = testBase.TimeProvider.GetUtcNow();
-        var super = await db.Members.FirstOrDefaultAsync(m => m.Role == MemberRoles.SuperAdmin);
-        if (super is null)
+        // 共用資料庫下不共用其他情境的 SuperAdmin，避免平行情境停權／降級後讓本情境拿到 403。
+        var super = new Member
         {
-            super = new Member
-            {
-                Id = Guid.NewGuid(),
-                Email = $"super-{Guid.NewGuid():N}@1111.com.tw",
-                DisplayName = "SuperAdmin",
-                Role = MemberRoles.SuperAdmin,
-                Status = MemberStatus.Active,
-                AuthSource = AuthSources.Database,
-                SecurityStamp = Guid.NewGuid().ToString("N"),
-                EmailVerifiedAt = now,
-                PasswordChangedAt = now,
-                CreatedAt = now,
-                UpdatedAt = now,
-            };
-            super.PasswordHash = hasher.HashPassword(super, "P@ssw0rd2026!");
-            db.Members.Add(super);
-            db.TwoFactorCredentials.Add(new TwoFactorCredential
-            {
-                MemberId = super.Id,
-                ProtectedSecret = "dummy",
-                EnabledAt = now,
-                CreatedAt = now,
-            });
-        }
+            Id = Guid.NewGuid(),
+            Email = $"super-{Guid.NewGuid():N}@1111.com.tw",
+            DisplayName = "SuperAdmin",
+            Role = MemberRoles.SuperAdmin,
+            Status = MemberStatus.Active,
+            AuthSource = AuthSources.Database,
+            SecurityStamp = Guid.NewGuid().ToString("N"),
+            EmailVerifiedAt = now,
+            PasswordChangedAt = now,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+        super.PasswordHash = hasher.HashPassword(super, "P@ssw0rd2026!");
+        db.Members.Add(super);
+        db.TwoFactorCredentials.Add(new TwoFactorCredential
+        {
+            MemberId = super.Id,
+            ProtectedSecret = "dummy",
+            EnabledAt = now,
+            CreatedAt = now,
+        });
 
         var session = new Session { Id = Guid.NewGuid(), MemberId = super.Id, AuthMethod = SessionAuthMethods.Password, CreatedAt = now, LastSeenAt = now };
         db.Sessions.Add(session);

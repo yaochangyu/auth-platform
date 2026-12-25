@@ -18,7 +18,14 @@ public class SmsOtpQuotaSteps
 
     private static string NewPhone() => "09" + Random.Shared.NextInt64(10_000_000, 99_999_999);
 
-    private static IPAddress NewIp() => IPAddress.Parse($"198.51.100.{Random.Shared.Next(1, 250)}");
+    private static int _nextIpSequence;
+
+    // 每次取得不重複的測試來源 IP（198.18.0.0/16，64,000 次後循環），避免與其他共用資料庫的情境互相吃到每日額度。
+    private static IPAddress NextIp()
+    {
+        var n = Interlocked.Increment(ref _nextIpSequence);
+        return IPAddress.Parse($"198.18.{(n / 250) & 0xFF}.{1 + (n % 250)}");
+    }
 
     private void EnsureFactory(int dailyLimitPerIp = 100000, int dailyLimitPerMember = 100000, int globalDailyLimit = 100000)
     {
@@ -27,16 +34,14 @@ public class SmsOtpQuotaSteps
             return;
         }
 
-        this._factory = new IdentityApiWebApplicationFactory(TestRunHooks.ConnectionString) { SmsDailyLimitPerIp = dailyLimitPerIp, SmsDailyLimitPerMember = dailyLimitPerMember, SmsGlobalDailyLimit = globalDailyLimit, RemoteIp = NewIp() };
+        this._factory = new IdentityApiWebApplicationFactory(TestRunHooks.ConnectionString) { SmsDailyLimitPerIp = dailyLimitPerIp, SmsDailyLimitPerMember = dailyLimitPerMember, SmsGlobalDailyLimit = globalDailyLimit, RemoteIp = NextIp() };
         this._client = this._factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
     }
-
-    private int _ipCounter;
 
     // 使用既有的「每 IP＋路徑每分鐘 5 次」限流是以真實時間計；單手機額度情境逐則換來源 IP，才不會被它擋掉。
     private async Task SendFromFreshIpAsync(string phone, string purpose)
     {
-        this._factory!.RemoteIp = IPAddress.Parse($"198.51.100.{200 + (++this._ipCounter % 50)}");
+        this._factory!.RemoteIp = NextIp();
         await this.SendAsync(phone, purpose);
     }
 
@@ -108,7 +113,7 @@ public class SmsOtpQuotaSteps
 
     private async Task SendMemberAsync()
     {
-        this._factory!.RemoteIp = IPAddress.Parse($"198.51.100.{200 + (++this._ipCounter % 50)}");
+        this._factory!.RemoteIp = NextIp();
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/send-sms-otp")
         {
             Content = JsonContent.Create(new { phoneNumber = NewPhone(), purpose = "PhoneVerification" }),
@@ -197,7 +202,7 @@ public class SmsOtpQuotaSteps
     public Task When換IP()
     {
         this._originalIp = this._factory!.RemoteIp;
-        this._factory.RemoteIp = IPAddress.Parse("198.51.100.251");
+        this._factory.RemoteIp = NextIp();
         return this.SendAsync(NewPhone(), "PhoneVerification");
     }
 
