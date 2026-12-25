@@ -13,7 +13,15 @@ public class EmailDispatchWorker(IServiceScopeFactory scopeFactory, TimeProvider
     {
         while (!stoppingToken.IsCancellationRequested)
         {
-            await this.DispatchPendingMessagesAsync(stoppingToken);
+            try
+            {
+                await this.DispatchPendingMessagesAsync(stoppingToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
+            {
+                logger.LogWarning(ex, "派發信件失敗，下個週期重試");
+            }
+
             await Task.Delay(PollInterval, timeProvider, stoppingToken);
         }
     }
@@ -43,7 +51,7 @@ public class EmailDispatchWorker(IServiceScopeFactory scopeFactory, TimeProvider
                 message.ProcessedAt = now;
                 message.ErrorMessage = null;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
                 message.RetryCount++;
                 message.ErrorMessage = ex.Message;
