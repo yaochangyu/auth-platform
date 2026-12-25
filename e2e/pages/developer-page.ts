@@ -49,4 +49,10 @@ export class DeveloperPage {
   getIssuedApiKeyText() { return this.alert().locator('code').first().innerText() }
   copyApiKey() { return this.alert().getByRole('button', { name: '複製 API Key' }).click() }
   dismissApiKey() { return this.alert().getByRole('button', { name: '我已保存，關閉' }).click() }
+
+  async resubmitApp(purpose: string) {
+    await this.page.locator('#purpose').fill(purpose)
+    await this.page.getByRole('button', { name: '重新送出審核' }).click()
+  }
+  clickLogout() { return this.page.getByRole('button', { name: '登出' }).click() }
 }
