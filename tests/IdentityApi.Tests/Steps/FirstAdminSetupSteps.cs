@@ -188,17 +188,22 @@ public class FirstAdminSetupSteps(PostgreSqlTestBase testBase)
         this._statuses.AddRange(responses.Select(response => (int)response.StatusCode));
     }
 
-    [When("第一位管理員 \"([^\"]*)\" 的建立請求停在確認需要初始設定之後，期間 \"([^\"]*)\" 完成建立")]
-    public async Task When落敗請求停住(string loser, string winner)
+    [When("^以(啟動權杖|錯誤權杖)、密碼 \"([^\"]*)\" 建立第一位管理員 \"([^\"]*)\" 的請求停在確認需要初始設定之後，期間另一請求以同一 Email 完成建立$")]
+    public async Task When落敗請求停住(string token, string password, string email)
     {
         this._gate.Arm();
-        var losing = this.PostAsync(this._token, loser, StrongPassword);
-        await this._gate.Held.WaitAsync(TimeSpan.FromSeconds(30));
+        var losing = this.PostAsync(token == "啟動權杖" ? this._token : "wrong-token", email, password);
+        try
+        {
+            Assert.Same(this._gate.Held, await Task.WhenAny(this._gate.Held, losing).WaitAsync(TimeSpan.FromSeconds(30)));
+            var winning = await testBase.Client.SendAsync(this.SetupRequest(this._token, email, StrongPassword, StrongPassword, "管理員"));
+            Assert.Equal(201, (int)winning.StatusCode);
+        }
+        finally
+        {
+            this._gate.Release();
+        }
 
-        var winning = await testBase.Client.SendAsync(this.SetupRequest(this._token, winner, StrongPassword, StrongPassword, "管理員"));
-        Assert.Equal(201, (int)winning.StatusCode);
-
-        this._gate.Release();
         await losing;
     }
 
@@ -533,7 +538,7 @@ public class FirstAdminSetupSteps(PostgreSqlTestBase testBase)
             if (command.CommandText.Contains("'super_admin'", StringComparison.Ordinal) && Interlocked.CompareExchange(ref this._armed, 0, 1) == 1)
             {
                 this._held.SetResult();
-                await this._release.Task.WaitAsync(TimeSpan.FromSeconds(60));
+                await this._release.Task.WaitAsync(TimeSpan.FromSeconds(60), cancellationToken);
             }
 
             return result;
