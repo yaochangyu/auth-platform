@@ -184,3 +184,83 @@ test('社群補填 Email 改填遇 429 時可返回輸入原 Email 的驗證碼'
     code: '123456',
   })
 })
+
+test('社群補填 Email 發生網路斷線時顯示錯誤提示並恢復可送出狀態', async ({ page }) => {
+  await page.route('**/api/v1/auth/external/complete', (route) => route.abort())
+
+  await page.goto(
+    `${BASE}/login?social=email-required&ticket=fake-ticket&returnUrl=${encodeURIComponent(`${BASE}/profile`)}`,
+  )
+
+  await page.locator('#social-email').fill('offline@example.com')
+  const submit = page.getByRole('button', { name: '寄送驗證碼' })
+  await submit.click()
+
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(submit).toBeEnabled()
+  await expect(page.locator('#social-code')).toBeHidden()
+})
+
+test('社群補填 Email 票證無效或過期時顯示重新登入入口並可回到登入頁', async ({ page }) => {
+  await page.route('**/api/v1/auth/external/complete', (route) =>
+    route.fulfill({
+      status: 400,
+      contentType: 'application/problem+json',
+      body: JSON.stringify({
+        type: 'https://auth.1111.com.tw/errors/invalid-signup-ticket',
+        title: '票證或驗證碼無效、已過期或已使用',
+        status: 400,
+      }),
+    }),
+  )
+
+  await page.goto(
+    `${BASE}/login?social=email-required&ticket=expired-ticket&returnUrl=${encodeURIComponent(`${BASE}/profile`)}`,
+  )
+
+  await page.locator('#social-email').fill('expired@example.com')
+  await page.getByRole('button', { name: '寄送驗證碼' }).click()
+
+  const alert = page.getByRole('alert')
+  await expect(alert).toBeVisible()
+  await expect(alert).toContainText('票證或驗證碼無效、已過期或已使用')
+
+  const reloginLink = page.getByRole('link', { name: '重新登入' })
+  await expect(reloginLink).toBeVisible()
+  await reloginLink.click()
+
+  await expect(page).not.toHaveURL(/social=email-required/)
+  await expect(page.getByRole('button', { name: '登入' })).toBeVisible()
+})
+
+test('社群補填 Email 錯誤使用 ProblemNotice 顯示退避倒數並停用送出鈕', async ({ page }) => {
+  await page.route('**/api/v1/auth/external/complete', (route) =>
+    route.fulfill({
+      status: 429,
+      contentType: 'application/problem+json',
+      body: JSON.stringify({
+        type: 'https://auth.1111.com.tw/errors/email-otp-rate-limited',
+        title: 'Email 驗證碼每分鐘最多寄送 1 封，請稍後再試',
+        status: 429,
+        retryAfterSeconds: 3,
+      }),
+    }),
+  )
+
+  await page.goto(
+    `${BASE}/login?social=email-required&ticket=fake-ticket&returnUrl=${encodeURIComponent(`${BASE}/profile`)}`,
+  )
+
+  await page.locator('#social-email').fill('rate-limit@example.com')
+  const submit = page.getByRole('button', { name: '寄送驗證碼' })
+  await submit.click()
+
+  const alert = page.getByRole('alert')
+  await expect(alert).toBeVisible()
+  await expect(alert).toContainText('Email 驗證碼每分鐘最多寄送 1 封，請稍後再試')
+  await expect(alert.getByText(/請於 .*後再試/)).toBeVisible()
+  await expect(submit).toBeDisabled()
+
+  await expect(submit).toBeEnabled({ timeout: 10_000 })
+  await expect(alert.getByText(/請於 .*後再試/)).toBeHidden()
+})
