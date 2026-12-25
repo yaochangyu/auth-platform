@@ -34,7 +34,7 @@ public class InMemoryApplicationReviewEmailSender : IApplicationReviewEmailSende
 }
 
 // smtpPort 有值時改用正式的 SMTP 寄信器連到本機假伺服器，否則以記憶體寄信器取代。
-public class AdminApiWebApplicationFactory(string connectionString, int? smtpPort = null) : WebApplicationFactory<Program>
+public class AdminApiWebApplicationFactory(string connectionString, int? smtpPort = null, int smtpTimeoutMs = 2000) : WebApplicationFactory<Program>
 {
     public const string ClientIp = "203.0.113.9";
 
@@ -57,7 +57,7 @@ public class AdminApiWebApplicationFactory(string connectionString, int? smtpPor
             builder.UseSetting("Email:Provider", "Smtp");
             builder.UseSetting("Smtp:Host", "127.0.0.1");
             builder.UseSetting("Smtp:Port", smtpPort.Value.ToString());
-            builder.UseSetting("Smtp:TimeoutMs", "2000");
+            builder.UseSetting("Smtp:TimeoutMs", smtpTimeoutMs.ToString());
         }
 
         builder.ConfigureTestServices(services =>

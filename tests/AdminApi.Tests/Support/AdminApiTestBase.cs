@@ -164,9 +164,18 @@ public class AdminApiTestBase
     private static IdentityApiDbContext Members() => new(
         new DbContextOptionsBuilder<IdentityApiDbContext>().UseNpgsql(TestRunHooks.ConnectionString).UseSnakeCaseNamingConvention().Options);
 
-    public void Start(int? smtpPort = null)
+    // 資料庫由所有情境共用；以本情境固定不走動的假時間辨認自己寫入的列（created_at 取自 admin-api 的 TimeProvider）。
+    public List<OutboxMessage> OutboxMessages()
     {
-        this._factory = new AdminApiWebApplicationFactory(TestRunHooks.ConnectionString, smtpPort);
+        var now = this.Factory.TimeProvider.GetUtcNow();
+        var (from, to) = (now.AddTicks(-100), now.AddTicks(100));
+        using var dbContext = Members();
+        return [.. dbContext.OutboxMessages.Where(message => message.CreatedAt >= from && message.CreatedAt <= to)];
+    }
+
+    public void Start(int? smtpPort = null, int smtpTimeoutMs = 2000)
+    {
+        this._factory = new AdminApiWebApplicationFactory(TestRunHooks.ConnectionString, smtpPort, smtpTimeoutMs);
         this.Client = this._factory.CreateClient();
     }
 
