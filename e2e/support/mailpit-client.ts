@@ -6,7 +6,22 @@ export class MailpitClient {
   constructor(private base = MAILPIT_URL) {}
 
   /** 依收件者（與可選主旨）輪詢信件，從內文萃取 token=XXXX */
-  async waitForToken(to: string, subject?: string, timeoutMs?: number): Promise<string> {
+  waitForToken(to: string, subject?: string, timeoutMs?: number): Promise<string> {
+    return this.waitForMatch(to, /token=([\w-]+)/, `${to} 的信件 token`, subject, timeoutMs)
+  }
+
+  /** 依收件者（與可選主旨）輪詢信件，從內文萃取 6 位數驗證碼 */
+  waitForCode(to: string, subject?: string, timeoutMs?: number): Promise<string> {
+    return this.waitForMatch(to, /驗證碼為[：:]\s*(\d{6})/, `${to} 的信件驗證碼`, subject, timeoutMs)
+  }
+
+  private async waitForMatch(
+    to: string,
+    pattern: RegExp,
+    label: string,
+    subject?: string,
+    timeoutMs?: number,
+  ): Promise<string> {
     const query = `to:${to}` + (subject ? ` subject:"${subject}"` : '')
     return poll(async () => {
       const res = await fetch(`${this.base}/search?query=${encodeURIComponent(query)}`)
@@ -14,8 +29,8 @@ export class MailpitClient {
       if (!messages?.length) return undefined
       const msg = (await (await fetch(`${this.base}/message/${messages[0].ID}`)).json()) as { Text?: string; HTML?: string }
       const body = msg.Text || msg.HTML || ''
-      return /token=([\w-]+)/.exec(body)?.[1]
-    }, `${to} 的信件 token`, timeoutMs)
+      return pattern.exec(body)?.[1]
+    }, label, timeoutMs)
   }
 
   async clearMessages(): Promise<void> {
