@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { reactive, ref, watchEffect } from 'vue'
+import { computed, reactive, shallowRef, watchEffect } from 'vue'
 import ChangePhoneForm from '@/components/ChangePhoneForm.vue'
 import ProblemNotice from '@/components/ProblemNotice.vue'
 import SetPasswordHint from '@/components/SetPasswordHint.vue'
@@ -13,8 +13,9 @@ const store = useAuthStore()
 const name = useAccountEdit()
 const mail = useAccountEdit()
 
-const displayName = ref('')
-const waiting = ref(false)
+const displayName = shallowRef('')
+const waiting = shallowRef(false)
+const isEmployee = computed(() => store.profile?.authSource === 'ldap')
 const emailForm = reactive({ newEmail: '', currentPassword: '', secondFactor: '', kind: 'totp' as SecondFactorKind })
 
 if (!store.profile) {
@@ -45,6 +46,7 @@ watchEffect(() => {
       </form>
 
       <form
+        v-if="!isEmployee"
         class="space-y-3 border-t pt-6"
         @submit.prevent="mail.requestEmailChange(emailForm.newEmail, emailForm.currentPassword, emailForm.secondFactor, emailForm.kind)"
       >
