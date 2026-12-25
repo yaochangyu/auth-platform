@@ -34,5 +34,13 @@ public interface IDirectoryAccounts
 
     Task<DirectoryPasswordState> ReadStateAsync(Member member, CancellationToken cancellationToken);
 
+    Task<(Guid EntryUuid, DateTimeOffset? PasswordChangedAt)> CreateEmployeeAsync(
+        Guid memberId,
+        string email,
+        string temporaryPassword,
+        CancellationToken cancellationToken);
+
+    Task DeleteEntryAsync(Guid memberId, CancellationToken cancellationToken);
+
     Task CheckHealthAsync(CancellationToken cancellationToken);
 }

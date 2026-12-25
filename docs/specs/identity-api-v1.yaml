@@ -36,6 +36,10 @@ tags:
     description: |
       管理員清單、指派、撤銷，以及超級管理員的升級與降級（管理後台以同源代理呼叫）；規格見 docs/specs/admin-management.md、openldap-integration.md §6。
       **全部端點僅限啟用中、已啟用二階段驗證的 `super_admin`**（`role` claim 與資料庫現值皆須為 `super_admin`，#123）；`admin` 回 403。
+  - name: Employees
+    description: |
+      員工帳號管理（OpenLDAP，管理後台以同源代理呼叫）；規格見 docs/specs/openldap-integration.md §5.5、§5.12。
+      **全部端點僅限啟用中、已啟用二階段驗證的 `super_admin`**（`role` claim 與資料庫現值皆須為 `super_admin`，#127）；`admin` 回 403。
   - name: Setup
     description: 首次啟動建立第一位平台超級管理員（`super_admin`）
   - name: Health
@@ -2956,6 +2960,70 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+  /api/v1/admin/employees:
+    post:
+      tags: [Employees]
+      summary: 建立員工帳號並寫入 OpenLDAP
+      description: |
+        僅限啟用中且已啟用二階段驗證的 `super_admin` 呼叫，並須重新輸入目前密碼（`PasswordReentryGuard`）。
+        Email 不分大小寫全域唯一（含 Pending、Suspended 及 `@void.invalid` 拒收）：
+        - 若與資料庫一般帳號重複，回傳 `409 …/errors/email-in-use`，內含佔用帳號的 `memberId`、`memberStatus`、`role`、`emailVerified`；若與 LDAP 員工帳號重複，回傳 `409 …/errors/email-in-use`（不附佔用者欄位）。
+        - 僅當佔用者為資料庫來源（`auth_source = database`）、`role = member` 且尚未驗證 Email（`emailVerified = false`）時，可於重試請求帶入 `releaseUnverifiedMemberId`：於同一資料庫交易內鎖定佔用者列並重查條件，將其 Email 改為 `<members.id>@void.invalid`、作廢未用權杖與 Email 驗證碼、輪替 `SecurityStamp`、撤銷 Session／第三方 Token／信任裝置，並寫入 `member.email_void` 稽核（`actorMemberId` 為操作者、`details` 含原 Email、`authSource: "database"` 與 `reason: "employee_create"`，**不停權、不刪除、不寄通知信**）。
+        - 系統產生符合 OpenLDAP 密碼政策的臨時密碼，寫入 OpenLDAP（`pwdReset: TRUE`）取得 `entryUUID`，並於資料庫新增 `Active`、`role = employee`、`auth_source = ldap`、`EmailVerifiedAt = null` 之會員與 `member.ldap_create` 稽核。
+        - 資料庫交易失敗時補償刪除剛建立的 LDAP 條目；LDAP 失敗時回滾資料庫交易（含作廢 Email）並回傳 `503 …/errors/directory-unavailable`，不留半套。
+        - 臨時密碼僅於本回應回傳一次，不落資料庫、日誌、稽核或信件；回應標頭固定含 `Cache-Control: no-store`。
+      operationId: createEmployee
+      security:
+        - OAuth2BearerAuth: [admin_api]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateEmployeeRequest' }
+      responses:
+        '201':
+          description: 員工帳號建立成功
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+              description: 禁止快取包含臨時密碼之回應
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreateEmployeeResponse' }
+        '400':
+          description: 欄位驗證失敗（含 `@void.invalid` 保留網域）、目前密碼錯誤（errors/invalid-current-password），或操作者尚未設定密碼（errors/password-not-set）
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成退避等待時出現（秒），與內容的 retryAfterSeconds 相同
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/BackoffProblemDetails' }
+        '401':
+          description: 未帶、無效或過期的 Access Token，或 sid 指向的 Session 已失效（只帶 Cookie 也回 401）
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '403':
+          description: 缺少 admin_api 範疇、role 不是 super_admin、沒有 sid、sub 不是會員識別碼、該會員目前不是啟用中且已啟用二階段驗證的超級管理員，或帳號累計失敗達上限密碼登入已停用（`…/errors/password-login-disabled`）
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '409':
+          description: Email 已被使用（`…/errors/email-in-use`，撞到資料庫帳號時附佔用者資訊；撞到 LDAP 員工帳號時不附），或 `releaseUnverifiedMemberId` 不符作廢條件（`…/errors/cannot-void-email`）
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/EmailInUseProblemDetails' }
+        '429':
+          $ref: '#/components/responses/TooManyAttempts'
+        '503':
+          description: 稽核資料表尚未建立（errors/audit-not-ready），或 OpenLDAP 目錄服務無法使用（`…/errors/directory-unavailable`），未留半套狀態
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
 
 components:
   securitySchemes:
@@ -3072,6 +3140,52 @@ components:
           type: array
           items: { $ref: '#/components/schemas/SuspendedApplicationSummary' }
           description: 該會員目前仍為 Suspended 狀態的開發者應用清單，提示管理者逐一取消停用
+    CreateEmployeeRequest:
+      type: object
+      required: [email, displayName, currentPassword]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          description: 員工公司 Email（拒收 `@void.invalid`）
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 50
+        currentPassword:
+          type: string
+          format: password
+        releaseUnverifiedMemberId:
+          type: string
+          format: uuid
+          nullable: true
+          description: 選填；指定要於同一交易內作廢 Email 的未驗證一般帳號 ID
+    CreateEmployeeResponse:
+      type: object
+      required: [member, temporaryPassword]
+      properties:
+        member: { $ref: '#/components/schemas/AdminMember' }
+        temporaryPassword:
+          type: string
+          description: 符合密碼政策的一次性臨時密碼，不落資料庫與日誌
+    EmailInUseProblemDetails:
+      description: 409 Email 衝突錯誤；撞到既有帳號時提供佔用者資訊（僅 super_admin 可見）
+      allOf:
+        - $ref: '#/components/schemas/ProblemDetails'
+        - type: object
+          properties:
+            memberId:
+              type: string
+              format: uuid
+            memberStatus:
+              type: string
+              enum: [Pending, Active, Suspended]
+            role:
+              type: string
+              enum: [member, employee, admin, super_admin]
+            emailVerified:
+              type: boolean
     SocialProvider:
       type: string
       enum:

@@ -16,7 +16,7 @@ info:
 
       未帶或無效的 Token 回 `401`；Token 有效但不符合上述條件（例如一般會員）一律回 `403`。
     - **稽核**：所有狀態變更寫入不可篡改的稽核紀錄（資料庫觸發器禁止更新、刪除與清空）；失敗的操作不寫入。
-      查詢端點也包含 identity-api 寫入的 `admin.bootstrap`、`admin.grant`、`admin.revoke`、`super_admin.grant`、`super_admin.revoke`、`super_admin.migrate`。
+      查詢端點也包含 identity-api 寫入的 `admin.bootstrap`、`admin.grant`、`admin.revoke`、`super_admin.grant`、`super_admin.revoke`、`super_admin.migrate`、`member.ldap_create`、`member.email_void`。
       `super_admin.migrate` 是升版時把既有 `admin` 升為 `super_admin` 的系統紀錄：有升級任何人才寫一筆，`actorMemberId` 為全零 GUID、`targetType=system`、`targetId=members`、`clientIp=system`、details 含 `count` 與 `memberIds`。
   version: 1.0.0
 

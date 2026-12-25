@@ -15,6 +15,8 @@ public class RegisterRequestValidator : AbstractValidator<RegisterRequest>
             .Must(email => !string.IsNullOrEmpty(email)
                 && MailboxAddress.TryParse(email, out var parsed)
                 && string.Equals(parsed.Address, email, StringComparison.Ordinal))
-            .WithMessage("Email 格式無效");
+            .WithMessage("Email 格式無效")
+            .Must(email => !IdentityApi.Domain.ReservedEmailDomains.IsVoidInvalid(email))
+            .WithMessage("此 Email 網域不可使用。");
     }
 }

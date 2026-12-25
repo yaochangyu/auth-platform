@@ -496,6 +496,8 @@ builder.Services.AddScoped<IValidator<AdministratorChangeRequest>, Administrator
 builder.Services.AddScoped<MemberSuspensionHandler>();
 builder.Services.AddScoped<IValidator<MemberSuspensionRequest>, MemberSuspensionRequestValidator>();
 builder.Services.AddScoped<IValidator<MemberReinstatementRequest>, MemberReinstatementRequestValidator>();
+builder.Services.AddScoped<CreateEmployeeHandler>();
+builder.Services.AddScoped<IValidator<CreateEmployeeRequest>, CreateEmployeeRequestValidator>();
 builder.Services.AddOAuthServer(builder.Configuration, requireHttps);
 builder.Services.AddSocialLogin(builder.Configuration, requireHttps);
 
