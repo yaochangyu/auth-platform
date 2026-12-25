@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted } from 'vue'
+import LogoutAllDevices from '@/components/LogoutAllDevices.vue'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -15,7 +16,18 @@ import { Button } from '@/components/ui/button'
 import { useDevices } from '@/composables/useDevices'
 import { deviceText, locationText } from '@/composables/useLoginHistory'
 
-const { isLoading, isRevoking, error, devices, fetchDevices, revokeDevice } = useDevices()
+const {
+  isLoading,
+  isRevoking,
+  error,
+  logoutAllError,
+  logoutAllMessage,
+  devices,
+  fetchDevices,
+  revokeDevice,
+  logoutAllDevices,
+  clearLogoutAllError,
+} = useDevices()
 
 onMounted(fetchDevices)
 </script>
@@ -68,6 +80,14 @@ onMounted(fetchDevices)
           </AlertDialog>
         </li>
       </ul>
+
+      <LogoutAllDevices
+        :is-revoking="isRevoking"
+        :error="logoutAllError"
+        :message="logoutAllMessage"
+        :on-logout-all="logoutAllDevices"
+        @clear-error="clearLogoutAllError"
+      />
     </div>
   </main>
 </template>

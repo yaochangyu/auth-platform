@@ -65,7 +65,31 @@ export function useAccountEdit() {
     }
   }
 
-  return { isSubmitting, error, message, updateDisplayName, requestEmailChange, sendEmailOtp }
+  async function sendSmsOtp(phoneNumber: string) {
+    const response = await send('/api/v1/auth/send-sms-otp', 'POST', { phoneNumber, purpose: 'PhoneVerification' })
+    const data = await response.json()
+
+    if (response.ok) {
+      message.value = (data as { message: string }).message
+    } else {
+      error.value = data as ProblemDetails
+    }
+  }
+
+  async function changePhone(phoneNumber: string, code: string, currentPassword: string) {
+    const response = await send('/api/v1/member/phone', 'PUT', { phoneNumber, code: code.trim(), currentPassword })
+    const data = await response.json()
+
+    if (response.ok) {
+      message.value = (data as { message: string }).message
+    } else {
+      error.value = data as ProblemDetails
+    }
+
+    return response.ok
+  }
+
+  return { isSubmitting, error, message, updateDisplayName, requestEmailChange, sendEmailOtp, sendSmsOtp, changePhone }
 }
 
 export function useConfirmEmailChange() {
