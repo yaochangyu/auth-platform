@@ -57,7 +57,7 @@ export class AdminPage {
     await dialog.getByRole('button', { name: `確定${actionLabel}` }).click()
   }
 
-  filterByStatus(status: 'PendingReview' | 'Active' | 'Suspended' | '') {
+  filterByStatus(status: 'PendingReview' | 'Active' | 'Suspended' | 'Rejected' | '') {
     return this.page.locator('#statusFilter').selectOption(status)
   }
 

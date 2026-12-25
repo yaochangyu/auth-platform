@@ -68,10 +68,10 @@ test('待審核應用退件：顯示退件原因並允許開發者修改後重�
 
   const admin = new AdminPage(page)
   await admin.gotoAppDetail(id)
-  // 未填原因直接退件應被阻擋並顯示錯誤
+  // 未填原因直接退件應被阻擋並顯示原因必填提示
   await admin.rejectApp('')
+  await expect(page.getByText('退件必須填寫原因，供申請人修改後重新送審。')).toBeVisible()
   await expect(page.getByText('待審核', { exact: true })).toBeVisible()
-  await expect(page.getByRole('alert')).toBeVisible()
 
   const rejectReason = 'E2E 測試：請補充隱私權政策說明'
   await admin.rejectApp(rejectReason)
@@ -81,25 +81,34 @@ test('待審核應用退件：顯示退件原因並允許開發者修改後重�
 
   // 清單頁可依「已退件」篩選查到該應用
   await admin.gotoApplications()
-  await admin.filterByStatus('Rejected')
+  const [res] = await Promise.all([
+    page.waitForResponse((r) => r.url().includes('/api/v1/admin/applications?') && r.url().includes('status=Rejected')),
+    admin.filterByStatus('Rejected'),
+  ])
+  const { items } = await res.json()
+  expect(items.every((a: { status: string }) => a.status === 'Rejected')).toBe(true)
   await expect(page.locator(`a[href="/applications/${id}"]`)).toBeVisible()
 
-  // 稽核日誌應記錄退件操作
+  // 稽核日誌應記錄退件操作與原因
   await admin.gotoAuditLogs({ targetId: id })
   await expect(page.locator('main ul > li')).toHaveCount(1)
   const logs = (await admin.getLogItems()).join('\n')
   expect(logs).toContain('application.reject')
   expect(logs).toContain(memberId)
+  expect(logs).toContain(rejectReason)
 
   // 開發者後台可見退件狀態與原因，並可修改後重新送出審核
   const dev = new DeveloperPage(page)
   await dev.gotoAppDetail(id)
   await expect(page.getByText('已退件', { exact: true })).toBeVisible()
   await expect(page.getByText(`退件原因：${rejectReason}`)).toBeVisible()
-  await page.locator('#purpose').fill('E2E 測試用途（已依退件意見補充）')
+  const updatedPurpose = 'E2E 測試用途（已依退件意見補充）'
+  await page.locator('#purpose').fill(updatedPurpose)
   await page.getByRole('button', { name: '重新送出審核' }).click()
   await expect(page.getByText('已重新送出審核申請，目前狀態為「待審核」。')).toBeVisible()
   await expect(page.getByText('待審核', { exact: true })).toBeVisible()
+  await page.reload()
+  await expect(page.locator('#purpose')).toHaveValue(updatedPurpose)
 })
 
 test('緊急斷路停用與取消停用', async ({ page, mailpit }) => {
