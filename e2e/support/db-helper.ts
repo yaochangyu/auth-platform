@@ -39,6 +39,12 @@ export function clearPasswordHash(email: string) {
   psql(`UPDATE members SET password_hash=NULL WHERE email='${email}'`)
 }
 
+/** 清除會員 Email 驗證時間，模擬尚未驗證的存量帳號 */
+export function clearEmailVerified(email: string) {
+  if (!EMAIL.test(email)) throw new Error(`非法 email：${email}`)
+  psql(`UPDATE members SET email_verified_at=NULL WHERE email='${email}'`)
+}
+
 const PHONE = /^09\d{8}$/
 
 /** 直接設定會員已驗證手機號碼（避免測試間共用簡訊冷卻或額度） */

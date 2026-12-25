@@ -39,6 +39,13 @@ public class EmailDispatchWorker(IServiceScopeFactory scopeFactory, TimeProvider
 
         foreach (var message in pendingMessages)
         {
+            if (IdentityApi.Domain.ReservedEmailDomains.IsVoidInvalid(message.ToEmail))
+            {
+                message.ProcessedAt = now;
+                message.ErrorMessage = null;
+                continue;
+            }
+
             if (message.LastAttemptAt is not null && message.LastAttemptAt + Backoff(message.RetryCount) > now)
             {
                 continue;

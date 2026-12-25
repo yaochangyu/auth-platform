@@ -22,7 +22,7 @@ public sealed record IssuedSignupTicket(string Ticket, string Nonce);
 public sealed record SocialSignupResult(SocialSignupOutcome Outcome, int RetryAfterSeconds = 0, Member? Member = null, string? ReturnUrl = null, string? Provider = null);
 
 // 社群登入拿不到可用 email 時的補填流程：發票證 → 寄驗證碼 → 驗證通過才建立「Email 已驗證」的無密碼會員並綁定社群身分。
-public class SocialSignupHandler(IdentityApiDbContext dbContext, TimeProvider timeProvider, IDataProtectionProvider dataProtection)
+public class SocialSignupHandler(IdentityApiDbContext dbContext, TimeProvider timeProvider, IDataProtectionProvider dataProtection, IConfiguration? configuration = null)
 {
     public static readonly TimeSpan TicketLifetime = TimeSpan.FromMinutes(15);
     public static readonly TimeSpan CodeLifetime = TimeSpan.FromMinutes(10);
@@ -68,9 +68,8 @@ public class SocialSignupHandler(IdentityApiDbContext dbContext, TimeProvider ti
             return new SocialSignupResult(SocialSignupOutcome.InvalidEmail);
         }
 
-        // 這個社群帳號已經建立過會員（例如重放回呼拿到第二張票證）：不再寄信。
-        if (await IsEmailTakenAsync(email!, cancellationToken)
-            || await dbContext.ExternalIdentities.AnyAsync(identity => identity.Provider == ticket.Provider && identity.Subject == ticket.Subject, cancellationToken))
+        // 這個社群帳號已經建立過會員（例如重放回呼拿到第二張票證）：不再寄信，回 409。
+        if (await dbContext.ExternalIdentities.AnyAsync(identity => identity.Provider == ticket.Provider && identity.Subject == ticket.Subject, cancellationToken))
         {
             return new SocialSignupResult(SocialSignupOutcome.EmailTaken);
         }
@@ -90,13 +89,17 @@ public class SocialSignupHandler(IdentityApiDbContext dbContext, TimeProvider ti
         var code = RandomNumberGenerator.GetInt32(1_000_000).ToString("D6");
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
 
-        // 條件式更新：並行的寄送請求只有一個能通過一分鐘限制；新碼取代舊碼（舊碼立即失效）。
+        var existingMember = await dbContext.Members.AsNoTracking()
+            .SingleOrDefaultAsync(member => member.Email.ToLower() == loweredEmail, cancellationToken);
+        var codeHash = existingMember is null ? Hash(ticket.Id, email!, code) : null;
+
+        // 條件式更新：並行的寄送請求只有一個能通過一分鐘限制；新碼（或已註冊時的 null）取代舊碼。
         var updated = await dbContext.SocialSignupTickets
             .Where(candidate => candidate.Id == ticket.Id && candidate.UsedAt == null && (candidate.CodeSentAt == null || candidate.CodeSentAt <= now - ResendInterval))
             .ExecuteUpdateAsync(
                 setters => setters
                     .SetProperty(candidate => candidate.Email, email)
-                    .SetProperty(candidate => candidate.CodeHash, Hash(ticket.Id, email!, code))
+                    .SetProperty(candidate => candidate.CodeHash, codeHash)
                     .SetProperty(candidate => candidate.CodeSentAt, now)
                     .SetProperty(candidate => candidate.CodeExpiresAt, now + CodeLifetime)
                     .SetProperty(candidate => candidate.FailedAttempts, 0),
@@ -108,14 +111,46 @@ public class SocialSignupHandler(IdentityApiDbContext dbContext, TimeProvider ti
             return new SocialSignupResult(SocialSignupOutcome.RateLimited, retryAfter);
         }
 
-        dbContext.OutboxMessages.Add(new OutboxMessage
+        if (existingMember is not null)
         {
-            Id = Guid.NewGuid(),
-            ToEmail = email!,
-            Subject = MailSubject,
-            Body = $"您的 Email 驗證碼為：{code}（10 分鐘內有效，請勿告訴任何人）。若不是您本人操作，請忽略這封信。",
-            CreatedAt = now,
-        });
+            // 比照 #127：票證列 → 會員列 → registration_tokens；先鎖並重查 Email 與狀態，避免與作廢 Email／register／forgot 併發不一致。
+            await dbContext.Database.ExecuteSqlAsync($"select 1 from members where id = {existingMember.Id} for update", cancellationToken);
+            existingMember = await dbContext.Members.AsNoTracking()
+                .SingleOrDefaultAsync(member => member.Id == existingMember.Id, cancellationToken);
+            if (existingMember is not null && !string.Equals(existingMember.Email, email, StringComparison.OrdinalIgnoreCase))
+            {
+                existingMember = await dbContext.Members.AsNoTracking()
+                    .SingleOrDefaultAsync(member => member.Email.ToLower() == loweredEmail, cancellationToken);
+            }
+
+            if (existingMember is null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+                return new SocialSignupResult(SocialSignupOutcome.Ok);
+            }
+        }
+
+        var publicBaseUrl = (configuration?["Auth:PublicBaseUrl"] ?? "https://auth.1111.com.tw").TrimEnd('/');
+        if (existingMember is null)
+        {
+            dbContext.OutboxMessages.Add(new OutboxMessage
+            {
+                Id = Guid.NewGuid(),
+                ToEmail = email!,
+                Subject = MailSubject,
+                Body = $"您的 Email 驗證碼為：{code}（10 分鐘內有效，請勿告訴任何人）。若不是您本人操作，請忽略這封信。",
+                CreatedAt = now,
+            });
+        }
+        else if (existingMember.Status == MemberStatus.Pending)
+        {
+            await RegisterMemberHandler.IssueRegistrationVerificationAsync(dbContext, existingMember.Email, publicBaseUrl, now, cancellationToken);
+        }
+        else
+        {
+            dbContext.OutboxMessages.Add(RegisterMemberHandler.BuildExistingAccountMessage(existingMember.Email, publicBaseUrl, now));
+        }
+
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return new SocialSignupResult(SocialSignupOutcome.Ok);

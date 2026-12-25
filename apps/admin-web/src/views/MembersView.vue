@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import CreateEmployeeDialog from '@/components/CreateEmployeeDialog.vue'
 import ErrorNotice from '@/components/ErrorNotice.vue'
 import PasswordConfirmButton from '@/components/PasswordConfirmButton.vue'
 import { Button } from '@/components/ui/button'
@@ -7,13 +8,16 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { useAdminMembers } from '@/composables/useAdminMembers'
-import type { Administrator } from '@/types/admin'
+import { useAuthStore } from '@/stores/auth'
+import type { Administrator, CreateEmployeeResponse } from '@/types/admin'
 
-const { isLoading, isSaving, error, members, search, suspend, reinstate } = useAdminMembers()
+const auth = useAuthStore()
+const { isLoading, isSaving, error, members, search, suspend, reinstate, createEmployee, clearError } = useAdminMembers()
 const email = ref('')
 const reason = ref('')
 const waiting = ref(false)
 const message = ref('')
+const createdEmployee = ref<CreateEmployeeResponse | null>(null)
 
 const statusText: Record<Administrator['status'], string> = { Active: '啟用中', Pending: '待驗證', Suspended: '停權' }
 const roleText: Record<Administrator['role'], string> = {
@@ -56,11 +60,32 @@ async function onReinstate(member: Administrator, password: string) {
     ? `已復權 ${result.member.email}。以下應用仍為停用中（不自動恢復），請視需要前往取消停用：${apps}。`
     : `已復權 ${result.member.email}。`
 }
+
+function onEmployeeCreated(result: CreateEmployeeResponse) {
+  createdEmployee.value = result
+  message.value = `已建立員工帳號 ${result.member.email}。`
+}
 </script>
 
 <template>
   <main class="mx-auto max-w-4xl space-y-6 px-4 py-8">
-    <h1 class="text-2xl font-semibold text-foreground">會員</h1>
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <h1 class="text-2xl font-semibold text-foreground">會員</h1>
+      <CreateEmployeeDialog
+        v-if="auth.isSuperAdmin"
+        v-model:waiting="waiting"
+        :is-saving="isSaving"
+        :error="error"
+        :create-employee="createEmployee"
+        @clear-error="clearError"
+        @created="onEmployeeCreated"
+      />
+    </div>
+
+    <div v-if="createdEmployee" class="rounded-lg border bg-card p-4 text-sm" role="status">
+      <p class="font-medium">請立即抄下員工「{{ createdEmployee.member.email }}」的一次性臨時密碼（重新整理後不再顯示）：</p>
+      <p class="mt-2"><code data-testid="employee-temporary-password" class="rounded bg-muted px-2 py-1 font-mono">{{ createdEmployee.temporaryPassword }}</code></p>
+    </div>
 
     <form class="flex flex-wrap items-end gap-3" @submit.prevent="find">
       <div class="min-w-64 flex-1 space-y-1">

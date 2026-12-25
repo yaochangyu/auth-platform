@@ -48,6 +48,8 @@ function go(target: number) {
           <option value="application.activate">application.activate</option>
           <option value="member.disable">member.disable</option>
           <option value="member.enable">member.enable</option>
+          <option value="member.ldap_create">member.ldap_create</option>
+          <option value="member.email_void">member.email_void</option>
           <option value="member.login_failed">member.login_failed</option>
           <option value="member.password_change">member.password_change</option>
           <option value="member.password_reset">member.password_reset</option>

@@ -1365,6 +1365,12 @@ public sealed class LdapLoginSteps(
         public Task<IdentityApi.Directories.DirectoryPasswordState> ReadStateAsync(Member member, CancellationToken cancellationToken) =>
             inner.ReadStateAsync(member, cancellationToken);
 
+        public Task<(Guid EntryUuid, DateTimeOffset? PasswordChangedAt)> CreateEmployeeAsync(Guid memberId, string email, string temporaryPassword, CancellationToken cancellationToken) =>
+            inner.CreateEmployeeAsync(memberId, email, temporaryPassword, cancellationToken);
+
+        public Task DeleteEntryAsync(Guid memberId, CancellationToken cancellationToken) =>
+            inner.DeleteEntryAsync(memberId, cancellationToken);
+
         public Task CheckHealthAsync(CancellationToken cancellationToken) =>
             inner.CheckHealthAsync(cancellationToken);
     }

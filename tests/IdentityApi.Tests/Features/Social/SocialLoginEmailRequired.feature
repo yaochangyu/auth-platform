@@ -83,20 +83,94 @@ Feature: 社群登入：拿不到可用 email 時補填並驗證
     When 使用者已以補填票證完成註冊，Email 為 "no-name-person@example.com"
     Then 資料庫應有 Email 為 "no-name-person@example.com" 的會員，狀態為 "Active"，Email 已驗證，顯示名稱為 "no-name-person"，且沒有設定密碼
 
-  Scenario Outline: 補填的 Email 已屬於其他會員，不論對方是否驗證過都回 409，且不寄信
-    Given 已存在一名 Email <verified> 的 Active 會員，Email 為 "<existing>"，密碼為 "P@ssw0rd2026!"
+  Scenario Outline: 補填的 Email 已屬於其他會員（已驗證、未驗證、大小寫不同、已停權），改回 202 並寄出已有帳號通知信，不洩漏帳號存在
+    Given 已存在一名 Email <verified> 的 <status> 會員，Email 為 "<existing>"，密碼為 "P@ssw0rd2026!"
     And 假提供者的使用者為 sub "<sub>"，沒有 email，name "撞信箱的人"
     And 瀏覽器已以 "google" 社群登入並在提供者端同意
     When 使用者以補填票證送出 Email "<typed>"
-    Then 回應狀態碼應為 409
+    Then 回應狀態碼應為 202
+    And 該次補填回應耗時應至少 500 毫秒
     And 不應寄出任何驗證碼信到 "<existing>"
+    And 資料庫中應有 1 封寄給 "<existing>" 的已有帳號通知信
+    And 寄給 "<existing>" 的已有帳號通知信應含登入與忘記密碼連結且不含驗證碼與帳號狀態
     And 該會員的資料與既有登入方式應完全沒有被改動
+    When 使用者以補填票證與驗證碼 "123456" 完成註冊，Email 為 "<typed>"
+    Then 回應狀態碼應為 400
+    And 回應不應發行 Session Cookie
+    And 資料庫不應有提供者使用者代號為 "<sub>" 的社群身分
 
     Examples:
-      | verified | existing                   | typed                      | sub    |
-      | 已驗證   | taken-verified@example.com | taken-verified@example.com | g-5007 |
-      | 未驗證   | taken-unverified@example.com | taken-unverified@example.com | g-5008 |
-      | 已驗證   | Taken-Case@example.com     | taken-case@example.com     | g-5009 |
+      | verified | status    | existing                   | typed                      | sub    |
+      | 已驗證   | Active    | taken-verified@example.com | taken-verified@example.com | g-5007 |
+      | 未驗證   | Active    | taken-unverified@example.com | taken-unverified@example.com | g-5008 |
+      | 已驗證   | Active    | Taken-Case@example.com     | taken-case@example.com     | g-5009 |
+      | 已驗證   | Suspended | taken-susp@example.com     | taken-susp@example.com     | g-5030 |
+
+  Scenario: 補填已註冊 Email 與未註冊 Email 的回應（含狀態碼、內容、標頭、最短 500ms 耗時、60 秒限流 429 與 6 次錯碼 verify）完全一致
+    Given 已存在一名 Email 已驗證 的 Active 會員，Email 為 "enum-taken@example.com"，密碼為 "P@ssw0rd2026!"
+    When 分別以不同社群帳號補填已註冊的 "ENUM-TAKEN@example.com" 與未註冊的 "enum-unknown@example.com" 各連續送出 2 次，再於 61 秒後重送並各以錯碼驗證 6 次
+    Then 兩者第一次補填回應的狀態碼（202）、內容與標頭（排除 Date）應完全相同，且各自耗時至少 500 毫秒
+    And 兩者第二次補填回應的狀態碼（429）、內容（排除 traceId）與標頭（含 Retry-After、排除 Date）應完全相同，且各自耗時至少 500 毫秒
+    And 兩者 61 秒後重送皆應為 202，且後續 6 次錯碼驗證的狀態碼（400）、內容（排除 traceId）與標頭（排除 Date）每次皆完全相同
+    And 資料庫中應有 2 封寄給 "enum-taken@example.com" 的已有帳號通知信
+    And 不應寄出任何驗證碼信到 "enum-taken@example.com"
+
+  Scenario: 改填已註冊 Email 後舊碼失效（M1）
+    Given 已存在一名 Email 已驗證 的 Active 會員，Email 為 "m1-taken@example.com"，密碼為 "P@ssw0rd2026!"
+    And 假提供者的使用者為 sub "g-5031"，沒有 email，name "改填已註冊的人"
+    And 瀏覽器已以 "google" 社群登入並在提供者端同意
+    And 使用者已以補填票證送出 Email "m1-old@example.com"
+    And 記下最近寄到 "m1-old@example.com" 的驗證碼為舊碼
+    When 時間經過 61 秒
+    And 使用者以補填票證送出 Email "m1-taken@example.com"
+    Then 回應狀態碼應為 202
+    When 使用者以補填票證與舊碼完成註冊，Email 為 "m1-old@example.com"
+    Then 回應狀態碼應為 400
+    And 回應不應發行 Session Cookie
+    And 資料庫不應有 Email 為 "m1-old@example.com" 的會員
+    When 使用者以補填票證與舊碼完成註冊，Email 為 "m1-taken@example.com"
+    Then 回應狀態碼應為 400
+    And 回應不應發行 Session Cookie
+
+  Scenario: 重放回呼取得第二張票證：第一張完成註冊後，第二張填已註冊 Email 仍回 409，不寄任何信（M2）
+    Given 已存在一名 Email 已驗證 的 Active 會員，Email 為 "m2-taken@example.com"，密碼為 "P@ssw0rd2026!"
+    And 假提供者的使用者為 sub "g-5032"，沒有 email，name "重放撞信箱的人"
+    And 瀏覽器已以 "google" 社群登入並在提供者端同意
+    And 瀏覽器已以 "google" 社群登入並在提供者端同意
+    And 使用者已以第一張補填票證完成註冊，Email 為 "m2-first@example.com"
+    When 使用者以補填票證送出 Email "m2-taken@example.com"
+    Then 回應狀態碼應為 409
+    And 不應寄出任何驗證碼信到 "m2-taken@example.com"
+    And 資料庫中應有 0 封寄給 "m2-taken@example.com" 的已有帳號通知信
+
+  Scenario: 已註冊 Email 跨票證 60 秒內限流回 429 並只寄 1 封通知信，滿 61 秒後可重寄（M3）
+    Given 已存在一名 Email 已驗證 的 Active 會員，Email 為 "m3-taken@example.com"，密碼為 "P@ssw0rd2026!"
+    And 假提供者的使用者為 sub "g-5033"，沒有 email，name "甲"
+    And 瀏覽器已以 "google" 社群登入並在提供者端同意
+    When 使用者以補填票證送出 Email "m3-taken@example.com"
+    Then 回應狀態碼應為 202
+    And 資料庫中應有 1 封寄給 "m3-taken@example.com" 的已有帳號通知信
+    Given 假提供者的使用者為 sub "g-5034"，沒有 email，name "乙"
+    And 瀏覽器已以 "google" 社群登入並在提供者端同意
+    When 使用者以補填票證送出 Email "M3-TAKEN@example.com"
+    Then 回應狀態碼應為 429
+    And 回應的 Retry-After 應大於 0 秒
+    And 資料庫中應有 1 封寄給 "m3-taken@example.com" 的已有帳號通知信
+    When 時間經過 61 秒
+    And 使用者以補填票證送出 Email "M3-TAKEN@example.com"
+    Then 回應狀態碼應為 202
+    And 資料庫中應有 2 封寄給 "m3-taken@example.com" 的已有帳號通知信
+
+  Scenario: 補填的 Email 屬於 Pending 會員，改回 202 並寄出註冊驗證信，不寄通知信與驗證碼信（M6）
+    Given 已存在一名 Email 未驗證 的 Pending 會員，Email 為 "m6-pending@example.com"，密碼為 "Attacker@2026!"
+    And 假提供者的使用者為 sub "g-5035"，沒有 email，name "待驗證會員"
+    And 瀏覽器已以 "google" 社群登入並在提供者端同意
+    When 使用者以補填票證送出 Email "M6-PENDING@example.com"
+    Then 回應狀態碼應為 202
+    And 該次補填回應耗時應至少 500 毫秒
+    And 資料庫中應有 1 封寄給 "m6-pending@example.com" 的註冊驗證信，且連結指向 "/register/complete"
+    And 資料庫中應有 0 封寄給 "m6-pending@example.com" 的已有帳號通知信
+    And 不應寄出任何驗證碼信到 "m6-pending@example.com"
 
   Scenario Outline: 補填的 Email 格式不合法，回 400，不寄信
     Given 假提供者的使用者為 sub "g-5010"，沒有 email，name "打錯字的人"

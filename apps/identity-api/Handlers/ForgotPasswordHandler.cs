@@ -49,6 +49,20 @@ public class ForgotPasswordHandler(
             return ForgotPasswordOutcome.Accepted;
         }
 
+        // D1：須在會員列鎖之前取得註冊冷卻（鎖順序：冷卻 → 會員列 → registration_tokens），避免與 register 併發死結。
+        var canIssueRegistration = member.Status != MemberStatus.Pending || member.AuthSource == AuthSources.Ldap
+            || await RegisterMemberHandler.TryAcquireRegistrationCooldownAsync(dbContext, emailHash, now, cancellationToken);
+
+        // D3：先鎖會員列並重查 Email，避免與作廢 Email 併發時產生有效的重設權杖並寄往原信箱。
+        await dbContext.Database.ExecuteSqlAsync($"select 1 from members where id = {member.Id} for update", cancellationToken);
+        await dbContext.Entry(member).ReloadAsync(cancellationToken);
+        if (!string.Equals(member.Email, request.Email, StringComparison.OrdinalIgnoreCase)
+            || ReservedEmailDomains.IsVoidInvalid(member.Email))
+        {
+            await transaction.CommitAsync(cancellationToken);
+            return ForgotPasswordOutcome.Accepted;
+        }
+
         // #125 §5.6：LDAP 員工帳號不連 LDAP，以資料庫鏡像判斷；僅 Active 且已到期時寄重設權杖，其餘寄「請洽管理員重設」。
         if (member.AuthSource == AuthSources.Ldap
             && (member.Status != MemberStatus.Active || !PasswordPolicy.IsExpired(PasswordPolicy.ExpiresAt(member), now)))
@@ -71,9 +85,9 @@ public class ForgotPasswordHandler(
         // #156：存量 Pending 會員改寄註冊驗證信（置於 LDAP 分支之後），與 register 共用 60 秒冷卻；冷卻中靜默不寄仍回 200 並提交忘記密碼冷卻。
         if (member.Status == MemberStatus.Pending)
         {
-            if (await RegisterMemberHandler.TryAcquireRegistrationCooldownAsync(dbContext, emailHash, now, cancellationToken))
+            if (canIssueRegistration)
             {
-                await RegisterMemberHandler.IssueVerificationEmailAsync(dbContext, memberRepository, member.Email, publicBaseUrl, now, cancellationToken);
+                await RegisterMemberHandler.IssueRegistrationVerificationAsync(dbContext, member.Email, publicBaseUrl, now, cancellationToken);
                 await memberRepository.SaveChangesAsync(cancellationToken);
             }
 

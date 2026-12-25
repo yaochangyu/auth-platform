@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using IdentityApi.Entities;
 using System.Security.Claims;
 using IdentityApi.Handlers;
@@ -37,6 +38,7 @@ public class ExternalAuthController(
     IConfiguration configuration) : IdentityApiControllerBase
 {
     private const string ReturnUrlItem = "returnUrl";
+    private static readonly TimeSpan MinimumAuthDuration = TimeSpan.FromMilliseconds(500);
 
     [HttpGet("providers")]
     [ProducesResponseType(typeof(SocialProviderListResponse), StatusCodes.Status200OK)]
@@ -184,13 +186,22 @@ public class ExternalAuthController(
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> CompleteSignup(CompleteSocialSignupRequest request, CancellationToken cancellationToken)
     {
+        var startedAt = Stopwatch.GetTimestamp();
         var result = await socialSignupHandler.SendCodeAsync(request.Ticket ?? string.Empty, this.SignupNonce(request.Ticket), request.Email, cancellationToken);
+        if (result.Outcome is SocialSignupOutcome.Ok or SocialSignupOutcome.RateLimited)
+        {
+            var remaining = MinimumAuthDuration - Stopwatch.GetElapsedTime(startedAt);
+            if (remaining > TimeSpan.Zero)
+            {
+                await Task.Delay(remaining + TimeSpan.FromMilliseconds(5), cancellationToken);
+            }
+        }
         switch (result.Outcome)
         {
             case SocialSignupOutcome.Ok:
                 return this.Accepted();
             case SocialSignupOutcome.EmailTaken:
-                return this.Problem(type: "https://auth.1111.com.tw/errors/email-taken", title: "此 Email 已被其他會員使用", statusCode: StatusCodes.Status409Conflict);
+                return this.Problem(type: "https://auth.1111.com.tw/errors/email-taken", title: "此社群帳號已建立過會員", statusCode: StatusCodes.Status409Conflict);
             case SocialSignupOutcome.RateLimited:
                 this.Response.Headers.RetryAfter = result.RetryAfterSeconds.ToString();
                 return this.Problem(type: "https://auth.1111.com.tw/errors/email-otp-rate-limited", title: "Email 驗證碼每分鐘最多寄送 1 封，請稍後再試", statusCode: StatusCodes.Status429TooManyRequests);

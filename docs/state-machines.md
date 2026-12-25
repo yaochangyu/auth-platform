@@ -29,7 +29,7 @@
 1. **帳號生命週期（`MemberStatus`）**：追蹤會員帳號狀態（`Active = 1` ⇄ `Suspended = 2`，以及 `#117` 以前遺留的 `Pending = 0`）。自 `#117` 起採「先驗證 Email 再設密碼」兩步註冊：`POST /api/v1/auth/register` 僅受理 Email 並寄出註冊驗證信（不建會員、不洩漏帳號是否存在），完成註冊 `POST /api/v1/auth/register/complete` 才建立 `Active` 會員（存量 `Pending` 則於此時更新為 `Active`；若存量 `Pending` 呼叫 `POST /api/v1/auth/forgot-password`，`#156` 亦改寄註冊驗證信且共用 60 秒註冊冷卻）。`POST /api/v1/auth/verify-email` 僅服務 LDAP 員工信箱驗證。
 2. **登入防暴力破解（`LoginBackoffPolicy`）**：`login_backoffs` 記帳號＋來源 IP 的退避，`login_throttles` 記跨 IP 累計與停用；`LoginGuard` 在帳號列鎖內完成判斷、比對與計數。規格見 `docs/specs/login-backoff.md`。
 
-> **實作註記**：首次啟動的初始設定（`FirstAdminSetupHandler`）可直接建立 `Active` 超級管理員，或把 `Pending` 會員升級並啟用；`admin`／`super_admin` 可透過 `POST /api/v1/admin/members/suspensions` 與 `POST /api/v1/admin/members/reinstatements` 停權／復權非管理員帳號（`Active ⇄ Suspended`，`Pending` 不可停權）。
+> **實作註記**：首次啟動的初始設定（`FirstAdminSetupHandler`）可直接建立 `Active` 超級管理員，或把 `Pending` 會員升級並啟用；`super_admin` 透過 `POST /api/v1/admin/employees` 建立員工帳號時亦直接為 `Active`（Email 未驗證）；`admin`／`super_admin` 可透過 `POST /api/v1/admin/members/suspensions` 與 `POST /api/v1/admin/members/reinstatements` 停權／復權非管理員帳號（`Active ⇄ Suspended`，`Pending` 不可停權）。
 
 <!-- diagram: sm-01-member-account-lockout | 會員帳號生命週期與登入退避狀態機 -->
 ```mermaid
@@ -60,6 +60,7 @@ stateDiagram-v2
 |---|---|---|---|---|---|---|
 | `MemberStatus` | `[*]` | `POST /api/v1/auth/register` | 僅受理 Email（已有帳號改寄通知信，一律回 `200` 固定訊息） | `[*]`（不建會員） | 建立 `RegistrationToken`（24h）＋60 秒冷卻＋`OutboxMessage` | `apps/identity-api/Handlers/RegisterMemberHandler.cs` |
 | `MemberStatus` | `[*]` / `Pending` | `POST /api/v1/auth/register/complete` | Token 有效且 Email 非已啟用／停權（否則回 `409`） | `Active` (`1`) | 建立 `Active` 會員（或更新存量 `Pending`），寫入 `EmailVerifiedAt` 與 `PasswordChangedAt` | `apps/identity-api/Handlers/CompleteRegistrationHandler.cs` |
+| `MemberStatus` | `[*]` | `POST /api/v1/admin/employees` | `super_admin` 已啟用 2FA、目前密碼正確、Email 未重複（或指定作廢未驗證一般帳號） | `Active` (`1`) | 建立 `Active` 員工帳號（`role=employee`、`auth_source=ldap`、`EmailVerifiedAt=null`）並寫入 `member.ldap_create` | `apps/identity-api/Handlers/CreateEmployeeHandler.cs` |
 | `MemberStatus` | `Active` (LDAP) | `POST /api/v1/auth/verify-email` | `EmployeeEmailVerification` Token 有效（舊 `EmailVerification` 回 `410`） | `Active` (`1`) | 僅寫入 `EmailVerifiedAt = now` 並核銷 Token | `apps/identity-api/Handlers/VerifyEmailHandler.cs` |
 | `MemberStatus` | `[*]` / `Pending` / `Active` | `POST /api/v1/setup/admin` | 沒有任何超級管理員且啟動權杖正確；既有會員須通過密碼驗證且未停權 | `Active` (`1`) | 寫入 `Role = "super_admin"`、`audit_logs`（`admin.bootstrap`）；升級時刷新 `SecurityStamp` 並撤銷全部 Session | `apps/identity-api/Handlers/FirstAdminSetupHandler.cs` |
 | `MemberStatus` | `Active` | `POST /api/v1/admin/members/suspensions` | 操作者為啟用中 `admin` 或 2FA 已啟用 `super_admin`、對象為非管理員且為 `Active`（`Pending` 回 `409`） | `Suspended` (`2`) | 鎖定會員列 → 應用列；刷新 `SecurityStamp`、撤銷 Session／授權／Token／信任裝置／未用權杖、`Active` 應用連帶斷路、`audit_logs`（`member.disable`＋`application.suspend`）與 Outbox 通知信 | `apps/identity-api/Handlers/MemberSuspensionHandler.cs` |
@@ -235,9 +236,9 @@ stateDiagram-v2
 
 | 憑證類型 | 起點狀態 | 觸發事件 / API 端點 | 前置條件 / 錯誤碼 | 目標狀態 | 副作用（冷卻 / 作廢 / 欄位更新） | 程式碼位置 |
 |---|---|---|---|---|---|---|
-| `RegistrationToken` | `[*]` / 舊 `Active` | 申請註冊 `POST /auth/register` 或存量 `Pending` 呼叫 `POST /auth/forgot-password`（#156） | 受共用 **60 秒**冷卻限制（以不分大小寫 Email 雜湊記於 `registration_cooldowns`，冷卻中不重寄且不作廢舊權杖，兩端點皆回 `200`） | `Active`（舊碼轉 `Used`） | 先將同 Email 未使用權杖設 `UsedAt = now`，再發新碼並寫入 Outbox | `apps/identity-api/Handlers/RegisterMemberHandler.cs`, `ForgotPasswordHandler.cs` |
+| `RegistrationToken` | `[*]` / 舊 `Active` | 申請註冊 `POST /auth/register` 或存量 `Pending` 呼叫 `POST /auth/forgot-password`（#156） | 受共用 **60 秒**冷卻限制（以不分大小寫 Email 雜湊記於 `registration_cooldowns`，冷卻中不重寄且不作廢舊權杖；`register` 回 `200`，`forgot-password` 僅卡到註冊冷卻時回 `200`、自身忘記密碼冷卻中回 `429`） | `Active`（舊碼轉 `Used`） | 先將同 Email 未使用權杖設 `UsedAt = now`，再發新碼並寫入 Outbox | `apps/identity-api/Handlers/RegisterMemberHandler.cs`, `ForgotPasswordHandler.cs` |
 | `RegistrationToken` | `Active` | `POST /auth/register/complete` | 權杖匹配、未用未過期且對應 Email 非 `Active/Suspended/LDAP` | `Used` | 原子核銷 `UsedAt = now`，同交易建立（或原地啟用）`Active` 會員 | `apps/identity-api/Handlers/CompleteRegistrationHandler.cs` |
-| `VerificationToken` | `[*]` / 舊 `Active` | 忘記密碼 `POST /auth/forgot-password` / 員工驗證 | `PasswordReset` 受 **60 秒**冷卻限制（記於 `password_reset_cooldowns`，不論是否已註冊） | `Active`（舊碼轉 `Used / Superseded`） | 先將同會員同 `Purpose` 未用權杖設 `UsedAt = now`，再發新碼並寫入 Outbox | `apps/identity-api/Handlers/ForgotPasswordHandler.cs`, `EmployeeEmailVerificationHandler.cs` |
+| `VerificationToken` | `[*]` / 舊 `Active` | 忘記密碼 `POST /auth/forgot-password` / 員工驗證 | `PasswordReset` 受 **60 秒**冷卻限制（記於 `password_reset_cooldowns`，不論是否已註冊；`Pending` 會員除外，不發 `PasswordReset` 改寄註冊驗證信） | `Active`（舊碼轉 `Used / Superseded`） | 先將同會員同 `Purpose` 未用權杖設 `UsedAt = now`，再發新碼並寫入 Outbox | `apps/identity-api/Handlers/ForgotPasswordHandler.cs`, `EmployeeEmailVerificationHandler.cs` |
 | `VerificationToken` | `Active` | `verify-email`（僅員工）/ `POST /auth/reset-password` | 權杖匹配且未用未過期（舊 `EmailVerification` 回 `410`） | `Used` | 寫入 `UsedAt = now`；若為重設密碼同步刷新 `SecurityStamp` 與撤銷 Token | `apps/identity-api/Handlers/VerifyEmailHandler.cs`, `ResetPasswordHandler.cs` |
 | `VerificationToken` | `Active` | 核銷請求發生於效期後 | `UsedAt == null && ExpiresAt < now` | `Expired` | 拒絕核銷並回傳 `410 Gone` | `apps/identity-api/Handlers/VerifyEmailHandler.cs`, `ResetPasswordHandler.cs` |
 | `VerificationToken` | `[*]` → `Active` → `Used` | 密碼到期或 LDAP `pwdReset=TRUE` 的登入回 `403`；`POST /api/v1/auth/expired-password` | `ExpiredPasswordChange`：10 分鐘、單次；Security Stamp 改變、停權、密碼登入停用時無效（LDAP 帳號須附 `currentPassword`） | `Used` | 成功即改密碼並登入（#113、#125） | `apps/identity-api/Handlers/ExpiredPasswordHandler.cs` |
@@ -385,7 +386,7 @@ stateDiagram-v2
 ```mermaid
 stateDiagram-v2
   [*] --> Issued: 拿不到可用 Email，發 15 分鐘票證與瀏覽器 Cookie
-  Issued --> CodeSent: 補填 Email 並寄驗證碼（每票證、每 Email 每分鐘 1 次）
+  Issued --> CodeSent: 補填 Email（未註冊寄驗證碼；已註冊寄通知信，不設驗證碼）
   CodeSent --> CodeSent: 驗證碼錯誤，未滿 5 次
   CodeSent --> Used: 驗證碼正確，建立會員並登入
   CodeSent --> Expired: 錯 5 次作廢，或票證逾時
@@ -400,7 +401,7 @@ stateDiagram-v2
 | `Linked` | 會員解除綁定 | 輸入目前密碼正確（無密碼回 400） | `Unlinked` | 寫入 `unlinked_at`；該社群帳號立即不能登入 |
 | `Unlinked` | 社群登入 | — | `Unlinked` | 回 `link-required`，不建立會員、不自動綁定 |
 | `Unlinked` | 已登入會員綁定同一社群帳號 | 登入會員與發起者相同 | `Linked` | 重新啟用或轉移擁有者 |
-| `Issued` | 補填 Email | 瀏覽器帶綁定 Cookie；Email 未被使用 | `CodeSent` | 寄 6 碼驗證碼 |
+| `Issued` | 補填 Email | 瀏覽器帶綁定 Cookie；Email 格式合法且社群帳號未綁定（不論 Email 是否已被使用） | `CodeSent` | 未註冊寄 6 碼驗證碼；已註冊寄「您已有帳號」通知信（`Pending` 寄註冊驗證信），不設驗證碼（同樣寫入冷卻與收件人） |
 | `CodeSent` | 驗證碼正確 | 未過期、未用過 | `Used` | 建立會員（Email 已驗證）、發 Session |
 | `CodeSent` | 驗證碼連錯 5 次 | — | `Expired` | 票證作廢 |
 

@@ -46,6 +46,12 @@ public class CompleteRegistrationHandler(
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
 
+        // Q1：先鎖會員列再核銷權杖（鎖順序：會員列 → registration_tokens），避免與 forgot／register 併發死結。
+        var loweredTokenEmail = token.Email.ToLowerInvariant();
+        await dbContext.Database.ExecuteSqlAsync(
+            $"select id from members where lower(email) = {loweredTokenEmail} for update",
+            cancellationToken);
+
         var consumed = await dbContext.RegistrationTokens
             .Where(t => t.Id == token.Id && t.UsedAt == null && t.ExpiresAt >= now)
             .ExecuteUpdateAsync(setters => setters.SetProperty(t => t.UsedAt, now), cancellationToken);

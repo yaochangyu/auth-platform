@@ -198,7 +198,10 @@ public class SocialLoginHandler(IdentityApiDbContext dbContext, TimeProvider tim
     }
 
     public static bool IsUsableEmail(string? email) =>
-        !string.IsNullOrEmpty(email) && email.Length <= EmailMaxLength && EmailAttribute.IsValid(email);
+        !string.IsNullOrEmpty(email)
+        && email.Length <= EmailMaxLength
+        && EmailAttribute.IsValid(email)
+        && !IdentityApi.Domain.ReservedEmailDomains.IsVoidInvalid(email);
 
     public static string DisplayNameFor(string? name, string email)
     {
