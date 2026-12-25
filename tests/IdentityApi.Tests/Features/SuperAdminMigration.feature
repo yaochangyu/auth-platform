@@ -40,3 +40,16 @@ Feature: 升版時既有管理員升為超級管理員
     Then 舊版資料庫中各會員的角色應為
       | Email          | 角色        |
       | a1@1111.com.tw | super_admin |
+
+  Scenario: 降版時超級管理員改回 admin
+    Given 資料庫停在超級管理員功能之前的版本，且已建立稽核資料表
+    And 舊版資料庫有下列會員
+      | Email          | 角色   | 狀態   |
+      | a1@1111.com.tw | admin  | Active |
+      | m1@1111.com.tw | member | Active |
+    When 套用超級管理員功能的資料庫 migration
+    And 降回超級管理員功能之前的版本
+    Then 舊版資料庫中各會員的角色應為
+      | Email          | 角色   |
+      | a1@1111.com.tw | admin  |
+      | m1@1111.com.tw | member |

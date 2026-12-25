@@ -272,7 +272,7 @@ public class TwoFactorHandler(
 
     private async Task<TwoFactorResult<object>> DisableFactorAsync(Guid memberId, SecondFactorRequest request, SecondFactorTarget target, CancellationToken cancellationToken)
     {
-        var (outcome, member) = await this.VerifySecondFactorAsync(memberId, request, target, cancellationToken);
+        var (outcome, member) = await this.VerifySecondFactorAsync(memberId, request, target, cancellationToken, rejectLastForSuperAdmin: true);
         if (outcome != TwoFactorOutcome.Success)
         {
             return new(outcome);
@@ -330,9 +330,9 @@ public class TwoFactorHandler(
         return new(TwoFactorOutcome.Success);
     }
 
-    // 順序：停用／等待 → 密碼 → 目標因子已啟用 → 第二因子。第二因子錯誤與密碼登入失敗共用同一組退避與帳號累計。
+    // 順序：停用／等待 → 密碼 → 目標因子已啟用 →（解除時先擋超級管理員最後一個因子，避免消耗第二因子）→ 第二因子。第二因子錯誤與密碼登入失敗共用同一組退避與帳號累計。
     public async Task<(TwoFactorOutcome Outcome, Member? Member)> VerifySecondFactorAsync(
-        Guid memberId, SecondFactorRequest request, SecondFactorTarget target, CancellationToken cancellationToken)
+        Guid memberId, SecondFactorRequest request, SecondFactorTarget target, CancellationToken cancellationToken, bool rejectLastForSuperAdmin = false)
     {
         var member = await memberRepository.FindByIdAsync(memberId, cancellationToken);
         if (member is null)
@@ -355,6 +355,11 @@ public class TwoFactorHandler(
         if (!targetEnabled)
         {
             return (TwoFactorOutcome.NotEnabled, member);
+        }
+
+        if (rejectLastForSuperAdmin && member.Role == MemberRoles.SuperAdmin && !(target == SecondFactorTarget.Totp ? emailOtp : totp))
+        {
+            return (TwoFactorOutcome.Mandatory, member);
         }
 
         var now = timeProvider.GetUtcNow();

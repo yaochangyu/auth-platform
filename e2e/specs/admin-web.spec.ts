@@ -11,6 +11,7 @@ import { promoteToAdmin, setApplicationStatus } from '../support/db-helper'
 async function signIn(page: Page, mailpit: MailpitClient, admin: boolean) {
   const email = newEmail()
   const member = new MemberPage(page)
+  if (admin) await seedAdmin(member, mailpit) // 關閉 /setup；實際登入者維持 admin，不必處理 2FA
   await registerAndActivate(member, mailpit, email)
   if (admin) promoteToAdmin(email) // 須在登入前：role 於換票時寫入 Token
   await login(member, email)

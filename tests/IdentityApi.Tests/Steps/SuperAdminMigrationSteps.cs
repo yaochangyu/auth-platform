@@ -71,6 +71,13 @@ public class SuperAdminMigrationSteps
         await db.Database.MigrateAsync();
     }
 
+    [When("^降回超級管理員功能之前的版本$")]
+    public async Task When降版()
+    {
+        await using var db = this.Identity();
+        await db.GetService<IMigrator>().MigrateAsync("PasswordPolicy");
+    }
+
     [Then("舊版資料庫中各會員的角色應為")]
     public async Task Then角色(Table table)
     {

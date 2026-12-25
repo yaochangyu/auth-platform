@@ -87,8 +87,8 @@ bash scripts/oauth-smoke-test.sh
 
 1. **註冊與登入**：開 http://member.1111.com.tw:8080 註冊兩位會員（開發者、使用者）；驗證連結從日誌取得：
    `docker compose logs identity-api --no-log-prefix | grep -A1 "請驗證您的會員信箱"`。
-2. **建立第一位管理員**：全新資料庫開 http://admin.1111.com.tw:8093 會導到初始設定頁；啟動權杖從日誌取得（`docker compose logs identity-api --no-log-prefix | grep 啟動權杖`，每次重啟換發）。填既有會員的 Email 與現有密碼即升級為管理員（該會員需重新登入），填新 Email 則直接建立。
-   已有管理員後設定頁即關閉；要再指定其他管理員，由營運直接更新資料庫：
+2. **建立第一位超級管理員**：全新資料庫開 http://admin.1111.com.tw:8093 會導到初始設定頁；啟動權杖從日誌取得（`docker compose logs identity-api --no-log-prefix | grep 啟動權杖`，每次重啟換發）。填既有會員的 Email 與現有密碼即升級為 `super_admin`（該會員需重新登入），填新 Email 則直接建立。建立或升級後須先到會員中心（http://member.1111.com.tw:8080/two-factor ）啟用二階段驗證才能使用管理功能。
+   已有超級管理員後設定頁即關閉；要再指定其他管理員，可由超級管理員在管理後台的「管理員管理」指派，或由營運直接更新資料庫：
    ```bash
    docker compose exec postgres psql -U member_api -d member_api \
      -c "update members set role='admin' where email='管理員的Email'"
@@ -117,7 +117,7 @@ for app in member-web developer-web admin-web; do (cd apps/$app && npm ci && npm
 | 授權請求一直被導回登入 | `dp-keys` 遺失或三個服務沒共用同一個金鑰目錄；`docker compose down -v` 清掉磁碟區後重新啟動 |
 | API Key 全部 401，日誌有「無法解密 API Secret」 | Data Protection 金鑰環遺失，既有 API Key 已無法還原，需重新發行 |
 | 前端 `invalid_request` / 找不到 redirect_uri | 種子 Client 的回呼網址不含目前的網域與埠號；以 `Auth__SeedRedirectUris__<clientId>__N` 追加（只有 `Auth__RequireHttps=false` 時才生效，正式環境不會採用） |
-| 管理後台顯示「不是平台管理員」 | 該會員的 `members.role` 不是 `admin`；更新後需重新換票（重新整理頁面即可，Token 只存在記憶體） |
+| 管理後台顯示「不是平台管理員」 | 該會員的 `members.role` 不是 `admin` 或 `super_admin`；更新後需重新換票（重新整理頁面即可，Token 只存在記憶體） |
 | 想從頭來過 | `docker compose down -v`（會刪除資料庫與所有金鑰） |
 
 ## 8. 已知限制
@@ -125,5 +125,5 @@ for app in member-web developer-web admin-web; do (cd apps/$app && npm ci && npm
 - **已簽發的 JWT 在到期前仍有效**：Access Token 是自包含 JWT（15 分鐘）。斷路後授權中心的 UserInfo 等端點立即拒絕，但只靠 JWKS 離線驗證的第三方資源伺服器要等 Token 自然到期（ADR 0005 已接受的取捨）。
 - **稽核紀錄的防篡改止於資料庫觸發器**：擋得住應用程式與一般 SQL，擋不住有 DDL 權限的人；正式環境需靠資料庫帳號權限與外部備份把關。
 - **HMAC 簽章在 ±5 分鐘視窗內可重送**：規格只要求時間戳記，沒有 nonce 快取。
-- **只有第一位管理員有設定頁**：之後的指派沒有介面，見第 5 節，需直接更新資料庫。啟動權杖只存在單一 `identity-api` 實例的記憶體，不支援多實例。
+- **只有第一位超級管理員有設定頁**：之後由超級管理員在管理後台指派，或直接更新資料庫。啟動權杖只存在單一 `identity-api` 實例的記憶體，不支援多實例。
 - **驗證信不會真的寄出**：只寫在 `identity-api` 日誌。

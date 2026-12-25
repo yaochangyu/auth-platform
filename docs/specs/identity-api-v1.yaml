@@ -33,7 +33,7 @@ tags:
       管理員清單、指派、撤銷，以及超級管理員的升級與降級（管理後台以同源代理呼叫）；規格見 docs/specs/admin-management.md、openldap-integration.md §6。
       **全部端點僅限啟用中、已啟用二階段驗證的 `super_admin`**（`role` claim 與資料庫現值皆須為 `super_admin`，#123）；`admin` 回 403。
   - name: Setup
-    description: 首次啟動建立第一位平台管理員
+    description: 首次啟動建立第一位平台超級管理員（`super_admin`）
   - name: Health
     description: 服務健康檢查與依賴組件探測
   - name: Authentication
@@ -1965,6 +1965,12 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: "`super_admin` 尚未啟用二階段驗證（`…/errors/two-factor-required`）"
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
 
   /api/v1/member/social-identities/{provider}/link:
     get:
@@ -2001,6 +2007,12 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
         '401':
           description: 未登入或會話已逾期
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: "`super_admin` 尚未啟用二階段驗證（`…/errors/two-factor-required`）"
           content:
             application/problem+json:
               schema:
@@ -2100,6 +2112,12 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: "`super_admin` 尚未啟用二階段驗證（`…/errors/two-factor-required`）"
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '409':
           description: 會員已設定密碼
           content:
@@ -2148,6 +2166,12 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
         '401':
           description: 未登入或會話已逾期
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: "`super_admin` 尚未啟用二階段驗證（`…/errors/two-factor-required`）"
           content:
             application/problem+json:
               schema:
@@ -2203,7 +2227,7 @@ paths:
                 displayName: { type: string, maxLength: 50, description: 升級既有會員時忽略 }
       responses:
         '201':
-          description: 第一位管理員已建立或升級
+          description: 第一位超級管理員已建立或升級
           content:
             application/json:
               schema:

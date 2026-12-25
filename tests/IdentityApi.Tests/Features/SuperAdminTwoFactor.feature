@@ -96,6 +96,15 @@ Feature: 超級管理員強制二階段驗證
       | 只有 Authenticator | Authenticator |
       | 只有 Email  | Email 驗證碼  |
 
+  # 被拒絕的請求不可消耗第二因子（復原碼用完就只能請部署者改資料庫）。
+  Scenario: 超級管理員用復原碼解除唯一的因子被拒絕，不消耗復原碼
+    Given 會員 "boss@example.com" 已以密碼 "P@ssw0rd2026!" 登入並持有 Session Cookie
+    And 會員 "boss@example.com" 的第二因子設定為 "只有 Authenticator"
+    When 會員 "boss@example.com" 以密碼 "P@ssw0rd2026!" 與第 1 組復原碼 "關閉 Authenticator"
+    Then 回應狀態碼應為 409
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/two-factor-mandatory"
+    And 會員 "boss@example.com" 的二階段驗證狀態應為已啟用且剩餘 10 組復原碼
+
   Scenario Outline: 超級管理員兩種因子都有時可解除其中一種，但不能再解除另一種
     Given 會員 "boss@example.com" 已以密碼 "P@ssw0rd2026!" 登入並持有 Session Cookie
     And 會員 "boss@example.com" 的第二因子設定為 "兩者皆有"

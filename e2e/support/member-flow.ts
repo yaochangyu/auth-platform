@@ -19,11 +19,11 @@ export async function registerAndActivate(member: MemberPage, mailpit: MailpitCl
   await expect(member.page.getByText('會員狀態：Active')).toBeVisible()
 }
 
-/** 沒有任何管理員時 admin-web 會改導向 /setup（#107），需要管理後台正常運作的測試先建立一位（不登入），避免相依執行順序 */
+/** 沒有任何超級管理員時 admin-web 會改導向 /setup（#107、#123），需要管理後台正常運作的測試先建立一位（不登入），避免相依執行順序 */
 export async function seedAdmin(member: MemberPage, mailpit: MailpitClient) {
   const email = newEmail()
   await registerAndActivate(member, mailpit, email)
-  promoteToAdmin(email)
+  promoteToAdmin(email, 'super_admin')
 }
 
 export async function login(member: MemberPage, account: string) {

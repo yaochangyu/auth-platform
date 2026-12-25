@@ -15,9 +15,9 @@ const GUID = /^[0-9a-f-]{36}$/i
 const EMAIL = /^[\w.+-]+@[\w.-]+$/
 
 /** 將會員升級為平台管理員（需在登入／換票之前，role 於換票時寫入 Token） */
-export function promoteToAdmin(email: string) {
+export function promoteToAdmin(email: string, role: 'admin' | 'super_admin' = 'admin') {
   if (!EMAIL.test(email)) throw new Error(`非法 email：${email}`)
-  psql(`UPDATE members SET role='admin' WHERE email='${email}'`)
+  psql(`UPDATE members SET role='${role}' WHERE email='${email}'`)
 }
 
 /** 0: Active, 1: PendingReview, 2: Suspended */

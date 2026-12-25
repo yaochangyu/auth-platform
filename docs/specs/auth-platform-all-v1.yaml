@@ -453,7 +453,7 @@ tags:
       管理員清單、指派、撤銷，以及超級管理員的升級與降級（管理後台以同源代理呼叫）；規格見 docs/specs/admin-management.md、openldap-integration.md §6。
       **全部端點僅限啟用中、已啟用二階段驗證的 `super_admin`**（`role` claim 與資料庫現值皆須為 `super_admin`，#123）；`admin` 回 403。
   - name: '[Member] Setup'
-    description: 首次啟動建立第一位平台管理員
+    description: 首次啟動建立第一位平台超級管理員（`super_admin`）
   - name: '[Member] Authentication'
     description: 會員認證與會員生命週期（註冊、信箱驗證、登入、登出、忘記密碼、重設密碼）
   - name: '[Member] Member Profile'
@@ -2753,6 +2753,12 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Member_ProblemDetails'
+        '403':
+          description: '`super_admin` 尚未啟用二階段驗證（`…/errors/two-factor-required`）'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
     servers:
       - url: http://member.1111.com.tw:8080
         description: 本地 Docker Compose 開發／驗收環境
@@ -2795,6 +2801,12 @@ paths:
                 $ref: '#/components/schemas/Member_ProblemDetails'
         '401':
           description: 未登入或會話已逾期
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '403':
+          description: '`super_admin` 尚未啟用二階段驗證（`…/errors/two-factor-required`）'
           content:
             application/problem+json:
               schema:
@@ -2910,6 +2922,12 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Member_ProblemDetails'
+        '403':
+          description: '`super_admin` 尚未啟用二階段驗證（`…/errors/two-factor-required`）'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
         '409':
           description: 會員已設定密碼
           content:
@@ -2961,6 +2979,12 @@ paths:
                 $ref: '#/components/schemas/Member_ProblemDetails'
         '401':
           description: 未登入或會話已逾期
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '403':
+          description: '`super_admin` 尚未啟用二階段驗證（`…/errors/two-factor-required`）'
           content:
             application/problem+json:
               schema:
@@ -3057,7 +3081,7 @@ paths:
                   description: 升級既有會員時忽略
       responses:
         '201':
-          description: 第一位管理員已建立或升級
+          description: 第一位超級管理員已建立或升級
           content:
             application/json:
               schema:
@@ -3603,7 +3627,9 @@ paths:
         Session 不受影響；已發出的 Token 與換票不受影響。
 
         5. **超級管理員強制二階段驗證（#123）**：`super_admin` 未啟用任何第二因子時不發授權碼，302 導向 member-web `/two-factor`（提交同意亦同）；`prompt=none`
-        時導回 `redirect_uri?error=interaction_required`。密碼到期（第 4 點）優先。
+        時導回
+        `redirect_uri?error=interaction_required&error_uri=https://auth.1111.com.tw/errors/two-factor-required`。密碼到期（第 4
+        點）優先。
       operationId: authorizeOAuth
       security:
         - Auth_SessionCookie: []
@@ -3719,8 +3745,8 @@ paths:
         `sid`，不受會員單機登出或登出所有裝置影響（登出所有裝置另行撤銷第三方 Token）。授權端點不建立 Session，Session 由會員中心登入流程建立。
 
 
-        **超級管理員強制二階段驗證（#123）**：會員為 `super_admin`、未啟用任何第二因子且範疇含 `admin_api` 時，授權碼兌換一律回 `invalid_grant`。Access Token 的
-        `role` claim 可能為 `super_admin`。
+        **超級管理員強制二階段驗證（#123）**：會員為 `super_admin`、未啟用任何第二因子且範疇含 `admin_api` 時，授權碼兌換與 Refresh Token 續約一律回
+        `invalid_grant`。Access Token 的 `role` claim 可能為 `super_admin`。
       operationId: exchangeToken
       security:
         - Auth_ClientBasicAuth: []
@@ -3899,7 +3925,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/Auth_ProblemDetails'
         '403':
-          description: 此 `consent_id` 不屬於目前登入的會員；或密碼登入的 Session 且密碼已到期（`…/errors/password-expired`，附 `returnUrl`＝原授權網址）
+          description: >-
+            此 `consent_id` 不屬於目前登入的會員；或密碼登入的 Session 且密碼已到期（`…/errors/password-expired`，附 `returnUrl`＝原授權網址）；或
+            `super_admin` 尚未啟用二階段驗證（`…/errors/two-factor-required`，附 `returnUrl`＝原授權網址）
           content:
             application/problem+json:
               schema:
@@ -3908,10 +3936,14 @@ paths:
       tags:
         - '[Auth Server] Consent Ticket'
       summary: 提交會員的授權同意或拒絕決策
-      description: |
+      description: >
         由瀏覽器原生表單以 `application/x-www-form-urlencoded` 直接提交（讓瀏覽器能跟隨跨網域 302 導回第三方 `redirect_uri`）。
+
         - 每個 `consent_id` 僅能消費一次。
-        - 當 `decision=approve` 時，僅在原票證請求範疇內允許縮減，且 `openid` 不可被移除；寫入 Permanent 授權後 302 導回 `/connect/authorize` 完成發碼。
+
+        - 當 `decision=approve` 時，僅在原票證請求範疇內允許縮減，且 `openid` 不可被移除；寫入 Permanent 授權後 302 導回 `/connect/authorize`
+        完成發碼（`super_admin` 尚未啟用二階段驗證時，核准改以 302 導向 member-web `/two-factor`，不建立授權；拒絕照常）。
+
         - 當 `decision=deny` 時，302 導回 `redirect_uri?error=access_denied`。
       operationId: submitConsentDecision
       security:
@@ -3950,7 +3982,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/Auth_ProblemDetails'
         '403':
-          description: 此 `consent_id` 不屬於目前登入的會員。（密碼到期時核准改以 302 導向 member-web `/password-expired?returnUrl=…`，不建立授權；拒絕照常）
+          description: >-
+            此 `consent_id` 不屬於目前登入的會員。（密碼到期時核准改以 302 導向 member-web `/password-expired?returnUrl=…`，`super_admin`
+            尚未啟用二階段驗證時導向 `/two-factor`，皆不建立授權；拒絕照常）
           content:
             application/problem+json:
               schema:
