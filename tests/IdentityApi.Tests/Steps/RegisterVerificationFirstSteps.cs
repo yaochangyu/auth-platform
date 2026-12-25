@@ -45,7 +45,14 @@ public partial class RegisterVerificationFirstSteps(PostgreSqlTestBase testBase)
     private sealed record Snapshot(HttpStatusCode Status, string Body, string Headers, TimeSpan Elapsed);
 
     [Given("系統已存在一筆 LDAP 員工會員，Email 為 \"([^\"]*)\"")]
-    public async Task GivenLdapEmployeeAsync(string email)
+    public Task GivenLdapEmployeeAsync(string email)
+        => this.SeedLdapEmployeeAsync(email, MemberStatus.Active);
+
+    [Given("系統已存在一筆狀態為 Pending 的 LDAP 員工會員，Email 為 \"([^\"]*)\"")]
+    public Task GivenPendingLdapEmployeeAsync(string email)
+        => this.SeedLdapEmployeeAsync(email, MemberStatus.Pending);
+
+    private async Task SeedLdapEmployeeAsync(string email, MemberStatus status)
     {
         using var scope = testBase.Factory.Services.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
@@ -58,7 +65,7 @@ public partial class RegisterVerificationFirstSteps(PostgreSqlTestBase testBase)
             Role = "employee",
             LdapEntryUuid = Guid.NewGuid(),
             PasswordHash = null,
-            Status = MemberStatus.Active,
+            Status = status,
             SecurityStamp = Guid.NewGuid().ToString("N"),
             CreatedAt = testBase.TimeProvider.GetUtcNow(),
         });
@@ -317,6 +324,26 @@ public partial class RegisterVerificationFirstSteps(PostgreSqlTestBase testBase)
         var dbContext = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
         var exists = await dbContext.Members.AnyAsync(m => m.Email.ToLower() == email.ToLower());
         Assert.False(exists, $"不應在驗證前建立會員 {email}");
+    }
+
+    [Then("資料庫中不應存在 Email 為 \"([^\"]*)\" 的註冊驗證權杖")]
+    public async Task AssertRegistrationTokenDoesNotExistAsync(string email)
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var exists = await dbContext.RegistrationTokens.AnyAsync(t => t.Email.ToLower() == email.ToLower());
+        Assert.False(exists, $"不應為 {email} 核發註冊驗證權杖");
+    }
+
+    [Then("資料庫中 Email 為 \"([^\"]*)\" 的 LDAP 員工會員狀態應為 \"([^\"]*)\" 且無本機密碼")]
+    public async Task AssertLdapMemberStatusAndNoPasswordAsync(string email, string expectedStatus)
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var member = await dbContext.Members.SingleAsync(m => m.Email.ToLower() == email.ToLower());
+        Assert.Equal(AuthSources.Ldap, member.AuthSource);
+        Assert.Equal(expectedStatus, member.Status.ToString());
+        Assert.Null(member.PasswordHash);
     }
 
     [Then("資料庫中應有 (\\d+) 封寄給 \"([^\"]*)\" 的註冊驗證信")]
