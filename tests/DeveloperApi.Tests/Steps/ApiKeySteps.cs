@@ -1,16 +1,20 @@
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using AuthShared;
 using DeveloperApi.Infrastructure;
 using DeveloperApi.Tests.Support;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 using Reqnroll;
 
 namespace DeveloperApi.Tests.Steps;
 
 [Binding]
-public class ApiKeySteps(DeveloperApiTestBase testBase)
+public class ApiKeySteps(DeveloperApiTestBase testBase) : IAsyncDisposable
 {
     private const string EchoPath = "/api/v1/m2m/echo";
     private const string Body = "{\"orderId\":42}";
@@ -18,6 +22,10 @@ public class ApiKeySteps(DeveloperApiTestBase testBase)
     private readonly List<(Guid Id, string ApiKey, string ApiSecret)> _keys = [];
     private string _lastKey = string.Empty;
     private string _lastSecret = string.Empty;
+    private NpgsqlConnection? _lockConn;
+    private NpgsqlTransaction? _lockTx;
+    private int _lockBackendPid;
+    private Task<HttpResponseMessage>? _pendingCreate;
 
     [When("開發者 \"([^\"]*)\" 為專案 \"([^\"]*)\" 建立 API Key，名稱 \"([^\"]*)\"、環境 \"([^\"]*)\"、範疇 \"([^\"]*)\"、到期 \"([^\"]*)\"")]
     public async Task When建立(string developer, string project, string name, string environment, string scopes, string expiry)
@@ -114,6 +122,118 @@ public class ApiKeySteps(DeveloperApiTestBase testBase)
         Assert.Equal(this._lastKey[..16], testBase.LastBody.GetProperty("items")[0].GetProperty("prefix").GetString());
         Assert.DoesNotContain(this._lastKey, testBase.LastBodyText);
         Assert.DoesNotContain(this._lastSecret, testBase.LastBodyText);
+    }
+
+    [Given("專案 \"([^\"]*)\" 已被停用")]
+    public async Task Given專案已停用(string project)
+    {
+        await using var scope = testBase.Factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<DeveloperApiDbContext>();
+        var id = testBase.ApplicationIds[project];
+        await dbContext.Applications.Where(app => app.Id == id)
+            .ExecuteUpdateAsync(s => s.SetProperty(app => app.Status, ApplicationStatus.Suspended));
+    }
+
+    [Given("測試連線先鎖住專案 \"([^\"]*)\" 並改為停用（尚未提交）")]
+    public async Task Given鎖住專案並改為停用未提交(string project)
+    {
+        this._lockConn = new NpgsqlConnection(TestRunHooks.ConnectionString);
+        await this._lockConn.OpenAsync();
+
+        await using (var pidCmd = new NpgsqlCommand("select pg_backend_pid()", this._lockConn))
+        {
+            this._lockBackendPid = (int)(await pidCmd.ExecuteScalarAsync())!;
+        }
+
+        this._lockTx = await this._lockConn.BeginTransactionAsync();
+
+        var appId = testBase.ApplicationIds[project];
+        await using var cmd = new NpgsqlCommand(
+            "update developer_applications set status = @status where id = @id",
+            this._lockConn,
+            this._lockTx);
+        cmd.Parameters.AddWithValue("status", (int)ApplicationStatus.Suspended);
+        cmd.Parameters.AddWithValue("id", appId);
+        await cmd.ExecuteNonQueryAsync();
+    }
+
+    [When("開發者 \"([^\"]*)\" 非同步送出為專案 \"([^\"]*)\" 建立 API Key，名稱 \"([^\"]*)\"、環境 \"([^\"]*)\"、範疇 \"([^\"]*)\"、到期 \"([^\"]*)\"")]
+    public void When非同步建立(string developer, string project, string name, string environment, string scopes, string expiry)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, this.Url(project))
+        {
+            Content = JsonContent.Create(new
+            {
+                name,
+                environment,
+                scopes = scopes.Length == 0 ? [] : scopes.Split('、'),
+                expiresAt = this.ExpiryFromNow(expiry),
+            }),
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", testBase.TokenFor(developer));
+        this._pendingCreate = testBase.Client.SendAsync(request);
+    }
+
+    [When("等到建立 API Key 請求進入等待應用列鎖後提交測試交易")]
+    public async Task When等待鎖後提交()
+    {
+        await using var probeConn = new NpgsqlConnection(TestRunHooks.ConnectionString);
+        await probeConn.OpenAsync();
+
+        var lockWaited = false;
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (DateTime.UtcNow < deadline)
+        {
+            await using var cmd = new NpgsqlCommand(
+                "select exists(select 1 from pg_locks where not granted and relation = 'developer_applications'::regclass and @lockPid = any(pg_blocking_pids(pid)))",
+                probeConn);
+            cmd.Parameters.AddWithValue("lockPid", this._lockBackendPid);
+            if ((bool)(await cmd.ExecuteScalarAsync())!)
+            {
+                lockWaited = true;
+                break;
+            }
+
+            if (this._pendingCreate!.IsCompleted)
+            {
+                break;
+            }
+
+            await Task.Delay(25);
+        }
+
+        await this._lockTx!.CommitAsync();
+        await this._lockTx.DisposeAsync();
+        this._lockTx = null;
+
+        var response = await this._pendingCreate!;
+        testBase.LastResponse = response;
+        testBase.SetLastBody(await response.Content.ReadAsStringAsync());
+
+        Assert.True(lockWaited, "建立 API Key 請求未等待應用列鎖即完成。");
+    }
+
+    [Then("資料庫中專案 \"([^\"]*)\" 應有 (\\d+) 把 API Key")]
+    public async Task Then資料庫ApiKey數量(string project, int expectedCount)
+    {
+        await using var scope = testBase.Factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<DeveloperApiDbContext>();
+        var id = testBase.ApplicationIds[project];
+        var count = await dbContext.ApiKeys.AsNoTracking().CountAsync(key => key.ApplicationId == id);
+        Assert.Equal(expectedCount, count);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (this._lockTx is not null)
+        {
+            await this._lockTx.DisposeAsync();
+        }
+
+        if (this._lockConn is not null)
+        {
+            await this._lockConn.DisposeAsync();
+        }
     }
 
     [Then("M2M 回應的 clientId 應為專案 \"([^\"]*)\" 的 ClientId")]
