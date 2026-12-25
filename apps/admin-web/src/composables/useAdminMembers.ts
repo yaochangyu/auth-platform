@@ -2,6 +2,7 @@ import { ref } from 'vue'
 import { apiRequest, problemOf } from '@/composables/useApi'
 import type {
   Administrator,
+  CreateEmployeeRequestPayload,
   CreateEmployeeResponse,
   EmailInUseOccupier,
   MemberReinstatementResponse,
@@ -63,12 +64,9 @@ export function useAdminMembers() {
       ...(reason?.trim() ? { reason: reason.trim() } : {}),
     })
 
-  async function createEmployee(payload: {
-    email: string
-    displayName: string
-    currentPassword: string
-    releaseUnverifiedMemberId?: string
-  }): Promise<{ created?: CreateEmployeeResponse; occupier?: EmailInUseOccupier }> {
+  async function createEmployee(
+    payload: CreateEmployeeRequestPayload,
+  ): Promise<{ created?: CreateEmployeeResponse; occupier?: EmailInUseOccupier }> {
     error.value = null
     isSaving.value = true
     try {
@@ -82,7 +80,7 @@ export function useAdminMembers() {
       if (response.status === 409 && problem.type?.endsWith('/email-in-use') && typeof ext.memberId === 'string') {
         const occupier: EmailInUseOccupier = {
           memberId: ext.memberId,
-          status: ext.status as EmailInUseOccupier['status'],
+          memberStatus: ext.memberStatus as EmailInUseOccupier['memberStatus'],
           role: ext.role as EmailInUseOccupier['role'],
           emailVerified: Boolean(ext.emailVerified),
         }
@@ -97,5 +95,9 @@ export function useAdminMembers() {
     }
   }
 
-  return { isLoading, isSaving, error, members, search, suspend, reinstate, createEmployee }
+  const clearError = () => {
+    error.value = null
+  }
+
+  return { isLoading, isSaving, error, members, search, suspend, reinstate, createEmployee, clearError }
 }

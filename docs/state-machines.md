@@ -29,7 +29,7 @@
 1. **帳號生命週期（`MemberStatus`）**：追蹤會員帳號狀態（`Active = 1` ⇄ `Suspended = 2`，以及 `#117` 以前遺留的 `Pending = 0`）。自 `#117` 起採「先驗證 Email 再設密碼」兩步註冊：`POST /api/v1/auth/register` 僅受理 Email 並寄出註冊驗證信（不建會員、不洩漏帳號是否存在），完成註冊 `POST /api/v1/auth/register/complete` 才建立 `Active` 會員（存量 `Pending` 則於此時更新為 `Active`）。`POST /api/v1/auth/verify-email` 僅服務 LDAP 員工信箱驗證。
 2. **登入防暴力破解（`LoginBackoffPolicy`）**：`login_backoffs` 記帳號＋來源 IP 的退避，`login_throttles` 記跨 IP 累計與停用；`LoginGuard` 在帳號列鎖內完成判斷、比對與計數。規格見 `docs/specs/login-backoff.md`。
 
-> **實作註記**：首次啟動的初始設定（`FirstAdminSetupHandler`）可直接建立 `Active` 超級管理員，或把 `Pending` 會員升級並啟用；`admin`／`super_admin` 可透過 `POST /api/v1/admin/members/suspensions` 與 `POST /api/v1/admin/members/reinstatements` 停權／復權非管理員帳號（`Active ⇄ Suspended`，`Pending` 不可停權）。
+> **實作註記**：首次啟動的初始設定（`FirstAdminSetupHandler`）可直接建立 `Active` 超級管理員，或把 `Pending` 會員升級並啟用；`super_admin` 透過 `POST /api/v1/admin/employees` 建立員工帳號時亦直接為 `Active`（Email 未驗證）；`admin`／`super_admin` 可透過 `POST /api/v1/admin/members/suspensions` 與 `POST /api/v1/admin/members/reinstatements` 停權／復權非管理員帳號（`Active ⇄ Suspended`，`Pending` 不可停權）。
 
 <!-- diagram: sm-01-member-account-lockout | 會員帳號生命週期與登入退避狀態機 -->
 ```mermaid
@@ -60,6 +60,7 @@ stateDiagram-v2
 |---|---|---|---|---|---|---|
 | `MemberStatus` | `[*]` | `POST /api/v1/auth/register` | 僅受理 Email（已有帳號改寄通知信，一律回 `200` 固定訊息） | `[*]`（不建會員） | 建立 `RegistrationToken`（24h）＋60 秒冷卻＋`OutboxMessage` | `apps/identity-api/Handlers/RegisterMemberHandler.cs` |
 | `MemberStatus` | `[*]` / `Pending` | `POST /api/v1/auth/register/complete` | Token 有效且 Email 非已啟用／停權（否則回 `409`） | `Active` (`1`) | 建立 `Active` 會員（或更新存量 `Pending`），寫入 `EmailVerifiedAt` 與 `PasswordChangedAt` | `apps/identity-api/Handlers/CompleteRegistrationHandler.cs` |
+| `MemberStatus` | `[*]` | `POST /api/v1/admin/employees` | `super_admin` 已啟用 2FA、目前密碼正確、Email 未重複（或指定作廢未驗證一般帳號） | `Active` (`1`) | 建立 `Active` 員工帳號（`role=employee`、`auth_source=ldap`、`EmailVerifiedAt=null`）並寫入 `member.ldap_create` | `apps/identity-api/Handlers/CreateEmployeeHandler.cs` |
 | `MemberStatus` | `Active` (LDAP) | `POST /api/v1/auth/verify-email` | `EmployeeEmailVerification` Token 有效（舊 `EmailVerification` 回 `410`） | `Active` (`1`) | 僅寫入 `EmailVerifiedAt = now` 並核銷 Token | `apps/identity-api/Handlers/VerifyEmailHandler.cs` |
 | `MemberStatus` | `[*]` / `Pending` / `Active` | `POST /api/v1/setup/admin` | 沒有任何超級管理員且啟動權杖正確；既有會員須通過密碼驗證且未停權 | `Active` (`1`) | 寫入 `Role = "super_admin"`、`audit_logs`（`admin.bootstrap`）；升級時刷新 `SecurityStamp` 並撤銷全部 Session | `apps/identity-api/Handlers/FirstAdminSetupHandler.cs` |
 | `MemberStatus` | `Active` | `POST /api/v1/admin/members/suspensions` | 操作者為啟用中 `admin` 或 2FA 已啟用 `super_admin`、對象為非管理員且為 `Active`（`Pending` 回 `409`） | `Suspended` (`2`) | 鎖定會員列 → 應用列；刷新 `SecurityStamp`、撤銷 Session／授權／Token／信任裝置／未用權杖、`Active` 應用連帶斷路、`audit_logs`（`member.disable`＋`application.suspend`）與 Outbox 通知信 | `apps/identity-api/Handlers/MemberSuspensionHandler.cs` |

@@ -3,21 +3,10 @@ import { test, expect } from '../support/test-fixtures'
 import type { MailpitClient } from '../support/mailpit-client'
 import { MemberPage } from '../pages/member-page'
 import { AdminPage } from '../pages/admin-page'
-import { PASSWORD, newEmail, registerAndActivate, login, seedAdmin } from '../support/member-flow'
-import { promoteToAdmin } from '../support/db-helper'
+import { PASSWORD, newEmail, registerAndActivate, login, seedAdmin, enableEmailOtp } from '../support/member-flow'
+import { clearEmailVerified, promoteToAdmin, setMemberStatus } from '../support/db-helper'
 
 test.describe.configure({ mode: 'serial', timeout: 90_000 })
-
-async function enableEmailOtp(member: MemberPage, mailpit: MailpitClient, email: string) {
-  await member.gotoTwoFactor()
-  await expect(member.page.getByRole('heading', { name: '二階段驗證' })).toBeVisible()
-  await member.page.locator('#password').fill(PASSWORD)
-  await member.page.getByRole('button', { name: '寄出驗證碼到我的信箱' }).click()
-  const code = await mailpit.waitForCode(email)
-  await member.page.locator('#enableEmailCode').fill(code)
-  await member.page.getByRole('button', { name: '綁定', exact: true }).click()
-  await expect(member.page.locator('section', { hasText: '請立即抄下復原碼' })).toBeVisible()
-}
 
 async function signInAsRole(
   page: Page,
@@ -62,7 +51,7 @@ test.describe('admin-web 建立員工帳號與作廢佔用 Email', () => {
     }
   })
 
-  test('super_admin 建立員工帳號：臨時密碼只顯示一次，員工可用該臨時密碼首次登入強制改密碼', async ({ page, browser, mailpit }) => {
+  test('super_admin 建立員工帳號：密碼錯誤在對話框內顯示；成功後臨時密碼只顯示一次並可首次登入強制改密碼', async ({ page, browser, mailpit }) => {
     await signInAsRole(page, mailpit, 'super_admin')
     const admin = new AdminPage(page)
     await admin.gotoMembers()
@@ -73,6 +62,12 @@ test.describe('admin-web 建立員工帳號與作廢佔用 Email', () => {
     const dialog = page.getByRole('dialog')
     await dialog.getByLabel('員工 Email').fill(staffEmail)
     await dialog.getByLabel('顯示名稱').fill('王小明')
+
+    // D5：目前密碼錯誤時須在對話框內直接顯示錯誤訊息
+    await dialog.locator('#currentPassword').fill('Wrong@Password2026!')
+    await dialog.getByRole('button', { name: '確定建立' }).click()
+    await expect(dialog.getByRole('alert')).toContainText('目前密碼不正確')
+
     await dialog.locator('#currentPassword').fill(PASSWORD)
     await dialog.getByRole('button', { name: '確定建立' }).click()
 
@@ -115,17 +110,16 @@ test.describe('admin-web 建立員工帳號與作廢佔用 Email', () => {
   test('公司 Email 被未驗證一般帳號佔用時，衝突對話框可作廢其 Email 並完成建立；已驗證者不可作廢', async ({ page, browser, mailpit }) => {
     await signInAsRole(page, mailpit, 'super_admin')
 
-    // 準備一個未驗證 (Pending) 與一個已驗證 (Active) 一般帳號
+    // 準備一個未驗證存量 (Pending) 與一個已驗證 (Active) 一般帳號
     const pendingEmail = newEmail()
     const verifiedEmail = newEmail()
     const guestCtx = await browser.newContext()
     const guestPage = await guestCtx.newPage()
     try {
       const guest = new MemberPage(guestPage)
-      await guest.gotoRegister()
-      await guest.fillRegisterForm({ email: pendingEmail, displayName: 'Pending User', password: PASSWORD })
-      await guest.submitRegister()
-      await expect(guestPage.getByText('會員狀態：Pending')).toBeVisible()
+      await registerAndActivate(guest, mailpit, pendingEmail)
+      setMemberStatus(pendingEmail, 0)
+      clearEmailVerified(pendingEmail)
       await registerAndActivate(guest, mailpit, verifiedEmail)
     } finally {
       await guestCtx.close()
@@ -143,7 +137,7 @@ test.describe('admin-web 建立員工帳號與作廢佔用 Email', () => {
     await dialog.locator('#currentPassword').fill(PASSWORD)
     await dialog.getByRole('button', { name: '確定建立' }).click()
 
-    await expect(dialog.getByRole('alert')).toContainText('已驗證')
+    await expect(dialog.getByRole('alert').filter({ hasText: '已驗證' })).toBeVisible()
     await expect(page.getByRole('button', { name: /作廢.*建立/ })).toHaveCount(0)
 
     // 2) 撞到未驗證 Pending 帳號：顯示衝突對話框，確認作廢並建立後成功顯示臨時密碼

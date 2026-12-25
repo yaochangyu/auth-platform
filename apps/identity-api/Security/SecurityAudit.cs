@@ -17,7 +17,7 @@ public static class AuditActions
     public const string EmailVoid = "member.email_void";
 }
 
-// ADR-0016：密碼事件寫入 admin-api 建立的 audit_logs（永久保存、不可改刪）。內容不含 Email、密碼、雜湊、驗證碼、權杖。
+// ADR-0016：密碼事件寫入 admin-api 建立的 audit_logs（永久保存、不可改刪）。內容不含密碼、雜湊、驗證碼、權杖；Email 原則上不寫入，惟 member.email_void 依 openldap-integration.md §5.12 保留原 Email。
 public class SecurityAudit(
     IServiceScopeFactory scopeFactory,
     IHttpContextAccessor httpContextAccessor,

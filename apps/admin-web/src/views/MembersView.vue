@@ -12,7 +12,7 @@ import { useAuthStore } from '@/stores/auth'
 import type { Administrator, CreateEmployeeResponse } from '@/types/admin'
 
 const auth = useAuthStore()
-const { isLoading, isSaving, error, members, search, suspend, reinstate, createEmployee } = useAdminMembers()
+const { isLoading, isSaving, error, members, search, suspend, reinstate, createEmployee, clearError } = useAdminMembers()
 const email = ref('')
 const reason = ref('')
 const waiting = ref(false)
@@ -73,9 +73,11 @@ function onEmployeeCreated(result: CreateEmployeeResponse) {
       <h1 class="text-2xl font-semibold text-foreground">會員</h1>
       <CreateEmployeeDialog
         v-if="auth.isSuperAdmin"
+        v-model:waiting="waiting"
         :is-saving="isSaving"
-        :disabled="waiting"
+        :error="error"
         :create-employee="createEmployee"
+        @clear-error="clearError"
         @created="onEmployeeCreated"
       />
     </div>

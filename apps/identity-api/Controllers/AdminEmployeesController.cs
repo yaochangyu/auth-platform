@@ -29,16 +29,7 @@ public class AdminEmployeesController(
         }
 
         var actorId = Guid.Parse(this.User.FindFirstValue("sub")!);
-        CreateEmployeeResult result;
-        try
-        {
-            result = await handler.CreateAsync(actorId, request, cancellationToken);
-        }
-        catch (IdentityApi.Directories.DirectoryUnavailableException)
-        {
-            return this.Error(StatusCodes.Status503ServiceUnavailable, "directory-unavailable", "員工目錄服務暫時無法使用，請稍後再試");
-        }
-
+        var result = await handler.CreateAsync(actorId, request, cancellationToken);
         if (result.Outcome == CreateEmployeeOutcome.Success)
         {
             this.Response.Headers.CacheControl = "no-store";
@@ -59,7 +50,7 @@ public class AdminEmployeesController(
             if (result.Occupier is { } occupier && problem.Value is ProblemDetails details)
             {
                 details.Extensions["memberId"] = occupier.MemberId;
-                details.Extensions["status"] = occupier.Status.ToString();
+                details.Extensions["memberStatus"] = occupier.Status.ToString();
                 details.Extensions["role"] = occupier.Role;
                 details.Extensions["emailVerified"] = occupier.EmailVerified;
             }

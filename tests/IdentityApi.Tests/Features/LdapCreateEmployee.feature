@@ -97,8 +97,8 @@ Feature: super_admin 建立員工帳號與作廢佔用的 Email
     Given 資料庫存在已驗證一般帳號 "taken.verified@1111.com.tw"，密碼為 "P@ssw0rd2026!"
     When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 建立員工 "taken.verified@1111.com.tw"，顯示名稱 "新員工"
     Then 回應狀態碼應為 409
-    And 409 錯誤類型應為 "https://auth.1111.com.tw/errors/email-in-use"
-    And 409 回應應包含佔用者 "taken.verified@1111.com.tw" 的 memberId、status "Active"、role "member" 與 emailVerified true
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/email-in-use"
+    And 409 回應應包含佔用者 "taken.verified@1111.com.tw" 的 memberId、memberStatus "Active"、role "member" 與 emailVerified true
     When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 建立員工 "taken.verified@1111.com.tw"，顯示名稱 "新員工" 並指定作廢該佔用者
     Then 回應狀態碼應為 409
     And 錯誤類型應為 "https://auth.1111.com.tw/errors/cannot-void-email"
@@ -109,7 +109,7 @@ Feature: super_admin 建立員工帳號與作廢佔用的 Email
     Given 資料庫存在未驗證的 <管理者角色> 帳號 "taken.admin@1111.com.tw"，密碼為 "P@ssw0rd2026!"
     When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 建立員工 "taken.admin@1111.com.tw"，顯示名稱 "新員工"
     Then 回應狀態碼應為 409
-    And 409 錯誤類型應為 "https://auth.1111.com.tw/errors/email-in-use"
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/email-in-use"
     When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 建立員工 "taken.admin@1111.com.tw"，顯示名稱 "新員工" 並指定作廢該佔用者
     Then 回應狀態碼應為 409
     And 錯誤類型應為 "https://auth.1111.com.tw/errors/cannot-void-email"
@@ -138,14 +138,14 @@ Feature: super_admin 建立員工帳號與作廢佔用的 Email
     And 該佔用者另有未用的 Email 驗證碼與信任裝置
     When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 建立員工 "pending.user@1111.com.tw"，顯示名稱 "新員工"
     Then 回應狀態碼應為 409
-    And 409 錯誤類型應為 "https://auth.1111.com.tw/errors/email-in-use"
-    And 409 回應應包含佔用者 "pending.user@1111.com.tw" 的 memberId、status "Pending"、role "member" 與 emailVerified false
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/email-in-use"
+    And 409 回應應包含佔用者 "pending.user@1111.com.tw" 的 memberId、memberStatus "Pending"、role "member" 與 emailVerified false
     When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 建立員工 "pending.user@1111.com.tw"，顯示名稱 "新員工" 並指定作廢該佔用者
     Then 回應狀態碼應為 201
     And 該佔用者的 Email 應變為 "<id>@void.invalid" 且狀態仍為 "Pending"
     And 該佔用者的 SecurityStamp 應已刷新且未用驗證權杖、Email 驗證碼與信任裝置皆已作廢
     And 持該佔用者舊驗證權杖呼叫驗證 Email API 應失敗（410 verification-token-expired）
-    And 應有 1 筆 "member.email_void" 稽核紀錄，操作者為 "root@1111.com.tw"、對象為該佔用者且 details 含原 Email "pending.user@1111.com.tw" 與 reason "employee_create"
+    And 應有 1 筆 "member.email_void" 稽核紀錄，操作者為 "root@1111.com.tw"、對象為該佔用者且 details 含原 Email "pending.user@1111.com.tw"、authSource "database" 與 reason "employee_create"
     And 應有 1 筆 "member.ldap_create" 稽核紀錄，操作者為 "root@1111.com.tw"、對象為 "pending.user@1111.com.tw"，details 含 authSource "ldap" 且不含密碼
     And 寄信佇列不應存在寄給 "pending.user@1111.com.tw" 的作廢通知信
 
@@ -170,12 +170,26 @@ Feature: super_admin 建立員工帳號與作廢佔用的 Email
     And 稽核紀錄不應有 "member.email_void"
     And 稽核紀錄不應有 "member.ldap_create"
 
-  Scenario: 驗證等待期間 Email 被作廢，等待結束後驗證失敗且帳號維持 Pending
-    Given 資料庫存在 Pending 未驗證一般帳號 "lock.race@1111.com.tw"，密碼為 "P@ssw0rd2026!" 並持有驗證權杖
+  Scenario: 驗證等待期間員工信箱被作廢，等待結束後驗證失敗且未驗證時間為空
+    Given 資料庫存在未驗證的 LDAP 員工 "lock.race@1111.com.tw" 並持有員工驗證權杖
     When 測試交易鎖定該佔用者資料列並送出 Email 驗證請求等待鎖釋放
     And 測試交易將該佔用者作廢為 "<id>@void.invalid" 並標記權杖已使用後提交
     Then 等待中的 Email 驗證請求應失敗
-    And 該佔用者的狀態應仍為 "Pending" 且 EmailVerifiedAt 為空
+    And 該佔用者的 EmailVerifiedAt 應仍為空
+
+  Scenario: 重新註冊與作廢競爭：作廢提交後重新註冊不應對原 Email 寄出註冊驗證信
+    Given 資料庫存在 Pending 未驗證一般帳號 "rereg.race@1111.com.tw"，密碼為 "P@ssw0rd2026!" 並持有驗證權杖
+    When 測試交易鎖定該佔用者資料列並送出重新註冊 "rereg.race@1111.com.tw" 請求等待鎖釋放
+    And 測試交易將該佔用者作廢為 "<id>@void.invalid" 並標記權杖已使用後提交
+    Then 等待中的請求應完成
+    And 寄信佇列不應存在寄給 "rereg.race@1111.com.tw" 且主旨為 "請驗證您的會員信箱" 的信件
+
+  Scenario: 忘記密碼與作廢競爭：作廢提交後忘記密碼不應對原 Email 寄出重設權杖
+    Given 資料庫存在 Pending 未驗證一般帳號 "forgot.race@1111.com.tw"，密碼為 "P@ssw0rd2026!" 並持有驗證權杖
+    When 測試交易鎖定該佔用者資料列並送出忘記密碼 "forgot.race@1111.com.tw" 請求等待鎖釋放
+    And 測試交易將該佔用者作廢為 "<id>@void.invalid" 並標記權杖已使用後提交
+    Then 等待中的請求應完成
+    And 寄信佇列不應存在寄給 "forgot.race@1111.com.tw" 且主旨為 "重設您的密碼" 的信件
 
   Scenario: EmailDispatchWorker 遇到收件者為 @void.invalid 時不實際寄信並標記完成
     Given 寄信佇列有一封寄給 "00000000-0000-0000-0000-000000000001@void.invalid" 的測試信件
@@ -226,3 +240,19 @@ Feature: super_admin 建立員工帳號與作廢佔用的 Email
     And 該佔用者的 Email 應仍為 "comp.commit@1111.com.tw" 且 SecurityStamp 未變
     And 稽核紀錄不應有 "member.email_void"
     And 稽核紀錄不應有 "member.ldap_create"
+
+  Scenario: LDAP 新增成功但讀回或逾時失敗時補償刪除 LDAP 條目，且回傳 503
+    Given 目錄服務設定在新增條目後讀回失敗
+    When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 建立員工 "comp.timeout@1111.com.tw"，顯示名稱 "新員工"
+    Then 回應狀態碼應為 503
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/directory-unavailable"
+    And OpenLDAP 不應存在 mail 為 "comp.timeout@1111.com.tw" 的條目
+    And 資料庫不應存在 Email 為 "comp.timeout@1111.com.tw" 的會員
+
+  Scenario: LDAP 新增成功但資料庫發生唯一索引衝突時補償刪除 LDAP 條目並回傳 409
+    Given 資料庫設定在寫入 LDAP 會員時觸發唯一索引衝突
+    When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 建立員工 "comp.unique@1111.com.tw"，顯示名稱 "新員工"
+    Then 回應狀態碼應為 409
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/email-in-use"
+    And OpenLDAP 不應存在 mail 為 "comp.unique@1111.com.tw" 的條目
+    And 資料庫不應存在 role 為 "employee" 且 Email 為 "comp.unique@1111.com.tw" 的會員

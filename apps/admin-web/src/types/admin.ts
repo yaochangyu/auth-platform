@@ -92,6 +92,13 @@ export interface MemberReinstatementResponse {
   suspendedApplications: SuspendedApplicationSummary[]
 }
 
+export interface CreateEmployeeRequestPayload {
+  email: string
+  displayName: string
+  currentPassword: string
+  releaseUnverifiedMemberId?: string
+}
+
 export interface CreateEmployeeResponse {
   member: Administrator
   temporaryPassword: string
@@ -99,7 +106,7 @@ export interface CreateEmployeeResponse {
 
 export interface EmailInUseOccupier {
   memberId: string
-  status: MemberStatus
+  memberStatus: MemberStatus
   role: PlatformRole
   emailVerified: boolean
 }

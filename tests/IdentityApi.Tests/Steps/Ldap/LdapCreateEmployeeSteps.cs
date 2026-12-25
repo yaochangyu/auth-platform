@@ -52,6 +52,7 @@ public sealed class LdapCreateEmployeeSteps(
     private NpgsqlConnection? _lockConn;
     private NpgsqlTransaction? _lockTx;
     private Task<HttpResponseMessage>? _pendingVerifyTask;
+    private HttpClient? _overrideClient;
 
     [Given("全新資料庫上啟動的測試伺服器並連接自建 OpenLDAP")]
     public async Task Given全新資料庫與OpenLdap()
@@ -327,7 +328,7 @@ public sealed class LdapCreateEmployeeSteps(
             CREATE OR REPLACE FUNCTION fail_ldap_create_audit() RETURNS trigger AS $$
             BEGIN
                 IF NEW.action = '{action}' THEN
-                    RAISE EXCEPTION 'simulated audit failure' USING ERRCODE = '42P01';
+                    RAISE EXCEPTION 'simulated audit failure';
                 END IF;
                 RETURN NEW;
             END;
@@ -335,6 +336,85 @@ public sealed class LdapCreateEmployeeSteps(
             CREATE TRIGGER trg_fail_ldap_create_audit
             BEFORE INSERT ON audit_logs
             FOR EACH ROW EXECUTE FUNCTION fail_ldap_create_audit();
+            """;
+        await cmd.ExecuteNonQueryAsync();
+    }
+
+    [Given("資料庫存在未驗證的 LDAP 員工 {string} 並持有員工驗證權杖")]
+    public async Task Given未驗證Ldap員工與權杖(string email)
+    {
+        var (id, _) = await ldap.CreateEmployeeAsync(testBase, email, "Ld@pPass2026!", emailVerified: false);
+        this._occupierId = id;
+        await using var scope = testBase.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var rawToken = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+        this._occupierVerificationToken = rawToken;
+        db.VerificationTokens.Add(new VerificationToken
+        {
+            Id = Guid.NewGuid(),
+            MemberId = id,
+            TokenHash = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(rawToken))),
+            Purpose = VerificationTokenPurpose.EmployeeEmailVerification,
+            ExpiresAt = DateTimeOffset.UtcNow.AddHours(24),
+            CreatedAt = DateTimeOffset.UtcNow,
+        });
+        await db.SaveChangesAsync();
+    }
+
+    private sealed class ReadbackFailingDirectoryAccounts(IdentityApi.Directories.IDirectoryAccounts inner)
+        : IdentityApi.Directories.IDirectoryAccounts
+    {
+        public Task<DateTimeOffset?> ChangeOwnPasswordAsync(Member member, string currentPassword, string newPassword, CancellationToken cancellationToken) =>
+            inner.ChangeOwnPasswordAsync(member, currentPassword, newPassword, cancellationToken);
+
+        public Task<DateTimeOffset?> SetPasswordAsync(Member member, string newPassword, bool mustChange, CancellationToken cancellationToken) =>
+            inner.SetPasswordAsync(member, newPassword, mustChange, cancellationToken);
+
+        public Task<IdentityApi.Directories.DirectoryPasswordState> ReadStateAsync(Member member, CancellationToken cancellationToken) =>
+            inner.ReadStateAsync(member, cancellationToken);
+
+        public async Task<(Guid EntryUuid, DateTimeOffset? PasswordChangedAt)> CreateEmployeeAsync(
+            Guid memberId, string email, string temporaryPassword, CancellationToken cancellationToken)
+        {
+            await inner.CreateEmployeeAsync(memberId, email, temporaryPassword, cancellationToken);
+            throw new IdentityApi.Directories.DirectoryUnavailableException("simulated readback/timeout failure after LDAP add");
+        }
+
+        public Task DeleteEntryAsync(Guid memberId, CancellationToken cancellationToken) =>
+            inner.DeleteEntryAsync(memberId, cancellationToken);
+
+        public Task CheckHealthAsync(CancellationToken cancellationToken) =>
+            inner.CheckHealthAsync(cancellationToken);
+    }
+
+    [Given("目錄服務設定在新增條目後讀回失敗")]
+    public void Given目錄新增後讀回失敗()
+    {
+        this._overrideClient = testBase.Factory.WithWebHostBuilder(builder =>
+            builder.ConfigureServices(services =>
+                services.AddSingleton<IdentityApi.Directories.IDirectoryAccounts>(sp =>
+                    new ReadbackFailingDirectoryAccounts(sp.GetRequiredService<IdentityApi.Directories.OpenLdapDirectoryService>()))))
+            .CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { HandleCookies = false });
+    }
+
+    [Given("資料庫設定在寫入 LDAP 會員時觸發唯一索引衝突")]
+    public async Task Given寫入Ldap會員觸發唯一索引衝突()
+    {
+        await using var conn = new NpgsqlConnection(this._connectionString);
+        await conn.OpenAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            CREATE OR REPLACE FUNCTION trigger_unique_violation_for_ldap() RETURNS trigger AS $$
+            BEGIN
+                IF NEW.auth_source = 'ldap' THEN
+                    RAISE EXCEPTION 'duplicate key value violates unique constraint "ix_members_email_lower"' USING ERRCODE = '23505';
+                END IF;
+                RETURN NEW;
+            END;
+            $$ LANGUAGE plpgsql;
+            CREATE TRIGGER trg_unique_violation_for_ldap
+            BEFORE INSERT ON members
+            FOR EACH ROW EXECUTE FUNCTION trigger_unique_violation_for_ldap();
             """;
         await cmd.ExecuteNonQueryAsync();
     }
@@ -500,12 +580,42 @@ public sealed class LdapCreateEmployeeSteps(
     [When("該佔用者搶先完成 Email 驗證")]
     public async Task When佔用者搶先驗證()
     {
-        var res = await testBase.Client.PostAsJsonAsync("/api/v1/auth/verify-email", new { verificationToken = this._occupierVerificationToken });
-        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        await using var scope = testBase.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var occupier = await db.Members.AsNoTracking().SingleAsync(m => m.Id == this._occupierId!.Value);
+        var regRes = await testBase.Client.PostAsJsonAsync("/api/v1/auth/register", new { email = occupier.Email });
+        Assert.Equal(HttpStatusCode.OK, regRes.StatusCode);
+
+        var outbox = await db.OutboxMessages.AsNoTracking()
+            .Where(m => m.ToEmail == occupier.Email && m.Subject == "請驗證您的會員信箱")
+            .OrderByDescending(m => m.CreatedAt)
+            .FirstAsync();
+        var marker = "?token=";
+        var token = outbox.Body[(outbox.Body.IndexOf(marker, StringComparison.Ordinal) + marker.Length)..].Trim();
+
+        var compRes = await testBase.Client.PostAsJsonAsync("/api/v1/auth/register/complete", new
+        {
+            verificationToken = token,
+            displayName = "Race Verified",
+            password = Password,
+            confirmPassword = Password,
+        });
+        Assert.Equal(HttpStatusCode.Created, compRes.StatusCode);
     }
 
     [When("測試交易鎖定該佔用者資料列並送出 Email 驗證請求等待鎖釋放")]
-    public async Task When鎖定佔用者並送出驗證()
+    public Task When鎖定佔用者並送出驗證() =>
+        this.LockAndSendWaitingRequestAsync(() => testBase.Client.PostAsJsonAsync("/api/v1/auth/verify-email", new { verificationToken = this._occupierVerificationToken }));
+
+    [When("測試交易鎖定該佔用者資料列並送出重新註冊 {string} 請求等待鎖釋放")]
+    public Task When鎖定佔用者並送出重新註冊(string email) =>
+        this.LockAndSendWaitingRequestAsync(() => testBase.Client.PostAsJsonAsync("/api/v1/auth/register", new { email }));
+
+    [When("測試交易鎖定該佔用者資料列並送出忘記密碼 {string} 請求等待鎖釋放")]
+    public Task When鎖定佔用者並送出忘記密碼(string email) =>
+        this.LockAndSendWaitingRequestAsync(() => testBase.Client.PostAsJsonAsync("/api/v1/auth/forgot-password", new { email }));
+
+    private async Task LockAndSendWaitingRequestAsync(Func<Task<HttpResponseMessage>> sendRequest)
     {
         this._lockConn = new NpgsqlConnection(this._connectionString);
         await this._lockConn.OpenAsync();
@@ -518,9 +628,9 @@ public sealed class LdapCreateEmployeeSteps(
             await lockCmd.ExecuteScalarAsync();
         }
 
-        this._pendingVerifyTask = testBase.Client.PostAsJsonAsync("/api/v1/auth/verify-email", new { verificationToken = this._occupierVerificationToken });
+        this._pendingVerifyTask = sendRequest();
 
-        // 等待 VerifyEmailHandler 進入等鎖狀態，確保測試的是真正的併發鎖競爭
+        // 等待目標 Handler 進入等鎖狀態，確保測試的是真正的併發鎖競爭
         await using var pollConn = new NpgsqlConnection(this._connectionString);
         await pollConn.OpenAsync();
         var deadline = DateTime.UtcNow.AddSeconds(5);
@@ -538,7 +648,7 @@ public sealed class LdapCreateEmployeeSteps(
             await Task.Delay(50);
         }
 
-        Assert.Fail("VerifyEmailHandler 未進入資料庫列鎖等待（尚未在鎖定範圍內讀取或更新會員列）");
+        Assert.Fail("目標請求未進入資料庫列鎖等待（尚未在鎖定範圍內讀取或更新會員列）");
     }
 
     [When("測試交易將該佔用者作廢為 {string} 並標記權杖已使用後提交")]
@@ -548,7 +658,11 @@ public sealed class LdapCreateEmployeeSteps(
         {
             cmd.Transaction = this._lockTx;
             cmd.CommandText = """
+                INSERT INTO members (id, email, display_name, status, role, auth_source, ldap_entry_uuid, security_stamp, created_at)
+                SELECT gen_random_uuid(), email || '.tmp-new', 'New Staff', 1, 'employee', 'ldap', gen_random_uuid(), @stamp, now()
+                FROM members WHERE id = @id AND email LIKE 'rereg.race%';
                 UPDATE members SET email = @voidEmail, security_stamp = @stamp WHERE id = @id;
+                UPDATE members SET email = replace(email, '.tmp-new', '') WHERE email LIKE 'rereg.race%.tmp-new';
                 UPDATE verification_tokens SET used_at = now() WHERE member_id = @id AND used_at IS NULL;
                 """;
             cmd.Parameters.AddWithValue("@voidEmail", $"{this._occupierId!.Value}@void.invalid");
@@ -678,8 +792,8 @@ public sealed class LdapCreateEmployeeSteps(
         Assert.DoesNotContain(Password, row.DetailsJson);
     }
 
-    [Then("應有 1 筆 {string} 稽核紀錄，操作者為 {string}、對象為該佔用者且 details 含原 Email {string} 與 reason {string}")]
-    public async Task Then檢查EmailVoid稽核(string action, string actorEmail, string originalEmail, string reason)
+    [Then("應有 1 筆 {string} 稽核紀錄，操作者為 {string}、對象為該佔用者且 details 含原 Email {string}、authSource {string} 與 reason {string}")]
+    public async Task Then檢查EmailVoid稽核(string action, string actorEmail, string originalEmail, string authSource, string reason)
     {
         await using var scope = testBase.Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
@@ -688,6 +802,7 @@ public sealed class LdapCreateEmployeeSteps(
         var row = Assert.Single(logs);
         Assert.Equal(actor.Id, row.ActorMemberId);
         Assert.Contains(originalEmail, row.DetailsJson);
+        Assert.Contains($"\"authSource\": \"{authSource}\"", row.DetailsJson);
         Assert.Contains(reason, row.DetailsJson);
     }
 
@@ -728,7 +843,7 @@ public sealed class LdapCreateEmployeeSteps(
         Assert.False(root.TryGetProperty("emailVerified", out _));
     }
 
-    [Then("409 回應應包含佔用者 {string} 的 memberId、status {string}、role {string} 與 emailVerified {word}")]
+    [Then("409 回應應包含佔用者 {string} 的 memberId、memberStatus {string}、role {string} 與 emailVerified {word}")]
     public async Task Then檢查409佔用者資訊(string occupierEmail, string status, string role, string verifiedStr)
     {
         await using var scope = testBase.Factory.Services.CreateAsyncScope();
@@ -737,7 +852,7 @@ public sealed class LdapCreateEmployeeSteps(
         using var doc = JsonDocument.Parse(this._lastBody);
         var root = doc.RootElement;
         Assert.Equal(occupier.Id.ToString(), root.GetProperty("memberId").GetString());
-        Assert.Equal(status, root.GetProperty("status").GetString());
+        Assert.Equal(status, root.GetProperty("memberStatus").GetString());
         Assert.Equal(role, root.GetProperty("role").GetString());
         Assert.Equal(bool.Parse(verifiedStr), root.GetProperty("emailVerified").GetBoolean());
     }
@@ -860,14 +975,29 @@ public sealed class LdapCreateEmployeeSteps(
         Assert.False(res.IsSuccessStatusCode);
     }
 
-    [Then("該佔用者的狀態應仍為 {string} 且 EmailVerifiedAt 為空")]
-    public async Task Then佔用者狀態仍為Pending(string statusStr)
+    [Then("該佔用者的 EmailVerifiedAt 應仍為空")]
+    public async Task Then佔用者EmailVerifiedAt仍為空()
     {
         await using var scope = testBase.Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
         var m = await db.Members.AsNoTracking().SingleAsync(x => x.Id == this._occupierId!.Value);
-        Assert.Equal(Enum.Parse<MemberStatus>(statusStr), m.Status);
         Assert.Null(m.EmailVerifiedAt);
+    }
+
+    [Then("等待中的請求應完成")]
+    public async Task Then等待中請求完成()
+    {
+        Assert.NotNull(this._pendingVerifyTask);
+        var res = await this._pendingVerifyTask!;
+        Assert.True(res.IsSuccessStatusCode);
+    }
+
+    [Then("寄信佇列不應存在寄給 {string} 且主旨為 {string} 的信件")]
+    public async Task Then無特定主旨信件(string email, string subject)
+    {
+        await using var scope = testBase.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        Assert.False(await db.OutboxMessages.AsNoTracking().AnyAsync(m => m.ToEmail == email && m.Subject == subject));
     }
 
     [Then("該信件應標記為已處理且不應呼叫 SMTP 寄信器")]
@@ -893,7 +1023,7 @@ public sealed class LdapCreateEmployeeSteps(
 
     private async Task SendAndCaptureAsync(HttpRequestMessage req)
     {
-        var res = await testBase.SendAndRecordAsync(req);
+        var res = await testBase.SendAndRecordAsync(req, this._overrideClient);
         this._lastBody = await res.Content.ReadAsStringAsync();
     }
 

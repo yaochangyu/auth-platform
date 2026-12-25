@@ -49,6 +49,16 @@ public class ForgotPasswordHandler(
             return ForgotPasswordOutcome.Accepted;
         }
 
+        // D3：先鎖會員列並重查 Email，避免與作廢 Email 併發時產生有效的重設權杖並寄往原信箱。
+        await dbContext.Database.ExecuteSqlAsync($"select 1 from members where id = {member.Id} for update", cancellationToken);
+        await dbContext.Entry(member).ReloadAsync(cancellationToken);
+        if (!string.Equals(member.Email, request.Email, StringComparison.OrdinalIgnoreCase)
+            || ReservedEmailDomains.IsVoidInvalid(member.Email))
+        {
+            await transaction.CommitAsync(cancellationToken);
+            return ForgotPasswordOutcome.Accepted;
+        }
+
         // #125 §5.6：LDAP 員工帳號不連 LDAP，以資料庫鏡像判斷；僅 Active 且已到期時寄重設權杖，其餘寄「請洽管理員重設」。
         if (member.AuthSource == AuthSources.Ldap
             && (member.Status != MemberStatus.Active || !PasswordPolicy.IsExpired(PasswordPolicy.ExpiresAt(member), now)))

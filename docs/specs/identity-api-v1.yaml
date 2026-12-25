@@ -2966,8 +2966,8 @@ paths:
       description: |
         僅限啟用中且已啟用二階段驗證的 `super_admin` 呼叫，並須重新輸入目前密碼（`PasswordReentryGuard`）。
         Email 不分大小寫全域唯一（含 Pending、Suspended 及 `@void.invalid` 拒收）：
-        - 若與資料庫一般帳號重複，回傳 `409 …/errors/email-in-use`，內含佔用帳號的 `memberId`、`status`、`role`、`emailVerified`；若與 LDAP 員工帳號重複，回傳 `409 …/errors/email-in-use`（不附佔用者欄位）。
-        - 僅當佔用者為資料庫來源（`auth_source = database`）、`role = member` 且尚未驗證 Email（`emailVerified = false`）時，可於重試請求帶入 `releaseUnverifiedMemberId`：於同一資料庫交易內鎖定佔用者列並重查條件，將其 Email 改為 `<members.id>@void.invalid`、作廢未用權杖與 Email 驗證碼、輪替 `SecurityStamp`、撤銷 Session／第三方 Token／信任裝置，並寫入 `member.email_void` 稽核（`actorMemberId` 為操作者、`details` 含原 Email 與 `reason: "employee_create"`，**不停權、不刪除、不寄通知信**）。
+        - 若與資料庫一般帳號重複，回傳 `409 …/errors/email-in-use`，內含佔用帳號的 `memberId`、`memberStatus`、`role`、`emailVerified`；若與 LDAP 員工帳號重複，回傳 `409 …/errors/email-in-use`（不附佔用者欄位）。
+        - 僅當佔用者為資料庫來源（`auth_source = database`）、`role = member` 且尚未驗證 Email（`emailVerified = false`）時，可於重試請求帶入 `releaseUnverifiedMemberId`：於同一資料庫交易內鎖定佔用者列並重查條件，將其 Email 改為 `<members.id>@void.invalid`、作廢未用權杖與 Email 驗證碼、輪替 `SecurityStamp`、撤銷 Session／第三方 Token／信任裝置，並寫入 `member.email_void` 稽核（`actorMemberId` 為操作者、`details` 含原 Email、`authSource: "database"` 與 `reason: "employee_create"`，**不停權、不刪除、不寄通知信**）。
         - 系統產生符合 OpenLDAP 密碼政策的臨時密碼，寫入 OpenLDAP（`pwdReset: TRUE`）取得 `entryUUID`，並於資料庫新增 `Active`、`role = employee`、`auth_source = ldap`、`EmailVerifiedAt = null` 之會員與 `member.ldap_create` 稽核。
         - 資料庫交易失敗時補償刪除剛建立的 LDAP 條目；LDAP 失敗時回滾資料庫交易（含作廢 Email）並回傳 `503 …/errors/directory-unavailable`，不留半套。
         - 臨時密碼僅於本回應回傳一次，不落資料庫、日誌、稽核或信件；回應標頭固定含 `Cache-Control: no-store`。
@@ -3177,7 +3177,7 @@ components:
             memberId:
               type: string
               format: uuid
-            status:
+            memberStatus:
               type: string
               enum: [Pending, Active, Suspended]
             role:

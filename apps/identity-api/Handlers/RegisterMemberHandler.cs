@@ -38,6 +38,17 @@ public class RegisterMemberHandler(
         }
 
         var existingMember = await memberRepository.FindByEmailIgnoreCaseAsync(request.Email, cancellationToken);
+        if (existingMember is not null)
+        {
+            // D3：先鎖會員列並重查 Email，避免與管理員作廢 Email 併發時在作廢後仍對原信箱發送註冊權杖。
+            await dbContext.Database.ExecuteSqlAsync($"select 1 from members where id = {existingMember.Id} for update", cancellationToken);
+            await dbContext.Entry(existingMember).ReloadAsync(cancellationToken);
+            if (!string.Equals(existingMember.Email, request.Email, StringComparison.OrdinalIgnoreCase))
+            {
+                existingMember = await memberRepository.FindByEmailIgnoreCaseAsync(request.Email, cancellationToken);
+            }
+        }
+
         var publicBaseUrl = (configuration?["Auth:PublicBaseUrl"] ?? "https://auth.1111.com.tw").TrimEnd('/');
 
         if (existingMember is null || existingMember.Status == MemberStatus.Pending)

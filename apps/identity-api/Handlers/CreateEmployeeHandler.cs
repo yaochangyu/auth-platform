@@ -1,15 +1,14 @@
+using System.Data.Common;
 using System.Security.Cryptography;
 using IdentityApi.Contracts;
 using IdentityApi.Directories;
 using IdentityApi.Domain;
 using IdentityApi.Entities;
 using IdentityApi.Infrastructure.Persistence;
-using IdentityApi.OAuth;
+using IdentityApi.Repositories;
 using IdentityApi.Security;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
-using OpenIddict.Abstractions;
 
 namespace IdentityApi.Handlers;
 
@@ -30,10 +29,8 @@ public sealed record CreateEmployeeResult(
 
 public sealed class CreateEmployeeHandler(
     IdentityApiDbContext dbContext,
-    AuthServerDbContext authDbContext,
     IDirectoryAccounts directoryAccounts,
-    IOpenIddictAuthorizationManager authorizations,
-    IOpenIddictTokenManager tokens,
+    IConnectedAppRepository connectedApps,
     IServiceScopeFactory scopeFactory,
     TimeProvider timeProvider,
     SessionStore sessionStore,
@@ -100,7 +97,14 @@ public sealed class CreateEmployeeHandler(
                 return new CreateEmployeeResult(CreateEmployeeOutcome.CannotVoidEmail);
             }
 
-            await this.VoidEmailAsync(actorId, existing, now, cancellationToken);
+            try
+            {
+                await this.VoidEmailAsync(actorId, existing, now, cancellationToken);
+            }
+            catch (DbException)
+            {
+                return new CreateEmployeeResult(CreateEmployeeOutcome.AuditNotReady);
+            }
         }
         else if (existing is not null)
         {
@@ -113,13 +117,13 @@ public sealed class CreateEmployeeHandler(
         var newMemberId = Guid.NewGuid();
         var temporaryPassword = GenerateTemporaryPassword();
 
-        // §5.5：先寫 OpenLDAP（pwdReset=TRUE），再寫資料庫並提交；資料庫失敗時補償刪除 LDAP 條目。
-        var (entryUuid, changedAt) = await directoryAccounts.CreateEmployeeAsync(
-            newMemberId, email, temporaryPassword, CancellationToken.None);
-
+        // §5.5：先寫 OpenLDAP（pwdReset=TRUE），再寫資料庫並提交；LDAP 逾時或讀回失敗、或資料庫失敗時皆補償刪除 LDAP 條目。
         var commitAttempted = false;
         try
         {
+            var (entryUuid, changedAt) = await directoryAccounts.CreateEmployeeAsync(
+                newMemberId, email, temporaryPassword, CancellationToken.None);
+
             var employee = new Member
             {
                 Id = newMemberId,
@@ -137,13 +141,21 @@ public sealed class CreateEmployeeHandler(
 
             dbContext.Members.Add(employee);
             await dbContext.SaveChangesAsync(CancellationToken.None);
-            await securityAudit.WriteTargetAsync(
-                dbContext,
-                actorId,
-                employee.Id.ToString(),
-                AuditActions.LdapCreate,
-                new { authSource = AuthSources.Ldap },
-                CancellationToken.None);
+            try
+            {
+                await securityAudit.WriteTargetAsync(
+                    dbContext,
+                    actorId,
+                    employee.Id.ToString(),
+                    AuditActions.LdapCreate,
+                    new { authSource = AuthSources.Ldap },
+                    CancellationToken.None);
+            }
+            catch (DbException)
+            {
+                await this.CompensateLdapDeleteAsync(newMemberId, checkCommitted: false);
+                return new CreateEmployeeResult(CreateEmployeeOutcome.AuditNotReady);
+            }
 
             commitAttempted = true;
             await transaction.CommitAsync(CancellationToken.None);
@@ -151,10 +163,10 @@ public sealed class CreateEmployeeHandler(
                 CreateEmployeeOutcome.Success,
                 new CreateEmployeeResponse(AdministratorResponse.From(employee), temporaryPassword));
         }
-        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UndefinedTable)
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         {
             await this.CompensateLdapDeleteAsync(newMemberId, checkCommitted: false);
-            return new CreateEmployeeResult(CreateEmployeeOutcome.AuditNotReady);
+            return new CreateEmployeeResult(CreateEmployeeOutcome.EmailInUse);
         }
         catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UniqueViolation)
         {
@@ -184,38 +196,15 @@ public sealed class CreateEmployeeHandler(
             .Where(otp => otp.MemberId == target.Id && otp.UsedAt == null)
             .ExecuteUpdateAsync(setters => setters.SetProperty(otp => otp.UsedAt, now), cancellationToken);
 
-        await this.InCurrentTransactionAsync(async () =>
-        {
-            await tokens.RevokeBySubjectAsync(target.Id.ToString(), cancellationToken);
-            await authorizations.RevokeBySubjectAsync(target.Id.ToString(), cancellationToken);
-        }, cancellationToken);
+        await connectedApps.RevokeAllGrantsAsync(target.Id, cancellationToken);
 
         await securityAudit.WriteTargetAsync(
             dbContext,
             actorId,
             target.Id.ToString(),
             AuditActions.EmailVoid,
-            new { originalEmail, reason = "employee_create" },
+            new { originalEmail, authSource = AuthSources.Database, reason = "employee_create" },
             cancellationToken);
-    }
-
-    private async Task InCurrentTransactionAsync(Func<Task> action, CancellationToken cancellationToken)
-    {
-        var transaction = dbContext.Database.CurrentTransaction
-            ?? throw new InvalidOperationException("必須在 IdentityApiDbContext 的交易內執行");
-        var connectionString = authDbContext.Database.GetConnectionString();
-        authDbContext.Database.SetDbConnection(dbContext.Database.GetDbConnection());
-        try
-        {
-            await authDbContext.Database.UseTransactionAsync(transaction.GetDbTransaction(), cancellationToken);
-            await action();
-        }
-        finally
-        {
-            await authDbContext.Database.UseTransactionAsync(null, CancellationToken.None);
-            authDbContext.Database.SetDbConnection(null);
-            authDbContext.Database.SetConnectionString(connectionString);
-        }
     }
 
     private async Task CompensateLdapDeleteAsync(Guid memberId, bool checkCommitted)
