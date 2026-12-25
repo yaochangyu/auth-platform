@@ -1,4 +1,7 @@
+using IdentityApi.Infrastructure.Persistence;
 using IdentityApi.OAuth;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using OpenIddict.Abstractions;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
@@ -8,7 +11,9 @@ namespace IdentityApi.Repositories;
 public class ConnectedAppRepository(
     IOpenIddictAuthorizationManager authorizations,
     IOpenIddictTokenManager tokens,
-    IOpenIddictApplicationManager applications) : IConnectedAppRepository
+    IOpenIddictApplicationManager applications,
+    IdentityApiDbContext dbContext,
+    AuthServerDbContext authDbContext) : IConnectedAppRepository
 {
     public async Task<List<ConnectedAppGrant>> FindActiveGrantsAsync(Guid memberId, CancellationToken cancellationToken)
     {
@@ -69,12 +74,35 @@ public class ConnectedAppRepository(
         return await authorizations.TryRevokeAsync(authorization, cancellationToken);
     }
 
-    public async Task RevokeAllTokensAsync(Guid memberId, CancellationToken cancellationToken) =>
-        await tokens.RevokeBySubjectAsync(memberId.ToString(), cancellationToken);
+    public Task RevokeAllTokensAsync(Guid memberId, CancellationToken cancellationToken) =>
+        InCurrentTransactionAsync(async () => await tokens.RevokeBySubjectAsync(memberId.ToString(), cancellationToken), cancellationToken);
 
-    public async Task RevokeAllGrantsAsync(Guid memberId, CancellationToken cancellationToken)
+    public Task RevokeAllGrantsAsync(Guid memberId, CancellationToken cancellationToken) =>
+        InCurrentTransactionAsync(async () =>
+        {
+            await tokens.RevokeBySubjectAsync(memberId.ToString(), cancellationToken);
+            await authorizations.RevokeBySubjectAsync(memberId.ToString(), cancellationToken);
+        }, cancellationToken);
+
+    // 讓 OpenIddict 的寫入加入呼叫端的交易：撤銷與會員變更一起提交或回復（#130）。
+    private async Task InCurrentTransactionAsync(Func<Task> revoke, CancellationToken cancellationToken)
     {
-        await RevokeAllTokensAsync(memberId, cancellationToken);
-        await authorizations.RevokeBySubjectAsync(memberId.ToString(), cancellationToken);
+        var transaction = dbContext.Database.CurrentTransaction
+            ?? throw new InvalidOperationException("撤銷必須在 IdentityApiDbContext 的交易內執行");
+        var connectionString = authDbContext.Database.GetConnectionString();
+        authDbContext.Database.SetDbConnection(dbContext.Database.GetDbConnection());
+        try
+        {
+            await authDbContext.Database.UseTransactionAsync(transaction.GetDbTransaction(), cancellationToken);
+            await revoke();
+        }
+        finally
+        {
+            // 解除共用，同一請求後續的授權伺服器讀寫回到自己的連線。
+            await authDbContext.Database.UseTransactionAsync(null, CancellationToken.None);
+            // 原連線在換上共用連線時已被 EF 釋放，改以連線字串重建；須先卸下共用連線才能設定。
+            authDbContext.Database.SetDbConnection(null);
+            authDbContext.Database.SetConnectionString(connectionString);
+        }
     }
 }

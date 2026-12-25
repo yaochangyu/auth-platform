@@ -1,5 +1,6 @@
 using IdentityApi.Contracts;
 using IdentityApi.Entities;
+using IdentityApi.Infrastructure.Persistence;
 using IdentityApi.Repositories;
 using IdentityApi.Security;
 using Microsoft.AspNetCore.Identity;
@@ -7,6 +8,7 @@ using Microsoft.AspNetCore.Identity;
 namespace IdentityApi.Handlers;
 
 public class LogoutAllDevicesHandler(
+    IdentityApiDbContext dbContext,
     IMemberRepository memberRepository,
     IConnectedAppRepository connectedApps,
     IPasswordHasher<Member> passwordHasher,
@@ -25,7 +27,8 @@ public class LogoutAllDevicesHandler(
             return false;
         }
 
-        // Session 撤銷與通知信（Outbox）同一次 SaveChanges 提交；OAuth 撤銷是獨立 SQL，放在最後，冪等、失敗可由會員重試。
+        // Session 撤銷、通知信（Outbox）與 OAuth 撤銷同一交易；須在密碼驗證之後才開始（LoginGuard 自己開交易）。
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         await sessionStore.StageRevokeForMemberAsync(member.Id, currentSessionId, cancellationToken);
         await memberRepository.InvalidateAsync(member.Id, VerificationTokenPurpose.EmailChange, timeProvider.GetUtcNow(), cancellationToken);
         // 不輪替戳記，到期變更票證要明確作廢（#113）。
@@ -41,6 +44,7 @@ public class LogoutAllDevicesHandler(
         });
         await memberRepository.SaveChangesAsync(cancellationToken);
         await connectedApps.RevokeAllGrantsAsync(member.Id, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         return true;
     }

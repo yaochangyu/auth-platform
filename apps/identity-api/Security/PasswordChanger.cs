@@ -15,7 +15,7 @@ public class PasswordReusedException() : Exception("新密碼沿用了舊密碼"
 public class PasswordTokenConsumedException() : Exception("權杖已被使用");
 
 // 「改掉既有會員密碼」的唯一入口（變更、重設、到期變更、首次設定）：
-// 鎖會員列 → 比對舊密碼 → 密碼、歷史、撤銷 Session、稽核同一交易提交 → 才撤銷第三方 Token。
+// 鎖會員列 → 比對舊密碼 → 密碼、歷史、撤銷 Session、稽核、撤銷第三方 Token，同一交易提交。
 public class PasswordChanger(
     IdentityApiDbContext dbContext,
     IMemberRepository memberRepository,
@@ -85,6 +85,9 @@ public class PasswordChanger(
             throw new AuditUnavailableException(exception);
         }
 
+        // 放在最後，縮短持有 Token 列鎖的時間。
+        await connectedApps.RevokeAllTokensAsync(member.Id, cancellationToken);
+
         if (owned is not null)
         {
             await owned.CommitAsync(cancellationToken);
@@ -93,7 +96,5 @@ public class PasswordChanger(
         {
             await ambient!.CommitAsync(cancellationToken);
         }
-
-        await connectedApps.RevokeAllTokensAsync(member.Id, cancellationToken);
     }
 }
