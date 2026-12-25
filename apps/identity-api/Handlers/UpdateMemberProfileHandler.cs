@@ -64,7 +64,8 @@ public class UpdateMemberProfileHandler(
             member.Birthday,
             member.Education,
             member.Address,
-            member.JobTitle);
+            member.JobTitle,
+            member.AuthSource);
 
         return new UpdateMemberProfileResult(UpdateMemberProfileOutcome.Success, response);
     }

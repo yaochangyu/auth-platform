@@ -8,7 +8,12 @@ export function useExpiredPassword() {
   const isSubmitting = ref(false)
   const error = ref<ProblemDetails | null>(null)
 
-  async function changeExpiredPassword(payload: { changeToken: string; newPassword: string; confirmPassword: string }) {
+  async function changeExpiredPassword(payload: {
+    changeToken: string
+    currentPassword?: string
+    newPassword: string
+    confirmPassword: string
+  }) {
     isSubmitting.value = true
     error.value = null
 

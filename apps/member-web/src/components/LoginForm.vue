@@ -112,6 +112,8 @@ function onSubmit() {
       </RouterLink>
       <RouterLink to="/forgot-password" class="hover:underline">忘記密碼？</RouterLink>
     </div>
+
+    <p class="text-xs text-muted-foreground">員工超過 180 天未變更密碼者，請使用『忘記密碼』</p>
   </form>
 </template>
 

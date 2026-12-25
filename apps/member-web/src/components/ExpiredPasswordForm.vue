@@ -5,14 +5,19 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useExpiredPassword } from '@/composables/useExpiredPassword'
 
-const props = defineProps<{ changeToken: string }>()
+const props = defineProps<{ changeToken: string; requireCurrentPassword?: boolean }>()
 const emit = defineEmits<{ changed: [returnUrl: string | null] }>()
 
-const form = reactive({ newPassword: '', confirmPassword: '' })
+const form = reactive({ currentPassword: '', newPassword: '', confirmPassword: '' })
 const { isSubmitting, error, changeExpiredPassword } = useExpiredPassword()
 
 async function onSubmit() {
-  const result = await changeExpiredPassword({ changeToken: props.changeToken, ...form })
+  const result = await changeExpiredPassword({
+    changeToken: props.changeToken,
+    ...(props.requireCurrentPassword ? { currentPassword: form.currentPassword } : {}),
+    newPassword: form.newPassword,
+    confirmPassword: form.confirmPassword,
+  })
   if (result) {
     emit('changed', result.returnUrl ?? null)
   }
@@ -21,6 +26,11 @@ async function onSubmit() {
 
 <template>
   <form class="space-y-4" @submit.prevent="onSubmit">
+    <div v-if="requireCurrentPassword" class="space-y-2">
+      <Label for="expired-current">目前密碼</Label>
+      <Input id="expired-current" v-model="form.currentPassword" type="password" required />
+    </div>
+
     <div class="space-y-2">
       <Label for="expired-new">新密碼</Label>
       <Input id="expired-new" v-model="form.newPassword" type="password" required />
