@@ -7,12 +7,24 @@ export class AdminPage {
 
   gotoApplications() { return this.page.goto(`${BASE}/applications`) }
   gotoAppDetail(id: string) { return this.page.goto(`${BASE}/applications/${id}`) }
+  gotoAdministrators() { return this.page.goto(`${BASE}/administrators`) }
   gotoAuditLogs(p: { targetId?: string; action?: string } = {}) {
     const q = new URLSearchParams(Object.entries(p).filter(([, v]) => v) as [string, string][])
     return this.page.goto(`${BASE}/audit-logs${q.size ? `?${q}` : ''}`)
   }
 
   getNavIdentity() { return this.page.locator('header nav span').last().innerText() }
+  getNavAdminLink() { return this.page.locator('header nav').getByRole('link', { name: '管理員' }) }
+
+  administratorRow(email: string) {
+    return this.page.locator('main ul > li', { hasText: email })
+  }
+
+  async confirmPasswordDialog(password: string, actionLabel: string) {
+    const dialog = this.page.getByRole('alertdialog')
+    await dialog.locator('#currentPassword').fill(password)
+    await dialog.getByRole('button', { name: `確定${actionLabel}` }).click()
+  }
 
   filterByStatus(status: 'PendingReview' | 'Active' | 'Suspended' | '') {
     return this.page.locator('#statusFilter').selectOption(status)
