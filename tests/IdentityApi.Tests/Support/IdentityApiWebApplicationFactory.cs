@@ -47,7 +47,10 @@ public class IdentityApiWebApplicationFactory(string connectionString) : WebAppl
     // 需在 Program.cs 開頭就讀取的設定（限流等），建立 Client 前放入。
     public Dictionary<string, string> Settings { get; } = [];
 
-    public ConcurrentQueue<(EventId Id, string Message)> Logs { get; } = new();
+    // 供韌性測試注入 EF Core 攔截器（例如模擬資料庫短暫例外）。
+    public List<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor> DbInterceptors { get; } = [];
+
+    public ConcurrentQueue<(EventId Id, string Message, LogLevel Level)> Logs { get; } = new();
 
     private int _passwordVerifications;
 
@@ -125,6 +128,11 @@ public class IdentityApiWebApplicationFactory(string connectionString) : WebAppl
                 }));
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(this.TimeProvider);
+            if (this.DbInterceptors.Count > 0)
+            {
+                services.AddSingleton<Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptionsConfiguration<IdentityApi.Infrastructure.Persistence.IdentityApiDbContext>>(
+                    new InterceptorDbContextOptionsConfiguration(this.DbInterceptors));
+            }
             services.PostConfigure<Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerOptions>(
                 Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerDefaults.AuthenticationScheme,
                 options =>
@@ -153,7 +161,7 @@ public class IdentityApiWebApplicationFactory(string connectionString) : WebAppl
         }
     }
 
-    private sealed class CapturingLoggerProvider(ConcurrentQueue<(EventId, string)> logs) : ILoggerProvider, ILogger
+    private sealed class CapturingLoggerProvider(ConcurrentQueue<(EventId, string, LogLevel)> logs) : ILoggerProvider, ILogger
     {
         public ILogger CreateLogger(string categoryName) => this;
 
@@ -162,7 +170,7 @@ public class IdentityApiWebApplicationFactory(string connectionString) : WebAppl
         public bool IsEnabled(LogLevel logLevel) => true;
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-            logs.Enqueue((eventId, formatter(state, exception)));
+            logs.Enqueue((eventId, formatter(state, exception), logLevel));
 
         public void Dispose()
         {
@@ -180,5 +188,12 @@ public class IdentityApiWebApplicationFactory(string connectionString) : WebAppl
             });
             next(app);
         };
+    }
+
+    private sealed class InterceptorDbContextOptionsConfiguration(IEnumerable<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor> interceptors)
+        : Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptionsConfiguration<IdentityApi.Infrastructure.Persistence.IdentityApiDbContext>
+    {
+        public void Configure(IServiceProvider serviceProvider, Microsoft.EntityFrameworkCore.DbContextOptionsBuilder optionsBuilder) =>
+            optionsBuilder.AddInterceptors(interceptors);
     }
 }
