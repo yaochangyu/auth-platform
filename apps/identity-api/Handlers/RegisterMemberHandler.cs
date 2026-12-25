@@ -42,44 +42,58 @@ public class RegisterMemberHandler(
 
         if (existingMember is null || existingMember.Status == MemberStatus.Pending)
         {
-            var normalizedEmail = request.Email.ToLowerInvariant();
-            await dbContext.RegistrationTokens
-                .Where(token => token.Email.ToLower() == normalizedEmail && token.UsedAt == null)
-                .ExecuteUpdateAsync(setters => setters.SetProperty(token => token.UsedAt, now), cancellationToken);
-
-            var rawToken = VerificationTokenGenerator.Generate();
-            dbContext.RegistrationTokens.Add(new RegistrationToken
-            {
-                Id = Guid.NewGuid(),
-                Email = request.Email,
-                TokenHash = VerificationTokenHasher.Hash(rawToken),
-                ExpiresAt = now + TokenLifetime,
-                CreatedAt = now,
-            });
-
-            memberRepository.AddOutboxMessage(new OutboxMessage
-            {
-                Id = Guid.NewGuid(),
-                ToEmail = request.Email,
-                Subject = "請驗證您的會員信箱",
-                Body = $"請點擊連結以驗證您的信箱：{publicBaseUrl}/register/complete?token={rawToken}",
-                CreatedAt = now,
-            });
+            memberRepository.AddOutboxMessage(
+                await IssueRegistrationVerificationAsync(dbContext, request.Email, publicBaseUrl, now, cancellationToken));
         }
         else
         {
             // 既有帳號（Active、Suspended 或 LDAP 員工）一律寄出相同的通知信，不含 token 且不洩漏狀態。
-            memberRepository.AddOutboxMessage(new OutboxMessage
-            {
-                Id = Guid.NewGuid(),
-                ToEmail = existingMember.Email,
-                Subject = "您已有帳號",
-                Body = $"您已於本平台擁有帳號，請前往登入：{publicBaseUrl}/login 。若忘記密碼，請前往重設：{publicBaseUrl}/forgot-password 。",
-                CreatedAt = now,
-            });
+            memberRepository.AddOutboxMessage(BuildExistingAccountMessage(existingMember.Email, publicBaseUrl, now));
         }
 
         await memberRepository.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }
+
+    public static async Task<OutboxMessage> IssueRegistrationVerificationAsync(
+        IdentityApiDbContext dbContext,
+        string email,
+        string publicBaseUrl,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var normalizedEmail = email.ToLowerInvariant();
+        await dbContext.RegistrationTokens
+            .Where(token => token.Email.ToLower() == normalizedEmail && token.UsedAt == null)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(token => token.UsedAt, now), cancellationToken);
+
+        var rawToken = VerificationTokenGenerator.Generate();
+        dbContext.RegistrationTokens.Add(new RegistrationToken
+        {
+            Id = Guid.NewGuid(),
+            Email = email,
+            TokenHash = VerificationTokenHasher.Hash(rawToken),
+            ExpiresAt = now + TokenLifetime,
+            CreatedAt = now,
+        });
+
+        return new OutboxMessage
+        {
+            Id = Guid.NewGuid(),
+            ToEmail = email,
+            Subject = "請驗證您的會員信箱",
+            Body = $"請點擊連結以驗證您的信箱：{publicBaseUrl}/register/complete?token={rawToken}",
+            CreatedAt = now,
+        };
+    }
+
+    public static OutboxMessage BuildExistingAccountMessage(string toEmail, string publicBaseUrl, DateTimeOffset createdAt) =>
+        new()
+        {
+            Id = Guid.NewGuid(),
+            ToEmail = toEmail,
+            Subject = "您已有帳號",
+            Body = $"您已於本平台擁有帳號，請前往登入：{publicBaseUrl}/login 。若忘記密碼，請前往重設：{publicBaseUrl}/forgot-password 。",
+            CreatedAt = createdAt,
+        };
 }

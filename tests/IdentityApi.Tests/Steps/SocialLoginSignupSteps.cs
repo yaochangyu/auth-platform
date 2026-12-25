@@ -175,32 +175,36 @@ public partial class SocialLoginSteps
         this._takenVerifySnapshots.Clear();
         this._unknownVerifySnapshots.Clear();
 
+        var subnet = Random.Shared.Next(1, 250);
+        var takenBrowser = new Browser($"10.143.{subnet}.10", this._main.UserAgent);
+        var unknownBrowser = new Browser($"10.143.{subnet}.20", this._main.UserAgent);
+
         this.Idp.User = new FakeUser("g-enum-taken", null, false, "已註冊測試");
-        await this.LoginAsync(this.NewBrowser(), "google", "https://member.1111.com.tw/profile");
+        await this.LoginAsync(takenBrowser, "google", "https://member.1111.com.tw/profile");
         var takenTicket = QueryHelpers.ParseQuery(testBase.LastResponse!.Headers.Location!.Query)["ticket"].ToString();
         for (var i = 0; i < 2; i++)
         {
-            this._takenSnapshots.Add(await this.CapturePostAsync(this.NewBrowser(), SendPath, new { ticket = takenTicket, email = takenEmail }));
+            this._takenSnapshots.Add(await this.CapturePostAsync(takenBrowser, SendPath, new { ticket = takenTicket, email = takenEmail }));
         }
 
         this.Idp.User = new FakeUser("g-enum-unknown", null, false, "未註冊測試");
-        await this.LoginAsync(this.NewBrowser(), "google", "https://member.1111.com.tw/profile");
+        await this.LoginAsync(unknownBrowser, "google", "https://member.1111.com.tw/profile");
         var unknownTicket = QueryHelpers.ParseQuery(testBase.LastResponse!.Headers.Location!.Query)["ticket"].ToString();
         for (var i = 0; i < 2; i++)
         {
-            this._unknownSnapshots.Add(await this.CapturePostAsync(this.NewBrowser(), SendPath, new { ticket = unknownTicket, email = unknownEmail }));
+            this._unknownSnapshots.Add(await this.CapturePostAsync(unknownBrowser, SendPath, new { ticket = unknownTicket, email = unknownEmail }));
         }
 
         testBase.TimeProvider.Advance(TimeSpan.FromSeconds(61));
-        this._takenSnapshots.Add(await this.CapturePostAsync(this.NewBrowser(), SendPath, new { ticket = takenTicket, email = takenEmail }));
-        this._unknownSnapshots.Add(await this.CapturePostAsync(this.NewBrowser(), SendPath, new { ticket = unknownTicket, email = unknownEmail }));
+        this._takenSnapshots.Add(await this.CapturePostAsync(takenBrowser, SendPath, new { ticket = takenTicket, email = takenEmail }));
+        this._unknownSnapshots.Add(await this.CapturePostAsync(unknownBrowser, SendPath, new { ticket = unknownTicket, email = unknownEmail }));
 
         var realUnknownCode = await this.LatestCodeAsync(unknownEmail);
         var wrongCode = realUnknownCode == "000000" ? "111111" : "000000";
         for (var i = 0; i < 6; i++)
         {
-            this._takenVerifySnapshots.Add(await this.CapturePostAsync(this.NewBrowser(), VerifyPath, new { ticket = takenTicket, email = takenEmail, code = wrongCode }));
-            this._unknownVerifySnapshots.Add(await this.CapturePostAsync(this.NewBrowser(), VerifyPath, new { ticket = unknownTicket, email = unknownEmail, code = wrongCode }));
+            this._takenVerifySnapshots.Add(await this.CapturePostAsync(takenBrowser, VerifyPath, new { ticket = takenTicket, email = takenEmail, code = wrongCode }));
+            this._unknownVerifySnapshots.Add(await this.CapturePostAsync(unknownBrowser, VerifyPath, new { ticket = unknownTicket, email = unknownEmail, code = wrongCode }));
         }
     }
 

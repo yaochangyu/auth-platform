@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using IdentityApi.Entities;
 using System.Security.Claims;
 using IdentityApi.Handlers;
@@ -37,6 +38,7 @@ public class ExternalAuthController(
     IConfiguration configuration) : IdentityApiControllerBase
 {
     private const string ReturnUrlItem = "returnUrl";
+    private static readonly TimeSpan MinimumAuthDuration = TimeSpan.FromMilliseconds(500);
 
     [HttpGet("providers")]
     [ProducesResponseType(typeof(SocialProviderListResponse), StatusCodes.Status200OK)]
@@ -184,7 +186,16 @@ public class ExternalAuthController(
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> CompleteSignup(CompleteSocialSignupRequest request, CancellationToken cancellationToken)
     {
+        var startedAt = Stopwatch.GetTimestamp();
         var result = await socialSignupHandler.SendCodeAsync(request.Ticket ?? string.Empty, this.SignupNonce(request.Ticket), request.Email, cancellationToken);
+        if (result.Outcome is SocialSignupOutcome.Ok or SocialSignupOutcome.RateLimited)
+        {
+            var remaining = MinimumAuthDuration - Stopwatch.GetElapsedTime(startedAt);
+            if (remaining > TimeSpan.Zero)
+            {
+                await Task.Delay(remaining, cancellationToken);
+            }
+        }
         switch (result.Outcome)
         {
             case SocialSignupOutcome.Ok:
