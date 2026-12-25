@@ -1,11 +1,14 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using IdentityApi.Entities;
 using IdentityApi.Infrastructure.Persistence;
+using IdentityApi.Security;
 using IdentityApi.Tests.Support;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 using Reqnroll;
 
 namespace IdentityApi.Tests.Steps;
@@ -19,6 +22,8 @@ public class ForgotPasswordEnumerationSteps(PostgreSqlTestBase testBase)
     private readonly List<Snapshot> _memberResponses = [];
     private readonly List<Snapshot> _unknownResponses = [];
     private List<HttpStatusCode> _concurrentStatuses = [];
+    private (HttpStatusCode Forgot, HttpStatusCode Second) _lockRaceStatuses;
+    private string? _lockRaceEmail;
 
     [Given("^系統已存在一筆(已啟用|待驗證|已停權|已啟用但未設密碼|密碼登入停用)的會員，Email 為 \"([^\"]*)\"$")]
     public async Task Given會員(string state, string email)
@@ -124,6 +129,140 @@ public class ForgotPasswordEnumerationSteps(PostgreSqlTestBase testBase)
     [Then("^該次回應耗時應至少 (\\d+) 毫秒$")]
     public void Then耗時(int milliseconds) =>
         Assert.True(testBase.LastElapsed >= TimeSpan.FromMilliseconds(milliseconds), $"實際耗時 {testBase.LastElapsed}");
+
+    [When("^使用者以 \"([^\"]*)\" 收到的第 (\\d+) 封註冊驗證信權杖、密碼 \"([^\"]*)\"、暱稱 \"([^\"]*)\" 呼叫完成註冊 API$")]
+    public async Task When以寄出註冊信完成註冊(string email, int index, string password, string displayName)
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var bodies = await db.OutboxMessages
+            .Where(m => m.ToEmail.ToLower() == email.ToLower() && m.Subject == "請驗證您的會員信箱")
+            .OrderBy(m => m.CreatedAt)
+            .Select(m => m.Body)
+            .ToListAsync();
+        Assert.True(bodies.Count >= index, $"預期至少 {index} 封註冊驗證信，實際 {bodies.Count} 封");
+        var match = Regex.Match(bodies[index - 1], @"token=([^\s&""]+)");
+        Assert.True(match.Success, $"信件內文未含 token：{bodies[index - 1]}");
+
+        testBase.LastResponse = await testBase.Client.PostAsJsonAsync("/api/v1/auth/register/complete", new
+        {
+            verificationToken = Uri.UnescapeDataString(match.Groups[1].Value),
+            password,
+            confirmPassword = password,
+            displayName,
+        });
+    }
+
+    [Then("^會員 \"([^\"]*)\" 的既有 PasswordReset 權杖應已作廢$")]
+    public async Task Then既有重設權杖作廢(string email)
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var member = await db.Members.SingleAsync(m => m.Email.ToLower() == email.ToLower());
+        Assert.False(await db.VerificationTokens.AnyAsync(t =>
+            t.MemberId == member.Id && t.Purpose == VerificationTokenPurpose.PasswordReset && t.UsedAt == null));
+    }
+
+    [Then("^資料庫中最新註冊驗證權杖的 Email 應精確為 \"([^\"]*)\"$")]
+    public async Task Then最新註冊權杖Email精確(string expectedEmail)
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var token = await db.RegistrationTokens
+            .Where(t => t.Email.ToLower() == expectedEmail.ToLower())
+            .OrderByDescending(t => t.CreatedAt)
+            .FirstAsync();
+        Assert.Equal(expectedEmail, token.Email);
+    }
+
+    [Given("^已為 \"([^\"]*)\" 產生有效的註冊驗證權杖 \"([^\"]*)\"$")]
+    public async Task Given產生有效註冊權杖(string email, string rawToken)
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var now = testBase.TimeProvider.GetUtcNow();
+        db.RegistrationTokens.Add(new RegistrationToken
+        {
+            Id = Guid.NewGuid(),
+            Email = email,
+            TokenHash = VerificationTokenHasher.Hash(rawToken),
+            ExpiresAt = now.AddHours(24),
+            CreatedAt = now,
+        });
+        await db.SaveChangesAsync();
+    }
+
+    [When("^鎖住 \"([^\"]*)\" 會員列後依序送出忘記密碼與申請註冊並放鎖$")]
+    public Task When鎖住會員列併發忘記與註冊(string email) =>
+        this.RunLockedRaceAsync(email, () => testBase.Client.PostAsJsonAsync("/api/v1/auth/register", new { email }));
+
+    [When("^鎖住 \"([^\"]*)\" 會員列後依序送出忘記密碼與完成註冊（權杖 \"([^\"]*)\"）並放鎖$")]
+    public Task When鎖住會員列併發忘記與完成註冊(string email, string rawToken) =>
+        this.RunLockedRaceAsync(email, () => testBase.Client.PostAsJsonAsync("/api/v1/auth/register/complete", new
+        {
+            verificationToken = rawToken,
+            password = "N3wPending@2026!",
+            confirmPassword = "N3wPending@2026!",
+            displayName = "併發完成",
+        }));
+
+    [Then("^兩筆併發請求應皆回應 200 且註冊驗證信共 1 封$")]
+    public async Task Then併發忘記與註冊皆200()
+    {
+        Assert.Equal(HttpStatusCode.OK, this._lockRaceStatuses.Forgot);
+        Assert.Equal(HttpStatusCode.OK, this._lockRaceStatuses.Second);
+        Assert.Equal(1, await this.CountMailAsync(this._lockRaceEmail!, "請驗證您的會員信箱"));
+    }
+
+    [Then("^忘記密碼應回應 200 且完成註冊應回應 410$")]
+    public void Then併發忘記200且完成410()
+    {
+        Assert.Equal(HttpStatusCode.OK, this._lockRaceStatuses.Forgot);
+        Assert.Equal(HttpStatusCode.Gone, this._lockRaceStatuses.Second);
+    }
+
+    private async Task RunLockedRaceAsync(string email, Func<Task<HttpResponseMessage>> sendSecond)
+    {
+        this._lockRaceEmail = email;
+        string connectionString;
+        using (var scope = testBase.Factory.Services.CreateScope())
+        {
+            connectionString = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>().Database.GetConnectionString()!;
+        }
+
+        await using var lockConn = new NpgsqlConnection(connectionString);
+        await lockConn.OpenAsync();
+        await using var lockTx = await lockConn.BeginTransactionAsync();
+        await using (var lockCmd = new NpgsqlCommand("SELECT 1 FROM members WHERE lower(email) = lower(@email) FOR UPDATE", lockConn, lockTx))
+        {
+            lockCmd.Parameters.AddWithValue("email", email);
+            await lockCmd.ExecuteScalarAsync();
+        }
+
+        var forgotTask = testBase.Client.PostAsJsonAsync(Path, new { email });
+
+        // 等 forgot 取得冷卻後卡在會員列鎖上，固定兩請求的鎖競爭時序
+        await using (var waitCmd = new NpgsqlCommand("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()", lockConn, lockTx))
+        {
+            for (var i = 0; i < 60; i++)
+            {
+                if (Convert.ToInt64(await waitCmd.ExecuteScalarAsync()) > 0)
+                {
+                    break;
+                }
+
+                await Task.Delay(50);
+            }
+        }
+
+        var secondTask = sendSecond();
+        await Task.Delay(150);
+        await lockTx.CommitAsync();
+
+        using var forgotRes = await forgotTask;
+        using var secondRes = await secondTask;
+        this._lockRaceStatuses = (forgotRes.StatusCode, secondRes.StatusCode);
+    }
 
     private async Task<Snapshot> SnapshotAsync(string email)
     {

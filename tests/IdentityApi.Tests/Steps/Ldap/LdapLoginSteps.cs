@@ -1225,10 +1225,10 @@ public sealed class LdapLoginSteps(
     [Then("系統不應為 {string} 寫入重設密碼驗證權杖")]
     public async Task Then未寫入重設權杖(string email)
     {
-        var (memberId, _, _) = ldap.Employees[email];
         using var scope = testBase.Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
-        Assert.False(await db.VerificationTokens.AnyAsync(t => t.MemberId == memberId && t.Purpose == VerificationTokenPurpose.PasswordReset));
+        var member = await db.Members.SingleAsync(m => m.Email.ToLower() == email.ToLower());
+        Assert.False(await db.VerificationTokens.AnyAsync(t => t.MemberId == member.Id && t.Purpose == VerificationTokenPurpose.PasswordReset));
     }
 
     [Then("系統應寄給 {string} 內容為「請洽管理員重設」的通知信")]

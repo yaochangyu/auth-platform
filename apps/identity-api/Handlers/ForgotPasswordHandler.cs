@@ -49,6 +49,10 @@ public class ForgotPasswordHandler(
             return ForgotPasswordOutcome.Accepted;
         }
 
+        // D1：須在會員列鎖之前取得註冊冷卻（鎖順序：冷卻 → 會員列 → registration_tokens），避免與 register 併發死結。
+        var canIssueRegistration = member.Status != MemberStatus.Pending || member.AuthSource == AuthSources.Ldap
+            || await RegisterMemberHandler.TryAcquireRegistrationCooldownAsync(dbContext, emailHash, now, cancellationToken);
+
         // D3：先鎖會員列並重查 Email，避免與作廢 Email 併發時產生有效的重設權杖並寄往原信箱。
         await dbContext.Database.ExecuteSqlAsync($"select 1 from members where id = {member.Id} for update", cancellationToken);
         await dbContext.Entry(member).ReloadAsync(cancellationToken);
@@ -76,6 +80,21 @@ public class ForgotPasswordHandler(
             return ForgotPasswordOutcome.Accepted;
         }
 
+        var publicBaseUrl = (configuration?["Auth:PublicBaseUrl"] ?? "https://auth.1111.com.tw").TrimEnd('/');
+
+        // #156：存量 Pending 會員改寄註冊驗證信（置於 LDAP 分支之後），與 register 共用 60 秒冷卻；冷卻中靜默不寄仍回 200 並提交忘記密碼冷卻。
+        if (member.Status == MemberStatus.Pending)
+        {
+            if (canIssueRegistration)
+            {
+                await RegisterMemberHandler.IssueRegistrationVerificationAsync(dbContext, member.Email, publicBaseUrl, now, cancellationToken);
+                await memberRepository.SaveChangesAsync(cancellationToken);
+            }
+
+            await transaction.CommitAsync(cancellationToken);
+            return ForgotPasswordOutcome.Accepted;
+        }
+
         // 每個會員同時僅維持單一有效重設密碼權杖，重新申請時作廢既有未使用權杖
         var activeTokens = await memberRepository.FindActiveVerificationTokensAsync(member.Id, VerificationTokenPurpose.PasswordReset, cancellationToken);
         foreach (var activeToken in activeTokens)
@@ -94,7 +113,6 @@ public class ForgotPasswordHandler(
             CreatedAt = now,
         });
 
-        var publicBaseUrl = (configuration?["Auth:PublicBaseUrl"] ?? "https://auth.1111.com.tw").TrimEnd('/');
         memberRepository.AddOutboxMessage(new OutboxMessage
         {
             Id = Guid.NewGuid(),

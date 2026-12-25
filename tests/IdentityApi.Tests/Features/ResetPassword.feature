@@ -63,7 +63,6 @@ Feature: 忘記密碼與重設密碼流程
     Examples:
       | 帳號狀態         | 會員 Email                    | 未註冊 Email                |
       | 已啟用           | enum-active@1111.com.tw       | enum-none-1@1111.com.tw     |
-      | 待驗證           | enum-pending@1111.com.tw      | enum-none-2@1111.com.tw     |
       | 已停權           | enum-suspended@1111.com.tw    | enum-none-3@1111.com.tw     |
       | 已啟用但未設密碼 | enum-nopassword@1111.com.tw   | enum-none-4@1111.com.tw     |
       | 密碼登入停用     | enum-disabled@1111.com.tw     | enum-none-5@1111.com.tw     |
@@ -159,3 +158,84 @@ Feature: 忘記密碼與重設密碼流程
     Then 回應狀態碼應為 200
     When 使用者攜帶重設密碼前的 Session Cookie 呼叫登出 API
     Then 回應狀態碼應為 401
+
+  # 存量 Pending 會員使用忘記密碼（#156）：改寄註冊驗證信，回應不變、不增加探測管道
+
+  Scenario: 存量 Pending 會員申請忘記密碼的回應與未註冊 Email 完全一致，且改寄註冊驗證信（#156）
+    Given 系統已存在一筆待驗證的會員，Email 為 "pending-forgot-enum@1111.com.tw"
+    When 分別以 "PENDING-Forgot-Enum@1111.com.tw" 與未註冊的 "pending-forgot-none@1111.com.tw" 各連續申請忘記密碼 2 次
+    Then 兩者每一次回應的狀態碼、內容與標頭應完全相同（不含 traceId 與 Date）
+    And 第 1 次回應狀態碼應為 200，第 2 次應為 429 且 Retry-After 為 60
+    And 系統不應寄給 "pending-forgot-none@1111.com.tw" 任何信件
+    And 系統不應寄給 "PENDING-Forgot-Enum@1111.com.tw" 任何信件
+    And 系統寄給 "pending-forgot-enum@1111.com.tw" 的重設密碼信應為 0 封
+    And 系統不應為 "pending-forgot-enum@1111.com.tw" 寫入重設密碼驗證權杖
+    And 資料庫中應有 1 封寄給 "pending-forgot-enum@1111.com.tw" 的註冊驗證信，且連結指向 "/register/complete"
+    And 資料庫中最新註冊驗證權杖的 Email 應精確為 "pending-forgot-enum@1111.com.tw"
+
+  Scenario: 存量 Pending 會員以忘記密碼收到的註冊驗證信完成註冊後啟用並可登入（#156）
+    Given 系統已存在一筆狀態為 Pending 的會員，Email 為 "pending-forgot-complete@1111.com.tw"，密碼為 "OldPending@2026!"，暱稱 "舊暱稱"，手機 "0911222333"
+    And 會員 "pending-forgot-complete@1111.com.tw" 尚有未使用的 PasswordReset 權杖且已達密碼登入停用
+    When 使用者以 Email "pending-forgot-complete@1111.com.tw" 呼叫忘記密碼 API
+    Then 回應狀態碼應為 200
+    And 該次回應耗時應至少 500 毫秒
+    And 系統寄給 "pending-forgot-complete@1111.com.tw" 的重設密碼信應為 0 封
+    And 資料庫中應有 1 封寄給 "pending-forgot-complete@1111.com.tw" 的註冊驗證信，且連結指向 "/register/complete"
+    When 使用者以 "pending-forgot-complete@1111.com.tw" 收到的第 1 封註冊驗證信權杖、密碼 "N3wPending@2026!"、暱稱 "啟用本人" 呼叫完成註冊 API
+    Then 回應狀態碼應為 201
+    And 資料庫中 Email 為 "pending-forgot-complete@1111.com.tw" 的會員狀態應為 "Active"
+    And 會員 "pending-forgot-complete@1111.com.tw" 的既有 PasswordReset 權杖應已作廢
+    When 使用者以 Email "pending-forgot-complete@1111.com.tw" 密碼 "N3wPending@2026!" 呼叫登入 API
+    Then 回應狀態碼應為 200
+
+  Scenario: 存量 Pending 會員超過 60 秒冷卻後再次申請忘記密碼可重寄註冊驗證信，舊驗證信權杖失效（#156）
+    Given 系統已存在一筆待驗證的會員，Email 為 "pending-forgot-resend@1111.com.tw"
+    When 使用者以 Email "pending-forgot-resend@1111.com.tw" 呼叫忘記密碼 API
+    Then 回應狀態碼應為 200
+    And 資料庫中應有 1 封寄給 "pending-forgot-resend@1111.com.tw" 的註冊驗證信
+    When 時間經過 61 秒
+    And 使用者以 Email "pending-forgot-resend@1111.com.tw" 呼叫忘記密碼 API
+    Then 回應狀態碼應為 200
+    And 資料庫中應有 2 封寄給 "pending-forgot-resend@1111.com.tw" 的註冊驗證信
+    When 使用者以 "pending-forgot-resend@1111.com.tw" 收到的第 1 封註冊驗證信權杖、密碼 "N3wPending@2026!"、暱稱 "舊信失敗" 呼叫完成註冊 API
+    Then 回應狀態碼應為 410
+    When 使用者以 "pending-forgot-resend@1111.com.tw" 收到的第 2 封註冊驗證信權杖、密碼 "N3wPending@2026!"、暱稱 "新信成功" 呼叫完成註冊 API
+    Then 回應狀態碼應為 201
+    And 資料庫中 Email 為 "pending-forgot-resend@1111.com.tw" 的會員狀態應為 "Active"
+
+  Scenario: 存量 Pending 會員先申請註冊再立即申請忘記密碼，受共用註冊冷卻保護不重寄且不作廢既有權杖（#156）
+    Given 系統已存在一筆待驗證的會員，Email 為 "pending-reg-then-forgot@1111.com.tw"
+    When 使用者僅以 Email "pending-reg-then-forgot@1111.com.tw" 呼叫申請註冊 API
+    Then 回應狀態碼應為 200
+    When 使用者以 Email "pending-reg-then-forgot@1111.com.tw" 呼叫忘記密碼 API
+    Then 回應狀態碼應為 200
+    When 使用者以 Email "pending-reg-then-forgot@1111.com.tw" 呼叫忘記密碼 API
+    Then 回應狀態碼應為 429
+    And 資料庫中應有 1 封寄給 "pending-reg-then-forgot@1111.com.tw" 的註冊驗證信
+    And 系統寄給 "pending-reg-then-forgot@1111.com.tw" 的重設密碼信應為 0 封
+    When 使用者以 "pending-reg-then-forgot@1111.com.tw" 收到的第 1 封註冊驗證信權杖、密碼 "N3wPending@2026!"、暱稱 "先註冊" 呼叫完成註冊 API
+    Then 回應狀態碼應為 201
+    And 資料庫中 Email 為 "pending-reg-then-forgot@1111.com.tw" 的會員狀態應為 "Active"
+
+  Scenario: 存量 Pending 會員先申請忘記密碼再立即申請註冊，受共用註冊冷卻保護不重寄且不作廢既有權杖（#156）
+    Given 系統已存在一筆待驗證的會員，Email 為 "pending-forgot-then-reg@1111.com.tw"
+    When 使用者以 Email "pending-forgot-then-reg@1111.com.tw" 呼叫忘記密碼 API
+    Then 回應狀態碼應為 200
+    When 使用者僅以 Email "pending-forgot-then-reg@1111.com.tw" 呼叫申請註冊 API
+    Then 回應狀態碼應為 200
+    And 資料庫中應有 1 封寄給 "pending-forgot-then-reg@1111.com.tw" 的註冊驗證信
+    And 系統寄給 "pending-forgot-then-reg@1111.com.tw" 的重設密碼信應為 0 封
+    When 使用者以 "pending-forgot-then-reg@1111.com.tw" 收到的第 1 封註冊驗證信權杖、密碼 "N3wPending@2026!"、暱稱 "先忘記密碼" 呼叫完成註冊 API
+    Then 回應狀態碼應為 201
+    And 資料庫中 Email 為 "pending-forgot-then-reg@1111.com.tw" 的會員狀態應為 "Active"
+
+  Scenario: 存量 Pending 會員在會員列鎖定時併發申請忘記密碼與申請註冊不死結且僅寄 1 封註冊驗證信（D1）
+    Given 系統已存在一筆待驗證的會員，Email 為 "pending-lock-reg@1111.com.tw"
+    When 鎖住 "pending-lock-reg@1111.com.tw" 會員列後依序送出忘記密碼與申請註冊並放鎖
+    Then 兩筆併發請求應皆回應 200 且註冊驗證信共 1 封
+
+  Scenario: 存量 Pending 會員在會員列鎖定時併發申請忘記密碼與完成註冊不死結且舊權杖回 410（Q1）
+    Given 系統已存在一筆待驗證的會員，Email 為 "pending-lock-complete@1111.com.tw"
+    And 已為 "pending-lock-complete@1111.com.tw" 產生有效的註冊驗證權杖 "lock-complete-tok"
+    When 鎖住 "pending-lock-complete@1111.com.tw" 會員列後依序送出忘記密碼與完成註冊（權杖 "lock-complete-tok"）並放鎖
+    Then 忘記密碼應回應 200 且完成註冊應回應 410
