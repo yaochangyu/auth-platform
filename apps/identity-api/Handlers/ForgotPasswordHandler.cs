@@ -66,6 +66,21 @@ public class ForgotPasswordHandler(
             return ForgotPasswordOutcome.Accepted;
         }
 
+        var publicBaseUrl = (configuration?["Auth:PublicBaseUrl"] ?? "https://auth.1111.com.tw").TrimEnd('/');
+
+        // #156：存量 Pending 會員改寄註冊驗證信（置於 LDAP 分支之後），與 register 共用 60 秒冷卻；冷卻中靜默不寄仍回 200 並提交忘記密碼冷卻。
+        if (member.Status == MemberStatus.Pending)
+        {
+            if (await RegisterMemberHandler.TryAcquireRegistrationCooldownAsync(dbContext, emailHash, now, cancellationToken))
+            {
+                await RegisterMemberHandler.IssueVerificationEmailAsync(dbContext, memberRepository, member.Email, publicBaseUrl, now, cancellationToken);
+                await memberRepository.SaveChangesAsync(cancellationToken);
+            }
+
+            await transaction.CommitAsync(cancellationToken);
+            return ForgotPasswordOutcome.Accepted;
+        }
+
         // 每個會員同時僅維持單一有效重設密碼權杖，重新申請時作廢既有未使用權杖
         var activeTokens = await memberRepository.FindActiveVerificationTokensAsync(member.Id, VerificationTokenPurpose.PasswordReset, cancellationToken);
         foreach (var activeToken in activeTokens)
@@ -84,7 +99,6 @@ public class ForgotPasswordHandler(
             CreatedAt = now,
         });
 
-        var publicBaseUrl = (configuration?["Auth:PublicBaseUrl"] ?? "https://auth.1111.com.tw").TrimEnd('/');
         memberRepository.AddOutboxMessage(new OutboxMessage
         {
             Id = Guid.NewGuid(),

@@ -24,15 +24,8 @@ public class RegisterMemberHandler(
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
 
-        // 先判定冷卻再查會員。單一敘述的原子判定：併發只有一筆受理，被拒絕的請求不延長冷卻。
-        var accepted = await dbContext.Database.ExecuteSqlAsync(
-            $"""
-             INSERT INTO registration_cooldowns AS c (email_hash, requested_at) VALUES ({emailHash}, {now})
-             ON CONFLICT (email_hash) DO UPDATE SET requested_at = excluded.requested_at
-             WHERE c.requested_at <= {cooldownCutoff}
-             """,
-            cancellationToken);
-        if (accepted == 0)
+        var accepted = await TryAcquireRegistrationCooldownAsync(dbContext, emailHash, now, cancellationToken);
+        if (!accepted)
         {
             return;
         }
@@ -42,29 +35,7 @@ public class RegisterMemberHandler(
 
         if (existingMember is null || existingMember.Status == MemberStatus.Pending)
         {
-            var normalizedEmail = request.Email.ToLowerInvariant();
-            await dbContext.RegistrationTokens
-                .Where(token => token.Email.ToLower() == normalizedEmail && token.UsedAt == null)
-                .ExecuteUpdateAsync(setters => setters.SetProperty(token => token.UsedAt, now), cancellationToken);
-
-            var rawToken = VerificationTokenGenerator.Generate();
-            dbContext.RegistrationTokens.Add(new RegistrationToken
-            {
-                Id = Guid.NewGuid(),
-                Email = request.Email,
-                TokenHash = VerificationTokenHasher.Hash(rawToken),
-                ExpiresAt = now + TokenLifetime,
-                CreatedAt = now,
-            });
-
-            memberRepository.AddOutboxMessage(new OutboxMessage
-            {
-                Id = Guid.NewGuid(),
-                ToEmail = request.Email,
-                Subject = "請驗證您的會員信箱",
-                Body = $"請點擊連結以驗證您的信箱：{publicBaseUrl}/register/complete?token={rawToken}",
-                CreatedAt = now,
-            });
+            await IssueVerificationEmailAsync(dbContext, memberRepository, request.Email, publicBaseUrl, now, cancellationToken);
         }
         else
         {
@@ -81,5 +52,56 @@ public class RegisterMemberHandler(
 
         await memberRepository.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+    }
+
+    internal static async Task<bool> TryAcquireRegistrationCooldownAsync(
+        IdentityApiDbContext dbContext,
+        string emailHash,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var cooldownCutoff = now - CooldownDuration;
+        // 先判定冷卻再查會員。單一敘述的原子判定：併發只有一筆受理，被拒絕的請求不延長冷卻。
+        var accepted = await dbContext.Database.ExecuteSqlAsync(
+            $"""
+             INSERT INTO registration_cooldowns AS c (email_hash, requested_at) VALUES ({emailHash}, {now})
+             ON CONFLICT (email_hash) DO UPDATE SET requested_at = excluded.requested_at
+             WHERE c.requested_at <= {cooldownCutoff}
+             """,
+            cancellationToken);
+        return accepted > 0;
+    }
+
+    internal static async Task IssueVerificationEmailAsync(
+        IdentityApiDbContext dbContext,
+        IMemberRepository memberRepository,
+        string recipientEmail,
+        string publicBaseUrl,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var normalizedEmail = recipientEmail.ToLowerInvariant();
+        await dbContext.RegistrationTokens
+            .Where(token => token.Email.ToLower() == normalizedEmail && token.UsedAt == null)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(token => token.UsedAt, now), cancellationToken);
+
+        var rawToken = VerificationTokenGenerator.Generate();
+        dbContext.RegistrationTokens.Add(new RegistrationToken
+        {
+            Id = Guid.NewGuid(),
+            Email = recipientEmail,
+            TokenHash = VerificationTokenHasher.Hash(rawToken),
+            ExpiresAt = now + TokenLifetime,
+            CreatedAt = now,
+        });
+
+        memberRepository.AddOutboxMessage(new OutboxMessage
+        {
+            Id = Guid.NewGuid(),
+            ToEmail = recipientEmail,
+            Subject = "請驗證您的會員信箱",
+            Body = $"請點擊連結以驗證您的信箱：{publicBaseUrl}/register/complete?token={rawToken}",
+            CreatedAt = now,
+        });
     }
 }
