@@ -23,7 +23,7 @@
 | 2 | Antigravity `gemini-4-hydrogen-medium` | Antigravity `gemini-4-neon-medium` |
 | 3 | Copilot `claude-sonnet-5.5` | Copilot `claude-opus-5.5` |
 
-前一順位額度不足或無法使用時，自行換下一個，不用問，事後回報換了什麼。Antigravity 只用 Gemini，不用它的 Claude（額度太少）。啟動與切換方式見操作手冊第 3 節。
+前一順位額度不足或無法使用時，由主對話自行換下一個，不用問，事後回報換了什麼；三個順位都不能用時，發 `PushNotification` 告知原因與最早的重置時間，等可用後繼續。Antigravity 只用 Gemini，不用它的 Claude（額度太少）。啟動與切換方式見操作手冊第 3 節。
 
 ### 決策
 處理工單有疑義時，先交仲裁（在該單的 Orca tab）：

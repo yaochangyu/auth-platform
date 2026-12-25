@@ -67,7 +67,6 @@ orca-ide terminal read --terminal <handle> --screen </dev/null
 - Copilot 出現 `Access denied by policy settings` 時換型號沒用，用 `gh api copilot_internal/user --jq '{access_type_sku,cli_enabled}'` 查訂閱狀態；`cli_enabled` 為 `false` 就跳過 Copilot，並告知使用者。
 - 審查型號的切換見第 4 節「派審查子代理」。
 - 步驟做到一半才換時，在同一個 worktree 開新 tab，指令加上「前一個 agent 因額度中斷，先看 git status、git diff 與 git log main..HEAD，接續未完成的部分，不要重做」。
-- 三個順位都不能用時，發 `PushNotification` 告知原因與最早的重置時間，等可用後繼續。
 
 ## 4. 指令樣板
 
