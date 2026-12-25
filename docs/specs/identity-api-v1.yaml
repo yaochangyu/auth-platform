@@ -2066,9 +2066,10 @@ paths:
         - Social Login
       summary: 補填 Email 並寄送驗證碼 (Complete Social Signup — Send Code)
       description: |
-        提供者沒有回傳可用 email 時，以回呼導向時取得的 `ticket` 補填 Email；伺服器寄出 6 位數驗證碼（10 分鐘有效、錯誤 5 次作廢、新碼取代舊碼）。驗證通過前不建立會員。須帶回呼時設定的票證綁定 Cookie，否則視為票證無效。
-        - 該 Email 已屬於其他會員（不分大小寫，不洩漏是否已驗證），或此社群帳號已建立過會員時回 409，且不寄信。
-        - 寄送限流：同一張票證每分鐘 1 封；同一個目標 Email 不論票證每分鐘 1 封，皆回 429 與 `Retry-After`。
+        提供者沒有回傳可用 email 時，以回呼導向時取得的 `ticket` 補填 Email；若該 Email 未註冊，伺服器寄出 6 位數驗證碼（10 分鐘有效、錯誤 5 次作廢、新碼取代舊碼）。驗證通過前不建立會員。須帶回呼時設定的票證綁定 Cookie，否則視為票證無效。
+        - **防探測固定回應與通知信**：若該 Email（不分大小寫）已屬於其他會員（含未驗證、已停權或 LDAP 員工帳號），一律回傳與未註冊時相同的 `202 Accepted`（不洩漏帳號是否存在，並補足最短 500 毫秒耗時），改寄「您已有帳號」通知信到該 Email（含登入與忘記密碼連結，不含驗證碼與帳號狀態）。
+        - 此社群帳號已建立過會員（例如重放回呼取得第二張票證）時回 409，且不寄信。
+        - 寄送限流：同一張票證每分鐘 1 封；同一個目標 Email 不論票證每分鐘 1 封（不論是否已註冊），皆回 429 與 `Retry-After`。
       operationId: completeSocialSignup
       security: []
       requestBody:
@@ -2087,7 +2088,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '409':
-          description: 該 Email 已被其他會員使用
+          description: 此社群帳號已建立過會員
           content:
             application/problem+json:
               schema:

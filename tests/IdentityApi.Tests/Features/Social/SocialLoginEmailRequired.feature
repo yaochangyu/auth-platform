@@ -83,20 +83,36 @@ Feature: 社群登入：拿不到可用 email 時補填並驗證
     When 使用者已以補填票證完成註冊，Email 為 "no-name-person@example.com"
     Then 資料庫應有 Email 為 "no-name-person@example.com" 的會員，狀態為 "Active"，Email 已驗證，顯示名稱為 "no-name-person"，且沒有設定密碼
 
-  Scenario Outline: 補填的 Email 已屬於其他會員，不論對方是否驗證過都回 409，且不寄信
-    Given 已存在一名 Email <verified> 的 Active 會員，Email 為 "<existing>"，密碼為 "P@ssw0rd2026!"
+  Scenario Outline: 補填的 Email 已屬於其他會員（已驗證、未驗證、大小寫不同、已停權），改回 202 並寄出已有帳號通知信，不洩漏帳號存在
+    Given 已存在一名 Email <verified> 的 <status> 會員，Email 為 "<existing>"，密碼為 "P@ssw0rd2026!"
     And 假提供者的使用者為 sub "<sub>"，沒有 email，name "撞信箱的人"
     And 瀏覽器已以 "google" 社群登入並在提供者端同意
     When 使用者以補填票證送出 Email "<typed>"
-    Then 回應狀態碼應為 409
+    Then 回應狀態碼應為 202
+    And 該次補填回應耗時應至少 500 毫秒
     And 不應寄出任何驗證碼信到 "<existing>"
+    And 資料庫中應有 1 封寄給 "<existing>" 的已有帳號通知信
+    And 寄給 "<existing>" 的已有帳號通知信應含登入與忘記密碼連結且不含驗證碼與帳號狀態
     And 該會員的資料與既有登入方式應完全沒有被改動
+    When 使用者以補填票證與驗證碼 "123456" 完成註冊，Email 為 "<typed>"
+    Then 回應狀態碼應為 400
+    And 回應不應發行 Session Cookie
+    And 資料庫不應有提供者使用者代號為 "<sub>" 的社群身分
 
     Examples:
-      | verified | existing                   | typed                      | sub    |
-      | 已驗證   | taken-verified@example.com | taken-verified@example.com | g-5007 |
-      | 未驗證   | taken-unverified@example.com | taken-unverified@example.com | g-5008 |
-      | 已驗證   | Taken-Case@example.com     | taken-case@example.com     | g-5009 |
+      | verified | status    | existing                   | typed                      | sub    |
+      | 已驗證   | Active    | taken-verified@example.com | taken-verified@example.com | g-5007 |
+      | 未驗證   | Active    | taken-unverified@example.com | taken-unverified@example.com | g-5008 |
+      | 已驗證   | Active    | Taken-Case@example.com     | taken-case@example.com     | g-5009 |
+      | 已驗證   | Suspended | taken-susp@example.com     | taken-susp@example.com     | g-5030 |
+
+  Scenario: 補填已註冊 Email 與未註冊 Email 的回應（含狀態碼、內容、標頭、最短 500ms 耗時與 60 秒限流 429）完全一致
+    Given 已存在一名 Email 已驗證 的 Active 會員，Email 為 "enum-taken@example.com"，密碼為 "P@ssw0rd2026!"
+    When 分別以不同社群帳號補填已註冊的 "ENUM-TAKEN@example.com" 與未註冊的 "enum-unknown@example.com" 各連續送出 2 次
+    Then 兩者第一次補填回應的狀態碼（202）、內容與標頭（排除 Date）應完全相同，且各自耗時至少 500 毫秒
+    And 兩者第二次補填回應皆應為 429 且帶大於 0 秒的 Retry-After
+    And 資料庫中應有 1 封寄給 "enum-taken@example.com" 的已有帳號通知信
+    And 不應寄出任何驗證碼信到 "enum-taken@example.com"
 
   Scenario Outline: 補填的 Email 格式不合法，回 400，不寄信
     Given 假提供者的使用者為 sub "g-5010"，沒有 email，name "打錯字的人"

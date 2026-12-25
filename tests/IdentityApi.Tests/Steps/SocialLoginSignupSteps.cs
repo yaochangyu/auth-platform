@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.RegularExpressions;
 using IdentityApi.Handlers;
@@ -21,6 +23,11 @@ public partial class SocialLoginSteps
     private string? _firstTicket;
     private string? _lastSentEmail;
     private string? _oldCode;
+    private TimeSpan _lastSendElapsed;
+    private readonly List<SendSnapshot> _takenSnapshots = [];
+    private readonly List<SendSnapshot> _unknownSnapshots = [];
+
+    private sealed record SendSnapshot(HttpStatusCode Status, string Body, string Headers, TimeSpan Elapsed, TimeSpan? RetryAfter);
 
     [Given("^假提供者的使用者為 sub \"([^\"]*)\"，沒有 email，name \"([^\"]*)\"$")]
     public void Given假提供者沒有Email(string subject, string name) => this.Idp.User = new FakeUser(subject, null, false, name);
@@ -135,6 +142,72 @@ public partial class SocialLoginSteps
     [Then("^應寄出一封驗證碼信到 \"([^\"]*)\"$")]
     public async Task Then寄出一封(string email) => Assert.Equal(1, await this.MailCountAsync(email));
 
+    [Then("^該次補填回應耗時應至少 (\\d+) 毫秒$")]
+    public void Then該次補填回應耗時應至少(int minMs) =>
+        Assert.True(this._lastSendElapsed.TotalMilliseconds >= minMs, $"預期至少 {minMs}ms，實際 {this._lastSendElapsed.TotalMilliseconds:F1}ms");
+
+    [Then("^寄給 \"([^\"]*)\" 的已有帳號通知信應含登入與忘記密碼連結且不含驗證碼與帳號狀態$")]
+    public async Task Then已有帳號通知信內容正確(string email)
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var msg = await db.OutboxMessages.AsNoTracking()
+            .Where(message => message.ToEmail.ToLower() == email.ToLower() && message.Subject == "您已有帳號")
+            .SingleAsync();
+        Assert.Contains("/login", msg.Body);
+        Assert.Contains("/forgot-password", msg.Body);
+        Assert.DoesNotMatch(@"(?<!\d)\d{6}(?!\d)", msg.Body);
+        Assert.DoesNotContain("Active", msg.Body, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Suspended", msg.Body, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("停權", msg.Body);
+        Assert.DoesNotContain("LDAP", msg.Body, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [When("^分別以不同社群帳號補填已註冊的 \"([^\"]*)\" 與未註冊的 \"([^\"]*)\" 各連續送出 2 次$")]
+    public async Task When分別補填已註冊與未註冊各兩次(string takenEmail, string unknownEmail)
+    {
+        this._takenSnapshots.Clear();
+        this._unknownSnapshots.Clear();
+
+        this.Idp.User = new FakeUser("g-enum-taken", null, false, "已註冊測試");
+        await this.LoginAsync(this.NewBrowser(), "google", "https://member.1111.com.tw/profile");
+        var takenTicket = QueryHelpers.ParseQuery(testBase.LastResponse!.Headers.Location!.Query)["ticket"].ToString();
+        for (var i = 0; i < 2; i++)
+        {
+            this._takenSnapshots.Add(await this.CaptureSendAsync(this.NewBrowser(), takenTicket, takenEmail));
+        }
+
+        this.Idp.User = new FakeUser("g-enum-unknown", null, false, "未註冊測試");
+        await this.LoginAsync(this.NewBrowser(), "google", "https://member.1111.com.tw/profile");
+        var unknownTicket = QueryHelpers.ParseQuery(testBase.LastResponse!.Headers.Location!.Query)["ticket"].ToString();
+        for (var i = 0; i < 2; i++)
+        {
+            this._unknownSnapshots.Add(await this.CaptureSendAsync(this.NewBrowser(), unknownTicket, unknownEmail));
+        }
+    }
+
+    [Then("^兩者第一次補填回應的狀態碼（202）、內容與標頭（排除 Date）應完全相同，且各自耗時至少 (\\d+) 毫秒$")]
+    public void Then第一次補填回應完全相同(int minMs)
+    {
+        var taken = this._takenSnapshots[0];
+        var unknown = this._unknownSnapshots[0];
+        Assert.Equal(HttpStatusCode.Accepted, taken.Status);
+        Assert.Equal(unknown.Status, taken.Status);
+        Assert.Equal(unknown.Body, taken.Body);
+        Assert.Equal(unknown.Headers, taken.Headers);
+        Assert.True(taken.Elapsed.TotalMilliseconds >= minMs, $"已註冊首次耗時 {taken.Elapsed.TotalMilliseconds:F1}ms < {minMs}ms");
+        Assert.True(unknown.Elapsed.TotalMilliseconds >= minMs, $"未註冊首次耗時 {unknown.Elapsed.TotalMilliseconds:F1}ms < {minMs}ms");
+    }
+
+    [Then("^兩者第二次補填回應皆應為 429 且帶大於 0 秒的 Retry-After$")]
+    public void Then第二次補填回應皆為429()
+    {
+        Assert.Equal(HttpStatusCode.TooManyRequests, this._takenSnapshots[1].Status);
+        Assert.Equal(HttpStatusCode.TooManyRequests, this._unknownSnapshots[1].Status);
+        Assert.True(this._takenSnapshots[1].RetryAfter > TimeSpan.Zero);
+        Assert.True(this._unknownSnapshots[1].RetryAfter > TimeSpan.Zero);
+    }
+
     [Then("^不應寄出任何驗證碼信到 \"([^\"]*)\"$")]
     public async Task Then沒有寄信(string email) => Assert.Equal(0, await this.MailCountAsync(email));
 
@@ -152,11 +225,28 @@ public partial class SocialLoginSteps
     {
         email = ExpandEmail(email);
         var request = new HttpRequestMessage(HttpMethod.Post, SendPath) { Content = JsonContent.Create(new { ticket, email }) };
-        await testBase.RecordAsync(await browser.SendAsync(this.Client, request));
-        if (testBase.LastResponse!.StatusCode == System.Net.HttpStatusCode.Accepted)
+        var startedAt = Stopwatch.GetTimestamp();
+        var response = await browser.SendAsync(this.Client, request);
+        this._lastSendElapsed = Stopwatch.GetElapsedTime(startedAt);
+        await testBase.RecordAsync(response);
+        if (testBase.LastResponse!.StatusCode == HttpStatusCode.Accepted)
         {
             this._lastSentEmail = email.Trim();
         }
+    }
+
+    private async Task<SendSnapshot> CaptureSendAsync(Browser browser, string ticket, string email)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, SendPath) { Content = JsonContent.Create(new { ticket, email }) };
+        var startedAt = Stopwatch.GetTimestamp();
+        var response = await browser.SendAsync(this.Client, request);
+        var elapsed = Stopwatch.GetElapsedTime(startedAt);
+        var body = await response.Content.ReadAsStringAsync();
+        var headers = string.Join("\n", response.Headers
+            .Where(h => !string.Equals(h.Key, "Date", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(h => h.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(h => $"{h.Key}: {string.Join(", ", h.Value)}"));
+        return new SendSnapshot(response.StatusCode, body, headers, elapsed, response.Headers.RetryAfter?.Delta);
     }
 
     private async Task VerifyAsync(Browser browser, string ticket, string email, string code)
