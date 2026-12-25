@@ -138,7 +138,7 @@ async function demoteMember(member: Administrator, password: string) {
             v-else
             label="指派"
             :title="`確定要指派「${member.email}」為管理員？`"
-            description="對方將擁有管理後台的全部權限，所有登入會失效並需重新登入，也會收到通知信。"
+            description="對方將可使用管理後台（不含管理員指派與升降），所有登入會失效並需重新登入，也會收到通知信。"
             :disabled="isSaving || waiting"
             @confirm="assign(member, $event)"
           />
