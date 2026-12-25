@@ -376,3 +376,54 @@ Feature: 社群登入：拿不到可用 email 時補填並驗證
     Then 其中恰有 1 次回應 200，其餘回應 400 或 409
     And 資料庫中 Email 為 "parallel@example.com" 的會員應只有 1 位
     And Email 為 "parallel@example.com" 的會員應只綁定 1 個社群身分
+
+  Scenario: 多張票證同時補填同一個未註冊 Email（混合大小寫）時，僅 1 次 202、其餘 429，且只寄出 1 封驗證碼信；滿 61 秒後可重寄（#158）
+    When 以 5 張不同補填票證同時送出混合大小寫的 Email "race-unreg@example.com" 與 "RACE-UNREG@example.com"
+    Then 該 5 次並行補填應恰有 1 次回應 202，其餘回應 429 且 Retry-After 大於 0 秒
+    And 應寄出一封驗證碼信到 "race-unreg@example.com"
+    When 時間經過 61 秒
+    Given 假提供者的使用者為 sub "g-race-after-61s"，沒有 email，name "冷卻後補填"
+    And 瀏覽器已以 "google" 社群登入並在提供者端同意
+    When 使用者以補填票證送出 Email "race-unreg@example.com"
+    Then 回應狀態碼應為 202
+    And 應寄出 2 封驗證碼信到 "race-unreg@example.com"
+
+  Scenario: 多張票證同時補填同一個已註冊會員 Email（混合大小寫）時，僅 1 次 202、其餘 429，且只寄出 1 封通知信（#158）
+    Given 已存在一名 Email 已驗證 的 Active 會員，Email 為 "race-active@example.com"，密碼為 "P@ssw0rd2026!"
+    When 以 5 張不同補填票證同時送出混合大小寫的 Email "race-active@example.com" 與 "RACE-ACTIVE@example.com"
+    Then 該 5 次並行補填應恰有 1 次回應 202，其餘回應 429 且 Retry-After 大於 0 秒
+    And 資料庫中應有 1 封寄給 "race-active@example.com" 的已有帳號通知信
+    And 不應寄出任何驗證碼信到 "race-active@example.com"
+
+  Scenario: 票證甲寄 A 後改填 B 被票證冷卻 429 拒絕時，不佔用 B 的冷卻，票證乙仍可寄到 B（T1，#158）
+    Given 假提供者的使用者為 sub "g-t1-a"，沒有 email，name "甲"
+    And 瀏覽器已以 "google" 社群登入並在提供者端同意
+    And 使用者已以補填票證送出 Email "t1-a@example.com"
+    When 使用者以補填票證送出 Email "t1-b@example.com"
+    Then 回應狀態碼應為 429
+    Given 假提供者的使用者為 sub "g-t1-b"，沒有 email，name "乙"
+    And 瀏覽器已以 "google" 社群登入並在提供者端同意
+    When 使用者以補填票證送出 Email "t1-b@example.com"
+    Then 回應狀態碼應為 202
+    And 應寄出一封驗證碼信到 "t1-b@example.com"
+
+  Scenario: 票證甲寄 A 後票證乙填 A 被目標 Email 冷卻 429 拒絕時，不佔用票證乙自己的冷卻，票證乙可立即改填 B（T2，#158）
+    Given 假提供者的使用者為 sub "g-t2-a"，沒有 email，name "甲"
+    And 瀏覽器已以 "google" 社群登入並在提供者端同意
+    And 使用者已以補填票證送出 Email "t2-a@example.com"
+    Given 假提供者的使用者為 sub "g-t2-b"，沒有 email，name "乙"
+    And 瀏覽器已以 "google" 社群登入並在提供者端同意
+    When 使用者以補填票證送出 Email "t2-a@example.com"
+    Then 回應狀態碼應為 429
+    When 使用者以補填票證送出 Email "t2-b@example.com"
+    Then 回應狀態碼應為 202
+    And 應寄出一封驗證碼信到 "t2-b@example.com"
+
+  Scenario: Pending 會員先呼叫忘記密碼後，60 秒內補填同一個 Email 仍回 202 並寄出註冊驗證信（T3，#158）
+    Given 已存在一名 Email 未驗證 的 Pending 會員，Email 為 "t3-pending@example.com"，密碼為 "Attacker@2026!"
+    And 使用者以 Email "t3-pending@example.com" 呼叫忘記密碼 API
+    And 假提供者的使用者為 sub "g-t3"，沒有 email，name "待驗證補填"
+    And 瀏覽器已以 "google" 社群登入並在提供者端同意
+    When 使用者以補填票證送出 Email "t3-pending@example.com"
+    Then 回應狀態碼應為 202
+    And 資料庫中應有 2 封寄給 "t3-pending@example.com" 的註冊驗證信
