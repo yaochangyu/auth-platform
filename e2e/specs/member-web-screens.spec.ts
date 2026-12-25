@@ -355,16 +355,22 @@ test.describe('AC3: 二階段驗證頁使用復原碼', () => {
 
     await page.getByRole('radio', { name: 'Email 驗證碼' }).check()
     await page.locator('#password').fill(PASSWORD)
-    const beforeCount = ((await (await fetch(`${MAILPIT_URL}/search?query=${encodeURIComponent(`to:${email}`)}`)).json()) as { messages?: unknown[] }).messages?.length ?? 0
+    const beforeRes = (await (await fetch(`${MAILPIT_URL}/search?query=${encodeURIComponent(`to:${email}`)}`)).json()) as { messages?: { ID: string }[] }
+    const beforeIds = new Set((beforeRes.messages ?? []).map((m) => m.ID))
     await Promise.all([
       page.waitForResponse((r) => r.url().includes('/api/v1/member/two-factor/email-otp/send') && r.status() === 204),
       page.getByRole('button', { name: '寄出驗證碼' }).click(),
     ])
-    await poll(async () => {
-      const { messages } = (await (await fetch(`${MAILPIT_URL}/search?query=${encodeURIComponent(`to:${email}`)}`)).json()) as { messages?: unknown[] }
-      return (messages?.length ?? 0) > beforeCount ? true : undefined
+    const verifyCode = await poll(async () => {
+      const { messages } = (await (await fetch(`${MAILPIT_URL}/search?query=${encodeURIComponent(`to:${email}`)}`)).json()) as { messages?: { ID: string }[] }
+      for (const summary of messages ?? []) {
+        if (beforeIds.has(summary.ID)) continue
+        const msg = (await (await fetch(`${MAILPIT_URL}/message/${summary.ID}`)).json()) as { Text?: string; HTML?: string }
+        const match = /驗證碼為[：:]\s*(\d{6})/.exec(msg.Text || msg.HTML || '')?.[1]
+        if (match) return match
+      }
+      return undefined
     }, `${email} 新的驗證碼信件`)
-    const verifyCode = await mailpit.waitForCode(email)
     await page.getByPlaceholder('信箱收到的 6 碼').fill(verifyCode)
     await Promise.all([
       page.waitForResponse((r) => r.url().includes('/api/v1/member/two-factor/email-otp/disable') && r.status() === 204),

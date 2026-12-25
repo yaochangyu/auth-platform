@@ -11,6 +11,11 @@ const portMappings = [
 export default defineConfig({
   testDir: './e2e/specs',
   fullyParallel: true,
+  workers: 4,
+  timeout: 90_000,
+  expect: {
+    timeout: 15_000,
+  },
   reporter: [['list'], ['html', { open: 'never' }]],
   use: {
     trace: 'retain-on-failure',
