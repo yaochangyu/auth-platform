@@ -59,6 +59,9 @@ async function reject() {
         <div class="flex items-center gap-3">
           <h1 class="text-2xl font-semibold text-foreground">{{ application.name }}</h1>
           <StatusBadge :status="application.status" />
+          <span v-if="application.ownerStatus === 'Suspended'" class="rounded bg-rose-100 px-2 py-0.5 text-xs font-medium text-rose-700">
+            擁有者已停權
+          </span>
         </div>
         <p class="text-sm text-muted-foreground">{{ application.description }}</p>
 
@@ -157,8 +160,12 @@ async function reject() {
             <p v-if="error?.errors?.reason" class="text-sm text-destructive">{{ error.errors.reason[0] }}</p>
           </div>
 
+          <p v-if="application.ownerStatus === 'Suspended'" class="text-sm text-rose-700">
+            擁有者已停權，須先復權才能核准或取消停用。
+          </p>
+
           <div v-if="application.status === 'PendingReview'" class="flex flex-wrap gap-2">
-            <Button :disabled="isSaving" @click="activate">核准上線</Button>
+            <Button :disabled="isSaving || application.ownerStatus === 'Suspended'" @click="activate">核准上線</Button>
             <Button variant="destructive" :disabled="isSaving" @click="reject">退件申請</Button>
           </div>
 
@@ -182,7 +189,11 @@ async function reject() {
               </AlertDialogContent>
             </AlertDialog>
 
-            <Button v-if="application.status === 'Suspended'" :disabled="isSaving" @click="activate">
+            <Button
+              v-if="application.status === 'Suspended'"
+              :disabled="isSaving || application.ownerStatus === 'Suspended'"
+              @click="activate"
+            >
               取消停用
             </Button>
           </div>

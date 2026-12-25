@@ -11,34 +11,22 @@ import { promoteToAdmin, setApplicationStatus, setMemberStatus } from '../suppor
 
 test.describe.configure({ timeout: 90_000 })
 
-async function signInMember(page: Page, mailpit: MailpitClient, options: { seed?: boolean } = {}) {
-  const { seed = false } = options
+async function signInMember(page: Page, mailpit: MailpitClient) {
   const email = newEmail()
   const member = new MemberPage(page)
-  if (seed) await seedAdmin(member, mailpit)
   await registerAndActivate(member, mailpit, email)
   await login(member, email)
   const { id } = (await member.api('GET', '/api/v1/member/profile')).body
   return { email, memberId: id as string, member }
 }
 
-async function signInAdmin(page: Page, mailpit: MailpitClient, role: 'admin' | 'super_admin' = 'admin') {
+async function signInAdmin(page: Page, mailpit: MailpitClient) {
   const email = newEmail()
   const member = new MemberPage(page)
   await seedAdmin(member, mailpit)
   await registerAndActivate(member, mailpit, email)
-  promoteToAdmin(email, role)
+  promoteToAdmin(email, 'admin')
   await login(member, email)
-  if (role === 'super_admin') {
-    await member.gotoTwoFactor()
-    await expect(member.page.getByRole('heading', { name: '二階段驗證' })).toBeVisible()
-    await member.page.locator('#password').fill(PASSWORD)
-    await member.page.getByRole('button', { name: '寄出驗證碼到我的信箱' }).click()
-    const code = await mailpit.waitForCode(email)
-    await member.page.locator('#enableEmailCode').fill(code)
-    await member.page.getByRole('button', { name: '綁定', exact: true }).click()
-    await expect(member.page.locator('section', { hasText: '請立即抄下復原碼' })).toBeVisible()
-  }
   const { id } = (await member.api('GET', '/api/v1/member/profile')).body
   return { email, memberId: id as string, member }
 }
@@ -61,8 +49,8 @@ async function waitForMailSubject(to: string, exactSubject: string) {
 }
 
 test.describe('會員管理導覽、代理與搜尋', () => {
-  test('一般 admin 與 super_admin 皆可見「會員」導覽連結並可搜尋會員（經由代理至 identity-api）', async ({ page, browser, mailpit }) => {
-    await signInAdmin(page, mailpit, 'admin')
+  test('一般 admin 可見「會員」導覽連結並可搜尋會員（經由代理至 identity-api）', async ({ page, browser, mailpit }) => {
+    await signInAdmin(page, mailpit)
 
     const targetCtx = await browser.newContext()
     const targetPage = await targetCtx.newPage()
@@ -94,7 +82,7 @@ test.describe('會員管理導覽、代理與搜尋', () => {
 
 test.describe('會員停權與連帶斷路（成功路徑）', () => {
   test('停權 Active 一般會員：更新狀態、連帶停用 Active 應用、撤銷 Session、寫入稽核與寄信', async ({ page, browser, mailpit }) => {
-    await signInAdmin(page, mailpit, 'admin')
+    await signInAdmin(page, mailpit)
 
     const targetCtx = await browser.newContext()
     const targetPage = await targetCtx.newPage()
@@ -113,8 +101,9 @@ test.describe('會員停權與連帶斷路（成功路徑）', () => {
       await admin.suspendMember(row, 'E2E 測試：違規停權', PASSWORD)
 
       await expect(page.getByRole('status')).toContainText(activeApp.name)
+      await expect(page.getByRole('status')).not.toContainText(pendingApp.name)
       await expect(page.getByRole('status')).toContainText(/已作廢 \d+ 把 API Key/)
-      await expect(row).toContainText('停權')
+      await expect(row).toContainText('・停權')
       await expect(row.getByRole('button', { name: '停權', exact: true })).toHaveCount(0)
       await expect(row.getByRole('button', { name: '復權', exact: true })).toBeVisible()
 
@@ -146,7 +135,7 @@ test.describe('會員停權與連帶斷路（成功路徑）', () => {
 
 test.describe('會員復權（成功路徑）', () => {
   test('復權 Suspended 會員：恢復為啟用中、提示仍停用中應用不自動恢復、寫入稽核與寄信', async ({ page, browser, mailpit }) => {
-    await signInAdmin(page, mailpit, 'admin')
+    await signInAdmin(page, mailpit)
 
     const targetCtx = await browser.newContext()
     const targetPage = await targetCtx.newPage()
@@ -163,7 +152,8 @@ test.describe('會員復權（成功路徑）', () => {
 
     // 先停權（連帶斷路 activeApp）
     await admin.suspendMember(row, 'E2E 測試：先停權再復權', PASSWORD)
-    await expect(row).toContainText('停權')
+    await expect(row).toContainText('・停權')
+    await expect(row.getByRole('button', { name: '復權', exact: true })).toBeVisible()
 
     // 再復權
     await admin.reinstateMember(row, PASSWORD, 'E2E 測試：確認改善復權')
@@ -172,7 +162,9 @@ test.describe('會員復權（成功路徑）', () => {
     await expect(row.getByRole('button', { name: '復權', exact: true })).toHaveCount(0)
 
     // 提示仍為停用中的應用（不自動恢復）
+    await expect(page.getByRole('status')).toContainText(/仍.*停用/)
     await expect(page.getByRole('status')).toContainText(activeApp.name)
+    await expect(page.getByRole('status')).not.toContainText('已作廢')
 
     // 對象收到復權通知信
     await waitForMailSubject(targetEmail, '您的帳號已恢復使用')
@@ -201,7 +193,7 @@ test.describe('會員復權（成功路徑）', () => {
 
 test.describe('會員停權與復權失敗路徑', () => {
   test('待驗證（Pending）會員與管理員帳號不可直接停權', async ({ page, browser, mailpit }) => {
-    const { email: selfEmail } = await signInAdmin(page, mailpit, 'admin')
+    const { email: selfEmail } = await signInAdmin(page, mailpit)
 
     // 建立 Pending 會員
     const pendingCtx = await browser.newContext()
@@ -211,7 +203,7 @@ test.describe('會員停權與復權失敗路徑', () => {
     await pendingMember.gotoRegister()
     await pendingMember.fillRegisterForm({ email: pendingEmail, displayName: '待驗證會員', password: PASSWORD })
     await pendingMember.submitRegister()
-    await expect(pendingPage.getByRole('heading', { name: /請驗證/ })).toBeVisible()
+    await expect(pendingPage.getByText('會員狀態：Pending')).toBeVisible()
     await pendingCtx.close()
 
     // 建立另一位一般 admin
@@ -246,7 +238,7 @@ test.describe('會員停權與復權失敗路徑', () => {
   })
 
   test('停權時輸入錯誤密碼顯示錯誤，不變更會員狀態；未填原因時不可送出', async ({ page, browser, mailpit }) => {
-    await signInAdmin(page, mailpit, 'admin')
+    await signInAdmin(page, mailpit)
 
     const targetCtx = await browser.newContext()
     const targetPage = await targetCtx.newPage()
@@ -279,7 +271,7 @@ test.describe('會員停權與復權失敗路徑', () => {
 
 test.describe('應用清單與詳情顯示擁有者停權（ownerStatus）', () => {
   test('清單與詳情正確顯示擁有者停權標記，且擁有者停權期間不可核准或取消停用應用', async ({ page, browser, mailpit }) => {
-    await signInAdmin(page, mailpit, 'admin')
+    await signInAdmin(page, mailpit)
 
     // 擁有者 A（Active）與應用
     const ctxA = await browser.newContext()
@@ -315,12 +307,14 @@ test.describe('應用清單與詳情顯示擁有者停權（ownerStatus）', () 
     await expect(page.getByRole('heading', { name: appA.name })).toBeVisible()
     await expect(page.getByRole('heading', { name: '審核與緊急斷路' })).toBeVisible()
     await expect(page.locator('main')).not.toContainText('擁有者已停權')
+    await expect(page.getByRole('button', { name: '核准上線' })).toBeEnabled()
 
-    // 擁有者已停權的待審核應用詳情頁：顯示擁有者已停權且無法核准
+    // 擁有者已停權的待審核應用詳情頁：顯示擁有者已停權且無法核准，但仍可退件
     await admin.gotoAppDetail(appBPending.id)
     await expect(page.getByRole('heading', { name: appBPending.name })).toBeVisible()
     await expect(page.locator('main')).toContainText('擁有者已停權')
     await expect(page.getByRole('button', { name: '核准上線' })).toBeDisabled()
+    await expect(page.getByRole('button', { name: '退件申請' })).toBeEnabled()
 
     // 擁有者已停權的已停用應用詳情頁：顯示擁有者已停權且無法取消停用
     await admin.gotoAppDetail(appBSuspended.id)

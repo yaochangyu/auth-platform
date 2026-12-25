@@ -1,9 +1,11 @@
 export type ApplicationStatus = 'Active' | 'PendingReview' | 'Suspended' | 'Rejected'
+export type MemberStatus = 'Pending' | 'Active' | 'Suspended'
 export type OAuthClientType = 'Public' | 'Confidential'
 
 export interface AdminApplication {
   id: string
   ownerMemberId: string
+  ownerStatus: MemberStatus
   clientId: string
   name: string
   description: string
@@ -67,8 +69,25 @@ export interface Administrator {
   memberId: string
   email: string
   displayName: string
-  status: 'Pending' | 'Active' | 'Suspended'
+  status: MemberStatus
   role: PlatformRole
   isAdministrator: boolean
   createdAt: string
+}
+
+export interface SuspendedApplicationSummary {
+  id: string
+  name: string
+  clientId: string
+}
+
+export interface MemberSuspensionResponse {
+  member: Administrator
+  suspendedApplications: SuspendedApplicationSummary[]
+  circuitBreaker: CircuitBreakerResult
+}
+
+export interface MemberReinstatementResponse {
+  member: Administrator
+  suspendedApplications: SuspendedApplicationSummary[]
 }

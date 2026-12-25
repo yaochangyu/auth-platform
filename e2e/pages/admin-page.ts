@@ -23,7 +23,7 @@ export class AdminPage {
   }
 
   memberRow(email: string) {
-    return this.page.locator('main ul > li', { hasText: email })
+    return this.administratorRow(email)
   }
 
   async searchMember(email: string) {
