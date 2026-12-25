@@ -43,6 +43,11 @@ async function onSubmit() {
       <p v-if="error?.errors?.confirmPassword" class="text-sm text-destructive">{{ error.errors.confirmPassword[0] }}</p>
     </div>
 
+    <div v-if="error?.errors?.currentPassword" class="text-sm text-destructive" role="alert">
+      <p>{{ error.errors.currentPassword[0] }}</p>
+      <p>若密碼已到期，請改用 <RouterLink to="/forgot-password" class="underline">忘記密碼</RouterLink> 重設。</p>
+    </div>
+
     <div v-if="error && !error.errors" class="text-sm text-destructive" role="alert">
       <p>{{ error.title }}</p>
       <RouterLink to="/login" class="underline">重新登入</RouterLink>

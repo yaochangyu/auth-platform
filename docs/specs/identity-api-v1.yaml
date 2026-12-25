@@ -3212,6 +3212,14 @@ components:
             returnUrl:
               type: string
               nullable: true
+            details:
+              type: object
+              nullable: true
+              properties:
+                trigger:
+                  type: string
+                  enum: [reset]
+                  description: "LDAP 帳號因首次登入或管理員重設密碼（pwdReset=TRUE）觸發時為 reset"
 
     ExpiredPasswordRequest:
       type: object
