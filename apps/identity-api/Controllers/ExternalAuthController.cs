@@ -190,11 +190,7 @@ public class ExternalAuthController(
         var result = await socialSignupHandler.SendCodeAsync(request.Ticket ?? string.Empty, this.SignupNonce(request.Ticket), request.Email, cancellationToken);
         if (result.Outcome is SocialSignupOutcome.Ok or SocialSignupOutcome.RateLimited)
         {
-            var remaining = MinimumAuthDuration - Stopwatch.GetElapsedTime(startedAt);
-            if (remaining > TimeSpan.Zero)
-            {
-                await Task.Delay(remaining + TimeSpan.FromMilliseconds(5), cancellationToken);
-            }
+            await EnsureMinimumDurationAsync(startedAt, MinimumAuthDuration, cancellationToken);
         }
         switch (result.Outcome)
         {
