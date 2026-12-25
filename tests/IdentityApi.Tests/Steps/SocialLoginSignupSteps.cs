@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using IdentityApi.Handlers;
 using IdentityApi.Infrastructure.Persistence;
@@ -26,6 +28,8 @@ public partial class SocialLoginSteps
     private TimeSpan _lastSendElapsed;
     private readonly List<SendSnapshot> _takenSnapshots = [];
     private readonly List<SendSnapshot> _unknownSnapshots = [];
+    private readonly List<SendSnapshot> _takenVerifySnapshots = [];
+    private readonly List<SendSnapshot> _unknownVerifySnapshots = [];
 
     private sealed record SendSnapshot(HttpStatusCode Status, string Body, string Headers, TimeSpan Elapsed, TimeSpan? RetryAfter);
 
@@ -163,18 +167,20 @@ public partial class SocialLoginSteps
         Assert.DoesNotContain("LDAP", msg.Body, StringComparison.OrdinalIgnoreCase);
     }
 
-    [When("^分別以不同社群帳號補填已註冊的 \"([^\"]*)\" 與未註冊的 \"([^\"]*)\" 各連續送出 2 次$")]
-    public async Task When分別補填已註冊與未註冊各兩次(string takenEmail, string unknownEmail)
+    [When("^分別以不同社群帳號補填已註冊的 \"([^\"]*)\" 與未註冊的 \"([^\"]*)\" 各連續送出 2 次，再於 61 秒後重送並各以錯碼驗證 6 次$")]
+    public async Task When分別補填已註冊與未註冊各兩次並驗證(string takenEmail, string unknownEmail)
     {
         this._takenSnapshots.Clear();
         this._unknownSnapshots.Clear();
+        this._takenVerifySnapshots.Clear();
+        this._unknownVerifySnapshots.Clear();
 
         this.Idp.User = new FakeUser("g-enum-taken", null, false, "已註冊測試");
         await this.LoginAsync(this.NewBrowser(), "google", "https://member.1111.com.tw/profile");
         var takenTicket = QueryHelpers.ParseQuery(testBase.LastResponse!.Headers.Location!.Query)["ticket"].ToString();
         for (var i = 0; i < 2; i++)
         {
-            this._takenSnapshots.Add(await this.CaptureSendAsync(this.NewBrowser(), takenTicket, takenEmail));
+            this._takenSnapshots.Add(await this.CapturePostAsync(this.NewBrowser(), SendPath, new { ticket = takenTicket, email = takenEmail }));
         }
 
         this.Idp.User = new FakeUser("g-enum-unknown", null, false, "未註冊測試");
@@ -182,30 +188,44 @@ public partial class SocialLoginSteps
         var unknownTicket = QueryHelpers.ParseQuery(testBase.LastResponse!.Headers.Location!.Query)["ticket"].ToString();
         for (var i = 0; i < 2; i++)
         {
-            this._unknownSnapshots.Add(await this.CaptureSendAsync(this.NewBrowser(), unknownTicket, unknownEmail));
+            this._unknownSnapshots.Add(await this.CapturePostAsync(this.NewBrowser(), SendPath, new { ticket = unknownTicket, email = unknownEmail }));
+        }
+
+        testBase.TimeProvider.Advance(TimeSpan.FromSeconds(61));
+        this._takenSnapshots.Add(await this.CapturePostAsync(this.NewBrowser(), SendPath, new { ticket = takenTicket, email = takenEmail }));
+        this._unknownSnapshots.Add(await this.CapturePostAsync(this.NewBrowser(), SendPath, new { ticket = unknownTicket, email = unknownEmail }));
+
+        var realUnknownCode = await this.LatestCodeAsync(unknownEmail);
+        var wrongCode = realUnknownCode == "000000" ? "111111" : "000000";
+        for (var i = 0; i < 6; i++)
+        {
+            this._takenVerifySnapshots.Add(await this.CapturePostAsync(this.NewBrowser(), VerifyPath, new { ticket = takenTicket, email = takenEmail, code = wrongCode }));
+            this._unknownVerifySnapshots.Add(await this.CapturePostAsync(this.NewBrowser(), VerifyPath, new { ticket = unknownTicket, email = unknownEmail, code = wrongCode }));
         }
     }
 
     [Then("^兩者第一次補填回應的狀態碼（202）、內容與標頭（排除 Date）應完全相同，且各自耗時至少 (\\d+) 毫秒$")]
     public void Then第一次補填回應完全相同(int minMs)
     {
-        var taken = this._takenSnapshots[0];
-        var unknown = this._unknownSnapshots[0];
-        Assert.Equal(HttpStatusCode.Accepted, taken.Status);
-        Assert.Equal(unknown.Status, taken.Status);
-        Assert.Equal(unknown.Body, taken.Body);
-        Assert.Equal(unknown.Headers, taken.Headers);
-        Assert.True(taken.Elapsed.TotalMilliseconds >= minMs, $"已註冊首次耗時 {taken.Elapsed.TotalMilliseconds:F1}ms < {minMs}ms");
-        Assert.True(unknown.Elapsed.TotalMilliseconds >= minMs, $"未註冊首次耗時 {unknown.Elapsed.TotalMilliseconds:F1}ms < {minMs}ms");
+        AssertSnapshotPairEqual(this._takenSnapshots[0], this._unknownSnapshots[0], HttpStatusCode.Accepted, minMs);
     }
 
-    [Then("^兩者第二次補填回應皆應為 429 且帶大於 0 秒的 Retry-After$")]
-    public void Then第二次補填回應皆為429()
+    [Then("^兩者第二次補填回應的狀態碼（429）、內容（排除 traceId）與標頭（含 Retry-After、排除 Date）應完全相同，且各自耗時至少 (\\d+) 毫秒$")]
+    public void Then第二次補填回應完全相同(int minMs)
     {
-        Assert.Equal(HttpStatusCode.TooManyRequests, this._takenSnapshots[1].Status);
-        Assert.Equal(HttpStatusCode.TooManyRequests, this._unknownSnapshots[1].Status);
+        AssertSnapshotPairEqual(this._takenSnapshots[1], this._unknownSnapshots[1], HttpStatusCode.TooManyRequests, minMs);
         Assert.True(this._takenSnapshots[1].RetryAfter > TimeSpan.Zero);
-        Assert.True(this._unknownSnapshots[1].RetryAfter > TimeSpan.Zero);
+    }
+
+    [Then("^兩者 61 秒後重送皆應為 202，且後續 6 次錯碼驗證的狀態碼（400）、內容（排除 traceId）與標頭（排除 Date）每次皆完全相同$")]
+    public void Then重送與六次錯碼驗證完全相同()
+    {
+        Assert.Equal(HttpStatusCode.Accepted, this._takenSnapshots[2].Status);
+        Assert.Equal(HttpStatusCode.Accepted, this._unknownSnapshots[2].Status);
+        for (var i = 0; i < 6; i++)
+        {
+            AssertSnapshotPairEqual(this._takenVerifySnapshots[i], this._unknownVerifySnapshots[i], HttpStatusCode.BadRequest, 0);
+        }
     }
 
     [Then("^不應寄出任何驗證碼信到 \"([^\"]*)\"$")]
@@ -235,18 +255,36 @@ public partial class SocialLoginSteps
         }
     }
 
-    private async Task<SendSnapshot> CaptureSendAsync(Browser browser, string ticket, string email)
+    private async Task<SendSnapshot> CapturePostAsync(Browser browser, string path, object payload)
     {
-        var request = new HttpRequestMessage(HttpMethod.Post, SendPath) { Content = JsonContent.Create(new { ticket, email }) };
+        var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(payload) };
         var startedAt = Stopwatch.GetTimestamp();
         var response = await browser.SendAsync(this.Client, request);
         var elapsed = Stopwatch.GetElapsedTime(startedAt);
-        var body = await response.Content.ReadAsStringAsync();
-        var headers = string.Join("\n", response.Headers
+        var bodyText = await response.Content.ReadAsStringAsync();
+        if (!string.IsNullOrWhiteSpace(bodyText) && JsonNode.Parse(bodyText) is JsonObject obj)
+        {
+            obj.Remove("traceId");
+            bodyText = obj.ToJsonString();
+        }
+        var headers = string.Join("\n", response.Headers.Concat(response.Content.Headers)
             .Where(h => !string.Equals(h.Key, "Date", StringComparison.OrdinalIgnoreCase))
             .OrderBy(h => h.Key, StringComparer.OrdinalIgnoreCase)
-            .Select(h => $"{h.Key}: {string.Join(", ", h.Value)}"));
-        return new SendSnapshot(response.StatusCode, body, headers, elapsed, response.Headers.RetryAfter?.Delta);
+            .Select(h => $"{h.Key}: {string.Join(",", h.Value)}"));
+        return new SendSnapshot(response.StatusCode, bodyText, headers, elapsed, response.Headers.RetryAfter?.Delta);
+    }
+
+    private static void AssertSnapshotPairEqual(SendSnapshot taken, SendSnapshot unknown, HttpStatusCode expectedStatus, int minMs)
+    {
+        Assert.Equal(expectedStatus, taken.Status);
+        Assert.Equal(unknown.Status, taken.Status);
+        Assert.Equal(unknown.Body, taken.Body);
+        Assert.Equal(unknown.Headers, taken.Headers);
+        if (minMs > 0)
+        {
+            Assert.True(taken.Elapsed.TotalMilliseconds >= minMs, $"已註冊耗時 {taken.Elapsed.TotalMilliseconds:F1}ms < {minMs}ms");
+            Assert.True(unknown.Elapsed.TotalMilliseconds >= minMs, $"未註冊耗時 {unknown.Elapsed.TotalMilliseconds:F1}ms < {minMs}ms");
+        }
     }
 
     private async Task VerifyAsync(Browser browser, string ticket, string email, string code)
@@ -264,8 +302,9 @@ public partial class SocialLoginSteps
     {
         using var scope = testBase.Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var lowered = email.ToLowerInvariant();
         var body = (await db.OutboxMessages.AsNoTracking()
-            .Where(message => message.ToEmail == email && message.Subject == SocialSignupHandler.MailSubject)
+            .Where(message => message.ToEmail.ToLower() == lowered && message.Subject == SocialSignupHandler.MailSubject)
             .OrderByDescending(message => message.CreatedAt)
             .FirstAsync()).Body;
         return Regex.Match(body, @"(?<!\d)\d{6}(?!\d)").Value;
@@ -275,7 +314,8 @@ public partial class SocialLoginSteps
     {
         using var scope = testBase.Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
-        return await db.OutboxMessages.CountAsync(message => message.ToEmail == email && message.Subject == SocialSignupHandler.MailSubject);
+        var lowered = email.ToLowerInvariant();
+        return await db.OutboxMessages.CountAsync(message => message.ToEmail.ToLower() == lowered && message.Subject == SocialSignupHandler.MailSubject);
     }
 
     // 以同一把金鑰保護一個隨機 Id：格式合法，但資料庫沒有這張票證。

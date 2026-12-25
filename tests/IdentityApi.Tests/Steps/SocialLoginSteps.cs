@@ -139,7 +139,7 @@ public partial class SocialLoginSteps(PostgreSqlTestBase testBase, ScenarioConte
         this._currentEmail = email;
     }
 
-    [Given("^已存在一名 Email (已驗證|未驗證) 的 (Active|Suspended) 會員，Email 為 \"([^\"]*)\"，密碼為 \"([^\"]*)\"$")]
+    [Given("^已存在一名 Email (已驗證|未驗證) 的 (Active|Suspended|Pending) 會員，Email 為 \"([^\"]*)\"，密碼為 \"([^\"]*)\"$")]
     public async Task Given已存在本站會員(string verified, string status, string email, string password)
     {
         var member = await MemberSeeder.SeedMemberAsync(testBase.Factory, email, Enum.Parse<MemberStatus>(status), password);
