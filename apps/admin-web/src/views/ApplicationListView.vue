@@ -58,7 +58,12 @@ function go(target: number) {
             </div>
             <p class="truncate text-xs text-muted-foreground">擁有者：{{ app.ownerMemberId }}・{{ app.contactEmail }}</p>
           </div>
-          <StatusBadge :status="app.status" />
+          <div class="flex items-center gap-2">
+            <span v-if="app.ownerStatus === 'Suspended'" class="rounded bg-rose-100 px-1.5 py-0.5 text-xs text-rose-700">
+              擁有者已停權
+            </span>
+            <StatusBadge :status="app.status" />
+          </div>
         </RouterLink>
       </li>
     </ul>

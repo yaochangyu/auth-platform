@@ -8,6 +8,7 @@ export class AdminPage {
   gotoApplications() { return this.page.goto(`${BASE}/applications`) }
   gotoAppDetail(id: string) { return this.page.goto(`${BASE}/applications/${id}`) }
   gotoAdministrators() { return this.page.goto(`${BASE}/administrators`) }
+  gotoMembers() { return this.page.goto(`${BASE}/members`) }
   gotoAuditLogs(p: { targetId?: string; action?: string } = {}) {
     const q = new URLSearchParams(Object.entries(p).filter(([, v]) => v) as [string, string][])
     return this.page.goto(`${BASE}/audit-logs${q.size ? `?${q}` : ''}`)
@@ -15,9 +16,35 @@ export class AdminPage {
 
   getNavIdentity() { return this.page.locator('header nav span').last().innerText() }
   getNavAdminLink() { return this.page.locator('header nav').getByRole('link', { name: '管理員' }) }
+  getNavMembersLink() { return this.page.locator('header nav').getByRole('link', { name: '會員' }) }
 
   administratorRow(email: string) {
     return this.page.locator('main ul > li', { hasText: email })
+  }
+
+  memberRow(email: string) {
+    return this.administratorRow(email)
+  }
+
+  async searchMember(email: string) {
+    await this.page.getByLabel(/Email/).fill(email)
+    await this.page.getByRole('button', { name: '搜尋' }).click()
+  }
+
+  async suspendMember(row: Locator, reason: string, password: string) {
+    await row.getByRole('button', { name: '停權', exact: true }).click()
+    const dialog = this.page.getByRole('alertdialog')
+    await dialog.getByLabel(/原因/).fill(reason)
+    await dialog.locator('#currentPassword').fill(password)
+    await dialog.getByRole('button', { name: '確定停權' }).click()
+  }
+
+  async reinstateMember(row: Locator, password: string, reason?: string) {
+    await row.getByRole('button', { name: '復權', exact: true }).click()
+    const dialog = this.page.getByRole('alertdialog')
+    if (reason !== undefined) await dialog.getByLabel(/原因/).fill(reason)
+    await dialog.locator('#currentPassword').fill(password)
+    await dialog.getByRole('button', { name: '確定復權' }).click()
   }
 
   roleBadge(row: Locator, role: '超級管理員' | '管理員') {

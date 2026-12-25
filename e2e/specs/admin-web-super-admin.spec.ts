@@ -62,6 +62,7 @@ test.describe('角色顯示與權限區分', () => {
     await admin.gotoApplications()
     await expect(page.getByRole('heading', { name: '全平台應用程式' })).toBeVisible()
     await expect(admin.getNavAdminLink()).toBeVisible()
+    await expect(admin.getNavMembersLink()).toBeVisible()
 
     await admin.getNavAdminLink().click()
     await expect(page.getByRole('heading', { name: '管理員', exact: true })).toBeVisible()
@@ -271,5 +272,6 @@ test.describe('2FA 強制驗證與 two-factor-required 導向', () => {
 
     await expect(page.getByRole('heading', { name: '全平台應用程式' })).toBeVisible()
     await expect(admin.getNavAdminLink()).toBeVisible()
+    await expect(admin.getNavMembersLink()).toBeVisible()
   })
 })
