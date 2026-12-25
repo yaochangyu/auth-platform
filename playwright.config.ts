@@ -23,7 +23,7 @@ export default defineConfig({
     video: 'retain-on-failure',
     launchOptions: {
       args: [
-        `--host-resolver-rules=${[...portMappings, 'MAP *.1111.com.tw 127.0.0.1'].join(',')}`,
+        `--host-resolver-rules=${[...portMappings, 'MAP *.1111.com.tw 127.0.0.1', 'MAP example.com ~NOTFOUND'].join(',')}`,
         // PKCE 需要 crypto.subtle，僅限 secure context；本機 http 網域須明確視為安全來源
         '--unsafely-treat-insecure-origin-as-secure=http://developer.1111.com.tw:8092,http://admin.1111.com.tw:8093',
       ],
