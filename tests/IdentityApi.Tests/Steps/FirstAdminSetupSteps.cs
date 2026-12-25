@@ -20,7 +20,7 @@ public class FirstAdminSetupSteps(PostgreSqlTestBase testBase)
     private const string StrongPassword = "P@ssw0rd2026!";
     private const int SetupTokenEventId = 1070;
 
-    private readonly List<(string Cookie, string Path)> _devices = [];
+    internal readonly List<(string Cookie, string Path)> _devices = [];
     internal readonly Dictionary<string, Member> _seeded = [];
     internal readonly List<int> _statuses = [];
     private readonly string _databaseName = $"setup_{Guid.NewGuid():N}";
@@ -70,11 +70,11 @@ public class FirstAdminSetupSteps(PostgreSqlTestBase testBase)
         await this.StartServerAsync();
     }
 
-    [Given("全新資料庫中已有一位管理員")]
-    public async Task Given已有一位管理員()
+    [Given("全新資料庫中已有一位超級管理員")]
+    public async Task Given已有一位超級管理員()
     {
         await this.CreateDatabaseAsync(withAuditLogs: true);
-        await this.SeedAsync("admin@1111.com.tw", StrongPassword, MemberStatus.Active, "admin");
+        await this.SeedAsync("admin@1111.com.tw", StrongPassword, MemberStatus.Active, "super_admin");
     }
 
     [Given("在該資料庫上啟動測試伺服器")]
@@ -102,9 +102,9 @@ public class FirstAdminSetupSteps(PostgreSqlTestBase testBase)
     [Given("初始設定資料庫有一位沒有密碼的會員 \"([^\"]*)\"")]
     public Task Given沒有密碼的會員(string email) => this.SeedAsync(email, null, MemberStatus.Active, "member");
 
-    [Given("以 SQL 將會員 \"([^\"]*)\" 指定為管理員")]
+    [Given("以 SQL 將會員 \"([^\"]*)\" 指定為超級管理員")]
     public Task GivenSQL指定管理員(string email) =>
-        ExecuteAsync(this.ConnectionString, $"update members set role = 'admin' where email = '{email}'");
+        ExecuteAsync(this.ConnectionString, $"update members set role = 'super_admin' where email = '{email}'");
 
     [Given("已以啟動權杖建立第一位管理員 \"([^\"]*)\"")]
     public async Task Given已建立管理員(string email)
@@ -113,8 +113,8 @@ public class FirstAdminSetupSteps(PostgreSqlTestBase testBase)
         Assert.Equal(201, (int)testBase.LastResponse!.StatusCode);
     }
 
-    [Given("資料庫中所有管理員被改回一般會員")]
-    public Task Given移除管理員() => ExecuteAsync(this.ConnectionString, "update members set role = 'member' where role = 'admin'");
+    [Given("資料庫中所有超級管理員被改回一般會員")]
+    public Task Given移除管理員() => ExecuteAsync(this.ConnectionString, "update members set role = 'member' where role = 'super_admin'");
 
     [Given("請求來源 IP 為 \"([^\"]*)\"")]
     public void Given請求來源(string ip) => this._clientIp = ip;
@@ -239,13 +239,13 @@ public class FirstAdminSetupSteps(PostgreSqlTestBase testBase)
         Assert.False(await db.Members.AnyAsync(member => member.Email == email));
     }
 
-    [Then("會員 \"([^\"]*)\" 應為 Active、Email 已驗證的管理員")]
+    [Then("會員 \"([^\"]*)\" 應為 Active、Email 已驗證的超級管理員")]
     public async Task Then為管理員(string email)
     {
         var member = await this.MemberAsync(email);
         Assert.Equal(MemberStatus.Active, member.Status);
         Assert.NotNull(member.EmailVerifiedAt);
-        Assert.Equal("admin", member.Role);
+        Assert.Equal("super_admin", member.Role);
     }
 
     [Then("會員 \"([^\"]*)\" 的密碼雜湊與顯示名稱應未改變")]
@@ -277,11 +277,11 @@ public class FirstAdminSetupSteps(PostgreSqlTestBase testBase)
         Assert.Equal(count, await db.Members.CountAsync(member => member.Email.ToLower() == email));
     }
 
-    [Then("^管理員應只有 (\\d+) 位$")]
+    [Then("^超級管理員應只有 (\\d+) 位$")]
     public async Task Then管理員數(int count)
     {
         await using var db = this.Db();
-        Assert.Equal(count, await db.Members.CountAsync(member => member.Role == "admin"));
+        Assert.Equal(count, await db.Members.CountAsync(member => member.Role == "super_admin"));
     }
 
     [Then("^稽核紀錄應有 (\\d+) 筆$")]
@@ -383,7 +383,7 @@ public class FirstAdminSetupSteps(PostgreSqlTestBase testBase)
 
     internal IdentityApiDbContext Db() => IdentityDb(this.ConnectionString);
 
-    // 「沒有任何管理員」是全資料庫狀態，每個情境用自己的資料庫。
+    // 「沒有任何超級管理員」是全資料庫狀態，每個情境用自己的資料庫。
     private async Task CreateDatabaseAsync(bool withAuditLogs)
     {
         await ExecuteAsync(TestRunHooks.ConnectionString, $"create database {this._databaseName}");

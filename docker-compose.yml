@@ -52,6 +52,7 @@ services:
       Auth__MemberLoginUrl: http://member.1111.com.tw:8080/login
       Auth__MemberConsentUrl: http://member.1111.com.tw:8080/oauth/consent
       Auth__MemberPasswordExpiredUrl: http://member.1111.com.tw:8080/password-expired
+      Auth__MemberTwoFactorUrl: http://member.1111.com.tw:8080/two-factor
       Auth__KeyDirectory: /keys/auth
       # 種子 Client 在容器環境使用 http 與非標準埠號的回呼網址。
       Auth__SeedRedirectUris__member-web-spa__0: http://member.1111.com.tw:8080/oauth/callback

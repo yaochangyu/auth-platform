@@ -1,4 +1,5 @@
 using IdentityApi.OAuth;
+using IdentityApi.Security;
 using Microsoft.AspNetCore;
 using Microsoft.AspNetCore.Authentication;
 using System.Security.Claims;
@@ -10,7 +11,7 @@ using static OpenIddict.Abstractions.OpenIddictConstants;
 
 namespace IdentityApi.OAuth.Controllers;
 
-public class TokenController(IMemberDirectory members, ISessionDirectory sessions) : Controller
+public class TokenController(IMemberDirectory members, ISessionDirectory sessions, TwoFactorGuard twoFactorGuard) : Controller
 {
     // Code / Refresh Token 的驗證（PKCE、Client 認證、單次使用、輪替與重複使用偵測）皆由 OpenIddict 在到達此處前完成，
     // 這裡只需把已驗證票據內的身分原樣簽發成新的 Token。
@@ -59,6 +60,18 @@ public class TokenController(IMemberDirectory members, ISessionDirectory session
                 {
                     [OpenIddictServerAspNetCoreConstants.Properties.Error] = Errors.InvalidGrant,
                     [OpenIddictServerAspNetCoreConstants.Properties.ErrorDescription] = "登入的裝置已被登出，請重新授權。",
+                }),
+                OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
+        }
+
+        // #123：超級管理員沒有第二因子時不發管理 Token（授權碼與 Refresh Token 共用）。
+        if (principal.HasScope(AuthScopes.AdminApi) && await twoFactorGuard.IsRestrictedAsync(memberId, this.HttpContext.RequestAborted))
+        {
+            return this.Forbid(
+                new AuthenticationProperties(new Dictionary<string, string?>
+                {
+                    [OpenIddictServerAspNetCoreConstants.Properties.Error] = Errors.InvalidGrant,
+                    [OpenIddictServerAspNetCoreConstants.Properties.ErrorDescription] = TwoFactorGuard.ErrorTitle,
                 }),
                 OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
         }

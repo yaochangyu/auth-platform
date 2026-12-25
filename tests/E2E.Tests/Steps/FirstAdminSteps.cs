@@ -1,5 +1,7 @@
+using System.Net;
 using System.Text.Json;
 using E2E.Tests.Support;
+using IdentityApi.Tests.Support;
 using Microsoft.AspNetCore.WebUtilities;
 using Reqnroll;
 
@@ -16,6 +18,19 @@ public sealed class FirstAdminSteps(E2EWorld world)
     {
         await world.BootstrapAdminAsync(name);
         await world.LoginAsync(world.People[name]);
+    }
+
+    [Given("會員 \"(.*)\" 在會員中心啟用 Authenticator")]
+    public async Task Given啟用Authenticator(string name)
+    {
+        var person = world.People[name];
+        var setup = await world.SendAsync(world.IdentityClient, HttpMethod.Post, "/api/v1/member/two-factor/totp/setup",
+            cookie: person.Cookie, json: new { currentPassword = person.Password });
+        Assert.Equal(HttpStatusCode.OK, setup.StatusCode);
+        var code = TotpTestHelper.CodeAt(world.Json().GetProperty("secret").GetString()!, world.Time.GetUtcNow());
+        var enable = await world.SendAsync(world.IdentityClient, HttpMethod.Post, "/api/v1/member/two-factor/totp/enable",
+            cookie: person.Cookie, json: new { code });
+        Assert.Equal(HttpStatusCode.OK, enable.StatusCode);
     }
 
     [Then("該 Access Token 的 role 應為 \"(.*)\"")]

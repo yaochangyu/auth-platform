@@ -52,6 +52,10 @@ onMounted(fetchStatus)
 
       <ProblemNotice v-model:waiting="waiting" :error="error" />
 
+      <p v-if="error?.type?.endsWith('/password-not-set')" class="text-sm">
+        <RouterLink to="/forgot-password" class="underline">前往忘記密碼設定密碼</RouterLink>
+      </p>
+
       <p v-if="status?.emailOtpOnly" class="rounded-md border border-destructive p-3 text-sm text-destructive">
         目前只綁定 Email 驗證碼：若您的信箱被盜，攻擊者可以同時通過密碼重設與第二因子。建議同時綁定 Authenticator。
       </p>

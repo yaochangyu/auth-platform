@@ -26,6 +26,7 @@
   <!-- 三個服務的入口類別都叫 Program，以 extern alias 區分（只在測試專案處理，不動服務程式）。 -->
   <ItemGroup>
     <Compile Include="..\IdentityApi.Tests\Support\FakeOidcProvider.cs" Link="Support\FakeOidcProvider.cs" />
+    <Compile Include="..\IdentityApi.Tests\Support\TotpTestHelper.cs" Link="Support\TotpTestHelper.cs" />
     <ProjectReference Include="..\..\apps\identity-api\IdentityApi.csproj" Aliases="identity" />
     <ProjectReference Include="..\..\apps\developer-api\DeveloperApi.csproj" Aliases="developer" />
     <ProjectReference Include="..\..\apps\admin-api\AdminApi.csproj" Aliases="admin" />
