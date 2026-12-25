@@ -20,12 +20,13 @@ test('member-web 不覆寫 window.fetch 且業務程式碼不直接呼叫裸 fet
   const rawFetchFiles: string[] = []
 
   for (const file of files) {
-    const content = readFileSync(path.join(src, file), 'utf8')
-    if (/window\.fetch\s*=/.test(content)) {
-      overwritesFetch.push(file)
+    const normalized = file.replaceAll('\\', '/')
+    const content = readFileSync(path.join(src, file), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')
+    if (/(?:window|globalThis)\.fetch\s*=/.test(content)) {
+      overwritesFetch.push(normalized)
     }
     if (/(?<![.\w])fetch\s*\(/.test(content)) {
-      rawFetchFiles.push(file)
+      rawFetchFiles.push(normalized)
     }
   }
 

@@ -264,6 +264,12 @@ test('OAuth consent 遇 2FA 強制驗證時導向 /two-factor 並帶 returnUrl�
     await userPage.reload()
 
     await expect(userPage).toHaveURL(/\/two-factor\?returnUrl=.+/)
+    const returnUrl = new URL(userPage.url()).searchParams.get('returnUrl')
+    expect(returnUrl).toBeTruthy()
+    const parsedReturnUrl = new URL(returnUrl!)
+    expect(parsedReturnUrl.pathname).toBe('/connect/authorize')
+    expect(parsedReturnUrl.searchParams.get('client_id')).toBe(clientId)
+    expect(parsedReturnUrl.searchParams.get('state')).toBe(state)
     await expect(userPage.getByRole('heading', { name: '二階段驗證' })).toBeVisible()
 
     // 完成 Email OTP 綁定
@@ -273,14 +279,10 @@ test('OAuth consent 遇 2FA 強制驗證時導向 /two-factor 並帶 returnUrl�
     await userPage.locator('#enableEmailCode').fill(otpCode)
     await userPage.getByRole('button', { name: '綁定', exact: true }).click()
 
-    // 啟用後若顯示「繼續」按鈕則點擊，否則直接等待導回原授權的同意頁
-    const continueBtn = userPage.getByRole('button', { name: /繼續|返回|前往授權/ })
-    const redirected = userPage.waitForURL(/\/oauth\/consent\?consent_id=.+/, { timeout: 15000 })
-    await Promise.race([
-      redirected,
-      continueBtn.waitFor({ state: 'visible', timeout: 15000 }).then(() => continueBtn.click()),
-    ])
-    await redirected
+    // 選 A：顯示一次性復原碼後，按「繼續」按鈕才導回原授權的同意頁
+    await expect(userPage.locator('section', { hasText: '請立即抄下復原碼' })).toBeVisible()
+    await userPage.getByRole('button', { name: '繼續', exact: true }).click()
+    await expect(userPage).toHaveURL(/\/oauth\/consent\?consent_id=.+/)
     await expect(consent.approveButton()).toBeVisible()
 
     const cb = await submitAndCaptureCallback(userPage, () => consent.approve())
@@ -294,4 +296,28 @@ test('OAuth consent 遇 2FA 強制驗證時導向 /two-factor 並帶 returnUrl�
   } finally {
     await ctx.close()
   }
+})
+
+test('失敗路徑：帶外部惡意 returnUrl 進入 /two-factor 啟用 2FA 後不導向站外（Open Redirect 防護）', async ({ page, mailpit }) => {
+  const member = new MemberPage(page)
+  const email = newEmail()
+  await registerAndActivate(member, mailpit, email)
+  await login(member, email)
+
+  await page.goto(`http://member.1111.com.tw:8080/two-factor?returnUrl=${encodeURIComponent('https://evil.example.com/phish')}`)
+  await expect(page.getByRole('heading', { name: '二階段驗證' })).toBeVisible()
+
+  await page.locator('#password').fill(PASSWORD)
+  await page.getByRole('button', { name: '寄出驗證碼到我的信箱' }).click()
+  const otpCode = await mailpit.waitForCode(email)
+  await page.locator('#enableEmailCode').fill(otpCode)
+  await page.getByRole('button', { name: '綁定', exact: true }).click()
+  await expect(page.locator('section', { hasText: '請立即抄下復原碼' })).toBeVisible()
+
+  const continueBtn = page.getByRole('button', { name: '繼續', exact: true })
+  if (await continueBtn.isVisible()) {
+    await continueBtn.click()
+    await expect(page).toHaveURL(/member\.1111\.com\.tw:8080\/member$/)
+  }
+  expect(new URL(page.url()).hostname).toBe('member.1111.com.tw')
 })
