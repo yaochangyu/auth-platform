@@ -41,10 +41,11 @@ public static class TestRunHooks
         return isolatedCs;
     }
 
-    public static async Task DropIsolatedDatabaseAsync(string databaseName, string isolatedConnectionString)
+    public static async Task DropIsolatedDatabaseAsync(string databaseName, string? isolatedConnectionString)
     {
-        await using (var conn = new NpgsqlConnection(isolatedConnectionString))
+        if (!string.IsNullOrWhiteSpace(isolatedConnectionString))
         {
+            await using var conn = new NpgsqlConnection(isolatedConnectionString);
             NpgsqlConnection.ClearPool(conn);
         }
 

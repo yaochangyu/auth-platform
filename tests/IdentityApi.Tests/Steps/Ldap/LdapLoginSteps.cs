@@ -57,13 +57,18 @@ public sealed class LdapLoginSteps(
     [AfterScenario]
     public async Task CleanupAsync()
     {
-        if (this._isolatedDbName is not null)
+        try
         {
-            await testBase.StopAsync();
-            await TestRunHooks.DropIsolatedDatabaseAsync(this._isolatedDbName, this._isolatedConnectionString!);
+            if (this._isolatedDbName is not null)
+            {
+                await testBase.StopAsync();
+                await TestRunHooks.DropIsolatedDatabaseAsync(this._isolatedDbName, this._isolatedConnectionString);
+            }
         }
-
-        await ldap.DisposeAsync();
+        finally
+        {
+            await ldap.DisposeAsync();
+        }
     }
 
     // --- 建立測試資料 ---
