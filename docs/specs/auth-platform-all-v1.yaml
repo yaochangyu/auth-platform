@@ -4582,6 +4582,8 @@ paths:
           $ref: '#/components/responses/Developer_Forbidden'
         '404':
           $ref: '#/components/responses/Developer_NotFound'
+        '409':
+          $ref: '#/components/responses/Developer_Conflict'
       security:
         - Developer_bearerAuth: []
     servers:

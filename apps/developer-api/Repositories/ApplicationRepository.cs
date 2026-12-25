@@ -1,12 +1,16 @@
 using DeveloperApi.Entities;
 using DeveloperApi.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace DeveloperApi.Repositories;
 
 // Application Ownership 的隔離邊界：每個查詢都必須帶擁有者 MemberId，呼叫端無法繞過。
 public class ApplicationRepository(DeveloperApiDbContext dbContext)
 {
+    public Task<IDbContextTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>
+        dbContext.Database.BeginTransactionAsync(cancellationToken);
+
     public Task<List<DeveloperApplication>> ListAsync(Guid ownerMemberId, CancellationToken cancellationToken) =>
         dbContext.Applications
             .Where(application => application.OwnerMemberId == ownerMemberId)
@@ -16,6 +20,15 @@ public class ApplicationRepository(DeveloperApiDbContext dbContext)
     public Task<DeveloperApplication?> FindAsync(Guid ownerMemberId, Guid applicationId, CancellationToken cancellationToken) =>
         dbContext.Applications.SingleOrDefaultAsync(
             application => application.Id == applicationId && application.OwnerMemberId == ownerMemberId, cancellationToken);
+
+    // 必須在交易內呼叫：先以 FOR SHARE 鎖住應用列再讀狀態，避免與停用／斷路並行時讀到舊的 Active 而漏作廢。
+    public async Task<DeveloperApplication?> FindForShareAsync(Guid ownerMemberId, Guid applicationId, CancellationToken cancellationToken)
+    {
+        await dbContext.Database.ExecuteSqlAsync(
+            $"select 1 from developer_applications where id = {applicationId} and owner_member_id = {ownerMemberId} for share",
+            cancellationToken);
+        return await this.FindAsync(ownerMemberId, applicationId, cancellationToken);
+    }
 
     public void Add(DeveloperApplication application) => dbContext.Applications.Add(application);
 
