@@ -260,7 +260,25 @@ public partial class SocialLoginSteps
     {
         var heldFlow = await this.PrepareLinkAsync(held, provider, "https://member.1111.com.tw/security");
         var otherFlow = await this.PrepareLinkAsync(other, provider, "https://member.1111.com.tw/security");
-        this._linkGate.Arm(point == "寫入社群身分之前");
+        this._linkSessions.AddRange([held, other]);
+        await this.FinishInterleavedAsync(heldFlow, otherFlow, beforeWrite: point == "寫入社群身分之前");
+    }
+
+    [When("^會員 \"([^\"]*)\" 重新綁定 \"([^\"]*)\" 帳號 \"([^\"]*)\" 的回呼停在寫入社群身分之前，此時改以帳號 \"([^\"]*)\" 完成綁定$")]
+    public async Task When重新啟用暫停時改綁另一帳號(string session, string provider, string heldSub, string otherSub)
+    {
+        var user = this.Idp.User;
+        this.Idp.User = user with { Subject = heldSub };
+        var heldFlow = await this.PrepareLinkAsync(session, provider, "https://member.1111.com.tw/security");
+        this.Idp.User = user with { Subject = otherSub, Email = $"{otherSub}@example.com" };
+        var otherFlow = await this.PrepareLinkAsync(session, provider, "https://member.1111.com.tw/security");
+        await this.FinishInterleavedAsync(heldFlow, otherFlow, beforeWrite: true);
+    }
+
+    // 第一個流程停在閘門，第二個流程完成後才放行。
+    private async Task FinishInterleavedAsync((Browser Browser, Uri Callback) heldFlow, (Browser Browser, Uri Callback) otherFlow, bool beforeWrite)
+    {
+        this._linkGate.Arm(beforeWrite);
 
         var heldResponse = heldFlow.Browser.GetAsync(this.Client, heldFlow.Callback);
         await Task.WhenAny(this._linkGate.Held, heldResponse).WaitAsync(TimeSpan.FromSeconds(30));
@@ -272,7 +290,7 @@ public partial class SocialLoginSteps
         this._linkGate.Release();
 
         var responses = await Task.WhenAll(heldResponse, otherResponse);
-        this._linkSessions.AddRange([held, other]);
+        Assert.All(responses, response => Assert.Equal(System.Net.HttpStatusCode.Found, response.StatusCode));
         this._linkResults = [.. responses.Select(response => response.Headers.Location!.ToString())];
         await testBase.RecordAsync(responses[0]);
     }
@@ -286,6 +304,26 @@ public partial class SocialLoginSteps
         using var scope = testBase.Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
         Assert.Equal(1, await db.ExternalIdentities.IgnoreQueryFilters().CountAsync(identity => identity.Subject == subject));
+    }
+
+    [Then("^提供者使用者代號為 \"([^\"]*)\" 的社群身分應仍為已解除$")]
+    public async Task Then身分仍為已解除(string subject)
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var identity = await db.ExternalIdentities.IgnoreQueryFilters().AsNoTracking().SingleAsync(candidate => candidate.Subject == subject);
+        Assert.NotNull(identity.UnlinkedAt);
+    }
+
+    [Then("^提供者使用者代號為 \"([^\"]*)\" 的社群身分綁定時間應為目前時間，且沒有最後登入時間$")]
+    public async Task Then綁定時間已更新(string subject)
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var identity = await db.ExternalIdentities.AsNoTracking().SingleAsync(candidate => candidate.Subject == subject);
+        // PostgreSQL 只存到微秒。
+        Assert.Equal(testBase.TimeProvider.GetUtcNow(), identity.LinkedAt, TimeSpan.FromMilliseconds(1));
+        Assert.Null(identity.LastLoginAt);
     }
 
     private async Task<JsonElement> SessionGetIdentitiesAsync(string session)

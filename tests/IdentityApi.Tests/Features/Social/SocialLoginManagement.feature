@@ -288,11 +288,13 @@ Feature: 社群帳號綁定管理
     And 已存在一名 Email 已驗證 的 Active 會員，Email 為 "mgmt-to@example.com"，密碼為 "P@ssw0rd2026!"
     And 該會員以密碼 "P@ssw0rd2026!" 登入並記下 Session 為 "乙"
     And 假提供者的使用者為 sub "g-7030"、email "mgmt-to-google@example.com"、email 已驗證、name "新擁有者"
+    And 時間經過 60 秒
     When 以 Session "乙" 發起綁定 "google"，returnUrl 為 "https://member.1111.com.tw/security"，並在提供者端同意
     Then 導向的網址應為 "https://member.1111.com.tw/security?social=linked&provider=google"
     And Email 為 "mgmt-to@example.com" 的會員應只綁定 1 個社群身分
     And Email 為 "mgmt-from@example.com" 的會員應只綁定 0 個社群身分
     And 提供者使用者代號為 "g-7030" 的社群身分應只有 1 筆
+    And 提供者使用者代號為 "g-7030" 的社群身分綁定時間應為目前時間，且沒有最後登入時間
     When 瀏覽器以 "google" 社群登入，returnUrl 為 "https://member.1111.com.tw/profile"，並在提供者端同意
     Then 導向的網址應為 "https://member.1111.com.tw/profile"
     And 以回應的 Session Cookie 查詢會員資料應回 200，且 email 為 "mgmt-to@example.com"
@@ -368,6 +370,25 @@ Feature: 社群帳號綁定管理
     When 會員 "乙" 綁定 "google" 的回呼停在寫入社群身分之前，此時會員 "甲" 以同一個提供者帳號完成綁定
     Then 恰有 1 個綁定成功，其餘為 already-linked
     And 提供者使用者代號為 "g-7040" 的社群身分應屬於回報綁定成功的會員
+
+  Scenario: 同一位會員對同一個社群帳號同時完成兩次綁定，只有一次成功
+    Given 已存在一名 Email 已驗證 的 Active 會員，Email 為 "mgmt-twice-cb@example.com"，密碼為 "P@ssw0rd2026!"
+    And 該會員以密碼 "P@ssw0rd2026!" 登入並記下 Session 為 "甲"
+    And 假提供者的使用者為 sub "g-7041"、email "mgmt-twice-cb-g@example.com"、email 已驗證、name "雙回呼"
+    When 會員 "甲" 綁定 "google" 的回呼停在第一次查詢社群身分之後，此時會員 "甲" 以同一個提供者帳號完成綁定
+    Then 恰有 1 個綁定成功，其餘為 already-linked
+    And 提供者使用者代號為 "g-7041" 的社群身分應屬於回報綁定成功的會員
+
+  Scenario: 重新啟用已解除的社群帳號時，同一會員搶先綁定同提供者的另一個帳號
+    Given 已存在一名 Email 已驗證 的 Active 會員，Email 為 "mgmt-revive-other@example.com"，密碼為 "P@ssw0rd2026!"
+    And 該會員以密碼 "P@ssw0rd2026!" 登入並記下 Session 為 "甲"
+    And 假提供者的使用者為 sub "g-7042"、email "mgmt-revive-x@example.com"、email 已驗證、name "帳號 X"
+    And 以 Session "甲" 已綁定 "google"
+    And 以 Session "甲" 已解除綁定 "google"，目前密碼為 "P@ssw0rd2026!"
+    When 會員 "甲" 重新綁定 "google" 帳號 "g-7042" 的回呼停在寫入社群身分之前，此時改以帳號 "g-7043" 完成綁定
+    Then 恰有 1 個綁定成功，其餘為 already-linked
+    And Email 為 "mgmt-revive-other@example.com" 的會員應只綁定 1 個社群身分
+    And 提供者使用者代號為 "g-7042" 的社群身分應仍為已解除
 
   Scenario: 同一位會員同時綁定兩個不同的 Google 帳號，只有一個成功
     Given 已存在一名 Email 已驗證 的 Active 會員，Email 為 "mgmt-race-c@example.com"，密碼為 "P@ssw0rd2026!"
