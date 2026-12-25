@@ -50,7 +50,7 @@ public class IdentityApiWebApplicationFactory(string connectionString) : WebAppl
     // 供韌性測試注入 EF Core 攔截器（例如模擬資料庫短暫例外）。
     public List<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor> DbInterceptors { get; } = [];
 
-    public ConcurrentQueue<(EventId Id, string Message)> Logs { get; } = new();
+    public ConcurrentQueue<(EventId Id, string Message, LogLevel Level)> Logs { get; } = new();
 
     private int _passwordVerifications;
 
@@ -161,7 +161,7 @@ public class IdentityApiWebApplicationFactory(string connectionString) : WebAppl
         }
     }
 
-    private sealed class CapturingLoggerProvider(ConcurrentQueue<(EventId, string)> logs) : ILoggerProvider, ILogger
+    private sealed class CapturingLoggerProvider(ConcurrentQueue<(EventId, string, LogLevel)> logs) : ILoggerProvider, ILogger
     {
         public ILogger CreateLogger(string categoryName) => this;
 
@@ -170,7 +170,7 @@ public class IdentityApiWebApplicationFactory(string connectionString) : WebAppl
         public bool IsEnabled(LogLevel logLevel) => true;
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-            logs.Enqueue((eventId, formatter(state, exception)));
+            logs.Enqueue((eventId, formatter(state, exception), logLevel));
 
         public void Dispose()
         {

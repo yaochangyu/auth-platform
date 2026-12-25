@@ -1,12 +1,17 @@
+using System.Collections.Concurrent;
 using System.Data.Common;
+using IdentityApi.Email;
 using IdentityApi.Entities;
 using IdentityApi.Infrastructure.Persistence;
 using IdentityApi.OAuth;
 using IdentityApi.Tests.Support;
+using IdentityApi.Workers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Time.Testing;
 using Npgsql;
 using Reqnroll;
 
@@ -19,10 +24,24 @@ public class EmailDispatchWorkerResilienceSteps(PostgreSqlTestBase testBase)
     private readonly OutboxFailureInterceptor _interceptor = new();
     private string? _connectionString;
     private IHostApplicationLifetime? _lifetime;
+    private ServiceProvider? _workerServices;
+    private EmailDispatchWorker? _worker;
+    private BlockingEmailSender? _blockingSender;
+    private RecordingLogger<EmailDispatchWorker>? _recordingLogger;
 
     [AfterScenario("email-dispatch-resilience")]
     public async Task 清除獨立資料庫()
     {
+        if (this._worker is not null)
+        {
+            this._worker.Dispose();
+        }
+
+        if (this._workerServices is not null)
+        {
+            await this._workerServices.DisposeAsync();
+        }
+
         if (this._connectionString is null)
         {
             return;
@@ -41,8 +60,7 @@ public class EmailDispatchWorkerResilienceSteps(PostgreSqlTestBase testBase)
         await cmd.ExecuteNonQueryAsync();
     }
 
-    [Given("獨立資料庫有一筆待派發的 Outbox 信件給 \"([^\"]*)\"，且模擬資料庫對 Outbox 查詢暫時失敗 (\\d+) 次")]
-    public async Task Given獨立資料庫與待派發信件及模擬失敗(string email, int failureCount)
+    private async Task SetupIsolatedDatabaseWithOutboxAsync(string email, bool withOAuthMigrations)
     {
         await using (var adminConn = new NpgsqlConnection(TestRunHooks.ConnectionString))
         {
@@ -76,19 +94,34 @@ public class EmailDispatchWorkerResilienceSteps(PostgreSqlTestBase testBase)
             await db.SaveChangesAsync();
         }
 
-        var oauthOptions = new DbContextOptionsBuilder<AuthServerDbContext>()
-            .UseNpgsql(this._connectionString, npgsql => npgsql.MigrationsHistoryTable(AuthServerDbContext.MigrationsHistoryTable))
-            .UseSnakeCaseNamingConvention()
-            .UseOpenIddict()
-            .Options;
-        await using (var oauthDb = new AuthServerDbContext(oauthOptions))
+        if (withOAuthMigrations)
         {
+            var oauthOptions = new DbContextOptionsBuilder<AuthServerDbContext>()
+                .UseNpgsql(this._connectionString, npgsql => npgsql.MigrationsHistoryTable(AuthServerDbContext.MigrationsHistoryTable))
+                .UseSnakeCaseNamingConvention()
+                .UseOpenIddict()
+                .Options;
+            await using var oauthDb = new AuthServerDbContext(oauthOptions);
             await oauthDb.Database.MigrateAsync();
         }
+    }
+
+    [Given("獨立資料庫有一筆待派發的 Outbox 信件給 \"([^\"]*)\"，且模擬資料庫對 Outbox 查詢暫時失敗 (\\d+) 次")]
+    public async Task Given獨立資料庫與待派發信件及模擬失敗(string email, int failureCount)
+    {
+        await this.SetupIsolatedDatabaseWithOutboxAsync(email, withOAuthMigrations: true);
 
         this._interceptor.Arm(failureCount);
         await testBase.StartAsync(factory => factory.DbInterceptors.Add(this._interceptor), this._connectionString);
-        this._lifetime = testBase.Factory.Services.GetRequiredService<IHostApplicationLifetime>();
+        try
+        {
+            this._lifetime = testBase.Factory.Services.GetRequiredService<IHostApplicationLifetime>();
+        }
+        catch (ObjectDisposedException)
+        {
+            // 若在 StartAsync 返回前即觸發 StopHost，Services 可能已被釋放。
+            this._lifetime = null;
+        }
     }
 
     [When("EmailDispatchWorker 執行輪詢並遭遇資料庫例外")]
@@ -96,7 +129,7 @@ public class EmailDispatchWorkerResilienceSteps(PostgreSqlTestBase testBase)
     {
         for (var i = 0; i < 100; i++)
         {
-            if (this._interceptor.TriggeredCount > 0 || this._lifetime!.ApplicationStopping.IsCancellationRequested)
+            if (this._interceptor.TriggeredCount > 0 || this._lifetime is null || this._lifetime.ApplicationStopping.IsCancellationRequested)
             {
                 break;
             }
@@ -105,14 +138,22 @@ public class EmailDispatchWorkerResilienceSteps(PostgreSqlTestBase testBase)
         }
 
         Assert.True(this._interceptor.TriggeredCount > 0, "預期 EmailDispatchWorker 應已執行查詢並觸發模擬的資料庫例外");
-        // 讓背景工作例外處理或 Host 停機流程有時間完成。
-        await Task.Delay(200);
+
+        for (var i = 0; i < 100; i++)
+        {
+            if (HasRetryWarning(testBase.Factory.Logs) || this._lifetime is null || this._lifetime.ApplicationStopping.IsCancellationRequested)
+            {
+                break;
+            }
+
+            await Task.Delay(50);
+        }
     }
 
     [Then("identity-api 服務應維持運作且未觸發停機")]
     public void Then服務應維持運作且未觸發停機()
     {
-        Assert.False(this._lifetime!.ApplicationStopping.IsCancellationRequested, "EmailDispatchWorker 遭遇資料庫例外不應觸發 StopHost");
+        Assert.False(this._lifetime is null || this._lifetime.ApplicationStopping.IsCancellationRequested, "EmailDispatchWorker 遭遇資料庫例外不應觸發 StopHost");
     }
 
     [Then("呼叫 GET /health 應回應 (\\d+)")]
@@ -125,25 +166,31 @@ public class EmailDispatchWorkerResilienceSteps(PostgreSqlTestBase testBase)
     [Then("服務日誌應記錄警告並於下個週期重試")]
     public void Then服務日誌應記錄警告並於下個週期重試()
     {
-        Assert.Contains(
-            testBase.Factory.Logs,
-            log => log.Message.Contains("重試", StringComparison.Ordinal));
+        Assert.True(HasRetryWarning(testBase.Factory.Logs), "預期應記錄 Warning 等級且包含「下個週期重試」的日誌");
+    }
+
+    [Then("寄給 \"([^\"]*)\" 的 Outbox 信件尚未完成派發")]
+    public async Task ThenOutbox信件尚未完成派發(string email)
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var message = await db.OutboxMessages.AsNoTracking().SingleAsync(m => m.ToEmail == email);
+        Assert.Null(message.ProcessedAt);
     }
 
     [When("資料庫恢復正常並推進至下一個寄信輪詢週期")]
     public async Task When資料庫恢復正常並推進至下一個寄信輪詢週期()
     {
-        testBase.TimeProvider.Advance(TimeSpan.FromSeconds(6));
-        for (var i = 0; i < 100; i++)
+        for (var i = 0; i < 60; i++)
         {
+            testBase.TimeProvider.Advance(TimeSpan.FromSeconds(5) + TimeSpan.FromMilliseconds(100));
+            await Task.Delay(50);
             using var scope = testBase.Factory.Services.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
             if (await db.OutboxMessages.AnyAsync(m => m.ProcessedAt != null))
             {
                 break;
             }
-
-            await Task.Delay(50);
         }
     }
 
@@ -155,6 +202,52 @@ public class EmailDispatchWorkerResilienceSteps(PostgreSqlTestBase testBase)
         var message = await db.OutboxMessages.AsNoTracking().SingleAsync(m => m.ToEmail == email);
         Assert.NotNull(message.ProcessedAt);
     }
+
+    [Given("獨立資料庫有一筆待派發的 Outbox 信件給 \"([^\"]*)\"，且寄信服務會等待停機取消")]
+    public async Task Given獨立資料庫與等待停機取消的寄信服務(string email)
+    {
+        await this.SetupIsolatedDatabaseWithOutboxAsync(email, withOAuthMigrations: false);
+
+        this._blockingSender = new BlockingEmailSender();
+        this._recordingLogger = new RecordingLogger<EmailDispatchWorker>();
+        this._workerServices = new ServiceCollection()
+            .AddDbContext<IdentityApiDbContext>(options =>
+                options.UseNpgsql(this._connectionString!).UseSnakeCaseNamingConvention())
+            .AddSingleton<IEmailSender>(this._blockingSender)
+            .BuildServiceProvider();
+
+        this._worker = new EmailDispatchWorker(
+            this._workerServices.GetRequiredService<IServiceScopeFactory>(),
+            new FakeTimeProvider(DateTimeOffset.UtcNow),
+            this._recordingLogger);
+    }
+
+    [When("EmailDispatchWorker 進入寄信後立即觸發服務停機")]
+    public async Task When進入寄信後立即觸發服務停機()
+    {
+        await this._worker!.StartAsync(CancellationToken.None);
+        await this._blockingSender!.EnteredSend.WaitAsync(TimeSpan.FromSeconds(5));
+        await this._worker.StopAsync(CancellationToken.None);
+    }
+
+    [Then("EmailDispatchWorker 不應記錄任何警告日誌")]
+    public void Then不應記錄任何警告日誌()
+    {
+        Assert.DoesNotContain(this._recordingLogger!.Entries, entry => entry.Level >= LogLevel.Warning);
+    }
+
+    [Then("寄給 \"([^\"]*)\" 的 Outbox 信件 RetryCount 應仍為 (\\d+)")]
+    public async Task ThenOutbox信件RetryCount應仍為(string email, int expectedRetryCount)
+    {
+        using var scope = this._workerServices!.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var message = await db.OutboxMessages.AsNoTracking().SingleAsync(m => m.ToEmail == email);
+        Assert.Equal(expectedRetryCount, message.RetryCount);
+        Assert.Null(message.ProcessedAt);
+    }
+
+    private static bool HasRetryWarning(ConcurrentQueue<(EventId Id, string Message, LogLevel Level)> logs) =>
+        logs.Any(log => log.Level == LogLevel.Warning && log.Message.Contains("下個週期重試", StringComparison.Ordinal));
 
     private sealed class OutboxFailureInterceptor : DbCommandInterceptor
     {
@@ -184,5 +277,30 @@ public class EmailDispatchWorkerResilienceSteps(PostgreSqlTestBase testBase)
 
             return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
         }
+    }
+
+    private sealed class BlockingEmailSender : IEmailSender
+    {
+        private readonly TaskCompletionSource _entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task EnteredSend => this._entered.Task;
+
+        public Task SendAsync(string toEmail, string subject, string htmlBody, CancellationToken cancellationToken = default)
+        {
+            this._entered.TrySetResult();
+            return Task.Delay(Timeout.Infinite, cancellationToken);
+        }
+    }
+
+    private sealed class RecordingLogger<T> : ILogger<T>
+    {
+        public ConcurrentQueue<(LogLevel Level, string Message)> Entries { get; } = new();
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            this.Entries.Enqueue((logLevel, formatter(state, exception)));
     }
 }
