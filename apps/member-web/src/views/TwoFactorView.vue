@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { reactive, ref, onMounted } from 'vue'
 import ProblemNotice from '@/components/ProblemNotice.vue'
+import SetPasswordHint from '@/components/SetPasswordHint.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -51,6 +52,7 @@ onMounted(fetchStatus)
       </div>
 
       <ProblemNotice v-model:waiting="waiting" :error="error" />
+      <SetPasswordHint />
 
       <p v-if="error?.type?.endsWith('/password-not-set')" class="text-sm">
         <RouterLink to="/forgot-password" class="underline">前往忘記密碼設定密碼</RouterLink>

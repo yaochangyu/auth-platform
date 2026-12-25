@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { reactive, ref, watchEffect } from 'vue'
 import ProblemNotice from '@/components/ProblemNotice.vue'
+import SetPasswordHint from '@/components/SetPasswordHint.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -46,6 +47,7 @@ watchEffect(() => {
         @submit.prevent="mail.requestEmailChange(emailForm.newEmail, emailForm.currentPassword, emailForm.secondFactor, emailForm.kind)"
       >
         <h2 class="text-lg font-semibold text-card-foreground">變更登入 Email</h2>
+        <SetPasswordHint />
         <p class="text-sm text-muted-foreground">
           目前：{{ store.profile?.email }}。確認信會寄到新 Email，點擊信中連結後才會生效。
         </p>

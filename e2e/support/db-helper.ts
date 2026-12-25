@@ -25,3 +25,9 @@ export function setApplicationStatus(appId: string, status: 0 | 1 | 2) {
   if (!GUID.test(appId)) throw new Error(`非法 appId：${appId}`)
   psql(`UPDATE developer_applications SET status=${status} WHERE id='${appId}'`)
 }
+
+/** 清除會員密碼雜湊，模擬尚未設定密碼的社群註冊會員 */
+export function clearPasswordHash(email: string) {
+  if (!EMAIL.test(email)) throw new Error(`非法 email：${email}`)
+  psql(`UPDATE members SET password_hash=NULL WHERE email='${email}'`)
+}
