@@ -9,6 +9,7 @@ export function useSocialSignup(ticket: string) {
   const isSubmitting = shallowRef(false)
   const error = shallowRef<ProblemDetails | null>(null)
   const codeSent = shallowRef(false)
+  const lastSentEmail = shallowRef<string | null>(null)
 
   async function post(path: string, body: unknown) {
     isSubmitting.value = true
@@ -35,6 +36,7 @@ export function useSocialSignup(ticket: string) {
     const { ok } = await post('', { ticket, email })
     if (ok) {
       codeSent.value = true
+      lastSentEmail.value = email
     }
     return ok
   }
@@ -42,6 +44,15 @@ export function useSocialSignup(ticket: string) {
   function resetEmail() {
     codeSent.value = false
     error.value = null
+  }
+
+  function restoreCodeEntry() {
+    if (!lastSentEmail.value) {
+      return null
+    }
+    codeSent.value = true
+    error.value = null
+    return lastSentEmail.value
   }
 
   // 轉址使用後端回傳、已校驗過的 returnUrl。
@@ -53,5 +64,5 @@ export function useSocialSignup(ticket: string) {
     return ok
   }
 
-  return { isSubmitting, error, codeSent, sendCode, resetEmail, verify }
+  return { isSubmitting, error, codeSent, lastSentEmail, sendCode, resetEmail, restoreCodeEntry, verify }
 }
