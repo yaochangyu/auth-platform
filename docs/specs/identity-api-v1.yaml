@@ -377,6 +377,8 @@ paths:
         - **信任此裝置**：請求若帶有有效的 `trusted_device` Cookie（見 `POST /api/v1/auth/login/two-factor`，屬於該會員、未過期、未被清除），密碼正確時視同沒有啟用 2FA，直接登入（不發待驗證票證）；退避與帳號累計同一般登入歸零。Cookie 無效、過期、已被清除或屬於別的會員時一律忽略，照常走 2FA 挑戰。密碼錯誤、退避、停用、停權的處理與有無 Cookie 無關。
         - 驗證成功後，伺服器端建立一筆 Session，並於 Response Header 發行作用域為 `.1111.com.tw` 之 HttpOnly Session Cookie（Cookie 帶有該 Session 的識別碼）。
         - Session Cookie 為持久 Cookie：滑動有效期 14 天（有活動即延長），自建立起絕對上限 30 天；兩者期限一致。
+        - **同一瀏覽器只保留一個登入**：本端點（含第二因子、到期改密碼、社群登入、初始設定等所有會簽入的流程）建立新 Session 時，若請求帶著**另一個會員**的有效 Session Cookie，撤銷舊 Session，舊身分的第一方與第三方 Token 隨之失效。只在新登入完全成功時執行（密碼錯誤、停在第二因子或改密碼步驟時舊登入不動）；同一會員重新登入不撤銷。
+        - **邊界限制**：Session Cookie 維持 14 天。瀏覽器超過 14 天沒有活動、Cookie 已過期，但第三方持續換票使 Session 仍有效時，在該瀏覽器登入另一帳號撤不到舊 Session，舊身分的第三方 Token 最長留到 30 天上限；本人可在裝置清單登出該 Session，或登出所有裝置。
         - **失敗退避（帳號＋來源 IP）**：第 4 次失敗後須等 5 秒、第 5 次 30 秒、第 6 次起每次 5 分鐘。造成等待的那次仍回 `401`，另帶 `Retry-After` 與 `retryAfterSeconds`。等待中一律回 `429`（`…/errors/login-backoff`），密碼正確也不受理、不計次、不延長。登入成功（2FA 需完成第二步）或閒置 24 小時歸零。
         - **帳號累計上限（跨所有 IP）**：連續失敗滿 100 次停用密碼登入直到重設密碼，回 `403`（`…/errors/password-login-disabled`）。
         - 不存在的帳號套用相同的退避與停用，回應完全一致。
@@ -496,6 +498,7 @@ paths:
       summary: 會員登出 (Logout)
       description: |
         當前瀏覽器會話登出：撤銷伺服器端對應的 Session 並清除該裝置之 Session Cookie，不影響其他裝置的有效會話。
+        由該 Session 授權出去的第三方 Token 一併失效（ADR 0018）。
         登出後，即使攜帶舊的 Session Cookie，後續請求也會被拒絕（401）。
         與密碼重設或變更時觸發的全域會話註銷（更新安全戳記 Security Stamp）作明確區隔。
       operationId: logoutMember
@@ -1553,7 +1556,7 @@ paths:
         - Devices
       summary: 登出指定裝置 (Revoke Session)
       description: |
-        撤銷指定的 Session，該裝置（Cookie 或行動端 Bearer Token）下一次請求立即被拒（401）。
+        撤銷指定的 Session，該裝置（Cookie 或行動端 Bearer Token）下一次請求立即被拒（401）。由該 Session 授權出去的第三方 Token 一併失效。
 
         - 不可登出目前這台（回 400，請改用登出 API）。
         - 該 Session 不存在、屬於其他會員、或已撤銷／過期，一律回 404（不洩漏他人 Session 是否存在）。
@@ -2448,7 +2451,7 @@ components:
       description: |
         由授權伺服器簽發之 RS256 JWT Access Token，包含 `sub` 與受保護之 `scope`。
 
-        第一方 Client（網頁、行動 App）的 Token 另帶 `sid`（登入 Session 識別碼）：identity-api 每次請求都查詢該 Session，已撤銷、閒置逾 14 天、建立已滿 30 天、不屬於 `sub` 會員、或查無資料者回應 401，並與 Cookie 驗證一樣節流更新最後活動時間。第三方 Token 不帶 `sid`，不受影響。
+        會員授權的 Token（第一方與第三方 Client）另帶 `sid`（登入 Session 識別碼）：identity-api 每次請求都查詢該 Session，已撤銷、閒置逾 14 天、建立已滿 30 天、不屬於 `sub` 會員、或查無資料者回應 401，並與 Cookie 驗證一樣節流更新最後活動時間。第三方 Token 同樣受此限制（ADR 0018），其呼叫也視為 Session 活動；`sid` 不代表第一方，不因此取得額外權限。
 
 
   responses:
