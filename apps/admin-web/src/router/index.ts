@@ -18,7 +18,7 @@ export const router = createRouter({
 
 // Auth Guard：沒有有效 Access Token 就轉往 auth-server 登入（Dogfooding），成功後回到原本要去的頁面。
 // 是否為管理員由 admin-api 判定（非管理員一律 403），前端只負責顯示。
-// 還沒有任何管理員時（#107）先導到初始設定頁；已有管理員時設定頁不可用。
+// 還沒有任何超級管理員時（#107、#123）先導到初始設定頁；已有超級管理員時設定頁不可用。
 router.beforeEach(async (to) => {
   if (to.path === '/setup') {
     return (await isSetupRequired()) || '/applications'

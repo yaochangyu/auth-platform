@@ -17,7 +17,8 @@ public class ConsentController(
     IOpenIddictAuthorizationManager authorizations,
     TimeProvider timeProvider,
     IConfiguration configuration,
-    PasswordExpiryGuard expiryGuard) : ControllerBase
+    PasswordExpiryGuard expiryGuard,
+    TwoFactorGuard twoFactorGuard) : ControllerBase
 {
     private static readonly Dictionary<string, string> ScopeDescriptions = new()
     {
@@ -50,6 +51,13 @@ public class ConsentController(
         if (await expiryGuard.IsRestrictedAsync(this.HttpContext.User, this.HttpContext.RequestAborted))
         {
             var problem = this.Problem(type: PasswordExpiryGuard.ErrorType, title: PasswordExpiryGuard.ErrorTitle, statusCode: StatusCodes.Status403Forbidden);
+            ((ProblemDetails)((ObjectResult)problem).Value!).Extensions["returnUrl"] = this.AuthorizeUrl(ticket.AuthorizeQuery);
+            return problem;
+        }
+
+        if (await twoFactorGuard.IsRestrictedAsync(this.HttpContext.User, this.HttpContext.RequestAborted))
+        {
+            var problem = this.Problem(type: TwoFactorGuard.ErrorType, title: TwoFactorGuard.ErrorTitle, statusCode: StatusCodes.Status403Forbidden);
             ((ProblemDetails)((ObjectResult)problem).Value!).Extensions["returnUrl"] = this.AuthorizeUrl(ticket.AuthorizeQuery);
             return problem;
         }
@@ -91,6 +99,11 @@ public class ConsentController(
         if (await expiryGuard.IsRestrictedAsync(this.HttpContext.User, this.HttpContext.RequestAborted))
         {
             return this.Redirect(expiryGuard.PageUrl(this.AuthorizeUrl(ticket.AuthorizeQuery)));
+        }
+
+        if (await twoFactorGuard.IsRestrictedAsync(this.HttpContext.User, this.HttpContext.RequestAborted))
+        {
+            return this.Redirect(twoFactorGuard.PageUrl());
         }
 
         var application = await applications.FindByClientIdAsync(ticket.ClientId)

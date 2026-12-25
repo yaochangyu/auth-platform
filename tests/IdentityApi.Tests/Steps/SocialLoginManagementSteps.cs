@@ -57,6 +57,29 @@ public partial class SocialLoginSteps
     [When("^以 Session \"([^\"]*)\" 發起綁定 \"([^\"]*)\"，returnUrl 為 \"([^\"]*)\"，提供者同意，但回呼時已沒有 Session$")]
     public Task When回呼時已登出(string session, string provider, string returnUrl) => this.LinkAsync(session, provider, returnUrl, consent: true, dropSession: true);
 
+    [When("^以 Session \"([^\"]*)\" 發起綁定 \"([^\"]*)\"，提供者同意，但回呼前該會員升為超級管理員$")]
+    public async Task When回呼前升為超級管理員(string session, string provider)
+    {
+        var (browser, callbackUrl) = await this.PrepareLinkAsync(session, provider, "https://member.1111.com.tw/security");
+        using (var scope = testBase.Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+            var email = scenarioContext.Get<string>("email");
+            await db.Members.Where(member => member.Email == email)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(member => member.Role, IdentityApi.Entities.MemberRoles.SuperAdmin));
+        }
+
+        await testBase.RecordAsync(await browser.GetAsync(this.Client, callbackUrl));
+    }
+
+    [Then("^提供者使用者代號為 \"([^\"]*)\" 的社群身分應有 0 筆$")]
+    public async Task Then身分零筆(string subject)
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        Assert.False(await db.ExternalIdentities.IgnoreQueryFilters().AnyAsync(identity => identity.Subject == subject));
+    }
+
     [Given("^以 Session \"([^\"]*)\" 已綁定 \"([^\"]*)\"$")]
     public async Task Given已綁定(string session, string provider)
     {

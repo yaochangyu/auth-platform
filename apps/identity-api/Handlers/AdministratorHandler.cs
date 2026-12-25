@@ -11,18 +11,31 @@ public enum AdministratorOutcome
 {
     Success,
     CannotRevokeSelf,
+    CannotDemoteSelf,
     InvalidCurrentPassword,
     ActorNotAdministrator,
     MemberNotFound,
     AlreadyAdministrator,
     MemberNotActive,
     NotAdministrator,
+    SuperAdministratorMustBeDemoted,
+    AlreadySuperAdministrator,
+    NotSuperAdministrator,
     AuditNotReady,
+}
+
+// 角色路徑 member ⇄ admin ⇄ super_admin，不可跳級（#123）。
+public enum AdministratorChange
+{
+    Grant,
+    Revoke,
+    Promote,
+    Demote,
 }
 
 public record AdministratorResult(AdministratorOutcome Outcome, AdministratorResponse? Member = null);
 
-// 管理員的清單、指派與撤銷（#111）。退避與停用由 LoginGuard 丟例外，全域 Filter 轉成 429／403。
+// 管理員的清單、指派與撤銷（#111）、超級管理員的升降（#123）。退避與停用由 LoginGuard 丟例外，全域 Filter 轉成 429／403。
 public class AdministratorHandler(
     IdentityApiDbContext dbContext,
     TimeProvider timeProvider,
@@ -31,9 +44,11 @@ public class AdministratorHandler(
 {
     public const string GrantedSubject = "您已被指派為平台管理員";
     public const string RevokedSubject = "您的平台管理員權限已撤銷";
+    public const string PromotedSubject = "您已被指派為超級管理員";
+    public const string DemotedSubject = "您的超級管理員權限已撤銷";
 
     public async Task<AdministratorListResponse> ListAsync(CancellationToken cancellationToken) =>
-        await ToListAsync(dbContext.Members.Where(member => member.Role == AdministratorAccess.Role), cancellationToken);
+        await ToListAsync(dbContext.Members.Where(member => member.Role == MemberRoles.Admin || member.Role == MemberRoles.SuperAdmin), cancellationToken);
 
     // Email 不分大小寫；唯一索引區分大小寫，僅大小寫不同的帳號全部回傳，指派時以 memberId 指定。
     public async Task<AdministratorListResponse> SearchAsync(string email, CancellationToken cancellationToken)
@@ -49,11 +64,11 @@ public class AdministratorHandler(
     }
 
     public async Task<AdministratorResult> ChangeAsync(
-        Guid actorId, AdministratorChangeRequest request, bool grant, string clientIp, CancellationToken cancellationToken)
+        Guid actorId, AdministratorChangeRequest request, AdministratorChange change, string clientIp, CancellationToken cancellationToken)
     {
-        if (!grant && request.MemberId == actorId)
+        if (request.MemberId == actorId && change is AdministratorChange.Revoke or AdministratorChange.Demote)
         {
-            return new(AdministratorOutcome.CannotRevokeSelf);
+            return new(change == AdministratorChange.Revoke ? AdministratorOutcome.CannotRevokeSelf : AdministratorOutcome.CannotDemoteSelf);
         }
 
         // 密碼驗證在查對象之前；它自帶交易，不可包在下面的交易內。
@@ -65,9 +80,9 @@ public class AdministratorHandler(
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
 
-        // 所有角色異動排隊，取得鎖後重新確認操作者仍是管理員：撤銷自己又被禁止，因此至少會留下操作者一位。
+        // 所有角色異動排隊，取得鎖後重新確認操作者仍有權限：撤銷、降級自己又被禁止，因此至少會留下操作者一位啟用中的超級管理員。
         await dbContext.Database.ExecuteSqlAsync($"select pg_advisory_xact_lock(hashtext('administrator-roles'))", cancellationToken);
-        if (!await dbContext.IsActiveAdministratorAsync(actorId, cancellationToken))
+        if (!await dbContext.IsActiveSuperAdminAsync(actorId, cancellationToken))
         {
             return new(AdministratorOutcome.ActorNotAdministrator);
         }
@@ -78,20 +93,9 @@ public class AdministratorHandler(
             return new(AdministratorOutcome.MemberNotFound);
         }
 
-        var isAdministrator = target.Role == AdministratorAccess.Role;
-        if (grant && isAdministrator)
+        if (Reject(change, target) is { } rejected)
         {
-            return new(AdministratorOutcome.AlreadyAdministrator);
-        }
-
-        if (grant && target.Status != MemberStatus.Active)
-        {
-            return new(AdministratorOutcome.MemberNotActive);
-        }
-
-        if (!grant && !isAdministrator)
-        {
-            return new(AdministratorOutcome.NotAdministrator);
+            return new(rejected);
         }
 
         // audit_logs 由 admin-api 的 migration 建立（同 #107）。
@@ -104,16 +108,28 @@ public class AdministratorHandler(
 
         var now = timeProvider.GetUtcNow();
         var before = target.Role;
-        target.Role = grant ? AdministratorAccess.Role : "member";
+        target.Role = change switch
+        {
+            AdministratorChange.Grant => MemberRoles.Admin,
+            AdministratorChange.Revoke => MemberRoles.Member,
+            AdministratorChange.Promote => MemberRoles.SuperAdmin,
+            _ => MemberRoles.Admin,
+        };
         target.UpdatedAt = now;
 
         // 角色異動後既有登入一律失效：刷新安全戳記（ADR-0002）並撤銷全部 Session（ADR-0012）。
         target.SecurityStamp = Guid.NewGuid().ToString("N");
         await sessionStore.StageRevokeForMemberAsync(target.Id, exceptSessionId: null, cancellationToken);
-        dbContext.OutboxMessages.Add(Notification(target.Email, actor.Email, grant, now));
+        dbContext.OutboxMessages.Add(Notification(target.Email, actor.Email, change, now));
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        var action = grant ? "admin.grant" : "admin.revoke";
+        var action = change switch
+        {
+            AdministratorChange.Grant => "admin.grant",
+            AdministratorChange.Revoke => "admin.revoke",
+            AdministratorChange.Promote => "super_admin.grant",
+            _ => "super_admin.revoke",
+        };
         var beforeJson = JsonSerializer.Serialize(new { role = before });
         var afterJson = JsonSerializer.Serialize(new { role = target.Role });
         var details = JsonSerializer.Serialize(new { email = target.Email });
@@ -128,13 +144,35 @@ public class AdministratorHandler(
         return new(AdministratorOutcome.Success, AdministratorResponse.From(target));
     }
 
-    private static OutboxMessage Notification(string toEmail, string actorEmail, bool grant, DateTimeOffset now) => new()
+    private static AdministratorOutcome? Reject(AdministratorChange change, Member target) => change switch
     {
-        Id = Guid.NewGuid(),
-        ToEmail = toEmail,
-        Subject = grant ? GrantedSubject : RevokedSubject,
-        Body = $"管理員 {actorEmail} 於 {now:yyyy-MM-dd HH:mm} (UTC) {(grant ? "將您指派為平台管理員" : "撤銷了您的平台管理員權限")}。"
-            + "您的所有登入已失效，請重新登入。若您認為這是誤操作，請聯絡其他平台管理員。",
-        CreatedAt = now,
+        AdministratorChange.Grant when MemberRoles.IsAdministrator(target.Role) => AdministratorOutcome.AlreadyAdministrator,
+        AdministratorChange.Revoke when target.Role == MemberRoles.SuperAdmin => AdministratorOutcome.SuperAdministratorMustBeDemoted,
+        AdministratorChange.Revoke when target.Role != MemberRoles.Admin => AdministratorOutcome.NotAdministrator,
+        AdministratorChange.Promote when target.Role == MemberRoles.SuperAdmin => AdministratorOutcome.AlreadySuperAdministrator,
+        AdministratorChange.Promote when target.Role != MemberRoles.Admin => AdministratorOutcome.NotAdministrator,
+        AdministratorChange.Demote when target.Role != MemberRoles.SuperAdmin => AdministratorOutcome.NotSuperAdministrator,
+        AdministratorChange.Grant or AdministratorChange.Promote when target.Status != MemberStatus.Active => AdministratorOutcome.MemberNotActive,
+        _ => null,
     };
+
+    private static OutboxMessage Notification(string toEmail, string actorEmail, AdministratorChange change, DateTimeOffset now)
+    {
+        var (subject, actor, action) = change switch
+        {
+            AdministratorChange.Grant => (GrantedSubject, "管理員", "將您指派為平台管理員"),
+            AdministratorChange.Revoke => (RevokedSubject, "管理員", "撤銷了您的平台管理員權限"),
+            AdministratorChange.Promote => (PromotedSubject, "超級管理員", "將您指派為超級管理員。首次使用管理功能前須啟用二階段驗證"),
+            _ => (DemotedSubject, "超級管理員", "撤銷了您的超級管理員權限"),
+        };
+        return new OutboxMessage
+        {
+            Id = Guid.NewGuid(),
+            ToEmail = toEmail,
+            Subject = subject,
+            Body = $"{actor} {actorEmail} 於 {now:yyyy-MM-dd HH:mm} (UTC) {action}。"
+                + "您的所有登入已失效，請重新登入。若您認為這是誤操作，請聯絡其他平台管理員。",
+            CreatedAt = now,
+        };
+    }
 }

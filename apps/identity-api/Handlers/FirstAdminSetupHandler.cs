@@ -25,7 +25,7 @@ public enum FirstAdminOutcome
 
 public record FirstAdminResult(FirstAdminOutcome Outcome, CreateFirstAdminResponse? Response = null, ValidationResult? Validation = null);
 
-// 首次啟動建立第一位平台管理員（#107）。退避與停用由 LoginGuard 丟例外，全域 Filter 轉成 429／403。
+// 首次啟動建立第一位超級管理員（#107、#123）。退避與停用由 LoginGuard 丟例外，全域 Filter 轉成 429／403。
 public class FirstAdminSetupHandler(
     IdentityApiDbContext dbContext,
     IMemberRepository memberRepository,
@@ -35,10 +35,8 @@ public class FirstAdminSetupHandler(
     SessionStore sessionStore,
     PasswordReentryGuard passwordGuard)
 {
-    private const string AdminRole = "admin";
-
     public async Task<bool> IsRequiredAsync(CancellationToken cancellationToken) =>
-        setupToken.Value is not null && !await this.AnyAdminAsync(cancellationToken);
+        setupToken.Value is not null && !await this.AnySuperAdminAsync(cancellationToken);
 
     public async Task<FirstAdminResult> CreateAsync(CreateFirstAdminRequest request, string clientIp, CancellationToken cancellationToken)
     {
@@ -93,9 +91,9 @@ public class FirstAdminSetupHandler(
     {
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
 
-        // 併發請求在此排隊，取得鎖後重新確認仍沒有管理員：只有一個請求能成功。
+        // 併發請求在此排隊，取得鎖後重新確認仍沒有超級管理員：只有一個請求能成功。
         await dbContext.Database.ExecuteSqlAsync($"select pg_advisory_xact_lock(hashtext('first-admin-setup'))", cancellationToken);
-        if (await this.AnyAdminAsync(cancellationToken))
+        if (await this.AnySuperAdminAsync(cancellationToken))
         {
             return new(FirstAdminOutcome.Closed);
         }
@@ -111,7 +109,7 @@ public class FirstAdminSetupHandler(
                 DisplayName = request.DisplayName,
                 Status = MemberStatus.Active,
                 EmailVerifiedAt = now,
-                Role = AdminRole,
+                Role = MemberRoles.SuperAdmin,
                 SecurityStamp = Guid.NewGuid().ToString("N"),
                 CreatedAt = now,
             };
@@ -127,7 +125,7 @@ public class FirstAdminSetupHandler(
                 return new(FirstAdminOutcome.Suspended);
             }
 
-            member.Role = AdminRole;
+            member.Role = MemberRoles.SuperAdmin;
             member.Status = MemberStatus.Active;
             member.EmailVerifiedAt ??= now;
             member.UpdatedAt = now;
@@ -152,6 +150,6 @@ public class FirstAdminSetupHandler(
         return new(FirstAdminOutcome.Created, new CreateFirstAdminResponse(member.Id, member.Email, promoted));
     }
 
-    private Task<bool> AnyAdminAsync(CancellationToken cancellationToken) =>
-        dbContext.Members.AnyAsync(member => member.Role == AdminRole, cancellationToken);
+    private Task<bool> AnySuperAdminAsync(CancellationToken cancellationToken) =>
+        dbContext.Members.AnyAsync(member => member.Role == MemberRoles.SuperAdmin, cancellationToken);
 }

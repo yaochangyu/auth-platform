@@ -20,6 +20,7 @@ public enum TwoFactorOutcome
     SetupNotStarted,
     InvalidCode,
     RateLimited,
+    Mandatory,
 }
 
 public enum SecondFactorTarget
@@ -271,16 +272,28 @@ public class TwoFactorHandler(
 
     private async Task<TwoFactorResult<object>> DisableFactorAsync(Guid memberId, SecondFactorRequest request, SecondFactorTarget target, CancellationToken cancellationToken)
     {
-        var (outcome, member) = await this.VerifySecondFactorAsync(memberId, request, target, cancellationToken);
+        var (outcome, member) = await this.VerifySecondFactorAsync(memberId, request, target, cancellationToken, rejectLastForSuperAdmin: true);
         if (outcome != TwoFactorOutcome.Success)
         {
             return new(outcome);
         }
 
         var now = timeProvider.GetUtcNow();
-        var otherRemains = target == SecondFactorTarget.Totp
-            ? await dbContext.EmailOtpFactors.AnyAsync(f => f.MemberId == memberId, cancellationToken)
-            : await dbContext.TwoFactorCredentials.AnyAsync(c => c.MemberId == memberId && c.EnabledAt != null, cancellationToken);
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+
+        // 鎖定會員列後才判斷（#123）：兩種因子並行各解除一種時，後到的請求要看到前一個的結果。
+        await dbContext.Database.ExecuteSqlAsync($"select 1 from members where id = {memberId} for no key update", cancellationToken);
+        var (totp, emailOtp) = await this.EnabledMethodsAsync(memberId, cancellationToken);
+        if (!(target == SecondFactorTarget.Totp ? totp : emailOtp))
+        {
+            return new(TwoFactorOutcome.NotEnabled);
+        }
+
+        var otherRemains = target == SecondFactorTarget.Totp ? emailOtp : totp;
+        if (!otherRemains && await dbContext.Members.AnyAsync(m => m.Id == memberId && m.Role == MemberRoles.SuperAdmin, cancellationToken))
+        {
+            return new(TwoFactorOutcome.Mandatory);
+        }
 
         if (target == SecondFactorTarget.Totp)
         {
@@ -312,13 +325,14 @@ public class TwoFactorHandler(
 
         this.StageNotification(member!, subject, "您的帳號已關閉" + (otherRemains ? (target == SecondFactorTarget.Totp ? " Authenticator " : " Email 驗證碼 ") : string.Empty) + "二階段驗證。若不是您本人操作，請立即變更密碼並聯絡客服。", now);
         await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         return new(TwoFactorOutcome.Success);
     }
 
-    // 順序：停用／等待 → 密碼 → 目標因子已啟用 → 第二因子。第二因子錯誤與密碼登入失敗共用同一組退避與帳號累計。
+    // 順序：停用／等待 → 密碼 → 目標因子已啟用 →（解除時先擋超級管理員最後一個因子，避免消耗第二因子）→ 第二因子。第二因子錯誤與密碼登入失敗共用同一組退避與帳號累計。
     public async Task<(TwoFactorOutcome Outcome, Member? Member)> VerifySecondFactorAsync(
-        Guid memberId, SecondFactorRequest request, SecondFactorTarget target, CancellationToken cancellationToken)
+        Guid memberId, SecondFactorRequest request, SecondFactorTarget target, CancellationToken cancellationToken, bool rejectLastForSuperAdmin = false)
     {
         var member = await memberRepository.FindByIdAsync(memberId, cancellationToken);
         if (member is null)
@@ -341,6 +355,11 @@ public class TwoFactorHandler(
         if (!targetEnabled)
         {
             return (TwoFactorOutcome.NotEnabled, member);
+        }
+
+        if (rejectLastForSuperAdmin && member.Role == MemberRoles.SuperAdmin && !(target == SecondFactorTarget.Totp ? emailOtp : totp))
+        {
+            return (TwoFactorOutcome.Mandatory, member);
         }
 
         var now = timeProvider.GetUtcNow();

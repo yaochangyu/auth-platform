@@ -38,6 +38,7 @@ public class AdminSteps(AdminApiTestBase testBase)
             "已過期的 Access Token" => TestJwtIssuer.Create(memberId, lifetime: TimeSpan.FromMinutes(-10)),
             "使用未知金鑰簽署的 Access Token" => TestJwtIssuer.Create(memberId, signingKey: new RsaSecurityKey(RSA.Create(2048)) { KeyId = "test-key" }),
             "一般會員（role 為 member）的 Access Token" => TestJwtIssuer.Create(memberId, role: "member", sessionId: sid),
+            "員工（role 為 employee）的 Access Token" => TestJwtIssuer.Create(memberId, role: "employee", sessionId: sid),
             "沒有 role 的 Access Token" => TestJwtIssuer.Create(memberId, role: null, sessionId: sid),
             "有 admin 角色但缺少 admin_api 範疇的 Access Token" => TestJwtIssuer.Create(memberId, scope: "openid profile", sessionId: sid),
             "sub 不是有效會員識別碼的 Access Token" => TestJwtIssuer.Create("not-a-member-id", sessionId: sid),
@@ -51,18 +52,43 @@ public class AdminSteps(AdminApiTestBase testBase)
     public Task When一般會員嘗試(string member, string action)
     {
         var token = TestJwtIssuer.Create(testBase.MemberId(member).ToString(), role: "member");
-        var id = Guid.NewGuid();
-        return action switch
-        {
-            "查詢應用程式" => testBase.SendAsync(HttpMethod.Get, ApplicationsUrl, token),
-            "查看應用程式詳情" => testBase.SendAsync(HttpMethod.Get, $"{ApplicationsUrl}/{id}", token),
-            "停用應用程式" => testBase.SendAsync(HttpMethod.Put, $"{ApplicationsUrl}/{id}/status", token, new { status = "Suspended", reason = "入侵" }),
-            _ => testBase.SendAsync(HttpMethod.Get, AuditLogsUrl, token),
-        };
+        return this.AttemptAsync(token, action, Guid.NewGuid());
     }
+
+    private Task AttemptAsync(string token, string action, Guid id) => action switch
+    {
+        "查詢應用程式" => testBase.SendAsync(HttpMethod.Get, ApplicationsUrl, token),
+        "查看應用程式詳情" => testBase.SendAsync(HttpMethod.Get, $"{ApplicationsUrl}/{id}", token),
+        "停用應用程式" => testBase.SendAsync(HttpMethod.Put, $"{ApplicationsUrl}/{id}/status", token, new { status = "Suspended", reason = "入侵" }),
+        _ => testBase.SendAsync(HttpMethod.Get, AuditLogsUrl, token),
+    };
+
+    [Given("^\"([^\"]*)\" 是已啟用 (Authenticator|Email 驗證碼) 的超級管理員$")]
+    public void Given超級管理員(string name, string factor)
+    {
+        testBase.SeedAdministrator(name, "super_admin");
+        testBase.SeedSecondFactor(name, factor == "Email 驗證碼");
+    }
+
+    [Given("^\"([^\"]*)\" 是尚未啟用二階段驗證的超級管理員$")]
+    public void Given未啟用的超級管理員(string name) => testBase.SeedAdministrator(name, "super_admin");
+
+    [Given("^超級管理員 \"([^\"]*)\" 的第二因子已從資料庫移除$")]
+    public void Given移除第二因子(string name) => testBase.RemoveSecondFactors(name);
+
+    [When("^超級管理員 \"([^\"]*)\" 嘗試(查詢應用程式|查看應用程式詳情|停用應用程式|查詢稽核紀錄)$")]
+    public Task When超級管理員嘗試(string name, string action) =>
+        this.AttemptAsync(testBase.AdminToken(name), action, testBase.Applications["Shop"].Id);
 
     [Given("管理員 \"([^\"]*)\" (已被撤銷|已被停權|的會員資料不存在|的 Session 已撤銷|已被撤銷 Session 後又重新指派)")]
     public void Given管理員異動(string admin, string change) => testBase.ChangeAdministrator(admin, change);
+
+    [Then("^專案 \"([^\"]*)\" 的狀態仍為 \"([^\"]*)\"$")]
+    public async Task Then狀態仍為(string project, string status)
+    {
+        await testBase.SendAsync(HttpMethod.Get, $"{ApplicationsUrl}/{testBase.Applications[project].Id}", testBase.AdminToken("Root"));
+        Assert.Equal(status, testBase.LastBody.GetProperty("status").GetString());
+    }
 
     // ---- 情境資料 ----
 
@@ -204,11 +230,14 @@ public class AdminSteps(AdminApiTestBase testBase)
 
     // ---- 操作 ----
 
-    [When("管理員 \"([^\"]*)\" 查詢全平台應用程式，狀態篩選 \"([^\"]*)\"")]
+    [When("^超級管理員 \"([^\"]*)\" 查詢全平台應用程式$")]
+    public Task When超級查詢全平台(string admin) => this.When查詢全平台(admin, string.Empty);
+
+    [When("^(?:超級)?管理員 \"([^\"]*)\" 查詢全平台應用程式，狀態篩選 \"([^\"]*)\"$")]
     public Task When查詢全平台(string admin, string status) =>
         testBase.SendAsync(HttpMethod.Get, $"{ApplicationsUrl}?pageSize=100{(status.Length == 0 ? "" : $"&status={status}")}", testBase.AdminToken(admin));
 
-    [When("管理員 \"([^\"]*)\" 查看專案 \"([^\"]*)\" 的詳情")]
+    [When("^(?:超級)?管理員 \"([^\"]*)\" 查看專案 \"([^\"]*)\" 的詳情$")]
     public Task When查看詳情(string admin, string project) =>
         testBase.SendAsync(HttpMethod.Get, $"{ApplicationsUrl}/{testBase.Applications[project].Id}", testBase.AdminToken(admin));
 
@@ -216,7 +245,7 @@ public class AdminSteps(AdminApiTestBase testBase)
     public Task When查看不存在(string admin) =>
         testBase.SendAsync(HttpMethod.Get, $"{ApplicationsUrl}/{Guid.NewGuid()}", testBase.AdminToken(admin));
 
-    [When("管理員 \"([^\"]*)\" 將專案 \"([^\"]*)\" 的狀態改為 \"([^\"]*)\"，原因 \"([^\"]*)\"")]
+    [When("^(?:超級)?管理員 \"([^\"]*)\" 將專案 \"([^\"]*)\" 的狀態改為 \"([^\"]*)\"，原因 \"([^\"]*)\"$")]
     public Task When變更狀態(string admin, string project, string status, string reason) =>
         testBase.SendAsync(
             HttpMethod.Put,
@@ -224,7 +253,7 @@ public class AdminSteps(AdminApiTestBase testBase)
             testBase.AdminToken(admin),
             new { status, reason = reason.Length == 0 ? null : reason });
 
-    [When("管理員 \"([^\"]*)\" 經由反向代理將專案 \"([^\"]*)\" 的狀態改為 \"([^\"]*)\"，原因 \"([^\"]*)\"，客戶端 IP 為 \"([^\"]*)\"")]
+    [When("^(?:超級)?管理員 \"([^\"]*)\" 經由反向代理將專案 \"([^\"]*)\" 的狀態改為 \"([^\"]*)\"，原因 \"([^\"]*)\"，客戶端 IP 為 \"([^\"]*)\"$")]
     public Task When經由代理變更狀態(string admin, string project, string status, string reason, string clientIp) =>
         testBase.SendAsync(
             HttpMethod.Put,
@@ -247,16 +276,16 @@ public class AdminSteps(AdminApiTestBase testBase)
         Assert.Equal(200, (int)testBase.LastResponse!.StatusCode);
     }
 
-    [When("管理員 \"([^\"]*)\" 查詢專案 \"([^\"]*)\" 的稽核紀錄")]
+    [When("^(?:超級)?管理員 \"([^\"]*)\" 查詢專案 \"([^\"]*)\" 的稽核紀錄$")]
     public Task When查詢稽核(string admin, string project) => this.QueryAuditAsync(admin, project, string.Empty);
 
-    [When("管理員 \"([^\"]*)\" 查詢專案 \"([^\"]*)\" 的稽核紀錄，動作 \"([^\"]*)\"")]
+    [When("^(?:超級)?管理員 \"([^\"]*)\" 查詢專案 \"([^\"]*)\" 的稽核紀錄，動作 \"([^\"]*)\"$")]
     public Task When查詢稽核依動作(string admin, string project, string action) => this.QueryAuditAsync(admin, project, $"&action={action}");
 
-    [When("管理員 \"([^\"]*)\" 查詢專案 \"([^\"]*)\" 的稽核紀錄，每頁 (\\d+) 筆、第 (\\d+) 頁")]
+    [When("^(?:超級)?管理員 \"([^\"]*)\" 查詢專案 \"([^\"]*)\" 的稽核紀錄，每頁 (\\d+) 筆、第 (\\d+) 頁$")]
     public Task When查詢稽核分頁(string admin, string project, int pageSize, int page) => this.QueryAuditAsync(admin, project, $"&pageSize={pageSize}&page={page}");
 
-    [When("管理員 \"([^\"]*)\" 查詢操作人為 \"([^\"]*)\" 的稽核紀錄")]
+    [When("^(?:超級)?管理員 \"([^\"]*)\" 查詢操作人為 \"([^\"]*)\" 的稽核紀錄$")]
     public Task When依操作人查詢(string admin, string actor) =>
         testBase.SendAsync(HttpMethod.Get, $"{AuditLogsUrl}?actorMemberId={testBase.MemberId(actor)}", testBase.AdminToken(admin));
 

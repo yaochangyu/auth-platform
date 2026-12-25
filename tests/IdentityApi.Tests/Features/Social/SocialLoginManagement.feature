@@ -50,6 +50,16 @@ Feature: 社群帳號綁定管理
     And 回應應發行 Session Cookie
     And 以回應的 Session Cookie 查詢會員資料應回 200，且 email 為 "mgmt-link@example.com"
 
+  # 回呼自行讀 Cookie（#123）：發起後才升為超級管理員、尚未啟用二階段驗證時，同樣受限。
+  Scenario: 發起綁定後升為超級管理員且未啟用二階段驗證，回呼不綁定並導向二階段驗證設定頁
+    Given 已存在一名 Email 已驗證 的 Active 會員，Email 為 "mgmt-2fa@example.com"，密碼為 "P@ssw0rd2026!"
+    And 該會員以密碼 "P@ssw0rd2026!" 登入並記下 Session 為 "甲"
+    And 假提供者的使用者為 sub "g-7090"、email "mgmt-2fa-g@example.com"、email 已驗證、name "升級中"
+    When 以 Session "甲" 發起綁定 "google"，提供者同意，但回呼前該會員升為超級管理員
+    Then 回應狀態碼應為 302
+    And 導向的網址應為 "https://member.1111.com.tw/two-factor"
+    And 提供者使用者代號為 "g-7090" 的社群身分應有 0 筆
+
   Scenario: 綁定時沒有指定 returnUrl，完成後回會員中心首頁
     Given 已存在一名 Email 已驗證 的 Active 會員，Email 為 "mgmt-home@example.com"，密碼為 "P@ssw0rd2026!"
     And 該會員以密碼 "P@ssw0rd2026!" 登入並記下 Session 為 "甲"

@@ -20,6 +20,7 @@ services:
       Auth__MemberLoginUrl: http://localhost:${MEMBER_PORT:-8080}/login
       Auth__MemberConsentUrl: http://localhost:${MEMBER_PORT:-8080}/oauth/consent
       Auth__MemberPasswordExpiredUrl: http://localhost:${MEMBER_PORT:-8080}/password-expired
+      Auth__MemberTwoFactorUrl: http://localhost:${MEMBER_PORT:-8080}/two-factor
       Auth__SeedRedirectUris__member-web-spa__0: http://localhost:${MEMBER_PORT:-8080}/oauth/callback
       Auth__SeedRedirectUris__developer-web__0: http://localhost:${DEVELOPER_PORT:-8092}/oauth/callback
       Auth__SeedRedirectUris__admin-web__0: http://localhost:${ADMIN_PORT:-8093}/oauth/callback

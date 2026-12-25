@@ -93,6 +93,7 @@ paths:
            - 第三方（`ConsentType=Explicit`）若尚未存在涵蓋本次 Scopes 的有效 Permanent 授權，且 `prompt!=none`，則簽發 5 分鐘加密 `consent_id` 並 302 導向會員中心同意頁。
         4. **密碼到期（#113）**：密碼登入建立的 Session 且會員密碼超過 180 天未變更時不發授權碼，302 導向 member-web `/password-expired?returnUrl=<原授權網址>`；`prompt=none` 時導回 `redirect_uri?error=interaction_required&error_uri=https://auth.1111.com.tw/errors/password-expired`。社群登入建立的 Session 不受影響；已發出的 Token 與換票不受影響。
         5. 授權碼帶有本次 Session 的 `sid`（所有 Client），該 Session 失效後授權碼不能兌換。
+        6. **超級管理員強制二階段驗證（#123）**：`super_admin` 未啟用任何第二因子時不發授權碼，302 導向 member-web `/two-factor`（提交同意亦同）；`prompt=none` 時導回 `redirect_uri?error=interaction_required&error_uri=https://auth.1111.com.tw/errors/two-factor-required`。密碼到期（第 4 點）優先。
       operationId: authorizeOAuth
       security:
         - SessionCookie: []
@@ -188,6 +189,8 @@ paths:
 
         **Session 綁定（所有會員授權的 Token，ADR 0012、0018）**：第一方與第三方 Client 簽發的 Access Token 都帶有 `sid` claim，值為授權時 Session Cookie 內的 Session 識別碼；Authorization Code 與 Refresh Token 內部保存同一個 `sid`（ID Token 不含）。換票與續約時會檢查該 Session：已被撤銷（登出、單一裝置登出、同瀏覽器切換帳號、登出所有裝置等）、閒置逾 14 天、或建立已滿 30 天者一律回傳 `invalid_grant`，因此 `offline_access` 最長維持到登入後 30 天。續約成功視為 Session 活動，最後活動時間超過 5 分鐘才更新。沒有 `sid` 的 Refresh Token（升版前簽發）一律回傳 `invalid_grant`，須重新授權。同意紀錄不因 Session 失效而刪除。`client_credentials` 沒有會員，不受影響。授權端點不建立 Session，Session 由會員中心登入流程建立。
         `sid` 不代表第一方，不因此取得任何額外權限。只離線驗證 JWT 的資源伺服器最長要到 Access Token 到期（15 分鐘，加 `ClockSkew`）才失效；第三方自己建立的登入 Session 不受本平台控制，換票失敗時應結束該 Session。
+
+        **超級管理員強制二階段驗證（#123）**：會員為 `super_admin`、未啟用任何第二因子且範疇含 `admin_api` 時，授權碼兌換與 Refresh Token 續約一律回 `invalid_grant`。Access Token 的 `role` claim 可能為 `super_admin`。
       operationId: exchangeToken
       security:
         - ClientBasicAuth: []
@@ -354,7 +357,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '403':
-          description: 此 `consent_id` 不屬於目前登入的會員；或密碼登入的 Session 且密碼已到期（`…/errors/password-expired`，附 `returnUrl`＝原授權網址）
+          description: 此 `consent_id` 不屬於目前登入的會員；或密碼登入的 Session 且密碼已到期（`…/errors/password-expired`，附 `returnUrl`＝原授權網址）；或 `super_admin` 尚未啟用二階段驗證（`…/errors/two-factor-required`，附 `returnUrl`＝原授權網址）
           content:
             application/problem+json:
               schema:
@@ -366,7 +369,7 @@ paths:
       description: |
         由瀏覽器原生表單以 `application/x-www-form-urlencoded` 直接提交（讓瀏覽器能跟隨跨網域 302 導回第三方 `redirect_uri`）。
         - 每個 `consent_id` 僅能消費一次。
-        - 當 `decision=approve` 時，僅在原票證請求範疇內允許縮減，且 `openid` 不可被移除；寫入 Permanent 授權後 302 導回 `/connect/authorize` 完成發碼。
+        - 當 `decision=approve` 時，僅在原票證請求範疇內允許縮減，且 `openid` 不可被移除；寫入 Permanent 授權後 302 導回 `/connect/authorize` 完成發碼（`super_admin` 尚未啟用二階段驗證時，核准改以 302 導向 member-web `/two-factor`，不建立授權；拒絕照常）。
         - 當 `decision=deny` 時，302 導回 `redirect_uri?error=access_denied`。
       operationId: submitConsentDecision
       security:
@@ -405,7 +408,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '403':
-          description: 此 `consent_id` 不屬於目前登入的會員。（密碼到期時核准改以 302 導向 member-web `/password-expired?returnUrl=…`，不建立授權；拒絕照常）
+          description: 此 `consent_id` 不屬於目前登入的會員。（密碼到期時核准改以 302 導向 member-web `/password-expired?returnUrl=…`，`super_admin` 尚未啟用二階段驗證時導向 `/two-factor`，皆不建立授權；拒絕照常）
           content:
             application/problem+json:
               schema:

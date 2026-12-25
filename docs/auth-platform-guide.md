@@ -54,7 +54,7 @@
 | **授權中心** | 併入 `identity-api`（ADR 0013） | `http://auth.1111.com.tw:8091` | OpenIddict + .NET 10 | OIDC Discovery、JWKS、`/connect/authorize`、Consent Ticket、`/connect/token`、UserInfo、Revocation |
 | **開發者 API** | `developer-api` | 經 `developer-web` Nginx 代理 | .NET 10 Web API | 開發者應用專案 CRUD、OAuth Client 設定、雙 Secret 輪替、API Key 發行與 M2M HMAC 驗簽 |
 | **開發者後台** | `developer-web` | `http://developer.1111.com.tw:8092` | Vue 3 + shadcn-vue + Nginx | 採 Dogfooding（透過授權中心 SSO 登入）管理自己擁有的應用專案與金鑰 |
-| **管理員 API** | `admin-api` | 經 `admin-web` Nginx 代理 | .NET 10 Web API | 限定 `admin_api` scope 且 `role=admin`；全平台應用審核、一鍵緊急斷路器、不可篡改稽核日誌查詢 |
+| **管理員 API** | `admin-api` | 經 `admin-web` Nginx 代理 | .NET 10 Web API | 限定 `admin_api` scope 且 `role=admin` 或 `super_admin`（管理員人事異動僅限已啟用 2FA 的 `super_admin`）；全平台應用審核、一鍵緊急斷路器、不可篡改稽核日誌查詢 |
 | **管理員後台** | `admin-web` | `http://admin.1111.com.tw:8093` | Vue 3 + shadcn-vue + Nginx | 管理員審核與斷路作業操作介面 |
 
 ### 2.2 內建種子 OAuth Client（`ClientSeeder.cs`）
@@ -538,8 +538,8 @@ sequenceDiagram
 
 ### 場景 9：管理員審核、一鍵緊急斷路器與不可篡改稽核日誌
 
-- **適用角色**：平台管理員（資料庫 `members.role = 'admin'`）
-- **前置條件**：第一位管理員於首次啟動以啟動權杖在 `admin-web` 初始設定頁建立（`POST /api/v1/setup/admin`，寫入稽核 `admin.bootstrap`），之後由營運透過資料庫賦予管理員角色（無自助升級管道）；管理員透過 `admin-web` 登入取得含 `admin_api` scope 的 Token（`identity-api`（OAuth 端點） 於換票當下讀取最新 `role` claim，因此若管理員被降級，下次換票立即失去權限）。
+- **適用角色**：平台管理員（資料庫 `members.role = 'admin'` 或 `'super_admin'`）
+- **前置條件**：第一位超級管理員於首次啟動以啟動權杖在 `admin-web` 初始設定頁建立（`POST /api/v1/setup/admin`，寫入稽核 `admin.bootstrap`，須先啟用二階段驗證才能使用管理功能），之後由超級管理員在「管理員管理」指派／撤銷其他管理員；管理員透過 `admin-web` 登入取得含 `admin_api` scope 的 Token（`identity-api`（OAuth 端點） 於換票當下讀取最新 `role` claim，因此若管理員被降級，下次換票立即失去權限）。
 - **狀態轉換與斷路拆解**：
   1. **應用四狀態審核工作流（已對齊 `fcaf367`）**：新應用專案起始為 `PendingReview`（並寫入 OAuth Client 屬性 `pending_approval = true`，開發者編輯與重送全面鎖定回 `409`）；管理員可選擇：
      - **核准（`Active`）**：清除 `pending_approval` 與 `suspended`，記錄 `application.approve` 稽核日誌並寄發核准通知信（**僅 `Active` 狀態可發行 Client Secret 與 API Key**）；

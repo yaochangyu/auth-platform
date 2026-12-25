@@ -291,6 +291,7 @@ public class AuthController(
     }
 
     [HttpPost("logout")]
+    [AllowWithoutTwoFactor]
     [Authorize]
     [ProducesResponseType(typeof(LogoutResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]

@@ -37,6 +37,7 @@ public class AdminApiTestBase
     }
 
     private readonly Dictionary<string, Guid> _sessions = [];
+    private readonly Dictionary<string, string> _roles = [];
     private readonly Dictionary<string, string> _tokens = [];
 
     // 同一情境內沿用同一個 Token，才驗得出「未過期的 Token 立即失效」。
@@ -45,14 +46,40 @@ public class AdminApiTestBase
         if (!this._tokens.TryGetValue(name, out var token))
         {
             var sessionId = this.SeedAdministrator(name);
-            this._tokens[name] = token = TestJwtIssuer.Create(this.MemberId(name).ToString(), sessionId: sessionId);
+            this._tokens[name] = token = TestJwtIssuer.Create(this.MemberId(name).ToString(), role: this._roles[name], sessionId: sessionId);
         }
 
         return token;
     }
 
+    public void SeedSecondFactor(string name, bool emailOtp)
+    {
+        var memberId = this.MemberId(name);
+        using var dbContext = Members();
+        if (emailOtp)
+        {
+            dbContext.EmailOtpFactors.Add(new EmailOtpFactor { MemberId = memberId, EnabledAt = DateTimeOffset.UtcNow });
+        }
+        else
+        {
+            var now = DateTimeOffset.UtcNow;
+            dbContext.TwoFactorCredentials.Add(new TwoFactorCredential { MemberId = memberId, ProtectedSecret = "x", CreatedAt = now, EnabledAt = now });
+        }
+
+        dbContext.SaveChanges();
+    }
+
+    public void RemoveSecondFactors(string name)
+    {
+        var memberId = this.MemberId(name);
+        using var dbContext = Members();
+        var removed = dbContext.TwoFactorCredentials.Where(credential => credential.MemberId == memberId).ExecuteDelete()
+            + dbContext.EmailOtpFactors.Where(factor => factor.MemberId == memberId).ExecuteDelete();
+        Assert.True(removed > 0);
+    }
+
     // 在資料庫建立啟用中的管理員與一個有效 Session（已建立過就沿用），回傳 Session 識別碼。
-    public Guid SeedAdministrator(string name)
+    public Guid SeedAdministrator(string name, string role = "admin")
     {
         if (this._sessions.TryGetValue(name, out var existing))
         {
@@ -69,12 +96,13 @@ public class AdminApiTestBase
             Email = $"{memberId:N}@admin.test",
             DisplayName = name,
             Status = MemberStatus.Active,
-            Role = "admin",
+            Role = role,
             SecurityStamp = Guid.NewGuid().ToString("N"),
             CreatedAt = now,
         });
         dbContext.Sessions.Add(new Session { Id = sessionId, MemberId = memberId, CreatedAt = now, LastSeenAt = now });
         dbContext.SaveChanges();
+        this._roles[name] = role;
         return this._sessions[name] = sessionId;
     }
 

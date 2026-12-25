@@ -168,19 +168,19 @@ _避免使用_: Project (專案), Product (產品), Tenant (租戶)
 _避免使用_: TenantBinding (租戶綁定), AppUser (應用使用者)
 
 **Audit Log (操作稽核日誌)**:
-記錄管理人員與開發人員在管理平台中針對 Client 建立、Secret 輪替、Scope 異動、停用、Token 撤銷、建立第一位管理員（`admin.bootstrap`）與管理員指派／撤銷（`admin.grant`、`admin.revoke`）等關鍵操作的不可變更軌跡記錄。
+記錄管理人員與開發人員在管理平台中針對 Client 建立、Secret 輪替、Scope 異動、停用、Token 撤銷、建立第一位超級管理員（`admin.bootstrap`）、管理員指派／撤銷（`admin.grant`、`admin.revoke`）與超級管理員升降（`super_admin.grant`、`super_admin.revoke`、升版時的 `super_admin.migrate`）等關鍵操作的不可變更軌跡記錄。
 _避免使用_: History (歷史), OperationTrace (操作追蹤), EventHistory (事件歷史)
 
 **Administrator (平台管理員)**:
-`members.role` 為 `admin` 的會員，可在管理後台審核所有應用專案並觸發斷路。沒有任何管理員時，部署者以 identity-api 啟動日誌中的啟動權杖，於管理後台的初始設定頁建立第一位（新會員，或以現有密碼升級既有會員並撤銷其所有 Session）；之後沒有自助升級管道，由任一管理員在管理後台對啟用中的會員**指派**或**撤銷**（須重新輸入自己的密碼；不能撤銷自己；對象的所有登入立即失效並收到通知信）。auth-server 只在授權範疇含 `admin_api` 時，於換票當下讀取最新角色寫入 Access Token 的 `role` claim。#119 起指派與撤銷改由超級管理員執行，另可停權員工與一般會員；初始設定建立的第一位為超級管理員。
+`members.role` 為 `admin` 的會員，可在管理後台審核所有應用專案並觸發斷路；不能指派或撤銷管理員。由超級管理員對啟用中的會員**指派**或**撤銷**（須重新輸入自己的密碼；不能撤銷自己；對象的所有登入立即失效並收到通知信）。auth-server 只在授權範疇含 `admin_api` 時，於換票當下讀取最新角色寫入 Access Token 的 `role` claim。#119 起另可停權員工與一般會員（尚未實作）。
 _避免使用_: SuperUser (超級使用者), Root (根使用者), Operator (操作員)
 
-**Super Administrator (超級管理員，#119)**:
-`members.role` 為 `super_admin` 的會員：具備管理員的全部權限，另可指派／撤銷管理員、新增與降級超級管理員（不能降級自己）、建立員工帳號、重設 LDAP 密碼、改員工 Email。密碼來源一律為資料庫，強制二階段驗證；系統至少保留一位啟用中的。
+**Super Administrator (超級管理員，#123)**:
+`members.role` 為 `super_admin` 的會員：具備管理員的全部權限，另可指派／撤銷管理員、升級與降級超級管理員（不能降級自己；路徑 `member` ⇄ `admin` ⇄ `super_admin`，不可跳級）。密碼來源一律為資料庫，強制二階段驗證：未啟用任何第二因子前只能設定二階段驗證、改密碼、看個人資料與登出，且不能解除最後一種。系統至少保留一位啟用中的。沒有任何超級管理員時，部署者以啟動權杖於管理後台的初始設定頁建立第一位（新會員，或以現有密碼升級既有會員）。升版時既有 `admin` 全部升為超級管理員。建立員工帳號、重設 LDAP 密碼、改員工 Email 屬 #125，尚未實作。
 _避免使用_: SuperUser (超級使用者), Root (根使用者，亦勿與 LDAP rootdn 混用)
 
 **Setup Token (啟動權杖)**:
-沒有任何管理員時，identity-api 每次啟動產生並印在日誌的一次性權杖，只存記憶體，第一位管理員建立後失效。
+沒有任何超級管理員時，identity-api 每次啟動產生並印在日誌的一次性權杖，只存記憶體，第一位超級管理員建立後失效。
 _避免使用_: AdminKey (管理員金鑰), InitPassword (初始密碼)
 
 **Circuit Breaker (緊急斷路)**:

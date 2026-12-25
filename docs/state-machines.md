@@ -18,7 +18,7 @@
 | **八** | Consent Ticket ＋ 已連結授權 | Data Protection + `_consumed`；`member_grants` | Ticket: `Issued` / `Approved` / `Denied` / `Expired`；Grant: `Active` / `Revoked` | Consent Ticket 效期 5 分鐘且 `TryConsume` 記憶體單次消費 | `DELETE connected-apps` 僅軟刪除 `member_grants.revoked_at`，尚未連動撤銷 OpenIddict Token |
 | **九**（規劃） | 登入會話 | `sessions`（`Session`，規劃新增） | `Active` / `Revoked` / `Expired` | 每次請求查詢未撤銷；滑動 14 天、絕對上限 30 天；行動端以 `sid` 對應 | 尚未實作，見 ADR 0012 與 `member-security-and-devices-spec` |
 | **十一** | 社群身分與補填票證 | `external_identities` + `social_signup_tickets` | 身分：`Linked` / `Unlinked`；票證：`Issued` / `CodeSent` / `Used` / `Expired` | 身分以（提供者, sub）為準；解除採軟刪除，已解除的社群帳號不得自動綁回；票證 15 分鐘單次且綁定發起瀏覽器；驗證碼錯 5 次作廢 | 解除需目前密碼；已登入會員可重新啟用或轉移已解除的身分 |
-| **十二** | 平台角色 | `members.role` | `member` / `admin` | 管理員指派／撤銷時刷新 `SecurityStamp` 並撤銷全部 Session；併發時至少保留一位啟用中的管理員 | 可反覆指派與撤銷；撤銷前的 Token 不會恢復 |
+| **十二** | 平台角色 | `members.role` | `member` / `employee` / `admin` / `super_admin` | 角色異動時刷新 `SecurityStamp` 並撤銷全部 Session；併發時至少保留一位啟用中的超級管理員 | 可反覆升降；異動前的 Token 不會恢復 |
 | **十** | 2FA 登入挑戰 | 待驗證票證 | `Challenge Pending` / `Session Issued` / `Voided` / `Expired` | 密碼通過前後皆不發登入狀態；第二因子失敗與密碼失敗共用退避與累計 |
 
 ---
@@ -29,7 +29,7 @@
 1. **帳號生命週期（`MemberStatus`）**：追蹤電子郵件註冊與驗證狀態（`Pending = 0` → `Active = 1` → `Suspended = 2`）。同一未驗證 Email 重複註冊會維持 `Pending` 並靜默重寄驗證信，避免洩漏帳號存在與否。
 2. **登入防暴力破解（`LoginBackoffPolicy`）**：`login_backoffs` 記帳號＋來源 IP 的退避，`login_throttles` 記跨 IP 累計與停用；`LoginGuard` 在帳號列鎖內完成判斷、比對與計數。規格見 `docs/specs/login-backoff.md`。
 
-> **實作缺口註記**：`MemberStatus.Suspended` 雖已定義於 Enum 與 `LoginHandler` 攔截檢查（回 `403 member-suspended`），目前後端**尚無管理員停權／復權會員的 API 端點**，僅在測試資料種子（`MemberSeeder`）寫入；首次啟動的初始設定（`FirstAdminSetupHandler`）可直接建立 `Active` 管理員，或把 `Pending` 會員升級並啟用。
+> **實作缺口註記**：`MemberStatus.Suspended` 雖已定義於 Enum 與 `LoginHandler` 攔截檢查（回 `403 member-suspended`），目前後端**尚無管理員停權／復權會員的 API 端點**，僅在測試資料種子（`MemberSeeder`）寫入；首次啟動的初始設定（`FirstAdminSetupHandler`）可直接建立 `Active` 超級管理員，或把 `Pending` 會員升級並啟用。
 
 <!-- diagram: sm-01-member-account-lockout | 會員帳號生命週期與登入退避狀態機 -->
 ```mermaid
@@ -38,7 +38,7 @@ stateDiagram-v2
     [*] --> Pending: POST /api/v1/auth/register
     Pending --> Pending: 同 Email 重複註冊 (靜默重寄驗證信)
     Pending --> Active: POST /api/v1/auth/verify-email
-    [*] --> Active: POST /api/v1/setup/admin (第一位管理員)
+    [*] --> Active: POST /api/v1/setup/admin (第一位超級管理員)
     Pending --> Active: POST /api/v1/setup/admin (升級既有會員)
     Active --> Suspended: 尚無停權 API (僅 LoginHandler 攔截 403)
   }
@@ -61,7 +61,7 @@ stateDiagram-v2
 | `MemberStatus` | `[*]` | `POST /api/v1/auth/register` | Email 尚未存在（若已為 `Active`/`Suspended` 回 `409`） | `Pending` (`0`) | 建立 `VerificationToken`（24h）＋同交易寫入 `OutboxMessage` | `apps/identity-api/Handlers/RegisterMemberHandler.cs:31-85` |
 | `MemberStatus` | `Pending` | `POST /api/v1/auth/register` | 既有帳號仍為 `Pending` | `Pending` (`0`) | 舊未使用驗證權杖設 `UsedAt=now`，產生新權杖並靜默重寄 | `apps/identity-api/Handlers/RegisterMemberHandler.cs:31-75` |
 | `MemberStatus` | `Pending` | `POST /api/v1/auth/verify-email` | Token 存在、未使用、未過期（非 `Pending` 回 `409`） | `Active` (`1`) | 寫入 `EmailVerifiedAt = now` 並核銷 Token | `apps/identity-api/Handlers/VerifyEmailHandler.cs:26-34` |
-| `MemberStatus` | `[*]` / `Pending` / `Active` | `POST /api/v1/setup/admin` | 沒有任何管理員且啟動權杖正確；既有會員須通過密碼驗證且未停權 | `Active` (`1`) | 寫入 `Role = "admin"`、`audit_logs`（`admin.bootstrap`）；升級時刷新 `SecurityStamp` 並撤銷全部 Session | `apps/identity-api/Handlers/FirstAdminSetupHandler.cs` |
+| `MemberStatus` | `[*]` / `Pending` / `Active` | `POST /api/v1/setup/admin` | 沒有任何超級管理員且啟動權杖正確；既有會員須通過密碼驗證且未停權 | `Active` (`1`) | 寫入 `Role = "super_admin"`、`audit_logs`（`admin.bootstrap`）；升級時刷新 `SecurityStamp` 並撤銷全部 Session | `apps/identity-api/Handlers/FirstAdminSetupHandler.cs` |
 | `MemberStatus` | `Active` / `Pending` | 尚無 API 入口 | 登入檢核觸發 `403 member-suspended` | `Suspended` (`2`) | 無轉換 API；目前僅 `LoginHandler` 讀取阻擋 | `apps/identity-api/Handlers/LoginHandler.cs:52` |
 | `LoginBackoff` | `Normal` / `Counting` | 密碼或第二因子錯誤 | 同 IP 第 1～3 次 | `Counting` | 累計 `login_backoffs` 與 `login_throttles` | `apps/identity-api/Security/LoginGuard.cs` |
 | `LoginBackoff` | `Counting` | 第 4 次起失敗 | 5 秒／30 秒／5 分鐘 | `Waiting` | 回應附 `retryAfterSeconds`；等待中回 `429` 不比對 | `apps/identity-api/Domain/LoginBackoffPolicy.cs` |
@@ -149,7 +149,7 @@ stateDiagram-v2
 | 起點狀態 | 觸發事件 / API 端點 | 前置條件 / 錯誤碼 | 目標狀態 | 副作用（DB 鎖 / 稽核 / 通知） | 程式碼位置 |
 |---|---|---|---|---|---|
 | `[*]` | `POST /api/v1/applications` | 已登入開發者 | `PendingReview` (`1`) | 同步建 `openiddict_applications` 並寫入 `pending_approval = true`；鎖定編輯 | `apps/developer-api/Controllers/ApplicationsController.cs:41-95`, `OAuthClientRepository.cs:56-77` |
-| `PendingReview` | `PUT /api/v1/admin/applications/{id}/status`（`Active`） | 管理員（`admin_api` + `role=admin`）；非同狀態 | `Active` (`0`) | 清除 `pending_approval`/`suspended`；寫 `ReviewComment`/`ReviewedAt`、`audit_logs`（`application.approve`）並寄核准信 | `apps/admin-api/Services/ApplicationStatusService.cs:35-145` |
+| `PendingReview` | `PUT /api/v1/admin/applications/{id}/status`（`Active`） | 管理員（`admin_api` + `role=admin` 或 `super_admin`）；非同狀態 | `Active` (`0`) | 清除 `pending_approval`/`suspended`；寫 `ReviewComment`/`ReviewedAt`、`audit_logs`（`application.approve`）並寄核准信 | `apps/admin-api/Services/ApplicationStatusService.cs:35-145` |
 | `PendingReview` | `PUT /api/v1/admin/applications/{id}/status`（`Rejected`） | `Reason` 必填（400）；限 `PendingReview`（他態轉入回 409） | `Rejected` (`3`) | 維持 `pending_approval=true`；寫 `ReviewComment`/`ReviewedAt`、`audit_logs`（`application.reject`）並寄退件信 | `apps/admin-api/Services/ApplicationStatusService.cs:72-145`, `StatusChangeRequestValidator.cs:9-22` |
 | `Rejected` | `POST /api/v1/applications/{id}/resubmit` | 僅限 `Rejected` 狀態且應用歸屬該開發者（他態回 409） | `PendingReview` (`1`) | 清空前次 `ReviewComment`、更新 OAuth Client 設定並維持 `pending_approval = true` | `apps/developer-api/Controllers/ApplicationsController.cs:115-149` |
 | `PendingReview` / `Active` | `PUT /api/v1/admin/applications/{id}/status`（`Suspended`） | `Reason` 必填（400） | `Suspended` (`2`) | `SELECT ... FOR UPDATE` 鎖列執行 `TripAsync`：撤銷全 `developer_api_keys`、`openiddict_authorizations`、`openiddict_tokens`，設 `suspended=true`，寫 `application.suspend` | `apps/admin-api/Services/ApplicationStatusService.cs:147-236` |
@@ -402,16 +402,19 @@ stateDiagram-v2
 
 ---
 
-## 十二、平台角色（管理員指派與撤銷）
+## 十二、平台角色（管理員與超級管理員）
 
-> 規格見 `docs/specs/admin-management.md`（#111）。角色只有 `member`、`admin` 兩種。
+> 規格見 `docs/specs/admin-management.md`（#111）與 `docs/specs/openldap-integration.md` §6（#123）。`employee` 只有角色值與權限，帳號建立屬 #125。
 
 <!-- diagram: sm-11-platform-role | 平台角色狀態機 -->
 ```mermaid
 stateDiagram-v2
   [*] --> member: 註冊
-  member --> admin: 管理員指派（admin.grant）／首次啟動（admin.bootstrap）
-  admin --> member: 其他管理員撤銷（admin.revoke）
+  member --> admin: 超級管理員指派（admin.grant）
+  admin --> member: 超級管理員撤銷（admin.revoke）
+  admin --> super_admin: 超級管理員升級（super_admin.grant）／升版（super_admin.migrate）
+  super_admin --> admin: 另一位超級管理員降級（super_admin.revoke）
+  member --> super_admin: 首次啟動（admin.bootstrap）
 ```
 
 ### 狀態轉換表
@@ -419,5 +422,10 @@ stateDiagram-v2
 | 起點狀態 | 觸發事件 | 前置條件 / 錯誤碼 | 目標狀態 | 副作用 |
 |---|---|---|---|---|
 | `member` | `POST /api/v1/admin/administrators` | 操作者重新輸入密碼；對象為 `Active`（否則 `409 member-not-active`） | `admin` | 刷新 `SecurityStamp`、撤銷全部 Session、寫稽核 `admin.grant`、寄通知信 |
-| `admin` | `POST /api/v1/admin/administrators/revocations` | 操作者重新輸入密碼；不能撤銷自己（`409 cannot-revoke-self`） | `member` | 同上，稽核為 `admin.revoke`；手上的 Access Token 立即失效 |
-| `member` | `POST /api/v1/setup/admin` | 沒有任何管理員且啟動權杖正確 | `admin` | 見第一節（`admin.bootstrap`） |
+| `admin` | `POST /api/v1/admin/administrators/revocations` | 不能撤銷自己（`409 cannot-revoke-self`）；超級管理員須先降級（`409 super-administrator-must-be-demoted`） | `member` | 同上，稽核為 `admin.revoke` |
+| `admin` | `POST /api/v1/admin/administrators/super-admins` | 對象為啟用中的 `admin`（`409 not-administrator`／`member-not-active`） | `super_admin` | 同上，稽核為 `super_admin.grant` |
+| `super_admin` | `POST /api/v1/admin/administrators/super-admins/revocations` | 不能降級自己（`409 cannot-demote-self`） | `admin` | 同上，稽核為 `super_admin.revoke` |
+| `member`／`admin` | `POST /api/v1/setup/admin` | 沒有任何超級管理員且啟動權杖正確 | `super_admin` | 見第一節（`admin.bootstrap`） |
+| `admin` | identity-api 升版 migration | 既有全部 `admin`（含停權中） | `super_admin` | 寫一筆稽核 `super_admin.migrate` |
+
+以上端點僅限啟用中且已啟用二階段驗證的 `super_admin`。

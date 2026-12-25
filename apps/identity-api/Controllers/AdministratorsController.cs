@@ -36,15 +36,27 @@ public class AdministratorsController(AdministratorHandler handler, IValidator<A
     [EnableRateLimiting(RateLimitingPolicies.Login)]
     [ProducesResponseType(typeof(AdministratorResponse), StatusCodes.Status201Created)]
     public Task<IActionResult> Grant(AdministratorChangeRequest request, CancellationToken cancellationToken) =>
-        this.ChangeAsync(request, grant: true, cancellationToken);
+        this.ChangeAsync(request, AdministratorChange.Grant, cancellationToken);
 
     [HttpPost("revocations")]
     [EnableRateLimiting(RateLimitingPolicies.Login)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public Task<IActionResult> Revoke(AdministratorChangeRequest request, CancellationToken cancellationToken) =>
-        this.ChangeAsync(request, grant: false, cancellationToken);
+        this.ChangeAsync(request, AdministratorChange.Revoke, cancellationToken);
 
-    private async Task<IActionResult> ChangeAsync(AdministratorChangeRequest request, bool grant, CancellationToken cancellationToken)
+    [HttpPost("super-admins")]
+    [EnableRateLimiting(RateLimitingPolicies.Login)]
+    [ProducesResponseType(typeof(AdministratorResponse), StatusCodes.Status201Created)]
+    public Task<IActionResult> Promote(AdministratorChangeRequest request, CancellationToken cancellationToken) =>
+        this.ChangeAsync(request, AdministratorChange.Promote, cancellationToken);
+
+    [HttpPost("super-admins/revocations")]
+    [EnableRateLimiting(RateLimitingPolicies.Login)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public Task<IActionResult> Demote(AdministratorChangeRequest request, CancellationToken cancellationToken) =>
+        this.ChangeAsync(request, AdministratorChange.Demote, cancellationToken);
+
+    private async Task<IActionResult> ChangeAsync(AdministratorChangeRequest request, AdministratorChange change, CancellationToken cancellationToken)
     {
         var validation = await validator.ValidateAsync(request, cancellationToken);
         if (!validation.IsValid)
@@ -55,17 +67,23 @@ public class AdministratorsController(AdministratorHandler handler, IValidator<A
         // 授權政策已保證 sub 是會員識別碼。
         var actorId = Guid.Parse(this.User.FindFirstValue("sub")!);
         var clientIp = this.HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-        var result = await handler.ChangeAsync(actorId, request, grant, clientIp, cancellationToken);
+        var result = await handler.ChangeAsync(actorId, request, change, clientIp, cancellationToken);
         return result.Outcome switch
         {
-            AdministratorOutcome.Success => grant ? this.StatusCode(StatusCodes.Status201Created, result.Member) : this.NoContent(),
+            AdministratorOutcome.Success => change is AdministratorChange.Grant or AdministratorChange.Promote
+                ? this.StatusCode(StatusCodes.Status201Created, result.Member)
+                : this.NoContent(),
             AdministratorOutcome.InvalidCurrentPassword => this.Error(StatusCodes.Status400BadRequest, "invalid-current-password", "目前密碼不正確"),
-            AdministratorOutcome.ActorNotAdministrator => this.Error(StatusCodes.Status403Forbidden, "forbidden", "您已不是平台管理員"),
+            AdministratorOutcome.ActorNotAdministrator => this.Error(StatusCodes.Status403Forbidden, "forbidden", "您已不是超級管理員"),
             AdministratorOutcome.CannotRevokeSelf => this.Error(StatusCodes.Status409Conflict, "cannot-revoke-self", "不能撤銷自己的管理員權限"),
             AdministratorOutcome.MemberNotFound => this.Error(StatusCodes.Status404NotFound, "member-not-found", "找不到該會員"),
             AdministratorOutcome.AlreadyAdministrator => this.Error(StatusCodes.Status409Conflict, "already-administrator", "該會員已經是管理員"),
             AdministratorOutcome.MemberNotActive => this.Error(StatusCodes.Status409Conflict, "member-not-active", "只能指派啟用中的會員"),
             AdministratorOutcome.NotAdministrator => this.Error(StatusCodes.Status409Conflict, "not-administrator", "該會員不是管理員"),
+            AdministratorOutcome.CannotDemoteSelf => this.Error(StatusCodes.Status409Conflict, "cannot-demote-self", "不能降級自己"),
+            AdministratorOutcome.SuperAdministratorMustBeDemoted => this.Error(StatusCodes.Status409Conflict, "super-administrator-must-be-demoted", "超級管理員須先降級為管理員"),
+            AdministratorOutcome.AlreadySuperAdministrator => this.Error(StatusCodes.Status409Conflict, "already-super-administrator", "該會員已經是超級管理員"),
+            AdministratorOutcome.NotSuperAdministrator => this.Error(StatusCodes.Status409Conflict, "not-super-administrator", "該會員不是超級管理員"),
             AdministratorOutcome.AuditNotReady => this.Error(StatusCodes.Status503ServiceUnavailable, "audit-not-ready", "稽核資料表尚未建立，請確認 admin-api 已啟動後再試"),
             _ => throw new InvalidOperationException($"未知的結果: {result.Outcome}"),
         };

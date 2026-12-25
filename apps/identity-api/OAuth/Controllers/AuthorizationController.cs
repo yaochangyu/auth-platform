@@ -19,7 +19,8 @@ public class AuthorizationController(
     ConsentTicketService tickets,
     TimeProvider timeProvider,
     IConfiguration configuration,
-    PasswordExpiryGuard expiryGuard) : Controller
+    PasswordExpiryGuard expiryGuard,
+    TwoFactorGuard twoFactorGuard) : Controller
 {
     [HttpGet("~/connect/authorize")]
     public async Task<IActionResult> Authorize()
@@ -64,6 +65,24 @@ public class AuthorizationController(
             }
 
             return this.Redirect(expiryGuard.PageUrl(PublicUrl.Absolute(this.Request, configuration, this.Request.Path + this.Request.QueryString.Value)));
+        }
+
+        // #123：超級管理員啟用二階段驗證前不發授權（密碼到期優先）。
+        if (await twoFactorGuard.IsRestrictedAsync(session.Principal!, this.HttpContext.RequestAborted))
+        {
+            if (request.HasPromptValue(PromptValues.None))
+            {
+                return this.Forbid(
+                    new AuthenticationProperties(new Dictionary<string, string?>
+                    {
+                        [OpenIddictServerAspNetCoreConstants.Properties.Error] = Errors.InteractionRequired,
+                        [OpenIddictServerAspNetCoreConstants.Properties.ErrorDescription] = TwoFactorGuard.ErrorTitle,
+                        [OpenIddictServerAspNetCoreConstants.Properties.ErrorUri] = TwoFactorGuard.ErrorType,
+                    }),
+                    OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
+            }
+
+            return this.Redirect(twoFactorGuard.PageUrl());
         }
 
         var application = await applications.FindByClientIdAsync(request.ClientId!)

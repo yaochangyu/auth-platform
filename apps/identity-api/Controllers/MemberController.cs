@@ -42,6 +42,7 @@ public class MemberController(
     IValidator<UpdateMemberProfileRequest> updateMemberProfileValidator) : IdentityApiControllerBase
 {
     [HttpGet("profile")]
+    [AllowWithoutTwoFactor]
     [Authorize(Policy = "ProfileAccess")]
     [ProducesResponseType(typeof(MemberProfileResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
@@ -102,6 +103,7 @@ public class MemberController(
     }
 
     [HttpPut("password")]
+    [AllowWithoutTwoFactor]
     [EnableRateLimiting(RateLimitingPolicies.Login)]
     [Authorize(Policy = "FirstPartyOnly")]
     [ProducesResponseType(typeof(ChangePasswordResponse), StatusCodes.Status200OK)]
@@ -201,6 +203,7 @@ public class MemberController(
     }
 
     [HttpGet("password/status")]
+    [AllowWithoutTwoFactor]
     [Authorize(Policy = "FirstPartyOnly")]
     [ProducesResponseType(typeof(PasswordStatusResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetPasswordStatus([FromServices] IMemberRepository memberRepository, [FromServices] TimeProvider timeProvider, [FromServices] PasswordExpiryGuard expiryGuard, CancellationToken cancellationToken)
@@ -222,12 +225,14 @@ public class MemberController(
     }
 
     [HttpGet("two-factor")]
+    [AllowWithoutTwoFactor]
     [Authorize(Policy = "FirstPartyOnly")]
     [ProducesResponseType(typeof(TwoFactorStatusResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetTwoFactorStatus(CancellationToken cancellationToken) =>
         this.Ok(await twoFactorHandler.StatusAsync(this.CurrentMemberId(), cancellationToken));
 
     [HttpPost("two-factor/totp/setup")]
+    [AllowWithoutTwoFactor]
     [BlockWhenPasswordExpired]
     [EnableRateLimiting(RateLimitingPolicies.Login)]
     [Authorize(Policy = "FirstPartyOnly")]
@@ -245,6 +250,7 @@ public class MemberController(
     }
 
     [HttpPost("two-factor/totp/enable")]
+    [AllowWithoutTwoFactor]
     [BlockWhenPasswordExpired]
     [Authorize(Policy = "FirstPartyOnly")]
     [ProducesResponseType(typeof(RecoveryCodesResponse), StatusCodes.Status200OK)]
@@ -261,6 +267,7 @@ public class MemberController(
     }
 
     [HttpPost("two-factor/email-otp/send")]
+    [AllowWithoutTwoFactor]
     [BlockWhenPasswordExpired]
     [EnableRateLimiting(RateLimitingPolicies.Login)]
     [Authorize(Policy = "FirstPartyOnly")]
@@ -284,6 +291,7 @@ public class MemberController(
     }
 
     [HttpPost("two-factor/email-otp/enable")]
+    [AllowWithoutTwoFactor]
     [BlockWhenPasswordExpired]
     [Authorize(Policy = "FirstPartyOnly")]
     [ProducesResponseType(typeof(RecoveryCodesResponse), StatusCodes.Status200OK)]
@@ -355,6 +363,7 @@ public class MemberController(
         TwoFactorOutcome.InvalidPassword => this.Problem(type: "https://auth.1111.com.tw/errors/invalid-credentials", title: "目前密碼不正確", statusCode: StatusCodes.Status401Unauthorized),
         TwoFactorOutcome.MemberNotActive => this.Problem(type: "https://auth.1111.com.tw/errors/member-not-active", title: "會員狀態非啟用，無法設定二階段驗證", statusCode: StatusCodes.Status409Conflict),
         TwoFactorOutcome.AlreadyEnabled => this.Problem(type: "https://auth.1111.com.tw/errors/two-factor-already-enabled", title: "已啟用二階段驗證", statusCode: StatusCodes.Status409Conflict),
+        TwoFactorOutcome.Mandatory => this.Problem(type: "https://auth.1111.com.tw/errors/two-factor-mandatory", title: "超級管理員不可解除最後一種二階段驗證", statusCode: StatusCodes.Status409Conflict),
         TwoFactorOutcome.NotEnabled => this.Problem(type: "https://auth.1111.com.tw/errors/two-factor-not-enabled", title: "尚未啟用二階段驗證", statusCode: StatusCodes.Status409Conflict),
         TwoFactorOutcome.SetupNotStarted => this.Problem(type: "https://auth.1111.com.tw/errors/two-factor-setup-not-started", title: "沒有可用的待啟用設定，請重新開始綁定", statusCode: StatusCodes.Status409Conflict),
         TwoFactorOutcome.InvalidCode => this.Problem(type: "https://auth.1111.com.tw/errors/invalid-two-factor-code", title: "驗證碼不正確", statusCode: StatusCodes.Status400BadRequest),

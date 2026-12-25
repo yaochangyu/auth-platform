@@ -5,25 +5,29 @@ Feature: 管理員指派與撤銷
   以便不必直接修改資料庫，且每次異動都可追查
 
   # 每個情境使用獨立的空資料庫：管理員人數是全資料庫狀態。
-  # 「管理員 X」＝ role=admin 的 Active 會員；「X 的管理 Token」＝含 admin_api、role=admin、sid 指向其有效 Session 的 Access Token。
+  # 「超級管理員 X」＝ role=super_admin、Active、已啟用二階段驗證的會員（#123）；「管理員 X」＝ role=admin 的 Active 會員。
+  # 操作者的管理 Token＝含 admin_api、role 與資料庫相同、sid 指向其有效 Session 的 Access Token。
+  # 升級、降級超級管理員與二階段驗證限制見 SuperAdministratorManagement.feature、SuperAdminTwoFactor.feature。
 
   Background:
     Given 全新資料庫上啟動的測試伺服器
-    And 有管理員 "root@1111.com.tw"，密碼為 "P@ssw0rd2026!"
+    And 有超級管理員 "root@1111.com.tw"，密碼為 "P@ssw0rd2026!"
     And 初始設定資料庫有一位一般會員 "amy@1111.com.tw"，密碼為 "P@ssw0rd2026!"
 
   # ---- 存取控制 ----
 
-  # 每種 Token 只有一個條件不符，其餘（簽章、效期、admin_api、role、sid、資料庫身分）都合格：
-  #   一般會員：role=member、含 admin_api、有效 sid（資料庫為一般會員 amy）
-  #   缺範疇／role 不是 admin／沒有 sid：資料庫為啟用中的管理員 root
-  #   資料庫已非管理員／已停權：role=admin、含 admin_api、有效 sid，使用 root 以外的會員
-  #   sub 不是會員識別碼：role=admin、含 admin_api、沒有 sid（Client Credentials 的樣子）
+  # 每種 Token 只有一個條件不符，其餘（簽章、效期、admin_api、role、sid、二階段驗證、資料庫身分）都合格：
+  #   一般會員／employee：資料庫角色與 role claim 皆為該角色、含 admin_api、有效 sid
+  #   啟用中 admin：資料庫與 claim 皆為 admin、已啟用二階段驗證（#123：admin 不再能管理管理員）
+  #   缺範疇／role 不是 super_admin（claim 為 admin）／沒有 sid：資料庫為啟用中的超級管理員 root
+  #   資料庫已降為 admin／已停權／未啟用二階段驗證：role claim=super_admin、含 admin_api、有效 sid，使用 root 以外的會員
+  #   sub 不是會員識別碼：role=super_admin、含 admin_api、沒有 sid（Client Credentials 的樣子）
+  # 端點「升級」＝ POST /super-admins（對象 amy）、「降級」＝ POST /super-admins/revocations（對象 root）。
   Scenario Outline: 不符合條件的呼叫者無法使用任何管理員端點
     When 以 <呼叫者> 呼叫管理員端點 "<端點>"
     Then 回應狀態碼應為 <狀態碼>
     And 回應應為 Problem Details
-    And 會員 "root@1111.com.tw" 的角色應為 "admin"
+    And 會員 "root@1111.com.tw" 的角色應為 "super_admin"
     And 會員 "amy@1111.com.tw" 的角色應為 "member"
     And 稽核紀錄應有 0 筆
 
@@ -33,53 +37,91 @@ Feature: 管理員指派與撤銷
       | 未帶任何憑證 | 搜尋 | 401 |
       | 未帶任何憑證 | 指派 | 401 |
       | 未帶任何憑證 | 撤銷 | 401 |
-      | 管理員的 Session Cookie | 清單 | 401 |
-      | 管理員的 Session Cookie | 搜尋 | 401 |
-      | 管理員的 Session Cookie | 指派 | 401 |
-      | 管理員的 Session Cookie | 撤銷 | 401 |
+      | 未帶任何憑證 | 升級 | 401 |
+      | 未帶任何憑證 | 降級 | 401 |
+      | 超級管理員的 Session Cookie | 清單 | 401 |
+      | 超級管理員的 Session Cookie | 搜尋 | 401 |
+      | 超級管理員的 Session Cookie | 指派 | 401 |
+      | 超級管理員的 Session Cookie | 撤銷 | 401 |
+      | 超級管理員的 Session Cookie | 升級 | 401 |
+      | 超級管理員的 Session Cookie | 降級 | 401 |
       | 一般會員的 Access Token | 清單 | 403 |
       | 一般會員的 Access Token | 搜尋 | 403 |
       | 一般會員的 Access Token | 指派 | 403 |
       | 一般會員的 Access Token | 撤銷 | 403 |
-      | 缺少 admin_api 範疇的管理員 Token | 清單 | 403 |
-      | 缺少 admin_api 範疇的管理員 Token | 搜尋 | 403 |
-      | 缺少 admin_api 範疇的管理員 Token | 指派 | 403 |
-      | 缺少 admin_api 範疇的管理員 Token | 撤銷 | 403 |
-      | role 不是 admin 的管理員 Token | 清單 | 403 |
-      | role 不是 admin 的管理員 Token | 搜尋 | 403 |
-      | role 不是 admin 的管理員 Token | 指派 | 403 |
-      | role 不是 admin 的管理員 Token | 撤銷 | 403 |
-      | 沒有 sid 的管理員 Token | 清單 | 403 |
-      | 沒有 sid 的管理員 Token | 搜尋 | 403 |
-      | 沒有 sid 的管理員 Token | 指派 | 403 |
-      | 沒有 sid 的管理員 Token | 撤銷 | 403 |
-      | role 為 admin 但資料庫已非管理員的 Token | 清單 | 403 |
-      | role 為 admin 但資料庫已非管理員的 Token | 搜尋 | 403 |
-      | role 為 admin 但資料庫已非管理員的 Token | 指派 | 403 |
-      | role 為 admin 但資料庫已非管理員的 Token | 撤銷 | 403 |
-      | 已停權管理員的 Token | 清單 | 403 |
-      | 已停權管理員的 Token | 搜尋 | 403 |
-      | 已停權管理員的 Token | 指派 | 403 |
-      | 已停權管理員的 Token | 撤銷 | 403 |
+      | 一般會員的 Access Token | 升級 | 403 |
+      | 一般會員的 Access Token | 降級 | 403 |
+      | employee 的 Access Token | 清單 | 403 |
+      | employee 的 Access Token | 搜尋 | 403 |
+      | employee 的 Access Token | 指派 | 403 |
+      | employee 的 Access Token | 撤銷 | 403 |
+      | employee 的 Access Token | 升級 | 403 |
+      | employee 的 Access Token | 降級 | 403 |
+      | 啟用中 admin 的 Access Token | 清單 | 403 |
+      | 啟用中 admin 的 Access Token | 搜尋 | 403 |
+      | 啟用中 admin 的 Access Token | 指派 | 403 |
+      | 啟用中 admin 的 Access Token | 撤銷 | 403 |
+      | 啟用中 admin 的 Access Token | 升級 | 403 |
+      | 啟用中 admin 的 Access Token | 降級 | 403 |
+      | 缺少 admin_api 範疇的超級管理員 Token | 清單 | 403 |
+      | 缺少 admin_api 範疇的超級管理員 Token | 搜尋 | 403 |
+      | 缺少 admin_api 範疇的超級管理員 Token | 指派 | 403 |
+      | 缺少 admin_api 範疇的超級管理員 Token | 撤銷 | 403 |
+      | 缺少 admin_api 範疇的超級管理員 Token | 升級 | 403 |
+      | 缺少 admin_api 範疇的超級管理員 Token | 降級 | 403 |
+      | role 不是 super_admin 的超級管理員 Token | 清單 | 403 |
+      | role 不是 super_admin 的超級管理員 Token | 搜尋 | 403 |
+      | role 不是 super_admin 的超級管理員 Token | 指派 | 403 |
+      | role 不是 super_admin 的超級管理員 Token | 撤銷 | 403 |
+      | role 不是 super_admin 的超級管理員 Token | 升級 | 403 |
+      | role 不是 super_admin 的超級管理員 Token | 降級 | 403 |
+      | 沒有 sid 的超級管理員 Token | 清單 | 403 |
+      | 沒有 sid 的超級管理員 Token | 搜尋 | 403 |
+      | 沒有 sid 的超級管理員 Token | 指派 | 403 |
+      | 沒有 sid 的超級管理員 Token | 撤銷 | 403 |
+      | 沒有 sid 的超級管理員 Token | 升級 | 403 |
+      | 沒有 sid 的超級管理員 Token | 降級 | 403 |
+      | role 為 super_admin 但資料庫已降為 admin 的 Token | 清單 | 403 |
+      | role 為 super_admin 但資料庫已降為 admin 的 Token | 搜尋 | 403 |
+      | role 為 super_admin 但資料庫已降為 admin 的 Token | 指派 | 403 |
+      | role 為 super_admin 但資料庫已降為 admin 的 Token | 撤銷 | 403 |
+      | role 為 super_admin 但資料庫已降為 admin 的 Token | 升級 | 403 |
+      | role 為 super_admin 但資料庫已降為 admin 的 Token | 降級 | 403 |
+      | 已停權超級管理員的 Token | 清單 | 403 |
+      | 已停權超級管理員的 Token | 搜尋 | 403 |
+      | 已停權超級管理員的 Token | 指派 | 403 |
+      | 已停權超級管理員的 Token | 撤銷 | 403 |
+      | 已停權超級管理員的 Token | 升級 | 403 |
+      | 已停權超級管理員的 Token | 降級 | 403 |
+      | 未啟用二階段驗證的超級管理員 Token | 清單 | 403 |
+      | 未啟用二階段驗證的超級管理員 Token | 搜尋 | 403 |
+      | 未啟用二階段驗證的超級管理員 Token | 指派 | 403 |
+      | 未啟用二階段驗證的超級管理員 Token | 撤銷 | 403 |
+      | 未啟用二階段驗證的超級管理員 Token | 升級 | 403 |
+      | 未啟用二階段驗證的超級管理員 Token | 降級 | 403 |
       | sub 不是會員識別碼的 Token | 清單 | 403 |
       | sub 不是會員識別碼的 Token | 搜尋 | 403 |
       | sub 不是會員識別碼的 Token | 指派 | 403 |
       | sub 不是會員識別碼的 Token | 撤銷 | 403 |
+      | sub 不是會員識別碼的 Token | 升級 | 403 |
+      | sub 不是會員識別碼的 Token | 降級 | 403 |
 
   # ---- 清單與搜尋 ----
 
-  Scenario: 清單只列出管理員且只回規格定義的欄位
+  Scenario: 清單列出 admin 與 super_admin 且只回規格定義的欄位
     Given 有管理員 "second@1111.com.tw"，密碼為 "P@ssw0rd2026!"
     When 管理員 "root@1111.com.tw" 查詢管理員清單
     Then 回應狀態碼應為 200
     And 管理員清單應依序為 "root@1111.com.tw、second@1111.com.tw"
-    And 清單每筆只含規格定義的六個欄位
+    And 清單每筆只含規格定義的七個欄位
+    And 清單中 "root@1111.com.tw" 的 role 應為 "super_admin" 且 isAdministrator 為 true
+    And 清單中 "second@1111.com.tw" 的 role 應為 "admin" 且 isAdministrator 為 true
 
   Scenario Outline: 以完整 Email 搜尋指派對象
     When 管理員 "root@1111.com.tw" 以 Email "<查詢>" 搜尋指派對象
     Then 回應狀態碼應為 200
     And 搜尋結果應有 <筆數> 筆
-    And 清單每筆只含規格定義的六個欄位
+    And 清單每筆只含規格定義的七個欄位
 
     Examples:
       | 查詢               | 筆數 |
@@ -123,10 +165,10 @@ Feature: 管理員指派與撤銷
     When 以指派前的 Token 查詢管理員清單
     Then 回應狀態碼應為 401
 
-  Scenario: 新管理員重新登入後可使用管理員端點
+  Scenario: 新指派的 admin 不能管理管理員
     Given 管理員 "root@1111.com.tw" 已指派 "amy@1111.com.tw"
     When 管理員 "amy@1111.com.tw" 查詢管理員清單
-    Then 回應狀態碼應為 200
+    Then 回應狀態碼應為 403
 
   Scenario Outline: 不可指派的對象
     Given 會員 "amy@1111.com.tw" 的狀態改為 "<狀態>"
@@ -182,20 +224,20 @@ Feature: 管理員指派與撤銷
     And 會員 "second@1111.com.tw" 的角色應為 "member"
 
   Scenario: 撤銷後手上未過期的 Token 立即失效
-    Given 有管理員 "second@1111.com.tw"，密碼為 "P@ssw0rd2026!"
+    Given 有超級管理員 "second@1111.com.tw"，密碼為 "P@ssw0rd2026!"
     And "second@1111.com.tw" 持有可使用管理員端點的 Token
-    When 管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 撤銷 "second@1111.com.tw"
+    When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 降級 "second@1111.com.tw"
     And 以該 Token 查詢管理員清單
     Then 回應狀態碼應為 401
     When 以該 Token 嘗試指派 "second@1111.com.tw"
     Then 回應狀態碼應為 401
-    And 會員 "second@1111.com.tw" 的角色應為 "member"
+    And 會員 "second@1111.com.tw" 的角色應為 "admin"
 
   Scenario Outline: 不可撤銷的對象
     When 管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 撤銷 "<對象>"
     Then 回應狀態碼應為 <狀態碼>
     And 錯誤類型應為 "https://auth.1111.com.tw/errors/<錯誤>"
-    And 會員 "root@1111.com.tw" 的角色應為 "admin"
+    And 會員 "root@1111.com.tw" 的角色應為 "super_admin"
     And 稽核紀錄應有 0 筆
     And 不應寄出任何管理員通知信
 
@@ -242,9 +284,9 @@ Feature: 管理員指派與撤銷
     Then 回應狀態碼應為 400
     And 錯誤類型應為 "https://auth.1111.com.tw/errors/invalid-current-password"
 
-  Scenario: 沒有密碼的管理員需先設定密碼
-    Given 有沒有密碼的管理員 "social@1111.com.tw"
-    When 管理員 "social@1111.com.tw" 以密碼 "P@ssw0rd2026!" 指派 "amy@1111.com.tw"
+  Scenario: 沒有密碼的超級管理員需先設定密碼
+    Given 有沒有密碼的超級管理員 "social@1111.com.tw"
+    When 超級管理員 "social@1111.com.tw" 以密碼 "P@ssw0rd2026!" 指派 "amy@1111.com.tw"
     Then 回應狀態碼應為 400
     And 錯誤類型應為 "https://auth.1111.com.tw/errors/password-not-set"
     And 會員 "amy@1111.com.tw" 的角色應為 "member"
@@ -271,19 +313,19 @@ Feature: 管理員指派與撤銷
   # ---- 併發與一致性 ----
 
   # 由測試的另一條連線先持有 administrator-roles 的 advisory lock，確認請求都已在 pg_locks 等待後才放開。
-  Scenario: 兩位管理員同時互相撤銷，至少保留一位
-    Given 有管理員 "second@1111.com.tw"，密碼為 "P@ssw0rd2026!"
+  Scenario: 兩位超級管理員同時互相降級，至少保留一位啟用中
+    Given 有超級管理員 "second@1111.com.tw"，密碼為 "P@ssw0rd2026!"
     And 測試持有管理員角色鎖
-    When "root@1111.com.tw" 與 "second@1111.com.tw" 送出互相撤銷
+    When "root@1111.com.tw" 與 "second@1111.com.tw" 送出互相降級
     And 等到 2 個請求在等鎖後放開
     Then 兩個回應應為一個 204 與一個 403
-    And 管理員應只有 1 位
+    And 啟用中的超級管理員應只有 1 位
     And 稽核紀錄應有 1 筆
 
   Scenario: 等鎖期間操作者被撤銷，指派不生效
     Given 測試持有管理員角色鎖
     When 管理員 "root@1111.com.tw" 送出指派 "amy@1111.com.tw"
-    And 1 個請求在等鎖時把 "root@1111.com.tw" 改為一般會員後放開
+    And 1 個請求在等鎖時把 "root@1111.com.tw" 改為 admin 後放開
     Then 回應狀態碼應為 403
     And 會員 "amy@1111.com.tw" 的角色應為 "member"
     And 稽核紀錄應有 0 筆

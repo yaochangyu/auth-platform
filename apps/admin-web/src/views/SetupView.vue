@@ -32,7 +32,7 @@ async function submit() {
   <main class="mx-auto max-w-sm space-y-6 px-4 py-8">
     <h1 class="text-2xl font-semibold text-foreground">初始設定</h1>
     <p class="text-sm text-muted-foreground">
-      建立第一位平台管理員。Email 已註冊時，請輸入該帳號的現有密碼（顯示名稱不會變更），升級後需重新登入。
+      建立第一位平台超級管理員（須先啟用二階段驗證才能使用管理功能）。Email 已註冊時，請輸入該帳號的現有密碼（顯示名稱不會變更），升級後需重新登入。
     </p>
 
     <form class="space-y-4" @submit.prevent="submit">

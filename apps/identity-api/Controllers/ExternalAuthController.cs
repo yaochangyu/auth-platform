@@ -33,6 +33,7 @@ public class ExternalAuthController(
     SocialIdentityHandler socialIdentityHandler,
     SessionStore sessionStore,
     LoginAttemptRecorder loginAttemptRecorder,
+    TwoFactorGuard twoFactorGuard,
     IConfiguration configuration) : IdentityApiControllerBase
 {
     private const string ReturnUrlItem = "returnUrl";
@@ -114,6 +115,11 @@ public class ExternalAuthController(
             if (!currentMember.Succeeded || !Guid.TryParse(currentMemberId, out var sessionMemberId) || !Guid.TryParse(linkMemberId, out var startedMemberId) || sessionMemberId != startedMemberId)
             {
                 return this.LinkResultRedirect(linkTarget, ("social", "error"), ("code", "failed"));
+            }
+
+            if (await twoFactorGuard.IsRestrictedAsync(sessionMemberId, cancellationToken))
+            {
+                return this.Redirect(twoFactorGuard.PageUrl());
             }
 
             return await socialIdentityHandler.LinkAsync(sessionMemberId, profile, cancellationToken) switch

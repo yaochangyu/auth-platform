@@ -13,18 +13,28 @@ Feature: 管理員角色 claim 與 admin_api 範疇
     Then Access Token 的 claim "role" 應為 "<角色>"
 
     Examples:
-      | 角色   |
-      | admin  |
-      | member |
+      | 角色        |
+      | admin       |
+      | employee    |
+      | member      |
 
   Scenario: 管理後台的 Access Token 帶有登入 Session 識別碼
     Given 該會員的角色為 "admin"
     And 已以 Client "admin-web" 取得僅含範疇 "openid、admin_api" 的 Access Token
     Then Access Token 應包含 claim "sid"
 
-  Scenario: 管理後台實際取得的 Access Token 可呼叫 identity-api 的管理員端點
+  Scenario: admin 的 Access Token 不能呼叫 identity-api 的管理員端點
     Given 該會員的角色為 "admin"
     And 已以 Client "admin-web" 取得僅含範疇 "openid、admin_api" 的 Access Token
+    When 以該 Access Token 查詢管理員清單
+    Then 回應狀態碼應為 403
+
+  # #123：super_admin 須先啟用二階段驗證（限制見 SuperAdminTwoFactorAuthorize.feature）。
+  Scenario: 超級管理員以實際取得的 Access Token 呼叫管理員端點
+    Given 該會員的角色為 "super_admin"
+    And 該會員已啟用二階段驗證
+    And 已以 Client "admin-web" 取得僅含範疇 "openid、admin_api" 的 Access Token
+    Then Access Token 的 claim "role" 應為 "super_admin"
     When 以該 Access Token 查詢管理員清單
     Then 回應狀態碼應為 200
 

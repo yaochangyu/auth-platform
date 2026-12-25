@@ -117,9 +117,14 @@ builder.Services.AddScoped<IdentityApi.Security.PasswordReentryGuard>();
 builder.Services.AddScoped<IdentityApi.Security.SecurityAudit>();
 builder.Services.AddScoped<IdentityApi.Security.PasswordChanger>();
 builder.Services.AddScoped<IdentityApi.Security.PasswordExpiryGuard>();
+builder.Services.AddScoped<IdentityApi.Security.TwoFactorGuard>();
 builder.Services.AddScoped<ExpiredPasswordHandler>();
 builder.Services.AddScoped<IValidator<IdentityApi.Contracts.ExpiredPasswordRequest>, ExpiredPasswordRequestValidator>();
-builder.Services.AddControllers(options => options.Filters.Add<IdentityApi.Security.LoginGuardFilter>())
+builder.Services.AddControllers(options =>
+    {
+        options.Filters.Add<IdentityApi.Security.LoginGuardFilter>();
+        options.Filters.Add<IdentityApi.Security.TwoFactorRequiredFilter>();
+    })
     .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddOpenApi();
 builder.Services.AddProblemDetails();
@@ -509,12 +514,12 @@ using (var scope = app.Services.CreateScope())
     await scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>().Database.MigrateAsync();
     await scope.ServiceProvider.MigrateAndSeedOAuthAsync(builder.Configuration);
 
-    // #107：沒有任何管理員時，每次啟動發一把新的啟動權杖並印在日誌。
-    if (!await scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>().Members.AnyAsync(member => member.Role == "admin"))
+    // #107、#123：沒有任何超級管理員時，每次啟動發一把新的啟動權杖並印在日誌。
+    if (!await scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>().Members.AnyAsync(member => member.Role == MemberRoles.SuperAdmin))
     {
         app.Logger.LogWarning(
             new EventId(1070, "SetupTokenIssued"),
-            "尚無平台管理員。請至管理後台的初始設定頁，以啟動權杖建立第一位管理員：{SetupToken}",
+            "尚無超級管理員。請至管理後台的初始設定頁，以啟動權杖建立第一位超級管理員：{SetupToken}",
             app.Services.GetRequiredService<SetupToken>().Issue());
     }
 }

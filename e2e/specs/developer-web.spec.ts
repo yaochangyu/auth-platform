@@ -5,7 +5,7 @@ import { MemberPage } from '../pages/member-page'
 import { DeveloperPage } from '../pages/developer-page'
 import { AdminPage } from '../pages/admin-page'
 import { promoteToAdmin } from '../support/db-helper'
-import { newEmail, registerAndActivate, login } from '../support/member-flow'
+import { newEmail, registerAndActivate, login, seedAdmin } from '../support/member-flow'
 
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] })
 
@@ -36,6 +36,7 @@ async function approveApp(browser: Browser, mailpit: MailpitClient, id: string) 
   const page = await context.newPage()
   const email = newEmail()
   const member = new MemberPage(page)
+  await seedAdmin(member, mailpit) // 關閉 /setup；實際登入者維持 admin，不必處理 2FA
   await registerAndActivate(member, mailpit, email)
   promoteToAdmin(email) // 須在登入前：role 於換票時寫入 Token
   await login(member, email)

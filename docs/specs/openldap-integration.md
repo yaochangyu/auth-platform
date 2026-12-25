@@ -1,6 +1,6 @@
 # 功能規格書：整合 OpenLDAP（員工／管理員帳號）與 `super_admin` 角色（#119）
 
-狀態：**已定案。拆單 1（#120）已實作並驗證（結果見 [§14](#14-後續拆單)），應用程式尚未連接 LDAP**。決策見 [ADR-0017](../adr/0017-openldap-for-staff-accounts-and-super-admin.md)、[ADR-0018](../adr/0018-bind-third-party-tokens-to-session.md)（已接受）。
+狀態：**已定案。拆單 1（#120）已實作並驗證（結果見 [§14](#14-後續拆單)），拆單 3（#123：`super_admin` 角色與強制 2FA）已實作，應用程式尚未連接 LDAP**。決策見 [ADR-0017](../adr/0017-openldap-for-staff-accounts-and-super-admin.md)、[ADR-0018](../adr/0018-bind-third-party-tokens-to-session.md)（已接受）。
 標「**預設**」者是未經詢問、本文自行填上的作法；標「**待驗證**」者尚未驗證。出處代號 `[S n]` 見 [§15](#15-出處)。
 
 ## 1. 範圍與已定案
@@ -556,7 +556,7 @@ to * by * none
 
 ### 10.1 升版
 
-1. 部署 openldap（拆單 1），identity-api 尚未使用。升版前查詢 `select lower(email) from members group by 1 having count(*) > 1`：現行索引區分大小寫，可能已有重複，須先人工處理，否則 Migration 失敗。
+1. 部署 openldap（拆單 1），identity-api 尚未使用。升版前查詢 `select lower(email) from members group by 1 having count(*) > 1`：現行索引區分大小寫，可能已有重複，須先人工處理，否則 Migration 失敗。並確認至少有一位 `Active` 的 `admin`（升版後唯一能管理管理員的人；初始設定只看有無 `super_admin`，不看狀態）：`select email, password_hash is null as no_password from members where role = 'admin' and status = 1`；沒有密碼者公告時請其先以「忘記密碼」設定密碼（否則無法啟用二階段驗證）。
 2. Migration（identity-api）：加欄位（既有帳號一律 `database`）、Email 唯一索引改為 `lower(email)`、加 check constraint；`update members set role = 'super_admin' where role = 'admin'`，寫一筆稽核 `super_admin.migrate`（`audit_logs` 不存在的全新環境略過）。
 3. identity-api 與 admin-api **必須同批部署**：admin-api 的授權 SQL 寫死 `role = 'admin'`，只升一邊會讓管理者全部 403。
 4. 升版後 `super_admin` 首次使用管理功能前須啟用 2FA；**先公告**。舊 Access Token 的 `role=admin` 最長 15 分鐘。
