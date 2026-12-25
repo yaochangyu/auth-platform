@@ -142,7 +142,7 @@ function onEmployeeEmailChanged(result: ChangeEmployeeEmailResponse) {
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
-          <template v-if="auth.isSuperAdmin && member.role === 'employee'">
+          <template v-if="auth.isSuperAdmin && member.authSource === 'ldap'">
             <PasswordConfirmButton
               label="重設密碼"
               :title="`確定要重設「${member.email}」的密碼？`"

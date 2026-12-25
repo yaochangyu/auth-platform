@@ -64,6 +64,7 @@ export interface AuditLogList {
 }
 
 export type PlatformRole = 'member' | 'employee' | 'admin' | 'super_admin'
+export type AuthSource = 'database' | 'ldap'
 
 export interface Administrator {
   memberId: string
@@ -71,6 +72,7 @@ export interface Administrator {
   displayName: string
   status: MemberStatus
   role: PlatformRole
+  authSource: AuthSource
   isAdministrator: boolean
   createdAt: string
 }
