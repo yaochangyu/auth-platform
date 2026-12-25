@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { apiFetch } from '@/lib/apiFetch'
 import { onMounted, ref } from 'vue'
 import ProblemNotice from '@/components/ProblemNotice.vue'
 import SetPasswordForm from '@/components/SetPasswordForm.vue'
@@ -12,7 +13,7 @@ const waiting = ref(false)
 
 onMounted(async () => {
   await fetchIdentities()
-  const response = await fetch(`${import.meta.env.VITE_API_BASE_URL ?? ''}/api/v1/auth/external/providers`)
+  const response = await apiFetch(`${import.meta.env.VITE_API_BASE_URL ?? ''}/api/v1/auth/external/providers`)
   if (response.ok) {
     providers.value = ((await response.json()) as { providers: SocialProviderName[] }).providers
   }

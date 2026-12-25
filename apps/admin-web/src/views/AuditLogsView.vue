@@ -56,6 +56,7 @@ function go(target: number) {
           <option value="member.password_change">member.password_change</option>
           <option value="member.password_reset">member.password_reset</option>
           <option value="member.password_set">member.password_set</option>
+          <option value="ldap.drift">ldap.drift</option>
         </select>
       </div>
       <div class="min-w-64 flex-1 space-y-1">

@@ -1,6 +1,7 @@
 import { ref } from 'vue'
 import type { ConfirmEmailChangeResponse, ProblemDetails } from '@/types/auth'
 import { useAuthStore } from '@/stores/auth'
+import { apiFetch } from '@/lib/apiFetch'
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? ''
 
@@ -18,7 +19,7 @@ export function useAccountEdit() {
     message.value = null
 
     try {
-      return await fetch(`${API_BASE}${url}`, {
+      return await apiFetch(`${API_BASE}${url}`, {
         method,
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
@@ -102,7 +103,7 @@ export function useConfirmEmailChange() {
     error.value = null
 
     try {
-      const response = await fetch(`${API_BASE}/api/v1/auth/confirm-email-change`, {
+      const response = await apiFetch(`${API_BASE}/api/v1/auth/confirm-email-change`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ verificationToken }),

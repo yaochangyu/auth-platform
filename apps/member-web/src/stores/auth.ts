@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { apiFetch } from '@/lib/apiFetch'
 import { router } from '@/router'
 import type {
   CompleteRegistrationRequest,
@@ -45,7 +46,7 @@ export const useAuthStore = defineStore('auth', {
       this.isLoading = true
 
       try {
-        const response = await fetch(`${API_BASE}/api/v1/member/profile`, {
+        const response = await apiFetch(`${API_BASE}/api/v1/member/profile`, {
           credentials: 'include',
         })
 
@@ -70,7 +71,7 @@ export const useAuthStore = defineStore('auth', {
       this.registerResult = null
 
       try {
-        const response = await fetch(`${API_BASE}/api/v1/auth/register`, {
+        const response = await apiFetch(`${API_BASE}/api/v1/auth/register`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
@@ -93,7 +94,7 @@ export const useAuthStore = defineStore('auth', {
       this.completeRegistrationResult = null
 
       try {
-        const response = await fetch(`${API_BASE}/api/v1/auth/register/complete`, {
+        const response = await apiFetch(`${API_BASE}/api/v1/auth/register/complete`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
@@ -116,7 +117,7 @@ export const useAuthStore = defineStore('auth', {
       this.loginResult = null
 
       try {
-        const response = await fetch(`${API_BASE}/api/v1/auth/login`, {
+        const response = await apiFetch(`${API_BASE}/api/v1/auth/login`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
@@ -159,7 +160,7 @@ export const useAuthStore = defineStore('auth', {
     // email-otp 須先寄碼（寄碼不消耗票證，每分鐘最多 1 封）。
     async sendLoginEmailOtp(): Promise<boolean> {
       this.error = null
-      const response = await fetch(`${API_BASE}/api/v1/auth/login/two-factor/email-otp`, {
+      const response = await apiFetch(`${API_BASE}/api/v1/auth/login/two-factor/email-otp`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -181,7 +182,7 @@ export const useAuthStore = defineStore('auth', {
       this.error = null
 
       try {
-        const response = await fetch(`${API_BASE}/api/v1/auth/login/two-factor`, {
+        const response = await apiFetch(`${API_BASE}/api/v1/auth/login/two-factor`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
@@ -229,7 +230,7 @@ export const useAuthStore = defineStore('auth', {
     // 無論後端回應成功、失敗或網路中斷，前端狀態都無條件清空。
     async logout(): Promise<LogoutResponse | null> {
       try {
-        const response = await fetch(`${API_BASE}/api/v1/auth/logout`, {
+        const response = await apiFetch(`${API_BASE}/api/v1/auth/logout`, {
           method: 'POST',
           credentials: 'include',
         })

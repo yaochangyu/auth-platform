@@ -65,11 +65,7 @@ public class AuthController(
         var startedAt = Stopwatch.GetTimestamp();
         await registerMemberHandler.RegisterAsync(request, cancellationToken);
 
-        var remaining = MinimumAuthDuration - Stopwatch.GetElapsedTime(startedAt);
-        if (remaining > TimeSpan.Zero)
-        {
-            await Task.Delay(remaining, cancellationToken);
-        }
+        await EnsureMinimumDurationAsync(startedAt, MinimumAuthDuration, cancellationToken);
 
         return this.Ok(new RegisterResponse(RegisterAcceptedMessage));
     }
@@ -354,11 +350,7 @@ public class AuthController(
 
         // 200 與冷卻 429 都補足到固定耗時，避免以回應時間分辨帳號是否存在。
         // 放在交易結束之後，等待期間不占列鎖與連線；用真實時間（TimeProvider 在測試中是假時鐘）。
-        var remaining = MinimumAuthDuration - Stopwatch.GetElapsedTime(startedAt);
-        if (remaining > TimeSpan.Zero)
-        {
-            await Task.Delay(remaining, cancellationToken);
-        }
+        await EnsureMinimumDurationAsync(startedAt, MinimumAuthDuration, cancellationToken);
 
         if (outcome == ForgotPasswordOutcome.RateLimited)
         {

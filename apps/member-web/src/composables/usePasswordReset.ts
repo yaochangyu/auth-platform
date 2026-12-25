@@ -1,4 +1,5 @@
 import { ref } from 'vue'
+import { apiFetch } from '@/lib/apiFetch'
 import type {
   ForgotPasswordRequest,
   ForgotPasswordResponse,
@@ -21,7 +22,7 @@ export function usePasswordReset() {
     forgotPasswordResult.value = null
 
     try {
-      const response = await fetch(`${API_BASE}/api/v1/auth/forgot-password`, {
+      const response = await apiFetch(`${API_BASE}/api/v1/auth/forgot-password`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -46,7 +47,7 @@ export function usePasswordReset() {
     resetPasswordResult.value = null
 
     try {
-      const response = await fetch(`${API_BASE}/api/v1/auth/reset-password`, {
+      const response = await apiFetch(`${API_BASE}/api/v1/auth/reset-password`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),

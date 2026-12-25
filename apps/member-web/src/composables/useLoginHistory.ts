@@ -1,5 +1,6 @@
 import { ref } from 'vue'
 import type { LoginAttemptDto, LoginAttemptListResponse, ProblemDetails } from '@/types/auth'
+import { apiFetch } from '@/lib/apiFetch'
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? ''
 
@@ -65,7 +66,7 @@ export function useLoginHistory() {
     error.value = null
 
     try {
-      const response = await fetch(`${API_BASE}/api/v1/member/login-attempts`, {
+      const response = await apiFetch(`${API_BASE}/api/v1/member/login-attempts`, {
         credentials: 'include',
       })
 

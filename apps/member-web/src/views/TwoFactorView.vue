@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import ProblemNotice from '@/components/ProblemNotice.vue'
 import SetPasswordHint from '@/components/SetPasswordHint.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useTwoFactor } from '@/composables/useTwoFactor'
+import { safeReturnUrl } from '@/lib/safeReturnUrl'
 
 const {
   isLoading,
@@ -67,6 +69,19 @@ function secondFactor() {
   return { code: form.code }
 }
 
+const route = useRoute()
+const returnUrl = computed(() =>
+  typeof route.query.returnUrl === 'string' && route.query.returnUrl.length > 0
+    ? safeReturnUrl(route.query.returnUrl)
+    : null,
+)
+
+function continueToReturnUrl() {
+  if (returnUrl.value) {
+    window.location.assign(returnUrl.value)
+  }
+}
+
 onMounted(fetchStatus)
 </script>
 
@@ -99,6 +114,7 @@ onMounted(fetchStatus)
         <ul class="grid grid-cols-2 gap-1 font-mono text-sm">
           <li v-for="code in recoveryCodes" :key="code">{{ code }}</li>
         </ul>
+        <Button v-if="returnUrl" type="button" class="w-full" @click="continueToReturnUrl">繼續</Button>
       </section>
 
       <div v-if="status" class="space-y-2">

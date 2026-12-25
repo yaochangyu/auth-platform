@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using IdentityApi.Entities;
@@ -22,6 +24,7 @@ public class ForgotPasswordEnumerationSteps(PostgreSqlTestBase testBase)
     private readonly List<Snapshot> _memberResponses = [];
     private readonly List<Snapshot> _unknownResponses = [];
     private List<HttpStatusCode> _concurrentStatuses = [];
+    private readonly List<(HttpStatusCode Status, string Body, TimeSpan Elapsed)> _batchForgotResults = [];
     private (HttpStatusCode Forgot, HttpStatusCode Second) _lockRaceStatuses;
     private string? _lockRaceEmail;
 
@@ -357,4 +360,52 @@ public class ForgotPasswordEnumerationSteps(PostgreSqlTestBase testBase)
     }
 
     private record Snapshot(HttpStatusCode Status, string Body, string Headers);
+
+    [When("^以不同來源 IP 對 (\\d+) 組不同 Email 各連續呼叫忘記密碼 API (\\d+) 次$")]
+    public async Task WhenBatchForgotPasswordAsync(int groupCount, int repeatCount)
+    {
+        this._batchForgotResults.Clear();
+        var runPrefix = Guid.NewGuid().ToString("N")[..8];
+        var requestIndex = 0;
+        for (var g = 0; g < groupCount; g++)
+        {
+            var email = $"r162-forgot-{runPrefix}-{g}@1111.com.tw";
+            for (var r = 0; r < repeatCount; r++)
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Post, Path)
+                {
+                    Content = JsonContent.Create(new { email }),
+                };
+                req.Headers.Add("X-Forwarded-For", $"10.163.{requestIndex / 250 + 1}.{requestIndex % 250 + 1}");
+                requestIndex++;
+                var startedAt = Stopwatch.GetTimestamp();
+                using var res = await testBase.Client.SendAsync(req);
+                var elapsed = Stopwatch.GetElapsedTime(startedAt);
+                var body = await res.Content.ReadAsStringAsync();
+                this._batchForgotResults.Add((res.StatusCode, body, elapsed));
+            }
+        }
+    }
+
+    [Then("^這 (\\d+) 組忘記密碼應皆為第 1 次 200 與第 2 次冷卻 429，且全部 (\\d+) 次耗時應至少 (\\d+) 毫秒$")]
+    public void ThenBatchForgotPasswordTiming(int expectedGroups, int expectedTotal, int minMs)
+    {
+        Assert.Equal(expectedTotal, this._batchForgotResults.Count);
+        Assert.Equal(expectedGroups * 2, expectedTotal);
+
+        for (var g = 0; g < expectedGroups; g++)
+        {
+            var first = this._batchForgotResults[g * 2];
+            var second = this._batchForgotResults[g * 2 + 1];
+            Assert.Equal(HttpStatusCode.OK, first.Status);
+            Assert.Equal(HttpStatusCode.TooManyRequests, second.Status);
+            using var doc = JsonDocument.Parse(second.Body);
+            Assert.False(doc.RootElement.TryGetProperty("detail", out _), $"第 {g + 1} 組 429 不應含 detail：{second.Body}");
+        }
+
+        Assert.All(this._batchForgotResults, r =>
+            Assert.True(
+                r.Elapsed >= TimeSpan.FromMilliseconds(minMs),
+                $"忘記密碼回應（{(int)r.Status}）耗時 {r.Elapsed.TotalMilliseconds:F2}ms < {minMs}ms"));
+    }
 }

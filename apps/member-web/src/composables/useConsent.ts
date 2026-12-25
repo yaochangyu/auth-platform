@@ -1,5 +1,6 @@
 import { ref } from 'vue'
 import type { ConsentDetailsResponse, ProblemDetails } from '@/types/auth'
+import { apiFetch } from '@/lib/apiFetch'
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? ''
 
@@ -26,7 +27,7 @@ export function useConsent(consentId: string) {
     error.value = null
 
     try {
-      const response = await fetch(submitUrl, { credentials: 'include' })
+      const response = await apiFetch(submitUrl, { credentials: 'include' })
 
       if (response.ok) {
         details.value = (await response.json()) as ConsentDetailsResponse

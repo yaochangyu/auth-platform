@@ -1,5 +1,6 @@
 import { ref } from 'vue'
 import type { ConnectedAppDto, ConnectedAppListResponse, ProblemDetails } from '@/types/auth'
+import { apiFetch } from '@/lib/apiFetch'
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? ''
 
@@ -14,7 +15,7 @@ export function useConnectedApps() {
     error.value = null
 
     try {
-      const response = await fetch(`${API_BASE}/api/v1/member/connected-apps`, {
+      const response = await apiFetch(`${API_BASE}/api/v1/member/connected-apps`, {
         credentials: 'include',
       })
 
@@ -34,7 +35,7 @@ export function useConnectedApps() {
     error.value = null
 
     try {
-      const response = await fetch(`${API_BASE}/api/v1/member/connected-apps/${appId}`, {
+      const response = await apiFetch(`${API_BASE}/api/v1/member/connected-apps/${appId}`, {
         method: 'DELETE',
         credentials: 'include',
       })

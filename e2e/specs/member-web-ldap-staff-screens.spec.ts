@@ -170,4 +170,27 @@ test.describe('LDAP 員工帳號限制與驗證畫面（#141）', () => {
     await expect(page.getByRole('alert')).toContainText('目錄服務暫時無法使用，請稍後再試')
     await expect(page).toHaveURL(/\/login/)
   })
+
+  test('非 two-factor-required 的 403 回應不導向 /two-factor 且仍可正常讀取錯誤訊息（回歸保護）', async ({ page, mailpit }) => {
+    const member = new MemberPage(page)
+    const email = newEmail()
+    await registerAndActivate(member, mailpit, email)
+    await login(member, email)
+
+    await page.route('**/api/v1/member/connected-apps', (route) =>
+      route.fulfill({
+        status: 403,
+        contentType: 'application/problem+json',
+        body: JSON.stringify({
+          type: 'https://auth.1111.com.tw/errors/forbidden-other',
+          title: '您沒有存取此資源的權限',
+          status: 403,
+        }),
+      }),
+    )
+
+    await page.goto('http://member.1111.com.tw:8080/connected-apps')
+    await expect(page).toHaveURL(/\/connected-apps$/)
+    await expect(page.getByText('您沒有存取此資源的權限')).toBeVisible()
+  })
 })
