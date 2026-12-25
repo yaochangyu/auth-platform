@@ -26,7 +26,7 @@
 ## 一、會員帳號生命週期與登入防暴力破解（MemberStatus & LoginBackoff）
 
 會員體系由兩個緊密關聯卻獨立儲存的狀態模型構成：
-1. **帳號生命週期（`MemberStatus`）**：追蹤會員帳號狀態（`Active = 1` ⇄ `Suspended = 2`，以及 `#117` 以前遺留的 `Pending = 0`）。自 `#117` 起採「先驗證 Email 再設密碼」兩步註冊：`POST /api/v1/auth/register` 僅受理 Email 並寄出註冊驗證信（不建會員、不洩漏帳號是否存在），完成註冊 `POST /api/v1/auth/register/complete` 才建立 `Active` 會員（存量 `Pending` 則於此時更新為 `Active`）。`POST /api/v1/auth/verify-email` 僅服務 LDAP 員工信箱驗證。
+1. **帳號生命週期（`MemberStatus`）**：追蹤會員帳號狀態（`Active = 1` ⇄ `Suspended = 2`，以及 `#117` 以前遺留的 `Pending = 0`）。自 `#117` 起採「先驗證 Email 再設密碼」兩步註冊：`POST /api/v1/auth/register` 僅受理 Email 並寄出註冊驗證信（不建會員、不洩漏帳號是否存在），完成註冊 `POST /api/v1/auth/register/complete` 才建立 `Active` 會員（存量 `Pending` 則於此時更新為 `Active`；若存量 `Pending` 呼叫 `POST /api/v1/auth/forgot-password`，`#156` 亦改寄註冊驗證信且共用 60 秒註冊冷卻）。`POST /api/v1/auth/verify-email` 僅服務 LDAP 員工信箱驗證。
 2. **登入防暴力破解（`LoginBackoffPolicy`）**：`login_backoffs` 記帳號＋來源 IP 的退避，`login_throttles` 記跨 IP 累計與停用；`LoginGuard` 在帳號列鎖內完成判斷、比對與計數。規格見 `docs/specs/login-backoff.md`。
 
 > **實作註記**：首次啟動的初始設定（`FirstAdminSetupHandler`）可直接建立 `Active` 超級管理員，或把 `Pending` 會員升級並啟用；`super_admin` 透過 `POST /api/v1/admin/employees` 建立員工帳號時亦直接為 `Active`（Email 未驗證）；`admin`／`super_admin` 可透過 `POST /api/v1/admin/members/suspensions` 與 `POST /api/v1/admin/members/reinstatements` 停權／復權非管理員帳號（`Active ⇄ Suspended`，`Pending` 不可停權）。
@@ -236,9 +236,9 @@ stateDiagram-v2
 
 | 憑證類型 | 起點狀態 | 觸發事件 / API 端點 | 前置條件 / 錯誤碼 | 目標狀態 | 副作用（冷卻 / 作廢 / 欄位更新） | 程式碼位置 |
 |---|---|---|---|---|---|---|
-| `RegistrationToken` | `[*]` / 舊 `Active` | 申請註冊 `POST /auth/register` | 受 **60 秒**冷卻限制（以不分大小寫 Email 雜湊記於 `registration_cooldowns`，不論是否已註冊皆回 `200`） | `Active`（舊碼轉 `Used`） | 先將同 Email 未使用權杖設 `UsedAt = now`，再發新碼並寫入 Outbox | `apps/identity-api/Handlers/RegisterMemberHandler.cs` |
+| `RegistrationToken` | `[*]` / 舊 `Active` | 申請註冊 `POST /auth/register` 或存量 `Pending` 呼叫 `POST /auth/forgot-password`（#156） | 受共用 **60 秒**冷卻限制（以不分大小寫 Email 雜湊記於 `registration_cooldowns`，冷卻中不重寄且不作廢舊權杖；`register` 回 `200`，`forgot-password` 僅卡到註冊冷卻時回 `200`、自身忘記密碼冷卻中回 `429`） | `Active`（舊碼轉 `Used`） | 先將同 Email 未使用權杖設 `UsedAt = now`，再發新碼並寫入 Outbox | `apps/identity-api/Handlers/RegisterMemberHandler.cs`, `ForgotPasswordHandler.cs` |
 | `RegistrationToken` | `Active` | `POST /auth/register/complete` | 權杖匹配、未用未過期且對應 Email 非 `Active/Suspended/LDAP` | `Used` | 原子核銷 `UsedAt = now`，同交易建立（或原地啟用）`Active` 會員 | `apps/identity-api/Handlers/CompleteRegistrationHandler.cs` |
-| `VerificationToken` | `[*]` / 舊 `Active` | 忘記密碼 `POST /auth/forgot-password` / 員工驗證 | `PasswordReset` 受 **60 秒**冷卻限制（記於 `password_reset_cooldowns`，不論是否已註冊） | `Active`（舊碼轉 `Used / Superseded`） | 先將同會員同 `Purpose` 未用權杖設 `UsedAt = now`，再發新碼並寫入 Outbox | `apps/identity-api/Handlers/ForgotPasswordHandler.cs`, `EmployeeEmailVerificationHandler.cs` |
+| `VerificationToken` | `[*]` / 舊 `Active` | 忘記密碼 `POST /auth/forgot-password` / 員工驗證 | `PasswordReset` 受 **60 秒**冷卻限制（記於 `password_reset_cooldowns`，不論是否已註冊；`Pending` 會員除外，不發 `PasswordReset` 改寄註冊驗證信） | `Active`（舊碼轉 `Used / Superseded`） | 先將同會員同 `Purpose` 未用權杖設 `UsedAt = now`，再發新碼並寫入 Outbox | `apps/identity-api/Handlers/ForgotPasswordHandler.cs`, `EmployeeEmailVerificationHandler.cs` |
 | `VerificationToken` | `Active` | `verify-email`（僅員工）/ `POST /auth/reset-password` | 權杖匹配且未用未過期（舊 `EmailVerification` 回 `410`） | `Used` | 寫入 `UsedAt = now`；若為重設密碼同步刷新 `SecurityStamp` 與撤銷 Token | `apps/identity-api/Handlers/VerifyEmailHandler.cs`, `ResetPasswordHandler.cs` |
 | `VerificationToken` | `Active` | 核銷請求發生於效期後 | `UsedAt == null && ExpiresAt < now` | `Expired` | 拒絕核銷並回傳 `410 Gone` | `apps/identity-api/Handlers/VerifyEmailHandler.cs`, `ResetPasswordHandler.cs` |
 | `VerificationToken` | `[*]` → `Active` → `Used` | 密碼到期或 LDAP `pwdReset=TRUE` 的登入回 `403`；`POST /api/v1/auth/expired-password` | `ExpiredPasswordChange`：10 分鐘、單次；Security Stamp 改變、停權、密碼登入停用時無效（LDAP 帳號須附 `currentPassword`） | `Used` | 成功即改密碼並登入（#113、#125） | `apps/identity-api/Handlers/ExpiredPasswordHandler.cs` |

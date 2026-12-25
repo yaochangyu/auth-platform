@@ -90,7 +90,7 @@
 
 | 標準術語 | 定義 | 應避免的混淆詞 |
 |---|---|---|
-| **Member / Pending Member** | 已註冊且經驗證 Email 的自然人；`#117` 以前遺留的未驗證帳號為 Pending Member（可重新申請註冊啟用） | User, Account, InactiveAccount |
+| **Member / Pending Member** | 已註冊且經驗證 Email 的自然人；`#117` 以前遺留的未驗證帳號為 Pending Member（可重新申請註冊或透過忘記密碼改收註冊驗證信啟用） | User, Account, InactiveAccount |
 | **Session Cookie** | 網域 `.1111.com.tw` 的 `HttpOnly`、`SameSite=Lax` 安全 Cookie（`.AspNetCore.Cookies`） | BearerToken, JWT |
 | **Security Stamp** | 會員表上的動態戳記；修改或重設密碼時刷新，使所有舊 Cookie 與歷史授權權杖立即失效 | SessionId, TokenVersion |
 | **Outbox Message** | 與業務寫入在同一資料庫交易產生的通知事件紀錄，由背景服務非同步可靠派發 Email / SMS | MailQueueItem, Job |

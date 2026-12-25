@@ -19,20 +19,12 @@ public class RegisterMemberHandler(
     public async Task RegisterAsync(RegisterRequest request, CancellationToken cancellationToken)
     {
         var now = timeProvider.GetUtcNow();
-        var cooldownCutoff = now - CooldownDuration;
         var emailHash = ForgotPasswordHandler.HashEmail(request.Email);
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
 
-        // 先判定冷卻再查會員。單一敘述的原子判定：併發只有一筆受理，被拒絕的請求不延長冷卻。
-        var accepted = await dbContext.Database.ExecuteSqlAsync(
-            $"""
-             INSERT INTO registration_cooldowns AS c (email_hash, requested_at) VALUES ({emailHash}, {now})
-             ON CONFLICT (email_hash) DO UPDATE SET requested_at = excluded.requested_at
-             WHERE c.requested_at <= {cooldownCutoff}
-             """,
-            cancellationToken);
-        if (accepted == 0)
+        var accepted = await TryAcquireRegistrationCooldownAsync(dbContext, emailHash, now, cancellationToken);
+        if (!accepted)
         {
             return;
         }
@@ -53,8 +45,7 @@ public class RegisterMemberHandler(
 
         if (existingMember is null || existingMember.Status == MemberStatus.Pending)
         {
-            memberRepository.AddOutboxMessage(
-                await IssueRegistrationVerificationAsync(dbContext, request.Email, publicBaseUrl, now, cancellationToken));
+            await IssueRegistrationVerificationAsync(dbContext, request.Email, publicBaseUrl, now, cancellationToken);
         }
         else
         {
@@ -66,7 +57,25 @@ public class RegisterMemberHandler(
         await transaction.CommitAsync(cancellationToken);
     }
 
-    public static async Task<OutboxMessage> IssueRegistrationVerificationAsync(
+    internal static async Task<bool> TryAcquireRegistrationCooldownAsync(
+        IdentityApiDbContext dbContext,
+        string emailHash,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var cooldownCutoff = now - CooldownDuration;
+        // 單一敘述的原子判定：併發只有一筆受理，被拒絕的請求不延長冷卻。須在鎖會員列之前呼叫，避免死結。
+        var accepted = await dbContext.Database.ExecuteSqlAsync(
+            $"""
+             INSERT INTO registration_cooldowns AS c (email_hash, requested_at) VALUES ({emailHash}, {now})
+             ON CONFLICT (email_hash) DO UPDATE SET requested_at = excluded.requested_at
+             WHERE c.requested_at <= {cooldownCutoff}
+             """,
+            cancellationToken);
+        return accepted > 0;
+    }
+
+    internal static async Task IssueRegistrationVerificationAsync(
         IdentityApiDbContext dbContext,
         string email,
         string publicBaseUrl,
@@ -88,14 +97,14 @@ public class RegisterMemberHandler(
             CreatedAt = now,
         });
 
-        return new OutboxMessage
+        dbContext.OutboxMessages.Add(new OutboxMessage
         {
             Id = Guid.NewGuid(),
             ToEmail = email,
             Subject = "請驗證您的會員信箱",
             Body = $"請點擊連結以驗證您的信箱：{publicBaseUrl}/register/complete?token={rawToken}",
             CreatedAt = now,
-        };
+        });
     }
 
     public static OutboxMessage BuildExistingAccountMessage(string toEmail, string publicBaseUrl, DateTimeOffset createdAt) =>
