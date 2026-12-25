@@ -83,6 +83,10 @@ router.beforeEach(async (to) => {
     return { path: '/password-expired', query: { returnUrl: to.fullPath } }
   }
 
+  if (to.path === '/social-identities' && store.profile?.authSource === 'ldap') {
+    return '/member'
+  }
+
   return true
 })
 
