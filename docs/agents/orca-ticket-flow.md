@@ -96,7 +96,7 @@ export LDAP_TEST_NET_PREFIX_1=10.202.$S LDAP_TEST_NET_PREFIX_2=10.203.$S LDAP_TE
 ```
 
 - 啟動、執行與關閉 e2e 的指令見 `README.md`「執行瀏覽器端到端測試」。後端測試：`dotnet test AuthPlatform.slnx`。
-- `LDAP_TEST_PORT_BASE=${S}10` 使用 `${S}10` 起算約 15 個埠，其他臨時服務避開改用 `${S}30`～`${S}99`。
+- `S10`～`S99` 保留給後端測試（`LDAP_TEST_PORT_BASE=${S}10`，完整執行會取到 `${S}95`）；臨時服務只用 `S06`～`S09`，需要更多埠時不與後端測試同時跑。
 - 寫進指令樣板時，先把 `N`、`S` 換成實際數字。
 
 ## 6. 併入最新的 `main`
