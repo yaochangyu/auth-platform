@@ -16,6 +16,9 @@ public class OutboxMessage
 
     public int RetryCount { get; set; }
 
+    // 寄信前即遞增並存檔的嘗試次數，與寄信例外才遞增的 RetryCount 分離，避免停機取消或寫回失敗時退避失效
+    public int AttemptCount { get; set; }
+
     public int MaxRetries { get; set; } = 5;
 
     public string? ErrorMessage { get; set; }
