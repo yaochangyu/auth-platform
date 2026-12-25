@@ -59,6 +59,9 @@ public class IdentityApiWebApplicationFactory(string connectionString) : WebAppl
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        // 各 Feature 共用資料庫或各自起測試伺服器時預設停用定期比對，僅比對情境於 Settings 開啟。
+        builder.UseSetting("Ldap:ReconciliationEnabled", "false");
+
         foreach (var (key, value) in this.Settings)
         {
             builder.UseSetting(key, value);

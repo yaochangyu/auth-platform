@@ -16,7 +16,7 @@ _避免使用_: UnverifiedUser (未驗證使用者), InactiveAccount (未啟用�
 會員紀錄在系統中的生命週期階段（`Active` 已啟用、`Suspended` 停權，以及 `#117` 以前遺留的 `Pending` 待驗證）。
 _避免使用_: AccountState (帳號狀態), UserStatus (使用者狀態)
 
-以下標 #119 的詞彙為員工帳號整合設計（ADR-0017；#124 停權、#125 LDAP 登入、#126 LDAP 改密碼／到期／自助重設、#141 員工限制／驗證提示／2FA 導向與 #127 建立員工帳號與作廢佔用 Email 已實作，#128 續做中）。
+以下標 #119 的詞彙為員工帳號整合設計（ADR-0017；#124 停權、#125 LDAP 登入、#126 LDAP 改密碼／到期／自助重設、#141 員工限制／驗證提示／2FA 導向、#127 建立員工帳號與作廢佔用 Email 與 #128 LDAP 重設密碼／停權同步／改員工 Email／定期比對皆已實作）。
 
 **Member Suspension (會員停權，#119)**:
 管理員對員工或一般會員的處分：擋下所有登入、撤銷 Session 與授權，並對其啟用中的應用專案觸發緊急斷路。復權不會自動恢復應用專案。不能直接停權管理員。
@@ -39,8 +39,8 @@ _避免使用_: Role (角色), User Type (使用者類型)
 _避免使用_: Initial Password (初始密碼), Password Change Token (密碼變更票證)
 
 **Email Voiding (Email 作廢，#119)**:
-超級管理員把佔用公司 Email 的**未驗證**一般帳號的 Email 換成 `@void.invalid` 佔位值，以便建立員工帳號；帳號不停權、不刪除。
-_避免使用_: Account Deletion (刪除帳號), Email Change (變更 Email，指本人操作)
+超級管理員把佔用公司 Email 的**未驗證**一般帳號的 Email 換成 `@void.invalid` 佔位值，以便建立員工帳號或修改員工 Email；帳號不停權、不刪除。
+_避免使用_: Account Deletion (刪除帳號), Email Change (變更 Email；指一般會員本人操作，有別於 `super_admin` 修改員工 Email 的 `member.email_change` 稽核動作)
 
 **Credential (認證憑據)**:
 綁定於會員身上、用於驗證身分真偽的安全機密（如加鹽密碼雜湊）。
@@ -179,7 +179,7 @@ _避免使用_: History (歷史), OperationTrace (操作追蹤), EventHistory (�
 _避免使用_: SuperUser (超級使用者), Root (根使用者), Operator (操作員)
 
 **Super Administrator (超級管理員，#123)**:
-`members.role` 為 `super_admin` 的會員：具備管理員的全部權限，另可指派／撤銷管理員、升級與降級超級管理員（不能降級自己；路徑 `member` ⇄ `admin` ⇄ `super_admin`，不可跳級）。密碼來源一律為資料庫，強制二階段驗證：未啟用任何第二因子前只能設定二階段驗證、改密碼、看個人資料與登出，且不能解除最後一種。系統至少保留一位啟用中的。沒有任何超級管理員時，部署者以啟動權杖於管理後台的初始設定頁建立第一位（新會員，或以現有密碼升級既有會員）。升版時既有 `admin` 全部升為超級管理員。建立員工帳號、重設 LDAP 密碼、改員工 Email 屬 #125，尚未實作。
+`members.role` 為 `super_admin` 的會員：具備管理員的全部權限，另可指派／撤銷管理員、升級與降級超級管理員（不能降級自己；路徑 `member` ⇄ `admin` ⇄ `super_admin`，不可跳級）。密碼來源一律為資料庫，強制二階段驗證：未啟用任何第二因子前只能設定二階段驗證、改密碼、看個人資料與登出，且不能解除最後一種。系統至少保留一位啟用中的。沒有任何超級管理員時，部署者以啟動權杖於管理後台的初始設定頁建立第一位（新會員，或以現有密碼升級既有會員）。升版時既有 `admin` 全部升為超級管理員。建立員工帳號（#127）、重設 LDAP 密碼、改員工 Email（#128）已實作。
 _避免使用_: SuperUser (超級使用者), Root (根使用者，亦勿與 LDAP rootdn 混用)
 
 **Setup Token (啟動權杖)**:

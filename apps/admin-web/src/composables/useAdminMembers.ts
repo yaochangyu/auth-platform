@@ -2,11 +2,14 @@ import { ref } from 'vue'
 import { apiRequest, problemOf } from '@/composables/useApi'
 import type {
   Administrator,
+  ChangeEmployeeEmailRequestPayload,
+  ChangeEmployeeEmailResponse,
   CreateEmployeeRequestPayload,
   CreateEmployeeResponse,
   EmailInUseOccupier,
   MemberReinstatementResponse,
   MemberSuspensionResponse,
+  ResetEmployeePasswordResponse,
 } from '@/types/admin'
 import type { ProblemDetails } from '@/types/problem'
 
@@ -64,15 +67,16 @@ export function useAdminMembers() {
       ...(reason?.trim() ? { reason: reason.trim() } : {}),
     })
 
-  async function createEmployee(
-    payload: CreateEmployeeRequestPayload,
-  ): Promise<{ created?: CreateEmployeeResponse; occupier?: EmailInUseOccupier }> {
+  async function postEmployeeWithEmailConflict<T>(
+    path: string,
+    payload: Record<string, unknown>,
+  ): Promise<{ result?: T; occupier?: EmailInUseOccupier }> {
     error.value = null
     isSaving.value = true
     try {
-      const response = await apiRequest(EMPLOYEES_BASE, { method: 'POST', body: JSON.stringify(payload) })
+      const response = await apiRequest(path, { method: 'POST', body: JSON.stringify(payload) })
       if (response.ok) {
-        return { created: (await response.json()) as CreateEmployeeResponse }
+        return { result: (await response.json()) as T }
       }
 
       const problem = await problemOf(response)
@@ -95,9 +99,44 @@ export function useAdminMembers() {
     }
   }
 
+  async function createEmployee(
+    payload: CreateEmployeeRequestPayload,
+  ): Promise<{ created?: CreateEmployeeResponse; occupier?: EmailInUseOccupier }> {
+    const { result, occupier } = await postEmployeeWithEmailConflict<CreateEmployeeResponse>(
+      EMPLOYEES_BASE,
+      payload as unknown as Record<string, unknown>,
+    )
+    return { created: result, occupier }
+  }
+
+  const resetEmployeePassword = (memberId: string, currentPassword: string) =>
+    postAction<ResetEmployeePasswordResponse>(`${EMPLOYEES_BASE}/password-resets`, { memberId, currentPassword })
+
+  async function changeEmployeeEmail(
+    payload: ChangeEmployeeEmailRequestPayload,
+  ): Promise<{ changed?: ChangeEmployeeEmailResponse; occupier?: EmailInUseOccupier }> {
+    const { result, occupier } = await postEmployeeWithEmailConflict<ChangeEmployeeEmailResponse>(
+      `${EMPLOYEES_BASE}/email-changes`,
+      payload as unknown as Record<string, unknown>,
+    )
+    return { changed: result, occupier }
+  }
+
   const clearError = () => {
     error.value = null
   }
 
-  return { isLoading, isSaving, error, members, search, suspend, reinstate, createEmployee, clearError }
+  return {
+    isLoading,
+    isSaving,
+    error,
+    members,
+    search,
+    suspend,
+    reinstate,
+    createEmployee,
+    resetEmployeePassword,
+    changeEmployeeEmail,
+    clearError,
+  }
 }

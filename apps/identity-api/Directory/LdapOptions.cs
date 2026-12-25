@@ -17,5 +17,7 @@ public sealed class LdapOptions
     // 測試用：覆寫信任的 CA 目錄（產品環境使用 LDAPTLS_CACERT）。
     public string? TrustedCertificatesDirectory { get; set; }
 
+    public bool ReconciliationEnabled { get; set; } = true;
+
     public bool IsConfigured => !string.IsNullOrWhiteSpace(this.Url);
 }

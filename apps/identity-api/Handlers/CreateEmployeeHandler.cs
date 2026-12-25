@@ -99,7 +99,7 @@ public sealed class CreateEmployeeHandler(
 
             try
             {
-                await this.VoidEmailAsync(actorId, existing, now, cancellationToken);
+                await this.VoidEmailAsync(actorId, existing, "employee_create", now, cancellationToken);
             }
             catch (DbException)
             {
@@ -180,7 +180,7 @@ public sealed class CreateEmployeeHandler(
         }
     }
 
-    private async Task VoidEmailAsync(Guid actorId, Member target, DateTimeOffset now, CancellationToken cancellationToken)
+    internal async Task VoidEmailAsync(Guid actorId, Member target, string reason, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var originalEmail = target.Email;
         target.Email = ReservedEmailDomains.VoidAddressFor(target.Id);
@@ -203,8 +203,9 @@ public sealed class CreateEmployeeHandler(
             actorId,
             target.Id.ToString(),
             AuditActions.EmailVoid,
-            new { originalEmail, authSource = AuthSources.Database, reason = "employee_create" },
+            new { originalEmail, authSource = AuthSources.Database, reason },
             cancellationToken);
+        await dbContext.SaveChangesAsync(cancellationToken);
     }
 
     private async Task CompensateLdapDeleteAsync(Guid memberId, bool checkCommitted)
@@ -237,7 +238,7 @@ public sealed class CreateEmployeeHandler(
         }
     }
 
-    private async Task<bool> IsAuditReadyAsync(CancellationToken cancellationToken)
+    internal async Task<bool> IsAuditReadyAsync(CancellationToken cancellationToken)
     {
         var table = await dbContext.Database
             .SqlQuery<string?>($"select to_regclass('public.audit_logs')::text as \"Value\"")
@@ -245,7 +246,7 @@ public sealed class CreateEmployeeHandler(
         return table is not null;
     }
 
-    private static string GenerateTemporaryPassword()
+    internal static string GenerateTemporaryPassword()
     {
         Span<char> chars = stackalloc char[16];
         chars[0] = UpperChars[RandomNumberGenerator.GetInt32(UpperChars.Length)];

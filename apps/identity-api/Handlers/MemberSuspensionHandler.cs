@@ -1,6 +1,7 @@
 using System.Text.Json;
 using AuthShared;
 using IdentityApi.Contracts;
+using IdentityApi.Directories;
 using IdentityApi.Entities;
 using IdentityApi.Infrastructure.Persistence;
 using IdentityApi.OAuth;
@@ -38,9 +39,11 @@ public class MemberSuspensionHandler(
     IOpenIddictApplicationManager clients,
     IOpenIddictAuthorizationManager authorizations,
     IOpenIddictTokenManager tokens,
+    IDirectoryAccounts directoryAccounts,
     TimeProvider timeProvider,
     SessionStore sessionStore,
-    PasswordReentryGuard passwordGuard)
+    PasswordReentryGuard passwordGuard,
+    ILogger<MemberSuspensionHandler> logger)
 {
     public const string SuspendedSubject = "您的帳號已被停權";
     public const string ReinstatedSubject = "您的帳號已恢復使用";
@@ -187,12 +190,15 @@ public class MemberSuspensionHandler(
 
         await transaction.CommitAsync(cancellationToken);
 
+        var directorySynced = target.AuthSource != AuthSources.Ldap || await this.SyncSuspensionToLdapAsync(target.Id);
+
         return new(
             MemberSuspensionOutcome.Success,
             Suspension: new MemberSuspensionResponse(
                 AdministratorResponse.From(target),
                 suspendedApps,
-                new MemberCircuitBreakerSummary(totalKeys, totalAuths, totalTokens)));
+                new MemberCircuitBreakerSummary(totalKeys, totalAuths, totalTokens),
+                directorySynced));
     }
 
     public async Task<MemberSuspensionResult> ReinstateAsync(
@@ -234,6 +240,12 @@ public class MemberSuspensionHandler(
             return new(MemberSuspensionOutcome.AuditNotReady);
         }
 
+        // §5.7：員工復權先清除 OpenLDAP pwdEndTime，成功才改資料庫；失敗回 503（由全域例外處理對應）。
+        if (target.AuthSource == AuthSources.Ldap)
+        {
+            await directoryAccounts.SetEndTimeAsync(target.Id, suspended: false, CancellationToken.None);
+        }
+
         var now = timeProvider.GetUtcNow();
         var trimmedReason = string.IsNullOrWhiteSpace(request.Reason) ? null : request.Reason.Trim();
 
@@ -269,6 +281,34 @@ public class MemberSuspensionHandler(
         return new(
             MemberSuspensionOutcome.Success,
             Reinstatement: new MemberReinstatementResponse(AdministratorResponse.From(target), stillSuspendedApps));
+    }
+
+    private async Task<bool> SyncSuspensionToLdapAsync(Guid memberId)
+    {
+        try
+        {
+            // I3：提交後重新鎖列，確認仍為 Suspended 才寫入 pwdEndTime。
+            await using var tx = await dbContext.Database.BeginTransactionAsync(CancellationToken.None);
+            await dbContext.Database.ExecuteSqlAsync($"select 1 from members where id = {memberId} for update", CancellationToken.None);
+            var status = await dbContext.Members
+                .AsNoTracking()
+                .Where(m => m.Id == memberId)
+                .Select(m => (MemberStatus?)m.Status)
+                .SingleOrDefaultAsync(CancellationToken.None);
+            if (status != MemberStatus.Suspended)
+            {
+                return true;
+            }
+
+            await directoryAccounts.SetEndTimeAsync(memberId, suspended: true, CancellationToken.None);
+            await tx.CommitAsync(CancellationToken.None);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "停權已提交，但同步 OpenLDAP pwdEndTime 失敗（MemberId={MemberId}），將由定期比對補寫。", memberId);
+            return false;
+        }
     }
 
     private Task<bool> IsAuditReadyAsync(CancellationToken cancellationToken) =>

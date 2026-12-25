@@ -27,7 +27,7 @@ export class AdminPage {
   }
 
   async searchMember(email: string) {
-    await this.page.getByLabel(/Email/).fill(email)
+    await this.page.locator('#email').fill(email)
     await this.page.getByRole('button', { name: '搜尋' }).click()
   }
 
