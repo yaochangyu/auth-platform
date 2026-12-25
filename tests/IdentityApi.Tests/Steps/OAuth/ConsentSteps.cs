@@ -28,6 +28,12 @@ public class ConsentSteps(AuthServerTestBase testBase, AuthorizeSteps authorize,
     public async Task Given同意並取得Code()
     {
         await authorize.Given會員已登入();
+        await this.ApproveAndGetCodeAsync();
+    }
+
+    // 以 authorize 目前持有的 Cookie 走完同意流程。
+    public async Task ApproveAndGetCodeAsync()
+    {
         await authorize.AuthorizeAsync(
             ClientId, AuthorizeSteps.Challenge(), "S256", AuthorizeSteps.RedirectUris[ClientId], scope: "openid profile email offline_access");
         this._consentId = QueryHelpers.ParseQuery(authorize.Location!.Query)["consent_id"]!;

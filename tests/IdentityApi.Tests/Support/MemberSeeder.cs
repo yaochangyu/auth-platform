@@ -12,7 +12,7 @@ public static class MemberSeeder
     // 因為 Scenario Outline 的每個 Example、甚至不同 Feature 都可能共用同一組固定 Email，
     // 若前一個情境改過密碼/鎖定狀態，後面重用同一筆會員的情境不該繼承那些殘留變更。
     public static async Task<Member> SeedMemberAsync(
-        IdentityApiWebApplicationFactory factory,
+        Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> factory,
         string email,
         MemberStatus status,
         string password = "Original@Passw0rd1")

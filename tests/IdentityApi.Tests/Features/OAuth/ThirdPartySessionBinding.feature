@@ -99,19 +99,45 @@ Feature: 第三方 Token 綁定登入 Session
     And 該會員的 Session 最後活動時間為 1 分鐘前
     When 以 Refresh Token 續約
     Then 回應狀態碼應為 200
-    And 該會員 Session 的最後活動時間應維持為 1 分鐘前
+    And 該會員 Session 的最後活動時間應維持不變
 
   Scenario: 只靠第三方換票的 Session 可超過 14 天，但最多 30 天
     Given 以 Client "demo-third-party-app" 及正確的 code_verifier 兌換 Token
-    And 時間經過 13 天
-    And 以 Refresh Token 續約
-    And 時間經過 13 天
+    And 授權伺服器時間經過 13 天
+    And 已以 Refresh Token 續約
+    And 授權伺服器時間經過 13 天
     When 以 Refresh Token 續約
     Then 回應狀態碼應為 200
-    Given 時間經過 5 天
+    Given 授權伺服器時間經過 5 天
     When 以 Refresh Token 續約
     Then 回應狀態碼應為 400
     And 回應的 error 欄位應為 "invalid_grant"
+
+  Scenario: 第三方剛換過票，會員使用網頁時 Cookie 仍會延長
+    Given 該會員重新登入
+    And 會員重新授權 Client "demo-third-party-app" 並兌換 Token
+    And 授權伺服器時間經過 6 天
+    And 已以 Refresh Token 續約
+    When 會員以目前的 Session Cookie 呼叫會員中心 API
+    Then 回應應重發 Session Cookie，到期時間為目前時間加 14 天
+
+  Scenario: native-mobile-app 續約視為 Session 活動
+    Given 已以 Client "native-mobile-app" 兌換取得 Token
+    And 該會員的 Session 最後活動時間為 10 分鐘前
+    When 以 Refresh Token 續約
+    Then 回應狀態碼應為 200
+    And 該會員 Session 的最後活動時間應已更新
+
+  Scenario: 升版前簽發、沒有 sid 的 Access Token 到期前仍可查詢 UserInfo
+    Given 已持有 Client "demo-third-party-app" 升版前簽發、不含 sid 的 Refresh Token
+    When 以 Bearer Access Token 呼叫 GET /connect/userinfo
+    Then 回應狀態碼應為 200
+
+  Scenario: 管理員授權第三方，第三方仍不能查詢管理員清單
+    Given 該會員的角色為 "admin"
+    And 以 Client "demo-third-party-app" 及正確的 code_verifier 兌換 Token
+    When 以該 Access Token 查詢管理員清單
+    Then 回應狀態碼應為 403
 
   Scenario Outline: 升版前沒有 sid 的 Refresh Token 被拒，重新授權後恢復
     Given 已持有 Client "<Client>" 升版前簽發、不含 sid 的 Refresh Token

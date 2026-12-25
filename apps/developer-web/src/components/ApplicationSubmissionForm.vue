@@ -11,7 +11,7 @@ const SCOPES = {
   openid: '確認會員身分（OpenID Connect 登入）；呼叫 UserInfo 端點必須有此範疇。',
   profile: '讀取會員的基本個人資料（暱稱）。',
   email: '讀取會員的電子郵件。',
-  offline_access: '取得 Refresh Token，使用者離線時仍可持續存取。',
+  offline_access: '取得 Refresh Token，使用者離線時仍可存取；最長到使用者登入後 30 天，登出即失效。',
 }
 
 const props = defineProps<{

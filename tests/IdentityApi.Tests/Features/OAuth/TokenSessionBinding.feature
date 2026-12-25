@@ -1,7 +1,7 @@
 Feature: 第一方 Token 綁定登入 Session
   身為在多台裝置登入的會員
   我希望第一方 App 與網頁取得的 Token 綁定登入時的 Session
-  以便單機登出、登出所有裝置後，該裝置的 Token 不能再被續約，第三方授權則不受影響
+  以便單機登出、登出所有裝置後，該裝置的 Token 不能再被續約
 
   # 第一方 = 免同意（Implicit）的 Client。第三方 Token 同樣綁定 Session（ADR 0018），見 ThirdPartySessionBinding.feature。
   # 第一方 Token 的 sid 沿用授權時 Cookie 內的 Session 識別碼；Session 的有效條件與 Cookie 驗證相同（未撤銷、閒置未滿 14 天、建立未滿 30 天）。

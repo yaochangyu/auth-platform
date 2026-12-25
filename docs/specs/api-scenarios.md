@@ -89,7 +89,7 @@
 #### 場景 4｜Refresh Token 輪替（RTR）、重放偵測與主動撤銷
 
 - **適用角色**：長期維持登入狀態之網站後端（BFF）或行動裝置 App
-- **前置條件**：持有先前由 `/connect/token` 簽發且尚未過期（30 天滑動效期）之 Refresh Token
+- **前置條件**：持有先前由 `/connect/token` 簽發且尚未過期（30 天滑動效期，且授權當下的會員 Session 仍有效：未登出、閒置未滿 14 天、建立未滿 30 天）之 Refresh Token
 - **API 呼叫流程**：
 
 | 步驟 | HTTP Method & Path | 所屬服務 | 認證方式 | 關鍵規則與安全重點 |

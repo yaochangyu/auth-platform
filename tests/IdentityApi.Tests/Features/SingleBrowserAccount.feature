@@ -5,7 +5,7 @@ Feature: 同一瀏覽器同時只登入一個帳號
 
   # 規格 openldap-integration.md §5.2。只在新登入完全成功時撤銷；同一會員重新登入不撤銷。
   # 「瀏覽器 X」代表同一個 Cookie 容器：後續登入請求會帶著先前收到的 Session Cookie。
-  # 社群登入的切換情境在 Social/SocialLoginReturning.feature，初始設定在 FirstAdminSetup.feature。
+  # 社群登入的切換情境在 Social/SocialLoginReturning.feature。
 
   Background:
     Given 初始化 Auth Server 測試伺服器
@@ -65,9 +65,9 @@ Feature: 同一瀏覽器同時只登入一個帳號
 
   Scenario: 邊界限制：Cookie 已過期後切換帳號，撤不到仍由第三方換票維持的舊 Session
     Given 會員甲已授權第三方應用程式並取得 Token
-    And 時間經過 10 天
+    And 授權伺服器時間經過 10 天
     And 會員甲的第三方以 Refresh Token 續約
-    And 時間經過 5 天
+    And 授權伺服器時間經過 5 天
     And 瀏覽器 X 的 Session Cookie 已過期而不再送出
     When 會員乙在瀏覽器 X 以密碼登入
     Then 會員甲的第三方 Refresh Token 續約應回 200

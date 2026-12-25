@@ -57,7 +57,7 @@ onMounted(fetchDevices)
               <AlertDialogHeader>
                 <AlertDialogTitle>確定要登出這台裝置？</AlertDialogTitle>
                 <AlertDialogDescription>
-                  {{ deviceText(device) }}（{{ locationText(device) }}）將立即登出，需重新登入。
+                  {{ deviceText(device) }}（{{ locationText(device) }}）將立即登出，需重新登入；由該次登入授權的應用程式也會一併中斷。
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>

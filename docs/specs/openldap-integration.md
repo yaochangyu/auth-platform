@@ -166,7 +166,7 @@ LDAP 與 PostgreSQL 沒有共同交易。密碼異動一律：
 
 **同一瀏覽器只保留一個登入**：建立新 Session 時，若請求帶著**另一個會員**的有效 Session Cookie，撤銷舊 Session。
 
-- 放在 `SessionCookie.SignInAsync` 這個唯一的簽入點（密碼登入、第二步、到期改密碼、社群登入、初始設定都經過它）。需確認匿名端點能讀到舊 Cookie 身分（**待驗證**）。
+- 放在 `SessionCookie.SignInAsync` 這個唯一的簽入點（密碼登入、第二步、到期改密碼、社群登入、社群註冊完成都經過它；初始設定不自動登入，不在此列）。匿名端點以 `AuthenticateAsync(Cookie 方案)` 讀取舊身分。
 - 只在**新登入完全成功**時執行；密碼錯、停在 2FA 或改密碼步驟時，舊登入不動。
 - 適用任何兩個不同會員（**預設**）。
 - 效果：舊身分的第一方 Token（admin-web、developer-web，帶 `sid`）換票即失敗，admin-api 立即拒絕；developer-api 上已發出的 Access Token 最長 15 分鐘仍有效。
@@ -291,7 +291,7 @@ LDAP 與 PostgreSQL 沒有共同交易。密碼異動一律：
 
 修訂 ADR-0012，見 [ADR-0018](../adr/0018-bind-third-party-tokens-to-session.md)。適用**所有帳號**。
 
-**作法**：`AuthorizationController` 目前只在 `ConsentTypes.Implicit` 時放 `sid`，拿掉該條件即可；`TokenController` 對帶 `sid` 的換票本來就檢查 Session。
+**作法**（#122 已實作）：`AuthorizationController` 對所有 Client 放 `sid`；`TokenController` 換票時以 `SessionStore.CheckAsync` 檢查並更新活動時間。瀏覽器 Cookie 的重發改看 Cookie 自己的簽發時間（距今滿 5 分鐘即重發），換票先更新了活動時間時 Cookie 仍會延長。
 
 **哪些動作讓第三方 Token 失效**
 
@@ -336,7 +336,8 @@ LDAP 與 PostgreSQL 沒有共同交易。密碼異動一律：
 |---|---|
 | `OAuth/Controllers/AuthorizationController.cs` | 第三方也放 `sid` |
 | `OAuth/Controllers/TokenController.cs` | 拒絕無 `sid` 的 Refresh Token；第三方換票更新活動時間 |
-| `OAuth/ISessionDirectory.cs`、`DatabaseSessionDirectory.cs` | 由唯讀改為可更新活動時間（ADR-0013 合併後同一服務） |
+| `OAuth/ISessionDirectory.cs`、`DatabaseSessionDirectory.cs` | 維持唯讀，供 UserInfo 使用；換票改用 `SessionStore` |
+| `Program.cs`（Cookie 驗證） | 依 Cookie 簽發時間重發 |
 | `OAuth/Controllers/UserInfoController.cs` | 檢查 Session |
 | `OAuth/Controllers/ConsentController.cs` | `offline_access` 說明「長期授權」改寫 |
 | `Handlers/SessionDevicesHandler.cs`、`LogoutAllDevicesHandler.cs` 文案、member-web 裝置清單 | 告知單一裝置登出也會中斷第三方應用 |

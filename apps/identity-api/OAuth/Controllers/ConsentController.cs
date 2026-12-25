@@ -24,7 +24,7 @@ public class ConsentController(
         [Scopes.OpenId] = "確認您的身分",
         [Scopes.Profile] = "讀取您的基本個人資料（暱稱）",
         [Scopes.Email] = "讀取您的電子郵件",
-        [Scopes.OfflineAccess] = "在您離線時持續存取（長期授權）",
+        [Scopes.OfflineAccess] = "在您離線時持續存取（最長到本次登入後 30 天，登出即失效）",
     };
 
     public record ScopeItem(string Name, string Description);

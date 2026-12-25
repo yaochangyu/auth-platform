@@ -115,12 +115,8 @@ public class AuthorizationController(
         identity.SetClaim(Claims.Subject, memberId);
         identity.SetClaim(MemberSnapshot.SecurityStampClaim, session.Principal.FindFirstValue(MemberSnapshot.SecurityStampClaim));
 
-        // 第一方 Token 綁定登入 Session（ADR-0012）：沿用 Cookie 內的 Session 識別碼，第三方不帶。
-        if (await applications.GetConsentTypeAsync(application) == ConsentTypes.Implicit
-            && session.Principal.FindFirstValue(SessionClaims.SessionIdClaim) is { } sessionId)
-        {
-            identity.SetClaim(SessionClaims.TokenSessionClaim, sessionId);
-        }
+        // Token 綁定登入 Session（ADR-0012、0018）：沿用 Cookie 內的 Session 識別碼。
+        identity.SetClaim(SessionClaims.TokenSessionClaim, session.Principal.FindFirstValue(SessionClaims.SessionIdClaim));
 
         var principal = new ClaimsPrincipal(identity);
         principal.SetScopes(request.GetScopes());

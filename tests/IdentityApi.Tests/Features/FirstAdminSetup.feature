@@ -294,10 +294,3 @@ Feature: 首次啟動建立第一位平台管理員
     When 以啟動權杖建立第一位管理員 "root@1111.com.tw"，密碼為 "Abcdef12~x"
     Then 回應狀態碼應為 201
     And 以 Email "root@1111.com.tw" 密碼 "Abcdef12~x" 可成功登入
-
-  Scenario: 在已登入一般會員的瀏覽器完成初始設定，撤銷前一個 Session
-    Given 全新資料庫上啟動的測試伺服器
-    And 初始設定資料庫有一位一般會員 "member@1111.com.tw"，密碼為 "P@ssw0rd2026!"
-    And 會員 "member@1111.com.tw" 已在瀏覽器 X 登入
-    When 瀏覽器 X 以啟動權杖建立第一位管理員 "owner@1111.com.tw"
-    Then 會員 "member@1111.com.tw" 在瀏覽器 X 的 Session 應已撤銷

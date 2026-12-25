@@ -1,6 +1,6 @@
 # 0018. 第三方 Token 綁定會員 Session
 
-- **狀態 (Status)**: 已接受 (accepted, #119，2026-12-25)；部分取代 [ADR-0012](./0012-two-factor-and-server-side-sessions.md) §4。尚未實作
+- **狀態 (Status)**: 已接受 (accepted, #119，2026-12-25)；部分取代 [ADR-0012](./0012-two-factor-and-server-side-sessions.md) §4。已實作（#122）
 - **日期 (Date)**: 2026-12-24
 
 ## 背景脈絡 (Context)

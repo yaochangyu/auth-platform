@@ -49,6 +49,9 @@ public class UserInfoSteps(AuthServerTestBase testBase, AuthorizeSteps authorize
     [When("以 Bearer Access Token 呼叫 GET \\/api\\/v1\\/member\\/profile")]
     public Task When以AccessToken呼叫會員API() => this.CallAsync(token.AccessToken, path: "/api/v1/member/profile");
 
+    [When("以 Bearer Access Token 呼叫 GET \\/api\\/v1\\/member\\/sessions")]
+    public Task When以AccessToken呼叫裝置清單() => this.CallAsync(token.AccessToken, path: "/api/v1/member/sessions");
+
     [When("以簽章被竄改的 Access Token 呼叫 GET \\/api\\/v1\\/member\\/profile")]
     public Task When竄改Token呼叫會員API()
     {

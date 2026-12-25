@@ -63,7 +63,7 @@ _避免使用_: BearerToken (持有者權杖), JWT, AccessToken (存取權杖)
 _避免使用_: Salt (鹽值), TokenVersion (權杖版本)
 
 **Session (登入會話)**:
-伺服器端記錄的一次有效登入，網頁以 Cookie 帶 SessionId、第一方行動端以 `sid` claim 對應；可被單獨撤銷，滑動 14 天、絕對上限 30 天。#119 起第三方 Token 也綁定 Session：登出、切換帳號或 Session 過期即失效，第三方換票算活動；同一瀏覽器同時只登入一個帳號。
+伺服器端記錄的一次有效登入，網頁以 Cookie 帶 SessionId、授權出去的 Token 以 `sid` claim 對應；可被單獨撤銷，滑動 14 天、絕對上限 30 天。第三方 Token 也綁定 Session（ADR-0018）：登出、切換帳號或 Session 過期即失效，第三方換票算活動；同一瀏覽器同時只登入一個帳號。
 _避免使用_: Device (裝置，僅指其顯示資訊)
 
 **LoginAttempt (登入紀錄)**:

@@ -29,7 +29,7 @@
   - Authorization Code：`1 分鐘`（單次使用）
   - Consent Ticket（`consent_id`）：`5 分鐘`（Data Protection 加密、單次消費）
   - Access Token：`15 分鐘`（RS256 非對稱簽章 JWT、不加密以利各服務透過 JWKS 離線驗證）
-  - Refresh Token：`30 天`滑動效期、`ReuseLeeway = 0`（偵測到任何舊 Token 重用即觸發家族全撤銷）
+  - Refresh Token：`30 天`滑動效期（受會員 Session 30 天上限限制）、`ReuseLeeway = 0`（偵測到任何舊 Token 重用即觸發家族全撤銷）
   - 暴力破解防護：同一帳號＋IP 連續失敗第 4 次起須等待（最長 5 分鐘），累計 `100 次`停用密碼登入
   - 簡訊 SMS OTP：`60 秒`發送冷卻期、`5 分鐘`有效時間
   - HMAC S2S 請求時差容許：`±5 分鐘`（300 秒）、Body 上限 `1 MB`
@@ -342,7 +342,7 @@ sequenceDiagram
 ### 場景 5：Refresh Token 輪替（RTR）、重放偵測與主動撤銷
 
 - **適用角色**：具備 `offline_access` 權限之第一方／第三方應用程式
-- **前置條件**：客戶端持有有效的 `refresh_token`（30 天滑動效期）。
+- **前置條件**：客戶端持有有效的 `refresh_token`（30 天滑動效期），且授權當下的會員 Session 仍有效（未登出、閒置未滿 14 天、建立未滿 30 天；因此最長到登入後 30 天）。
 - **互動步驟拆解**：
   1. **正常輪替（RTR）**：Access Token 15 分鐘到期後，客戶端呼叫 `POST /connect/token`（`grant_type=refresh_token`）。`identity-api`（OAuth 端點） 核對會員最新 `SecurityStamp` 與最新 `role`，簽發全新 Access Token 與**全新 Refresh Token `RT2`**，同時使舊 `RT1` 立即失效。
   2. **重放攻擊偵測（Family Revocation）**：因 `ReuseLeeway = 0`（零寬限），一旦任何一方（攻擊者或已外洩的舊客戶端）嘗試重用已作廢的 `RT1`，OpenIddict 立即偵測重放，將同一個 `AuthorizationId` 底下的整個授權家族（包含尚未使用的 `RT2`）全部作廢，並回傳 `400 invalid_grant`。

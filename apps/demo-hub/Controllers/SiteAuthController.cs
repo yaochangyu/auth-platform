@@ -299,6 +299,19 @@ public sealed class SiteAuthController(
                 (int)response.StatusCode,
                 timeProvider.GetUtcNow(),
                 TryParseJson(raw)));
+
+            // invalid_grant：授權已失效（會員登出、切換帳號或登入過期），本站的登入一併結束。
+            if (TryParseJson(raw).TryGetProperty("error", out var error) && error.GetString() == "invalid_grant")
+            {
+                store.RemoveSiteSession(this.Request.Cookies[CookieNameFor(slug)]);
+                this.Response.Cookies.Delete(CookieNameFor(slug), new CookieOptions { Path = "/" });
+                return this.Ok(this.BuildSessionResponse(site, null) with
+                {
+                    LastError = "授權已失效（invalid_grant）：你可能已在會員中心登出、切換帳號或登入已過期，請重新登入。",
+                    Trace = session.Trace,
+                });
+            }
+
             return this.Ok(this.BuildSessionResponse(site, session));
         }
 

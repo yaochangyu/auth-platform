@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Time.Testing;
+using OpenIddict.Abstractions;
+using OpenIddict.Server;
 
 namespace IdentityApi.Tests.Support;
 
@@ -10,6 +12,9 @@ public class AuthServerWebApplicationFactory(string connectionString, string key
 {
     // 讓 BDD 情境可直接推進時間驗證 Consent Ticket 5 分鐘過期，不需要真的等待。
     public FakeTimeProvider TimeProvider { get; } = new(DateTimeOffset.UtcNow);
+
+    // 模擬升版前簽發的 Token：開啟時，簽發前移除 sid（Token 仍是授權伺服器真正簽發、有資料庫紀錄的）。
+    public bool StripSessionClaim { get; set; }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -34,6 +39,16 @@ public class AuthServerWebApplicationFactory(string connectionString, string key
         {
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(this.TimeProvider);
+            services.AddOpenIddict().AddServer(server => server.AddEventHandler<OpenIddictServerEvents.ProcessSignInContext>(handler =>
+                handler.UseInlineHandler(context =>
+                {
+                    if (this.StripSessionClaim)
+                    {
+                        context.Principal!.RemoveClaims("sid");
+                    }
+
+                    return default;
+                }).SetOrder(int.MinValue + 100_000)));
         });
     }
 }
