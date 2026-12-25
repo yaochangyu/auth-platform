@@ -63,19 +63,30 @@ public class EmailDispatchWorker(IServiceScopeFactory scopeFactory, TimeProvider
                 message.ProcessedAt = now;
                 message.ErrorMessage = null;
             }
-            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // 停機取消不消耗寄送額度，退回 AttemptCount 並保留 LastAttemptAt
+                if (message.AttemptCount > 0)
+                {
+                    message.AttemptCount--;
+                }
+
+                await dbContext.SaveChangesAsync(CancellationToken.None);
+                throw;
+            }
+            catch (Exception ex)
             {
                 message.RetryCount++;
                 message.ErrorMessage = ex.Message;
                 logger.LogWarning(ex, "派發信件至 {ToEmail} 失敗，第 {RetryCount} 次重試", message.ToEmail, message.RetryCount);
             }
 
-            await dbContext.SaveChangesAsync(cancellationToken);
+            await dbContext.SaveChangesAsync(CancellationToken.None);
         }
     }
 
-    private static TimeSpan Backoff(int retryCount)
+    private static TimeSpan Backoff(int attempts)
     {
-        return TimeSpan.FromSeconds(Math.Pow(2, retryCount));
+        return TimeSpan.FromSeconds(Math.Pow(2, attempts));
     }
 }

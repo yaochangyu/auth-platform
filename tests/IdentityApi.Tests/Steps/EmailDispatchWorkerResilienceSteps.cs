@@ -28,7 +28,7 @@ public class EmailDispatchWorkerResilienceSteps(PostgreSqlTestBase testBase)
     private EmailDispatchWorker? _worker;
     private BlockingEmailSender? _blockingSender;
     private CountingEmailSender? _countingSender;
-    private FakeTimeProvider? _fakeTimeProvider;
+    private SignalingFakeTimeProvider? _fakeTimeProvider;
     private RecordingLogger<EmailDispatchWorker>? _recordingLogger;
 
     [AfterScenario("email-dispatch-resilience")]
@@ -248,13 +248,23 @@ public class EmailDispatchWorkerResilienceSteps(PostgreSqlTestBase testBase)
         Assert.Null(message.ProcessedAt);
     }
 
+    [Then("寄給 \"([^\"]*)\" 的 Outbox 信件 AttemptCount 應仍為 (\\d+)")]
+    public async Task ThenOutbox信件AttemptCount應仍為(string email, int expectedAttemptCount)
+    {
+        using var scope = this._workerServices!.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var message = await db.OutboxMessages.AsNoTracking().SingleAsync(m => m.ToEmail == email);
+        Assert.Equal(expectedAttemptCount, message.AttemptCount);
+    }
+
     [Given("獨立資料庫有一筆待派發的 Outbox 信件給 \"([^\"]*)\"，且模擬寄出後寫回持續失敗")]
     public async Task Given獨立資料庫與模擬寄出後寫回持續失敗(string email)
     {
         await this.SetupIsolatedDatabaseWithOutboxAsync(email, withOAuthMigrations: false);
 
-        this._countingSender = new CountingEmailSender();
-        this._fakeTimeProvider = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var startTime = DateTimeOffset.UtcNow;
+        this._fakeTimeProvider = new SignalingFakeTimeProvider(startTime);
+        this._countingSender = new CountingEmailSender(this._fakeTimeProvider, startTime);
         this._recordingLogger = new RecordingLogger<EmailDispatchWorker>();
         var writebackFailureInterceptor = new OutboxWritebackFailureInterceptor();
 
@@ -279,19 +289,20 @@ public class EmailDispatchWorkerResilienceSteps(PostgreSqlTestBase testBase)
 
         for (var i = 0; i < cycles; i++)
         {
-            await Task.Delay(100);
-            this._fakeTimeProvider!.Advance(TimeSpan.FromSeconds(5));
+            Assert.True(await this._fakeTimeProvider!.WaitForNextPollAsync(TimeSpan.FromSeconds(5)), $"第 {i + 1} 輪輪詢逾時");
+            this._fakeTimeProvider.Advance(TimeSpan.FromSeconds(5));
         }
 
-        await Task.Delay(100);
+        Assert.True(await this._fakeTimeProvider!.WaitForNextPollAsync(TimeSpan.FromSeconds(5)), "最後一輪輪詢逾時");
         await this._worker.StopAsync(CancellationToken.None);
     }
 
-    [Then("寄給 \"([^\"]*)\" 的實際寄信次數不應超過 (\\d+) 次")]
-    public void Then實際寄信次數不應超過(string email, int maxExpectedCount)
+    [Then("寄給 \"([^\"]*)\" 的實際寄信時間點應為第 \"([^\"]*)\" 秒")]
+    public void Then實際寄信時間點應為第(string email, string expectedSecondsCsv)
     {
-        var count = this._countingSender!.CountFor(email);
-        Assert.True(count <= maxExpectedCount, $"預期寄給 {email} 的次數不超過 {maxExpectedCount} 次，實際卻寄了 {count} 次");
+        var expected = expectedSecondsCsv.Split(',').Select(int.Parse).ToArray();
+        var actual = this._countingSender!.SentSecondsFor(email);
+        Assert.Equal(expected, actual);
     }
 
     private static bool HasRetryWarning(ConcurrentQueue<(EventId Id, string Message, LogLevel Level)> logs) =>
@@ -352,15 +363,32 @@ public class EmailDispatchWorkerResilienceSteps(PostgreSqlTestBase testBase)
             this.Entries.Enqueue((logLevel, formatter(state, exception)));
     }
 
-    private sealed class CountingEmailSender : IEmailSender
+    private sealed class SignalingFakeTimeProvider(DateTimeOffset startDateTime) : FakeTimeProvider(startDateTime)
     {
-        private readonly ConcurrentDictionary<string, int> _counts = new(StringComparer.OrdinalIgnoreCase);
+        private readonly SemaphoreSlim _delayEntered = new(0);
 
-        public int CountFor(string email) => this._counts.GetValueOrDefault(email);
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = base.CreateTimer(callback, state, dueTime, period);
+            this._delayEntered.Release();
+            return timer;
+        }
+
+        public Task<bool> WaitForNextPollAsync(TimeSpan timeout) => this._delayEntered.WaitAsync(timeout);
+    }
+
+    private sealed class CountingEmailSender(TimeProvider timeProvider, DateTimeOffset startTime) : IEmailSender
+    {
+        private readonly ConcurrentDictionary<string, ConcurrentQueue<int>> _sentSeconds = new(StringComparer.OrdinalIgnoreCase);
+
+        public int[] SentSecondsFor(string email) =>
+            this._sentSeconds.TryGetValue(email, out var queue) ? queue.ToArray() : [];
 
         public Task SendAsync(string toEmail, string subject, string htmlBody, CancellationToken cancellationToken = default)
         {
-            this._counts.AddOrUpdate(toEmail, 1, (_, existing) => existing + 1);
+            var elapsedSeconds = (int)(timeProvider.GetUtcNow() - startTime).TotalSeconds;
+            var queue = this._sentSeconds.GetOrAdd(toEmail, _ => new ConcurrentQueue<int>());
+            queue.Enqueue(elapsedSeconds);
             return Task.CompletedTask;
         }
     }

@@ -19,8 +19,9 @@ Feature: 寄信背景工作韌性
     When EmailDispatchWorker 進入寄信後立即觸發服務停機
     Then EmailDispatchWorker 不應記錄任何警告日誌
     And 寄給 "shutdown@example.com" 的 Outbox 信件 RetryCount 應仍為 0
+    And 寄給 "shutdown@example.com" 的 Outbox 信件 AttemptCount 應仍為 0
 
   Scenario: 寄出後寫回持續失敗時，EmailDispatchWorker 應依退避與 MaxRetries 停止重寄，不可每 5 秒無限重寄
     Given 獨立資料庫有一筆待派發的 Outbox 信件給 "writeback-fail@example.com"，且模擬寄出後寫回持續失敗
-    When EmailDispatchWorker 連續輪詢 12 個 5 秒週期
-    Then 寄給 "writeback-fail@example.com" 的實際寄信次數不應超過 5 次
+    When EmailDispatchWorker 連續輪詢 16 個 5 秒週期
+    Then 寄給 "writeback-fail@example.com" 的實際寄信時間點應為第 "0,5,10,20,40" 秒
