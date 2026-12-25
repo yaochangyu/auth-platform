@@ -201,10 +201,15 @@ public sealed class LdapEmployeeManagementSteps(
     [Given("隔離環境已移除 audit_logs 資料表")]
     public async Task GivenAuditLogsRemoved()
     {
-        await using var scope = testBase.Factory.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AdminApiDbContext>();
+        await using var db = this.CreateAdminDbContext();
         await db.Database.ExecuteSqlRawAsync("DROP TABLE IF EXISTS audit_logs CASCADE;");
     }
+
+    private AdminApiDbContext CreateAdminDbContext() =>
+        new(new DbContextOptionsBuilder<AdminApiDbContext>()
+            .UseNpgsql(this._connectionString, n => n.MigrationsHistoryTable(AdminApiDbContext.MigrationsHistoryTable))
+            .UseSnakeCaseNamingConvention()
+            .Options);
 
     [Given("隔離環境員工 {string} 已有登入 Session、信任裝置、未用權杖與登入失敗退避")]
     public Task Given員工有狀態與退避(string email) =>
@@ -251,7 +256,7 @@ public sealed class LdapEmployeeManagementSteps(
         {
             db.LoginBackoffs.Add(new LoginBackoff
             {
-                AccountKey = $"m:{memberId:D}",
+                AccountKey = $"m:{memberId:N}",
                 Ip = "127.0.0.1",
                 FailedCount = 5,
                 LastFailureAt = now,
@@ -259,7 +264,7 @@ public sealed class LdapEmployeeManagementSteps(
             });
             db.LoginThrottles.Add(new LoginThrottle
             {
-                AccountKey = $"m:{memberId:D}",
+                AccountKey = $"m:{memberId:N}",
                 FailedCount = 100,
                 LastFailureAt = now,
                 DisabledAt = now,
@@ -534,8 +539,7 @@ public sealed class LdapEmployeeManagementSteps(
     [Then("隔離環境應無 {string} 與 {string} 稽核紀錄")]
     public async Task Then無兩種稽核(string action1, string action2)
     {
-        await using var scope = testBase.Factory.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AdminApiDbContext>();
+        await using var db = this.CreateAdminDbContext();
         Assert.False(await db.AuditLogs.AsNoTracking().AnyAsync(l => l.Action == action1 || l.Action == action2));
     }
 
@@ -551,9 +555,9 @@ public sealed class LdapEmployeeManagementSteps(
         Assert.All(await db.Sessions.AsNoTracking().Where(s => s.MemberId == memberId).ToListAsync(), s => Assert.NotNull(s.RevokedAt));
         Assert.Empty(await db.TrustedDevices.AsNoTracking().Where(d => d.MemberId == memberId).ToListAsync());
         Assert.All(await db.VerificationTokens.AsNoTracking().Where(t => t.MemberId == memberId).ToListAsync(), t => Assert.NotNull(t.UsedAt));
-        var throttle = await db.LoginThrottles.AsNoTracking().SingleOrDefaultAsync(t => t.AccountKey == $"m:{memberId:D}");
+        var throttle = await db.LoginThrottles.AsNoTracking().SingleOrDefaultAsync(t => t.AccountKey == $"m:{memberId:N}");
         Assert.True(throttle is null || throttle.DisabledAt is null);
-        Assert.Empty(await db.LoginBackoffs.AsNoTracking().Where(b => b.AccountKey == $"m:{memberId:D}").ToListAsync());
+        Assert.Empty(await db.LoginBackoffs.AsNoTracking().Where(b => b.AccountKey == $"m:{memberId:N}").ToListAsync());
 
         await AssertRefreshTokensRevokedAsync(scope.ServiceProvider, memberId);
     }
@@ -593,8 +597,7 @@ public sealed class LdapEmployeeManagementSteps(
     public async Task Then檢查EmailVoid稽核(int count, string action, string expectedReason)
     {
         Assert.NotNull(this._occupierId);
-        await using var scope = testBase.Factory.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AdminApiDbContext>();
+        await using var db = this.CreateAdminDbContext();
         var logs = await db.AuditLogs.AsNoTracking().Where(l => l.Action == action && l.TargetId == this._occupierId!.Value.ToString("D")).ToListAsync();
         Assert.Equal(count, logs.Count);
         using var doc = JsonDocument.Parse(logs[0].DetailsJson!);
@@ -603,8 +606,7 @@ public sealed class LdapEmployeeManagementSteps(
 
     private async Task AssertAuditLogAsync(int count, string action, Guid expectedActorId, string targetId, string expectedAuthSource)
     {
-        await using var scope = testBase.Factory.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AdminApiDbContext>();
+        await using var db = this.CreateAdminDbContext();
         var logs = await db.AuditLogs.AsNoTracking().Where(l => l.Action == action && l.TargetId == targetId).ToListAsync();
         Assert.Equal(count, logs.Count);
         foreach (var log in logs)
@@ -665,12 +667,12 @@ public sealed class LdapEmployeeManagementSteps(
         Assert.Null(session.RevokedAt);
         Assert.NotEmpty(await db.TrustedDevices.AsNoTracking().Where(d => d.MemberId == memberId).ToListAsync());
         Assert.All(await db.VerificationTokens.AsNoTracking().Where(t => t.MemberId == memberId).ToListAsync(), t => Assert.Null(t.UsedAt));
-        Assert.NotEmpty(await db.LoginBackoffs.AsNoTracking().Where(b => b.AccountKey == $"m:{memberId:D}").ToListAsync());
-        var throttle = await db.LoginThrottles.AsNoTracking().SingleOrDefaultAsync(t => t.AccountKey == $"m:{memberId:D}");
+        Assert.NotEmpty(await db.LoginBackoffs.AsNoTracking().Where(b => b.AccountKey == $"m:{memberId:N}").ToListAsync());
+        var throttle = await db.LoginThrottles.AsNoTracking().SingleOrDefaultAsync(t => t.AccountKey == $"m:{memberId:N}");
         Assert.NotNull(throttle?.DisabledAt);
         Assert.Empty(await db.OutboxMessages.AsNoTracking().Where(m => m.ToEmail == email).ToListAsync());
 
-        var admDb = scope.ServiceProvider.GetRequiredService<AdminApiDbContext>();
+        await using var admDb = this.CreateAdminDbContext();
         Assert.False(await admDb.AuditLogs.AsNoTracking().AnyAsync(l => l.Action == action && l.TargetId == memberId.ToString("D")));
     }
 
@@ -678,11 +680,11 @@ public sealed class LdapEmployeeManagementSteps(
     public async Task Then無復權稽核與通知信(string email, string action)
     {
         var memberId = this._users[email].Id;
-        await using var scope = testBase.Factory.Services.CreateAsyncScope();
-        var admDb = scope.ServiceProvider.GetRequiredService<AdminApiDbContext>();
+        await using var admDb = this.CreateAdminDbContext();
         Assert.False(await admDb.AuditLogs.AsNoTracking().AnyAsync(l => l.Action == action && l.TargetId == memberId.ToString("D")));
+        await using var scope = testBase.Factory.Services.CreateAsyncScope();
         var idDb = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
-        Assert.Empty(await idDb.OutboxMessages.AsNoTracking().Where(m => m.ToEmail == email).ToListAsync());
+        Assert.Empty(await idDb.OutboxMessages.AsNoTracking().Where(m => m.ToEmail == email && m.Subject == MemberSuspensionHandler.ReinstatedSubject).ToListAsync());
     }
 
     [Then("隔離環境回應的 directorySynced 應為 true")]

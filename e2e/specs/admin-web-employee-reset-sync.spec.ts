@@ -74,7 +74,7 @@ test.describe('admin-web 員工密碼重設、改 Email 與停權同步 OpenLDAP
     const row = admin.memberRow(staffEmail)
     await expect(row).toBeVisible()
     await row.getByRole('button', { name: '重設密碼' }).click()
-    await admin.confirmPasswordDialog(PASSWORD, '重設')
+    await admin.confirmPasswordDialog(PASSWORD, '重設密碼')
 
     const tempPwdNotice = page.getByTestId('employee-temporary-password')
     await expect(tempPwdNotice).toBeVisible()

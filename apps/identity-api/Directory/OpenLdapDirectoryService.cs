@@ -267,6 +267,184 @@ public sealed class OpenLdapDirectoryService(
         }
     }
 
+    public async Task SetEndTimeAsync(Guid memberId, bool suspended, CancellationToken cancellationToken)
+    {
+        var options = this.RequireConfiguredOptions();
+        var userDn = this.GetUserDn(memberId, options);
+        var servicePassword = ReadServicePassword(options);
+        var deadlineAt = DateTimeOffset.UtcNow + GetTimeout(options);
+
+        try
+        {
+            await this.RunWithDeadlineAsync(
+                options,
+                deadlineAt,
+                connection =>
+                {
+                    connection.Bind(new NetworkCredential(options.ServiceDn, servicePassword));
+                    var request = suspended
+                        ? new ModifyRequest(userDn, DirectoryAttributeOperation.Replace, "pwdEndTime", "20000101000000Z")
+                        : new ModifyRequest(userDn, DirectoryAttributeOperation.Delete, "pwdEndTime");
+                    connection.SendRequest(request);
+                    return true;
+                },
+                cancellationToken);
+        }
+        catch (DirectoryOperationException ex) when (!suspended && ex.Response?.ResultCode == ResultCode.NoSuchAttribute)
+        {
+            // 已無 pwdEndTime 視為清除完成。
+        }
+        catch (Exception ex) when (IsDirectoryTransportFailure(ex) || ex is LdapException or DirectoryOperationException)
+        {
+            throw new DirectoryUnavailableException("OpenLDAP 更新 pwdEndTime 失敗或逾時。", ex);
+        }
+    }
+
+    public async Task UpdateMailAsync(Guid memberId, string email, CancellationToken cancellationToken)
+    {
+        var options = this.RequireConfiguredOptions();
+        var userDn = this.GetUserDn(memberId, options);
+        var servicePassword = ReadServicePassword(options);
+        var deadlineAt = DateTimeOffset.UtcNow + GetTimeout(options);
+
+        try
+        {
+            await this.RunWithDeadlineAsync(
+                options,
+                deadlineAt,
+                connection =>
+                {
+                    connection.Bind(new NetworkCredential(options.ServiceDn, servicePassword));
+                    connection.SendRequest(new ModifyRequest(userDn, DirectoryAttributeOperation.Replace, "mail", email));
+                    return true;
+                },
+                cancellationToken);
+        }
+        catch (Exception ex) when (IsDirectoryTransportFailure(ex) || ex is LdapException or DirectoryOperationException)
+        {
+            throw new DirectoryUnavailableException("OpenLDAP 更新 mail 失敗或逾時。", ex);
+        }
+    }
+
+    public async Task<IReadOnlyList<DirectoryEntrySnapshot>> ListAllEntriesAsync(CancellationToken cancellationToken)
+    {
+        var options = this.RequireConfiguredOptions();
+        var servicePassword = ReadServicePassword(options);
+        var deadlineAt = DateTimeOffset.UtcNow + GetTimeout(options);
+        var peopleDn = $"ou=people,{options.BaseDn}";
+
+        try
+        {
+            return await this.RunWithDeadlineAsync(
+                options,
+                deadlineAt,
+                connection =>
+                {
+                    connection.Bind(new NetworkCredential(options.ServiceDn, servicePassword));
+                    var request = new SearchRequest(
+                        peopleDn,
+                        "(objectClass=inetOrgPerson)",
+                        SearchScope.OneLevel,
+                        "uid",
+                        "entryUUID",
+                        "mail",
+                        "pwdChangedTime",
+                        "pwdEndTime");
+                    var response = (SearchResponse)connection.SendRequest(request);
+                    var list = new List<DirectoryEntrySnapshot>(response.Entries.Count);
+                    foreach (SearchResultEntry entry in response.Entries)
+                    {
+                        if (TryParseSnapshot(entry) is { } snapshot)
+                        {
+                            list.Add(snapshot);
+                        }
+                    }
+
+                    return (IReadOnlyList<DirectoryEntrySnapshot>)list;
+                },
+                cancellationToken);
+        }
+        catch (Exception ex) when (IsDirectoryTransportFailure(ex) || ex is LdapException or DirectoryOperationException)
+        {
+            throw new DirectoryUnavailableException("無法列舉 OpenLDAP 員工條目。", ex);
+        }
+    }
+
+    public async Task<DirectoryEntrySnapshot?> TryReadEntryAsync(Guid memberId, CancellationToken cancellationToken)
+    {
+        var options = this.RequireConfiguredOptions();
+        var userDn = this.GetUserDn(memberId, options);
+        var peopleDn = $"ou=people,{options.BaseDn}";
+        var servicePassword = ReadServicePassword(options);
+        var deadlineAt = DateTimeOffset.UtcNow + GetTimeout(options);
+
+        try
+        {
+            return await this.RunWithDeadlineAsync(
+                options,
+                deadlineAt,
+                connection =>
+                {
+                    connection.Bind(new NetworkCredential(options.ServiceDn, servicePassword));
+                    var request = new SearchRequest(
+                        userDn,
+                        "(objectClass=*)",
+                        SearchScope.Base,
+                        "uid",
+                        "entryUUID",
+                        "mail",
+                        "pwdChangedTime",
+                        "pwdEndTime");
+                    var response = (SearchResponse)connection.SendRequest(request);
+                    return response.Entries.Count > 0 ? TryParseSnapshot(response.Entries[0]) : null;
+                },
+                cancellationToken);
+        }
+        catch (DirectoryOperationException ex) when (ex.Response?.ResultCode == ResultCode.NoSuchObject)
+        {
+            // I1：確認 ou=people 仍可讀取，才視為條目確實不存在。
+            try
+            {
+                await this.RunWithDeadlineAsync(
+                    options,
+                    deadlineAt,
+                    connection =>
+                    {
+                        connection.Bind(new NetworkCredential(options.ServiceDn, servicePassword));
+                        connection.SendRequest(new SearchRequest(peopleDn, "(objectClass=*)", SearchScope.Base, "1.1"));
+                        return true;
+                    },
+                    cancellationToken);
+                return null;
+            }
+            catch (Exception probeEx)
+            {
+                throw new DirectoryUnavailableException("OpenLDAP 條目查詢失敗。", probeEx);
+            }
+        }
+        catch (Exception ex) when (IsDirectoryTransportFailure(ex) || ex is LdapException or DirectoryOperationException)
+        {
+            throw new DirectoryUnavailableException("無法讀取 OpenLDAP 條目。", ex);
+        }
+    }
+
+    private static DirectoryEntrySnapshot? TryParseSnapshot(SearchResultEntry entry)
+    {
+        var uidStr = GetSingleAttribute(entry, "uid");
+        var uuidStr = GetSingleAttribute(entry, "entryUUID");
+        if (!Guid.TryParse(uidStr, out var memberId) || !Guid.TryParse(uuidStr, out var entryUuid))
+        {
+            return null;
+        }
+
+        return new DirectoryEntrySnapshot(
+            memberId,
+            entryUuid,
+            GetSingleAttribute(entry, "mail"),
+            ParseGeneralizedTime(GetSingleAttribute(entry, "pwdChangedTime")),
+            ParseGeneralizedTime(GetSingleAttribute(entry, "pwdEndTime")));
+    }
+
     public Task<DirectoryPasswordState> ReadStateAsync(Member member, CancellationToken cancellationToken)
     {
         var options = this.RequireConfiguredOptions();

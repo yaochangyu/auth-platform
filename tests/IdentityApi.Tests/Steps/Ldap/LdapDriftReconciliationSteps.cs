@@ -240,6 +240,12 @@ public sealed class LdapDriftReconciliationSteps(
     public async Task WhenReleaseAdvisoryLock()
     {
         if (this._advisoryLockConn is null) return;
+        await using (var cmd = this._advisoryLockConn.CreateCommand())
+        {
+            cmd.CommandText = "SELECT pg_advisory_unlock(hashtext('ldap-reconciliation'))";
+            await cmd.ExecuteNonQueryAsync();
+        }
+        NpgsqlConnection.ClearPool(this._advisoryLockConn);
         await this._advisoryLockConn.DisposeAsync();
         this._advisoryLockConn = null;
     }
@@ -385,13 +391,18 @@ public sealed class LdapDriftReconciliationSteps(
         Assert.Equal(info.Stamp, member.SecurityStamp);
     }
 
+    private AdminApiDbContext CreateAdminDbContext() =>
+        new(new DbContextOptionsBuilder<AdminApiDbContext>()
+            .UseNpgsql(this._connectionString, n => n.MigrationsHistoryTable(AdminApiDbContext.MigrationsHistoryTable))
+            .UseSnakeCaseNamingConvention()
+            .Options);
+
     [Then("定期比對後 {string} 的最新 Session 應仍有效且無 {string} 稽核")]
     public async Task ThenSessionActiveAndNoDriftAudit(string email, string action)
     {
         await this.ThenSessionStillActiveAndStampUnchanged(email);
         var memberId = this._employees[email].Id.ToString("D");
-        await using var scope = testBase.Factory.Services.CreateAsyncScope();
-        var admDb = scope.ServiceProvider.GetRequiredService<AdminApiDbContext>();
+        await using var admDb = this.CreateAdminDbContext();
         Assert.False(await admDb.AuditLogs.AsNoTracking().AnyAsync(l => l.Action == action && l.TargetId == memberId));
     }
 
@@ -413,8 +424,7 @@ public sealed class LdapDriftReconciliationSteps(
     public async Task ThenDriftAuditLogWithReason(int count, string action, string email, string expectedReason)
     {
         var memberId = this._employees[email].Id.ToString("D");
-        await using var scope = testBase.Factory.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AdminApiDbContext>();
+        await using var db = this.CreateAdminDbContext();
         var logs = await db.AuditLogs.AsNoTracking().Where(l => l.Action == action && l.TargetId == memberId).ToListAsync();
         Assert.Equal(count, logs.Count);
         foreach (var log in logs)
@@ -432,8 +442,7 @@ public sealed class LdapDriftReconciliationSteps(
     {
         await this.ThenSessionRevokedAndStampRotated(email);
         var memberId = this._employees[email].Id.ToString("D");
-        await using var scope = testBase.Factory.Services.CreateAsyncScope();
-        var admDb = scope.ServiceProvider.GetRequiredService<AdminApiDbContext>();
+        await using var admDb = this.CreateAdminDbContext();
         Assert.Equal(count, await admDb.AuditLogs.AsNoTracking().CountAsync(l => l.Action == action && l.TargetId == memberId));
     }
 
@@ -442,7 +451,7 @@ public sealed class LdapDriftReconciliationSteps(
     {
         await using var scope = testBase.Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
-        var admDb = scope.ServiceProvider.GetRequiredService<AdminApiDbContext>();
+        await using var admDb = this.CreateAdminDbContext();
         foreach (var (id, stamp, sid) in this._controls)
         {
             var session = await db.Sessions.AsNoTracking().SingleAsync(s => s.Id == sid);
@@ -456,8 +465,7 @@ public sealed class LdapDriftReconciliationSteps(
     [Then("定期比對後應無 {string} 稽核紀錄")]
     public async Task ThenNoDriftAuditAtAll(string action)
     {
-        await using var scope = testBase.Factory.Services.CreateAsyncScope();
-        var admDb = scope.ServiceProvider.GetRequiredService<AdminApiDbContext>();
+        await using var admDb = this.CreateAdminDbContext();
         Assert.False(await admDb.AuditLogs.AsNoTracking().AnyAsync(l => l.Action == action));
     }
 
@@ -547,8 +555,7 @@ public sealed class LdapDriftReconciliationSteps(
         Assert.Contains(
             testBase.Factory.Logs,
             entry => entry.Level == LogLevel.Warning && entry.Message.Contains(this._orphanUid!, StringComparison.OrdinalIgnoreCase));
-        await using var scope = testBase.Factory.Services.CreateAsyncScope();
-        var admDb = scope.ServiceProvider.GetRequiredService<AdminApiDbContext>();
+        await using var admDb = this.CreateAdminDbContext();
         Assert.False(await admDb.AuditLogs.AsNoTracking().AnyAsync(l => l.Action == action));
     }
 }

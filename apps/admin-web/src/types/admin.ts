@@ -85,6 +85,7 @@ export interface MemberSuspensionResponse {
   member: Administrator
   suspendedApplications: SuspendedApplicationSummary[]
   circuitBreaker: CircuitBreakerResult
+  directorySynced: boolean
 }
 
 export interface MemberReinstatementResponse {
@@ -109,4 +110,21 @@ export interface EmailInUseOccupier {
   memberStatus: MemberStatus
   role: PlatformRole
   emailVerified: boolean
+}
+
+export interface ResetEmployeePasswordResponse {
+  member: Administrator
+  temporaryPassword: string
+}
+
+export interface ChangeEmployeeEmailRequestPayload {
+  memberId: string
+  newEmail: string
+  currentPassword: string
+  releaseUnverifiedMemberId?: string
+}
+
+export interface ChangeEmployeeEmailResponse {
+  member: Administrator
+  directorySynced: boolean
 }

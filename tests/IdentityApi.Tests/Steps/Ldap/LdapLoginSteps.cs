@@ -1371,6 +1371,18 @@ public sealed class LdapLoginSteps(
         public Task DeleteEntryAsync(Guid memberId, CancellationToken cancellationToken) =>
             inner.DeleteEntryAsync(memberId, cancellationToken);
 
+        public Task SetEndTimeAsync(Guid memberId, bool suspended, CancellationToken cancellationToken) =>
+            inner.SetEndTimeAsync(memberId, suspended, cancellationToken);
+
+        public Task UpdateMailAsync(Guid memberId, string email, CancellationToken cancellationToken) =>
+            inner.UpdateMailAsync(memberId, email, cancellationToken);
+
+        public Task<IReadOnlyList<IdentityApi.Directories.DirectoryEntrySnapshot>> ListAllEntriesAsync(CancellationToken cancellationToken) =>
+            inner.ListAllEntriesAsync(cancellationToken);
+
+        public Task<IdentityApi.Directories.DirectoryEntrySnapshot?> TryReadEntryAsync(Guid memberId, CancellationToken cancellationToken) =>
+            inner.TryReadEntryAsync(memberId, cancellationToken);
+
         public Task CheckHealthAsync(CancellationToken cancellationToken) =>
             inner.CheckHealthAsync(cancellationToken);
     }

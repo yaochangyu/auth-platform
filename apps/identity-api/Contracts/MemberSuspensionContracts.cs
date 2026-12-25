@@ -11,7 +11,8 @@ public record MemberCircuitBreakerSummary(int RevokedApiKeys, long RevokedAuthor
 public record MemberSuspensionResponse(
     AdministratorResponse Member,
     IReadOnlyList<SuspendedApplicationSummary> SuspendedApplications,
-    MemberCircuitBreakerSummary CircuitBreaker);
+    MemberCircuitBreakerSummary CircuitBreaker,
+    bool DirectorySynced = true);
 
 public record MemberReinstatementResponse(
     AdministratorResponse Member,
