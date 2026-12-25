@@ -5477,6 +5477,7 @@ components:
         - displayName
         - status
         - role
+        - authSource
         - isAdministrator
         - createdAt
       properties:
@@ -5501,6 +5502,12 @@ components:
             - employee
             - admin
             - super_admin
+        authSource:
+          type: string
+          enum:
+            - database
+            - ldap
+          description: 密碼來源（database 或 ldap）
         isAdministrator:
           type: boolean
           description: role 為 admin 或 super_admin 時 true

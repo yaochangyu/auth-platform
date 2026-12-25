@@ -62,6 +62,50 @@ test.describe('admin-web 員工密碼重設、改 Email 與停權同步 OpenLDAP
     }
   })
 
+  test('super_admin 搜尋到 LDAP 來源的 admin 看得到「重設密碼」與「修改 Email」，一般 admin 看不到；database 來源的 admin 兩者皆看不到（#161）', async ({ page, browser, mailpit }) => {
+    const ldapAdminEmail = newEmail()
+    const dbAdminEmail = newEmail()
+    seedLdapEmployee({ email: ldapAdminEmail, password: STAFF_PASSWORD, emailVerified: true })
+    promoteToAdmin(ldapAdminEmail, 'admin')
+
+    await signInAsRole(page, mailpit, 'admin', { with2fa: false })
+    const adminMember = new MemberPage(page)
+    await registerAndActivate(adminMember, mailpit, dbAdminEmail)
+    promoteToAdmin(dbAdminEmail, 'admin')
+
+    const admin = new AdminPage(page)
+    await admin.gotoMembers()
+    await admin.searchMember(ldapAdminEmail)
+    const ldapRowForAdmin = admin.memberRow(ldapAdminEmail)
+    await expect(ldapRowForAdmin).toBeVisible()
+    await expect(ldapRowForAdmin.getByText('管理員須先至管理員頁撤銷或降級後才能停權／復權')).toBeVisible()
+    await expect(ldapRowForAdmin.getByRole('button', { name: '重設密碼' })).toHaveCount(0)
+    await expect(ldapRowForAdmin.getByRole('button', { name: '修改 Email' })).toHaveCount(0)
+
+    const superCtx = await browser.newContext()
+    const superPage = await superCtx.newPage()
+    try {
+      await signInAsRole(superPage, mailpit, 'super_admin', { seed: false })
+      const superAdmin = new AdminPage(superPage)
+      await superAdmin.gotoMembers()
+
+      await superAdmin.searchMember(dbAdminEmail)
+      const dbRowForSuper = superAdmin.memberRow(dbAdminEmail)
+      await expect(dbRowForSuper).toBeVisible()
+      await expect(dbRowForSuper.getByText('管理員須先至管理員頁撤銷或降級後才能停權／復權')).toBeVisible()
+      await expect(dbRowForSuper.getByRole('button', { name: '重設密碼' })).toHaveCount(0)
+      await expect(dbRowForSuper.getByRole('button', { name: '修改 Email' })).toHaveCount(0)
+
+      await superAdmin.searchMember(ldapAdminEmail)
+      const ldapRowForSuper = superAdmin.memberRow(ldapAdminEmail)
+      await expect(ldapRowForSuper).toBeVisible()
+      await expect(ldapRowForSuper.getByRole('button', { name: '重設密碼' })).toBeVisible()
+      await expect(ldapRowForSuper.getByRole('button', { name: '修改 Email' })).toBeVisible()
+    } finally {
+      await superCtx.close()
+    }
+  })
+
   test('super_admin 重設員工密碼：一次性臨時密碼只顯示一次，員工可用該密碼登入並強制改密碼', async ({ page, browser, mailpit }) => {
     const staffEmail = newEmail()
     seedLdapEmployee({ email: staffEmail, password: STAFF_PASSWORD, emailVerified: true })
@@ -197,6 +241,7 @@ test.describe('admin-web 員工密碼重設、改 Email 與停權同步 OpenLDAP
           status: 'Suspended',
           isAdministrator: false,
           role: 'employee',
+          authSource: 'ldap',
           createdAt: new Date().toISOString(),
         },
         suspendedApplications: [],
@@ -220,6 +265,7 @@ test.describe('admin-web 員工密碼重設、改 Email 與停權同步 OpenLDAP
           status: 'Suspended',
           isAdministrator: false,
           role: 'employee',
+          authSource: 'ldap',
           createdAt: new Date().toISOString(),
         },
         directorySynced: false,

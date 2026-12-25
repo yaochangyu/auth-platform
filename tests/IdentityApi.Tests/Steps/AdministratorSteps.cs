@@ -293,9 +293,9 @@ public class AdministratorSteps(PostgreSqlTestBase testBase, FirstAdminSetupStep
         Assert.True(item.GetProperty("isAdministrator").GetBoolean());
     }
 
-    [Then("清單每筆只含規格定義的七個欄位")]
+    [Then("清單每筆只含規格定義的八個欄位")]
     public async Task Then欄位() => Assert.All(await this.ItemsAsync(), item => Assert.Equal(
-        ["createdAt", "displayName", "email", "isAdministrator", "memberId", "role", "status"],
+        ["authSource", "createdAt", "displayName", "email", "isAdministrator", "memberId", "role", "status"],
         item.EnumerateObject().Select(property => property.Name).Order()));
 
     [Then("^搜尋結果應有 (\\d+) 筆$")]

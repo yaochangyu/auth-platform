@@ -13,4 +13,5 @@ public class SmtpOptions
     public string? UserName { get; set; }
     public string? Password { get; set; }
     public SecureSocketOptions Security { get; set; } = SecureSocketOptions.Auto;
+    public int TimeoutMs { get; set; } = 120_000;
 }

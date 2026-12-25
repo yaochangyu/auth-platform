@@ -3194,13 +3194,14 @@ components:
   schemas:
     Administrator:
       type: object
-      required: [memberId, email, displayName, status, role, isAdministrator, createdAt]
+      required: [memberId, email, displayName, status, role, authSource, isAdministrator, createdAt]
       properties:
         memberId: { type: string, format: uuid }
         email: { type: string, format: email }
         displayName: { type: string }
         status: { type: string, enum: [Pending, Active, Suspended] }
         role: { type: string, enum: [member, employee, admin, super_admin] }
+        authSource: { type: string, enum: [database, ldap], description: 密碼來源（database 或 ldap） }
         isAdministrator: { type: boolean, description: role 為 admin 或 super_admin 時 true }
         createdAt: { type: string, format: date-time }
     AdministratorChangeRequest:

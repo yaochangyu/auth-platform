@@ -424,10 +424,10 @@ public class FirstAdminSetupSteps(PostgreSqlTestBase testBase)
     }
 
     // 伺服器啟動前的種子資料直接用 DbContext 寫入。
-    internal async Task SeedAsync(string email, string? password, MemberStatus status, string role)
+    internal async Task SeedAsync(string email, string? password, MemberStatus status, string role, string? authSource = null)
     {
         var now = DateTimeOffset.UtcNow.AddDays(-1);
-        var isLdap = role == MemberRoles.Employee;
+        var isLdap = authSource is not null ? authSource == AuthSources.Ldap : role == MemberRoles.Employee;
         var member = new Member
         {
             Id = Guid.NewGuid(),
