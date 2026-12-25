@@ -1,0 +1,14 @@
+@email-dispatch-resilience
+Feature: 寄信背景工作韌性
+  身為維運人員
+  我希望 EmailDispatchWorker 在資料庫發生短暫例外時能捕捉並記錄警告，於下個週期重試
+  以免整個 identity-api 服務因未處理例外而停止
+
+  Scenario: 資料庫查詢發生短暫例外時，EmailDispatchWorker 捕捉並記錄警告，不停止服務並在下個週期恢復派發
+    Given 獨立資料庫有一筆待派發的 Outbox 信件給 "resilience@example.com"，且模擬資料庫對 Outbox 查詢暫時失敗 1 次
+    When EmailDispatchWorker 執行輪詢並遭遇資料庫例外
+    Then identity-api 服務應維持運作且未觸發停機
+    And 呼叫 GET /health 應回應 200
+    And 服務日誌應記錄警告並於下個週期重試
+    When 資料庫恢復正常並推進至下一個寄信輪詢週期
+    Then 寄給 "resilience@example.com" 的 Outbox 信件應已完成派發
