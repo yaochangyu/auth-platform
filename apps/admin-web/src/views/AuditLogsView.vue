@@ -39,8 +39,13 @@ function go(target: number) {
           <option value="admin.bootstrap">admin.bootstrap</option>
           <option value="admin.grant">admin.grant</option>
           <option value="admin.revoke">admin.revoke</option>
+          <option value="super_admin.grant">super_admin.grant</option>
+          <option value="super_admin.revoke">super_admin.revoke</option>
+          <option value="super_admin.migrate">super_admin.migrate</option>
           <option value="application.suspend">application.suspend</option>
           <option value="application.activate">application.activate</option>
+          <option value="member.disable">member.disable</option>
+          <option value="member.enable">member.enable</option>
           <option value="member.login_failed">member.login_failed</option>
           <option value="member.password_change">member.password_change</option>
           <option value="member.password_reset">member.password_reset</option>

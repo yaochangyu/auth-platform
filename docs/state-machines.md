@@ -29,7 +29,7 @@
 1. **帳號生命週期（`MemberStatus`）**：追蹤電子郵件註冊與驗證狀態（`Pending = 0` → `Active = 1` → `Suspended = 2`）。同一未驗證 Email 重複註冊會維持 `Pending` 並靜默重寄驗證信，避免洩漏帳號存在與否。
 2. **登入防暴力破解（`LoginBackoffPolicy`）**：`login_backoffs` 記帳號＋來源 IP 的退避，`login_throttles` 記跨 IP 累計與停用；`LoginGuard` 在帳號列鎖內完成判斷、比對與計數。規格見 `docs/specs/login-backoff.md`。
 
-> **實作缺口註記**：`MemberStatus.Suspended` 雖已定義於 Enum 與 `LoginHandler` 攔截檢查（回 `403 member-suspended`），目前後端**尚無管理員停權／復權會員的 API 端點**，僅在測試資料種子（`MemberSeeder`）寫入；首次啟動的初始設定（`FirstAdminSetupHandler`）可直接建立 `Active` 超級管理員，或把 `Pending` 會員升級並啟用。
+> **實作註記**：首次啟動的初始設定（`FirstAdminSetupHandler`）可直接建立 `Active` 超級管理員，或把 `Pending` 會員升級並啟用；`admin`／`super_admin` 可透過 `POST /api/v1/admin/members/suspensions` 與 `POST /api/v1/admin/members/reinstatements` 停權／復權非管理員帳號（`Active ⇄ Suspended`，`Pending` 不可停權）。
 
 <!-- diagram: sm-01-member-account-lockout | 會員帳號生命週期與登入退避狀態機 -->
 ```mermaid
@@ -40,7 +40,8 @@ stateDiagram-v2
     Pending --> Active: POST /api/v1/auth/verify-email
     [*] --> Active: POST /api/v1/setup/admin (第一位超級管理員)
     Pending --> Active: POST /api/v1/setup/admin (升級既有會員)
-    Active --> Suspended: 尚無停權 API (僅 LoginHandler 攔截 403)
+    Active --> Suspended: POST /api/v1/admin/members/suspensions
+    Suspended --> Active: POST /api/v1/admin/members/reinstatements
   }
 
   state "登入退避與停用 (LoginBackoffPolicy)" as Backoff {
@@ -62,7 +63,8 @@ stateDiagram-v2
 | `MemberStatus` | `Pending` | `POST /api/v1/auth/register` | 既有帳號仍為 `Pending` | `Pending` (`0`) | 舊未使用驗證權杖設 `UsedAt=now`，產生新權杖並靜默重寄 | `apps/identity-api/Handlers/RegisterMemberHandler.cs:31-75` |
 | `MemberStatus` | `Pending` | `POST /api/v1/auth/verify-email` | Token 存在、未使用、未過期（非 `Pending` 回 `409`） | `Active` (`1`) | 寫入 `EmailVerifiedAt = now` 並核銷 Token | `apps/identity-api/Handlers/VerifyEmailHandler.cs:26-34` |
 | `MemberStatus` | `[*]` / `Pending` / `Active` | `POST /api/v1/setup/admin` | 沒有任何超級管理員且啟動權杖正確；既有會員須通過密碼驗證且未停權 | `Active` (`1`) | 寫入 `Role = "super_admin"`、`audit_logs`（`admin.bootstrap`）；升級時刷新 `SecurityStamp` 並撤銷全部 Session | `apps/identity-api/Handlers/FirstAdminSetupHandler.cs` |
-| `MemberStatus` | `Active` / `Pending` | 尚無 API 入口 | 登入檢核觸發 `403 member-suspended` | `Suspended` (`2`) | 無轉換 API；目前僅 `LoginHandler` 讀取阻擋 | `apps/identity-api/Handlers/LoginHandler.cs:52` |
+| `MemberStatus` | `Active` | `POST /api/v1/admin/members/suspensions` | 操作者為啟用中 `admin` 或 2FA 已啟用 `super_admin`、對象為非管理員且為 `Active`（`Pending` 回 `409`） | `Suspended` (`2`) | 鎖定會員列 → 應用列；刷新 `SecurityStamp`、撤銷 Session／授權／Token／信任裝置／未用權杖、`Active` 應用連帶斷路、`audit_logs`（`member.disable`＋`application.suspend`）與 Outbox 通知信 | `apps/identity-api/Handlers/MemberSuspensionHandler.cs` |
+| `MemberStatus` | `Suspended` | `POST /api/v1/admin/members/reinstatements` | 操作者為啟用中 `admin` 或 2FA 已啟用 `super_admin`、對象為非管理員且為 `Suspended` | `Active` (`1`) | 恢復會員狀態（**不自動恢復**停用中應用，回應列出清單）、寫入 `audit_logs`（`member.enable`）與 Outbox 通知信 | `apps/identity-api/Handlers/MemberSuspensionHandler.cs` |
 | `LoginBackoff` | `Normal` / `Counting` | 密碼或第二因子錯誤 | 同 IP 第 1～3 次 | `Counting` | 累計 `login_backoffs` 與 `login_throttles` | `apps/identity-api/Security/LoginGuard.cs` |
 | `LoginBackoff` | `Counting` | 第 4 次起失敗 | 5 秒／30 秒／5 分鐘 | `Waiting` | 回應附 `retryAfterSeconds`；等待中回 `429` 不比對 | `apps/identity-api/Domain/LoginBackoffPolicy.cs` |
 | `LoginBackoff` | `Waiting` | 時間經過 | 等待期滿 | `Counting` | 閒置 24 小時後該 IP 重新起算 | `apps/identity-api/Domain/LoginBackoffPolicy.cs` |

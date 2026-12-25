@@ -13,6 +13,7 @@ public enum OAuthClientType
 public record AdminApplicationResponse(
     Guid Id,
     Guid OwnerMemberId,
+    string OwnerStatus,
     string ClientId,
     string Name,
     string Description,
@@ -33,12 +34,14 @@ public record AdminApplicationResponse(
 {
     public static AdminApplicationResponse From(
         ManagedApplication application,
+        string ownerStatus = "Active",
         OAuthClientType? clientType = null,
         IReadOnlyList<string>? redirectUris = null,
         IReadOnlyList<string>? postLogoutRedirectUris = null,
         IReadOnlyList<string>? scopes = null) => new(
         application.Id,
         application.OwnerMemberId,
+        ownerStatus,
         application.ClientId,
         application.Name,
         application.Description,

@@ -75,32 +75,47 @@ export function useTwoFactor() {
       recoveryCodes.value = (data as { recoveryCodes: string[] }).recoveryCodes
       await fetchStatus()
     }
+
+    return ok
   }
 
-  async function disableEmailOtp(currentPassword: string, secondFactor: { code?: string; emailCode?: string }) {
+  type SecondFactorInput = { code?: string; emailCode?: string; recoveryCode?: string }
+
+  async function disableEmailOtp(currentPassword: string, secondFactor: SecondFactorInput) {
     const { ok } = await post('/email-otp/disable', { currentPassword, ...secondFactor })
 
     if (ok) {
       await fetchStatus()
+      if (!status.value?.enabled) {
+        recoveryCodes.value = []
+      }
     }
+
+    return ok
   }
 
-  async function regenerate(currentPassword: string, secondFactor: { code?: string; emailCode?: string }) {
+  async function regenerate(currentPassword: string, secondFactor: SecondFactorInput) {
     const { ok, data } = await post('/recovery-codes', { currentPassword, ...secondFactor })
 
     if (ok) {
       recoveryCodes.value = (data as { recoveryCodes: string[] }).recoveryCodes
       await fetchStatus()
     }
+
+    return ok
   }
 
-  async function disable(currentPassword: string, secondFactor: { code?: string; emailCode?: string }) {
+  async function disable(currentPassword: string, secondFactor: SecondFactorInput) {
     const { ok } = await post('/disable', { currentPassword, ...secondFactor })
 
     if (ok) {
-      recoveryCodes.value = []
       await fetchStatus()
+      if (!status.value?.enabled) {
+        recoveryCodes.value = []
+      }
     }
+
+    return ok
   }
 
   return {

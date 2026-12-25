@@ -28,12 +28,15 @@ public class AdministratorSteps(PostgreSqlTestBase testBase, FirstAdminSetupStep
     private NpgsqlConnection? _lock;
     private string _heldToken = string.Empty;
 
-    [AfterScenario("administrator-management", Order = 0)]
+    [AfterScenario("administrator-management", "member-suspension", Order = 0)]
     public async Task 放開角色鎖()
     {
         if (this._lock is not null)
         {
-            await this._lock.DisposeAsync();
+            var conn = this._lock;
+            this._lock = null;
+            await conn.DisposeAsync();
+            NpgsqlConnection.ClearPool(conn);
         }
     }
 

@@ -4,6 +4,7 @@ import {
   deviceText,
   failureReasonText,
   locationText,
+  loginMethodText,
   useLoginHistory,
 } from '@/composables/useLoginHistory'
 
@@ -45,6 +46,7 @@ onMounted(fetchAttempts)
               {{ new Date(attempt.occurredAt).toLocaleString() }}
             </p>
           </div>
+          <p class="text-sm text-muted-foreground">登入方式：{{ loginMethodText(attempt.method) }}</p>
           <p class="text-sm text-muted-foreground">IP：{{ attempt.ipAddress }}</p>
           <p class="text-sm text-muted-foreground">地點：{{ locationText(attempt) }}</p>
           <p class="text-sm text-muted-foreground">裝置：{{ deviceText(attempt) }}</p>

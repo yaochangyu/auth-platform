@@ -11,7 +11,8 @@ const auth = useAuthStore()
       <div class="flex items-center gap-6">
         <span class="text-base font-semibold text-card-foreground">管理後台</span>
         <RouterLink to="/applications" class="text-sm text-muted-foreground hover:text-foreground">應用程式</RouterLink>
-        <RouterLink to="/administrators" class="text-sm text-muted-foreground hover:text-foreground">管理員</RouterLink>
+        <RouterLink to="/members" class="text-sm text-muted-foreground hover:text-foreground">會員</RouterLink>
+        <RouterLink v-if="auth.isSuperAdmin" to="/administrators" class="text-sm text-muted-foreground hover:text-foreground">管理員</RouterLink>
         <RouterLink to="/audit-logs" class="text-sm text-muted-foreground hover:text-foreground">稽核紀錄</RouterLink>
       </div>
 

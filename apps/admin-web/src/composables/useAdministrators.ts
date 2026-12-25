@@ -55,6 +55,8 @@ export function useAdministrators() {
 
   const grant = (memberId: string, password: string) => change(BASE, memberId, password)
   const revoke = (memberId: string, password: string) => change(`${BASE}/revocations`, memberId, password)
+  const promote = (memberId: string, password: string) => change(`${BASE}/super-admins`, memberId, password)
+  const demote = (memberId: string, password: string) => change(`${BASE}/super-admins/revocations`, memberId, password)
 
-  return { isLoading, isSaving, error, administrators, candidates, fetchList, search, grant, revoke }
+  return { isLoading, isSaving, error, administrators, candidates, fetchList, search, grant, revoke, promote, demote }
 }

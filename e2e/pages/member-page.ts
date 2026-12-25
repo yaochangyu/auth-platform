@@ -11,6 +11,8 @@ export class MemberPage {
   gotoProfile() { return this.page.goto(`${BASE}/member`) }
   gotoAccountEdit() { return this.page.goto(`${BASE}/account/edit`) }
   gotoTwoFactor() { return this.page.goto(`${BASE}/two-factor`) }
+  gotoDevices() { return this.page.goto(`${BASE}/devices`) }
+  gotoLoginHistory() { return this.page.goto(`${BASE}/login-history`) }
 
   async fillRegisterForm(f: { email: string; displayName: string; password: string }) {
     await this.page.locator('#email').fill(f.email)

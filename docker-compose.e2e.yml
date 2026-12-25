@@ -12,6 +12,7 @@ services:
     environment:
       RateLimiting__PermitLimit: "1000"
       RateLimiting__LoginPermitLimit: "1000"
+      Sms__DailyLimitPerIp: "1000"
     ports: !override
       - "${E2E_AUTH_PORT:?}:8091"
   member-web:

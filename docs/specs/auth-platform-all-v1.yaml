@@ -448,6 +448,10 @@ servers:
 tags:
   - name: '[System] Health'
     description: 各微服務統一健康檢查端點（/health）
+  - name: '[Member] Members'
+    description: |
+      會員查詢、停權與復權（管理後台以同源代理呼叫）；規格見 docs/specs/openldap-integration.md §5.7、§5.8、§6。
+      **全部端點僅限啟用中的 `admin`，或啟用中且已啟用二階段驗證的 `super_admin`**（`role` claim 與資料庫現值皆須符合）。
   - name: '[Member] Administrators'
     description: |
       管理員清單、指派、撤銷，以及超級管理員的升級與降級（管理後台以同源代理呼叫）；規格見 docs/specs/admin-management.md、openldap-integration.md §6。
@@ -3405,21 +3409,21 @@ paths:
                 $ref: '#/components/schemas/Member_Administrator'
         '400':
           description: 欄位驗證失敗、目前密碼錯誤（errors/invalid-current-password），或操作者尚未設定密碼（errors/password-not-set）
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Member_ProblemDetails'
-        '401':
-          description: 未帶、無效或過期的 Access Token，或 sid 指向的 Session 已失效（只帶 Cookie 也回 401）
           headers:
             Retry-After:
               schema:
                 type: integer
-              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
+              description: 僅在本次失敗造成退避等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Member_BackoffProblemDetails'
+        '401':
+          description: 未帶、無效或過期的 Access Token，或 sid 指向的 Session 已失效（只帶 Cookie 也回 401）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
         '403':
           description: >-
             缺少 admin_api 範疇、role 不是 super_admin、沒有 sid、sub
@@ -3543,21 +3547,21 @@ paths:
           description: 撤銷成功
         '400':
           description: 欄位驗證失敗、目前密碼錯誤（errors/invalid-current-password），或操作者尚未設定密碼（errors/password-not-set）
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Member_ProblemDetails'
-        '401':
-          description: 未帶、無效或過期的 Access Token，或 sid 指向的 Session 已失效（只帶 Cookie 也回 401）
           headers:
             Retry-After:
               schema:
                 type: integer
-              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
+              description: 僅在本次失敗造成退避等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Member_BackoffProblemDetails'
+        '401':
+          description: 未帶、無效或過期的 Access Token，或 sid 指向的 Session 已失效（只帶 Cookie 也回 401）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
         '403':
           description: >-
             缺少 admin_api 範疇、role 不是 super_admin、沒有 sid、sub
@@ -3628,21 +3632,21 @@ paths:
                 $ref: '#/components/schemas/Member_Administrator'
         '400':
           description: 欄位驗證失敗、目前密碼錯誤（errors/invalid-current-password），或操作者尚未設定密碼（errors/password-not-set）
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Member_ProblemDetails'
-        '401':
-          description: 未帶、無效或過期的 Access Token，或 sid 指向的 Session 已失效（只帶 Cookie 也回 401）
           headers:
             Retry-After:
               schema:
                 type: integer
-              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
+              description: 僅在本次失敗造成退避等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Member_BackoffProblemDetails'
+        '401':
+          description: 未帶、無效或過期的 Access Token，或 sid 指向的 Session 已失效（只帶 Cookie 也回 401）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
         '403':
           description: >-
             缺少 admin_api 範疇、role 不是 super_admin、沒有 sid、sub
@@ -3711,21 +3715,21 @@ paths:
           description: 降級成功
         '400':
           description: 欄位驗證失敗、目前密碼錯誤（errors/invalid-current-password），或操作者尚未設定密碼（errors/password-not-set）
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Member_ProblemDetails'
-        '401':
-          description: 未帶、無效或過期的 Access Token，或 sid 指向的 Session 已失效（只帶 Cookie 也回 401）
           headers:
             Retry-After:
               schema:
                 type: integer
-              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
+              description: 僅在本次失敗造成退避等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Member_BackoffProblemDetails'
+        '401':
+          description: 未帶、無效或過期的 Access Token，或 sid 指向的 Session 已失效（只帶 Cookie 也回 401）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
         '403':
           description: >-
             缺少 admin_api 範疇、role 不是 super_admin、沒有 sid、sub
@@ -3742,6 +3746,240 @@ paths:
                 $ref: '#/components/schemas/Member_ProblemDetails'
         '409':
           description: 降級自己（errors/cannot-demote-self），或對象不是超級管理員（errors/not-super-administrator）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '429':
+          $ref: '#/components/responses/Member_TooManyAttempts'
+        '500':
+          description: 非預期錯誤，整個操作已回滾
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '503':
+          description: 稽核資料表尚未建立（errors/audit-not-ready），未做任何變更
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+    servers:
+      - url: http://member.1111.com.tw:8080
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://member.1111.com.tw
+        description: 正式營運環境 (Production)
+      - url: https://auth-staging.1111.com.tw
+        description: 測試/預發環境 (Staging)
+  /api/v1/admin/members:
+    get:
+      tags:
+        - '[Member] Members'
+      summary: 以 Email 搜尋會員（停權管理）
+      description: |
+        完整 Email 比對、不分大小寫。查無回空清單；僅大小寫不同的多筆帳號全部回傳，停權或復權時以 memberId 指定。
+      operationId: searchAdminMembers
+      security:
+        - Member_OAuth2BearerAuth:
+            - admin_api
+      parameters:
+        - name: email
+          in: query
+          required: true
+          schema:
+            type: string
+            format: email
+            maxLength: 254
+      responses:
+        '200':
+          description: 查詢成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Member_AdminMember'
+        '400':
+          description: email 缺少或格式錯誤
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '401':
+          description: 未帶、無效或過期的 Access Token，或 sid 指向的 Session 已失效（只帶 Cookie 也回 401）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '403':
+          description: 缺少 admin_api 範疇、role 不是 admin 或 super_admin、沒有 sid、sub 不是會員識別碼，或該會員目前不是啟用中的管理員（super_admin 須已啟用二階段驗證）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+    servers:
+      - url: http://member.1111.com.tw:8080
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://member.1111.com.tw
+        description: 正式營運環境 (Production)
+      - url: https://auth-staging.1111.com.tw
+        description: 測試/預發環境 (Staging)
+  /api/v1/admin/members/suspensions:
+    post:
+      tags:
+        - '[Member] Members'
+      summary: 停權會員與連帶緊急斷路
+      description: >
+        `admin` 或 `super_admin` 可停權 `Active` 狀態的非管理員（`member`、`employee`）；`admin` 與 `super_admin` 不可直接停權（回
+        409，須先撤銷或降級）。`Pending` 帳號不可停權（避免「停用再啟用」跳過 Email 驗證）。
+
+        操作者須重新輸入目前密碼（與登入共用退避、帳號累計與限流）。所有角色異動與停用皆在 `pg_advisory_xact_lock(hashtext('administrator-roles'))`
+        鎖內重查操作者權限，並依「會員列 → 應用列」順序鎖定。
+
+        成功時在同一交易：狀態改為 `Suspended`、刷新 `SecurityStamp`、撤銷全部 Session／授權／Token／信任裝置／未用權杖、對名下 `Active`
+        開發者應用執行連帶緊急斷路（`PendingReview` 與 `Rejected` 不動）、寫入 `member.disable` 與各應用 `application.suspend` 稽核紀錄、經
+        Transactional Outbox 寄停權通知信（告知帳號已停權、聯絡管道與被斷路的應用名稱，**不含停權原因、操作者 Email 與任何密碼**）。任一步失敗整個回滾；失敗的操作不寫稽核、不寄信。
+      operationId: suspendMember
+      security:
+        - Member_OAuth2BearerAuth:
+            - admin_api
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Member_MemberSuspensionRequest'
+      responses:
+        '200':
+          description: 停權成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member_MemberSuspensionResponse'
+        '400':
+          description: 欄位驗證失敗、目前密碼錯誤（errors/invalid-current-password），或操作者尚未設定密碼（errors/password-not-set）
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成退避等待時出現（秒），與內容的 retryAfterSeconds 相同
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_BackoffProblemDetails'
+        '401':
+          description: 未帶、無效或過期的 Access Token，或 sid 指向的 Session 已失效（只帶 Cookie 也回 401）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '403':
+          description: >-
+            缺少 admin_api 範疇、role 不是 admin 或 super_admin、沒有 sid、sub 不是會員識別碼、該會員目前不是啟用中的管理員（super_admin
+            須已啟用二階段驗證）；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '404':
+          description: 對象會員不存在（errors/member-not-found）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '409':
+          description: >-
+            停權自己（errors/cannot-suspend-self）、對象是管理員須先撤銷或降級（errors/cannot-suspend-administrator）、對象已是停權狀態（errors/member-already-suspended），或對象狀態不是
+            Active（errors/member-not-active）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '429':
+          $ref: '#/components/responses/Member_TooManyAttempts'
+        '500':
+          description: 非預期錯誤，整個操作已回滾
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '503':
+          description: 稽核資料表尚未建立（errors/audit-not-ready），未做任何變更
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+    servers:
+      - url: http://member.1111.com.tw:8080
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://member.1111.com.tw
+        description: 正式營運環境 (Production)
+      - url: https://auth-staging.1111.com.tw
+        description: 測試/預發環境 (Staging)
+  /api/v1/admin/members/reinstatements:
+    post:
+      tags:
+        - '[Member] Members'
+      summary: 復權會員
+      description: |
+        `admin` 或 `super_admin` 可將 `Suspended` 狀態的會員恢復為 `Active`。操作者須重新輸入目前密碼（與登入共用退避、帳號累計與限流）。
+        成功時在同一交易：狀態改為 `Active`、寫入 `member.enable` 稽核紀錄、經 Transactional Outbox 寄復權通知信（**不含操作者 Email 與任何密碼**）。
+        **不自動恢復**停權期間被斷路或原本即為 `Suspended` 的開發者應用；回應列出該會員目前仍為 `Suspended` 的應用，提示管理者逐一取消停用。任一步失敗整個回滾；失敗的操作不寫稽核、不寄信。
+      operationId: reinstateMember
+      security:
+        - Member_OAuth2BearerAuth:
+            - admin_api
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Member_MemberReinstatementRequest'
+      responses:
+        '200':
+          description: 復權成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member_MemberReinstatementResponse'
+        '400':
+          description: 欄位驗證失敗、目前密碼錯誤（errors/invalid-current-password），或操作者尚未設定密碼（errors/password-not-set）
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成退避等待時出現（秒），與內容的 retryAfterSeconds 相同
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_BackoffProblemDetails'
+        '401':
+          description: 未帶、無效或過期的 Access Token，或 sid 指向的 Session 已失效（只帶 Cookie 也回 401）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '403':
+          description: >-
+            缺少 admin_api 範疇、role 不是 admin 或 super_admin、沒有 sid、sub 不是會員識別碼、該會員目前不是啟用中的管理員（super_admin
+            須已啟用二階段驗證）；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '404':
+          description: 對象會員不存在（errors/member-not-found）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '409':
+          description: 對象是管理員須先撤銷或降級（errors/cannot-reinstate-administrator），或對象狀態不是 Suspended（errors/member-not-suspended）
           content:
             application/problem+json:
               schema:
@@ -4539,6 +4777,8 @@ paths:
           $ref: '#/components/responses/Developer_Forbidden'
         '404':
           $ref: '#/components/responses/Developer_NotFound'
+        '409':
+          $ref: '#/components/responses/Developer_Conflict'
       security:
         - Developer_bearerAuth: []
     servers:
@@ -4716,19 +4956,30 @@ paths:
       tags:
         - '[Admin] Applications'
       summary: 切換應用專案狀態（審核與緊急斷路）
-      description: |
+      description: >
         只能在 `Active` 與 `Suspended` 之間切換（`PendingReview` 是新專案的初始審核狀態，不能被設回去）。
 
+
         **停用（`Suspended`）即緊急斷路器**，在同一個資料庫交易內：
+
         1. 作廢該專案所有尚未撤銷的 API Key；
+
         2. 作廢其 OAuth Client 的所有授權（Authorizations）與 Token；
+
         3. 在 Client 上標記停用，auth-server 之後拒絕它的所有請求（授權、換票、續約、Client Credentials）；
+
         4. 寫入稽核紀錄。任何一步失敗就全部回復。
 
+
         **取消停用（`Active`）** 只解除 Client 的停用標記；已作廢的授權、Token 與 API Key 不會復原
+
         （使用者需重新授權，開發者需重新發行 API Key）。
 
+
         停用必須填寫 `reason`。狀態沒有改變回 `409`。
+
+        擁有者為 `Suspended` 狀態時，不可核准（`PendingReview` → `Active`）或取消停用（`Suspended` → `Active`），回
+        `409`（`errors/owner-suspended`）。
       operationId: changeApplicationStatus
       requestBody:
         required: true
@@ -4752,7 +5003,11 @@ paths:
         '404':
           $ref: '#/components/responses/Admin_NotFound'
         '409':
-          $ref: '#/components/responses/Admin_Conflict'
+          description: 狀態沒有改變、不合法的狀態轉換，或擁有者已停權無法核准／取消停用（errors/owner-suspended）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Admin_ProblemDetails'
       security:
         - Admin_bearerAuth: []
     servers:
@@ -4769,6 +5024,7 @@ paths:
         只提供查詢，沒有任何修改或刪除端點。依時間由新到舊排序。
         會員密碼相關事件（#113，永久保存，`targetType=member`，`actorMemberId` 與 `targetId` 為該會員）：
         `member.login_failed`（details：`reason`、`method`）、`member.password_change`（details：`trigger`）、`member.password_reset`、`member.password_set`。
+        會員停權／復權事件（#124，`targetType=member`）：`member.disable`、`member.enable`。
       operationId: listAuditLogs
       parameters:
         - name: action
@@ -4893,6 +5149,100 @@ components:
         currentPassword:
           type: string
           format: password
+    Member_AdminMember:
+      allOf:
+        - $ref: '#/components/schemas/Member_Administrator'
+    Member_MemberSuspensionRequest:
+      type: object
+      required:
+        - memberId
+        - currentPassword
+        - reason
+      properties:
+        memberId:
+          type: string
+          format: uuid
+        currentPassword:
+          type: string
+          format: password
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: 停權原因，寫入稽核紀錄
+    Member_MemberReinstatementRequest:
+      type: object
+      required:
+        - memberId
+        - currentPassword
+      properties:
+        memberId:
+          type: string
+          format: uuid
+        currentPassword:
+          type: string
+          format: password
+        reason:
+          type: string
+          maxLength: 500
+          nullable: true
+          description: 復權原因（選填），寫入稽核紀錄
+    Member_SuspendedApplicationSummary:
+      type: object
+      required:
+        - id
+        - name
+        - clientId
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        clientId:
+          type: string
+    Member_MemberCircuitBreakerSummary:
+      type: object
+      required:
+        - revokedApiKeys
+        - revokedAuthorizations
+        - revokedTokens
+      properties:
+        revokedApiKeys:
+          type: integer
+        revokedAuthorizations:
+          type: integer
+        revokedTokens:
+          type: integer
+    Member_MemberSuspensionResponse:
+      type: object
+      required:
+        - member
+        - suspendedApplications
+        - circuitBreaker
+      properties:
+        member:
+          $ref: '#/components/schemas/Member_AdminMember'
+        suspendedApplications:
+          type: array
+          items:
+            $ref: '#/components/schemas/Member_SuspendedApplicationSummary'
+          description: 本次連帶執行緊急斷路的開發者應用清單
+        circuitBreaker:
+          $ref: '#/components/schemas/Member_MemberCircuitBreakerSummary'
+    Member_MemberReinstatementResponse:
+      type: object
+      required:
+        - member
+        - suspendedApplications
+      properties:
+        member:
+          $ref: '#/components/schemas/Member_AdminMember'
+        suspendedApplications:
+          type: array
+          items:
+            $ref: '#/components/schemas/Member_SuspendedApplicationSummary'
+          description: 該會員目前仍為 Suspended 狀態的開發者應用清單，提示管理者逐一取消停用
     Member_SocialProvider:
       type: string
       enum:
@@ -6728,11 +7078,13 @@ components:
         - Active
         - PendingReview
         - Suspended
+        - Rejected
     Admin_AdminApplicationResponse:
       type: object
       required:
         - id
         - ownerMemberId
+        - ownerStatus
         - clientId
         - name
         - description
@@ -6747,6 +7099,13 @@ components:
         ownerMemberId:
           type: string
           format: uuid
+        ownerStatus:
+          type: string
+          enum:
+            - Pending
+            - Active
+            - Suspended
+          description: 擁有者會員目前狀態（停權中為 Suspended）
         clientId:
           type: string
         name:

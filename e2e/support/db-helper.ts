@@ -20,6 +20,12 @@ export function promoteToAdmin(email: string, role: 'admin' | 'super_admin' = 'a
   psql(`UPDATE members SET role='${role}' WHERE email='${email}'`)
 }
 
+/** 0: Pending, 1: Active, 2: Suspended */
+export function setMemberStatus(email: string, status: 0 | 1 | 2) {
+  if (!EMAIL.test(email)) throw new Error(`非法 email：${email}`)
+  psql(`UPDATE members SET status=${status} WHERE email='${email}'`)
+}
+
 /** 0: Active, 1: PendingReview, 2: Suspended */
 export function setApplicationStatus(appId: string, status: 0 | 1 | 2) {
   if (!GUID.test(appId)) throw new Error(`非法 appId：${appId}`)
@@ -30,4 +36,19 @@ export function setApplicationStatus(appId: string, status: 0 | 1 | 2) {
 export function clearPasswordHash(email: string) {
   if (!EMAIL.test(email)) throw new Error(`非法 email：${email}`)
   psql(`UPDATE members SET password_hash=NULL WHERE email='${email}'`)
+}
+
+const PHONE = /^09\d{8}$/
+
+/** 直接設定會員已驗證手機號碼（避免測試間共用簡訊冷卻或額度） */
+export function setVerifiedPhone(email: string, phone: string) {
+  if (!EMAIL.test(email)) throw new Error(`非法 email：${email}`)
+  if (!PHONE.test(phone)) throw new Error(`非法手機號碼：${phone}`)
+  psql(`UPDATE members SET phone_number='${phone}', phone_verified_at=now() WHERE email='${email}'`)
+}
+
+/** 回溯 Email OTP 寄送時間，跳過 60 秒重寄冷卻 */
+export function clearEmailOtpCooldown(email: string) {
+  if (!EMAIL.test(email)) throw new Error(`非法 email：${email}`)
+  psql(`UPDATE email_otps SET sent_at = now() - interval '2 minutes' WHERE member_id = (SELECT id FROM members WHERE email='${email}')`)
 }

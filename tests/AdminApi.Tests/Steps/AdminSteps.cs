@@ -1,3 +1,5 @@
+extern alias identity;
+
 using System.Security.Cryptography;
 using AdminApi.Entities;
 using AdminApi.Infrastructure;
@@ -95,6 +97,7 @@ public class AdminSteps(AdminApiTestBase testBase)
     [Given("平台上有應用專案 \"([^\"]*)\"，擁有者 \"([^\"]*)\"，狀態 \"([^\"]*)\"")]
     public async Task Given有專案(string name, string owner, string status)
     {
+        testBase.EnsureMember(owner, identity::IdentityApi.Entities.MemberStatus.Active);
         await using var scope = testBase.Factory.Services.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<AdminApiDbContext>();
         var now = testBase.Factory.TimeProvider.GetUtcNow();

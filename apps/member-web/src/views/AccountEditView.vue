@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { reactive, ref, watchEffect } from 'vue'
+import ChangePhoneForm from '@/components/ChangePhoneForm.vue'
 import ProblemNotice from '@/components/ProblemNotice.vue'
 import SetPasswordHint from '@/components/SetPasswordHint.vue'
 import { Button } from '@/components/ui/button'
@@ -31,6 +32,7 @@ watchEffect(() => {
   <main class="flex min-h-screen items-center justify-center bg-background px-4 py-8">
     <div class="w-full max-w-md space-y-8 rounded-lg border bg-card p-8 shadow-sm">
       <h1 class="text-2xl font-semibold text-card-foreground">編輯會員資料</h1>
+      <SetPasswordHint />
 
       <form class="space-y-3" @submit.prevent="name.updateDisplayName(displayName)">
         <div class="space-y-2">
@@ -47,7 +49,6 @@ watchEffect(() => {
         @submit.prevent="mail.requestEmailChange(emailForm.newEmail, emailForm.currentPassword, emailForm.secondFactor, emailForm.kind)"
       >
         <h2 class="text-lg font-semibold text-card-foreground">變更登入 Email</h2>
-        <SetPasswordHint />
         <p class="text-sm text-muted-foreground">
           目前：{{ store.profile?.email }}。確認信會寄到新 Email，點擊信中連結後才會生效。
         </p>
@@ -85,6 +86,8 @@ watchEffect(() => {
         <p v-if="mail.message.value" class="text-sm text-muted-foreground">{{ mail.message.value }}</p>
         <Button type="submit" :disabled="mail.isSubmitting.value || waiting">寄出確認信</Button>
       </form>
+
+      <ChangePhoneForm />
     </div>
   </main>
 </template>

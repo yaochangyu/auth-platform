@@ -15,6 +15,7 @@ public enum StatusChangeOutcome
     NotFound,
     Unchanged,
     InvalidTransition,
+    OwnerSuspended,
 }
 
 public record StatusChangeExecutionResult(
@@ -35,10 +36,20 @@ public class ApplicationStatusService(
     public async Task<StatusChangeExecutionResult> ChangeAsync(
         Guid actorMemberId, string clientIp, Guid applicationId, ApplicationStatus newStatus, string? reason, CancellationToken cancellationToken)
     {
+        var ownerMemberId = await dbContext.Applications
+            .AsNoTracking()
+            .Where(item => item.Id == applicationId)
+            .Select(item => (Guid?)item.OwnerMemberId)
+            .SingleOrDefaultAsync(cancellationToken);
+        if (ownerMemberId is null)
+        {
+            return new StatusChangeExecutionResult(StatusChangeOutcome.NotFound, null);
+        }
+
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
 
-        // 先鎖定該專案的資料列直到交易結束：兩位管理員同時操作同一專案時，後到的會等前一個完成，
-        // 再讀到已變更的狀態而回 Unchanged，不會重複斷路或讓 Client 標記與狀態不一致。
+        // 鎖定順序必須與會員停權一致（會員列 → 應用列），避免兩邊並發時互鎖或漏斷路。
+        await dbContext.Database.ExecuteSqlAsync($"select 1 from members where id = {ownerMemberId.Value} for share", cancellationToken);
         await dbContext.Database.ExecuteSqlAsync($"select 1 from developer_applications where id = {applicationId} for update", cancellationToken);
 
         var application = await dbContext.Applications.SingleOrDefaultAsync(item => item.Id == applicationId, cancellationToken);
@@ -46,6 +57,10 @@ public class ApplicationStatusService(
         {
             return new StatusChangeExecutionResult(StatusChangeOutcome.NotFound, null);
         }
+
+        var ownerStatus = await dbContext.Database
+            .SqlQuery<int?>($"select status as \"Value\" from members where id = {application.OwnerMemberId}")
+            .SingleOrDefaultAsync(cancellationToken);
 
         var before = application.Status;
         if (before == newStatus)
@@ -69,6 +84,14 @@ public class ApplicationStatusService(
                 "只有待審核的申請單可以退件。");
         }
 
+        if (newStatus == ApplicationStatus.Active && ownerStatus != 1)
+        {
+            return new StatusChangeExecutionResult(
+                StatusChangeOutcome.OwnerSuspended,
+                null,
+                "擁有者已停權，無法核准或取消停用應用程式。");
+        }
+
         var now = timeProvider.GetUtcNow();
         CircuitBreakerResult? breaker = null;
         string auditAction;
@@ -76,7 +99,9 @@ public class ApplicationStatusService(
 
         if (newStatus == ApplicationStatus.Suspended)
         {
-            breaker = await this.TripAsync(application, now, cancellationToken);
+            var counts = await ApplicationCircuitBreaker.TripAsync(
+                dbContext, clients, authorizations, tokens, application.Id, application.ClientId, now, cancellationToken);
+            breaker = new CircuitBreakerResult(counts.RevokedApiKeys, counts.RevokedAuthorizations, counts.RevokedTokens);
             auditAction = "application.suspend";
         }
         else if (newStatus == ApplicationStatus.Rejected)
@@ -114,14 +139,19 @@ public class ApplicationStatusService(
             TargetId = application.Id.ToString(),
             BeforeJson = JsonSerializer.Serialize(new { status = before.ToString() }),
             AfterJson = JsonSerializer.Serialize(new { status = newStatus.ToString() }),
-            DetailsJson = JsonSerializer.Serialize(new
-            {
-                reason = trimmedReason,
-                clientId = application.ClientId,
-                revokedApiKeys = breaker?.RevokedApiKeys,
-                revokedAuthorizations = breaker?.RevokedAuthorizations,
-                revokedTokens = breaker?.RevokedTokens,
-            }),
+            DetailsJson = newStatus == ApplicationStatus.Suspended && breaker is not null
+                ? ApplicationCircuitBreaker.BuildSuspendAuditDetailsJson(
+                    trimmedReason,
+                    application.ClientId,
+                    new CircuitBreakerCounts(breaker.RevokedApiKeys, breaker.RevokedAuthorizations, breaker.RevokedTokens))
+                : JsonSerializer.Serialize(new
+                {
+                    reason = trimmedReason,
+                    clientId = application.ClientId,
+                    revokedApiKeys = breaker?.RevokedApiKeys,
+                    revokedAuthorizations = breaker?.RevokedAuthorizations,
+                    revokedTokens = breaker?.RevokedTokens,
+                }),
         });
 
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -129,9 +159,10 @@ public class ApplicationStatusService(
 
         await this.SendReviewEmailSafelyAsync(before, newStatus, application, trimmedReason, cancellationToken);
 
+        var ownerStatusText = ownerStatus switch { 0 => "Pending", 1 => "Active", _ => "Suspended" };
         return new StatusChangeExecutionResult(
             StatusChangeOutcome.Changed,
-            new StatusChangeResponse(AdminApplicationResponse.From(application), breaker));
+            new StatusChangeResponse(AdminApplicationResponse.From(application, ownerStatusText), breaker));
     }
 
     private async Task SendReviewEmailSafelyAsync(
@@ -172,26 +203,6 @@ public class ApplicationStatusService(
         }
     }
 
-    private async Task<CircuitBreakerResult> TripAsync(ManagedApplication application, DateTimeOffset now, CancellationToken cancellationToken)
-    {
-        var revokedKeys = await dbContext.ApiKeys
-            .Where(key => key.ApplicationId == application.Id && key.RevokedAt == null)
-            .ExecuteUpdateAsync(setters => setters.SetProperty(key => key.RevokedAt, now), cancellationToken);
-
-        long revokedAuthorizations = 0;
-        long revokedTokens = 0;
-        if (await clients.FindByClientIdAsync(application.ClientId, cancellationToken) is { } client)
-        {
-            // 尚未設定 OAuth Client 的專案沒有授權與 Token 可撤銷。
-            var clientId = (await clients.GetIdAsync(client, cancellationToken))!;
-            revokedAuthorizations = await authorizations.RevokeByApplicationIdAsync(clientId, cancellationToken);
-            revokedTokens = await tokens.RevokeByApplicationIdAsync(clientId, cancellationToken);
-            await this.UpdateClientPropertiesAsync(client, pendingApproval: null, suspended: true, cancellationToken);
-        }
-
-        return new CircuitBreakerResult(revokedKeys, revokedAuthorizations, revokedTokens);
-    }
-
     private async Task UpdateClientPropertiesAsync(
         string clientId,
         bool? pendingApproval,
@@ -200,38 +211,7 @@ public class ApplicationStatusService(
     {
         if (await clients.FindByClientIdAsync(clientId, cancellationToken) is { } client)
         {
-            await this.UpdateClientPropertiesAsync(client, pendingApproval, suspended, cancellationToken);
+            await ApplicationCircuitBreaker.UpdateClientPropertiesAsync(clients, client, pendingApproval, suspended, cancellationToken);
         }
-    }
-
-    // 控制 OpenIddict Client 的審核與停用標記；auth-server 據此決定是否允許授權／換票。
-    private async Task UpdateClientPropertiesAsync(
-        object client,
-        bool? pendingApproval,
-        bool? suspended,
-        CancellationToken cancellationToken)
-    {
-        var descriptor = new OpenIddictApplicationDescriptor();
-        await clients.PopulateAsync(descriptor, client, cancellationToken);
-
-        if (pendingApproval == true)
-        {
-            descriptor.Properties[ClientProperties.PendingApproval] = JsonSerializer.SerializeToElement(true);
-        }
-        else if (pendingApproval == false)
-        {
-            descriptor.Properties.Remove(ClientProperties.PendingApproval);
-        }
-
-        if (suspended == true)
-        {
-            descriptor.Properties[ClientProperties.Suspended] = JsonSerializer.SerializeToElement(true);
-        }
-        else if (suspended == false)
-        {
-            descriptor.Properties.Remove(ClientProperties.Suspended);
-        }
-
-        await clients.UpdateAsync(client, descriptor, cancellationToken);
     }
 }

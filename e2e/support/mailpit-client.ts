@@ -27,9 +27,13 @@ export class MailpitClient {
       const res = await fetch(`${this.base}/search?query=${encodeURIComponent(query)}`)
       const { messages } = (await res.json()) as { messages: { ID: string }[] }
       if (!messages?.length) return undefined
-      const msg = (await (await fetch(`${this.base}/message/${messages[0].ID}`)).json()) as { Text?: string; HTML?: string }
-      const body = msg.Text || msg.HTML || ''
-      return pattern.exec(body)?.[1]
+      for (const summary of messages) {
+        const msg = (await (await fetch(`${this.base}/message/${summary.ID}`)).json()) as { Text?: string; HTML?: string }
+        const body = msg.Text || msg.HTML || ''
+        const match = pattern.exec(body)?.[1]
+        if (match) return match
+      }
+      return undefined
     }, label, timeoutMs)
   }
 

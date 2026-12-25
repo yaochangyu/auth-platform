@@ -104,3 +104,23 @@ Feature: API Key 發行與 HMAC 請求簽章驗證（Server-to-Server）
     Given 專案 "Pending-Key-App" 已被管理員退件，原因 "資料不足"
     When 開發者 "Alice" 為專案 "Pending-Key-App" 建立 API Key，名稱 "後端"、環境 "Live"、範疇 "profile"、到期 ""
     Then 回應狀態碼應為 409
+
+  Scenario: 已停用的專案不能建立 API Key
+    Given 專案 "Alice-1" 已被停用
+    When 開發者 "Alice" 為專案 "Alice-1" 建立 API Key，名稱 "後端"、環境 "Live"、範疇 "profile"、到期 ""
+    Then 回應狀態碼應為 409
+
+  # #137：建立 API Key 須鎖定應用列（FOR SHARE／FOR UPDATE），避免與停用／斷路並行時漏作廢。
+  Scenario: 建立 API Key 與停用／斷路並行時，等待應用列鎖後讀到已停用應回傳 409 且不留下未作廢的金鑰
+    Given 測試連線先鎖住專案 "Alice-1" 並改為停用（尚未提交）
+    When 開發者 "Alice" 非同步送出為專案 "Alice-1" 建立 API Key，名稱 "並行測試"、環境 "Live"、範疇 "profile"、到期 ""
+    And 等到建立 API Key 請求進入等待應用列鎖後提交測試交易
+    Then 回應狀態碼應為 409
+    And 資料庫中專案 "Alice-1" 應有 0 把 API Key
+
+  Scenario: 建立 API Key 期間持續鎖住應用列，停用須等金鑰寫入後才能進行
+    Given 測試連線先擋住 API Key 寫入
+    When 開發者 "Alice" 非同步送出為專案 "Alice-1" 建立 API Key，名稱 "並行測試"、環境 "Live"、範疇 "profile"、到期 ""
+    And 等到建立 API Key 請求卡在寫入時，嘗試鎖定專案 "Alice-1" 後放行寫入
+    Then 回應狀態碼應為 201
+    And 停用當時應無法取得應用列鎖

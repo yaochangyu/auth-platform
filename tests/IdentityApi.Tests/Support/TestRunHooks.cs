@@ -1,6 +1,8 @@
 extern alias admin;
+extern alias developer;
 
 using admin::AdminApi.Infrastructure;
+using developer::DeveloperApi.Infrastructure;
 using IdentityApi.Infrastructure.Persistence;
 using IdentityApi.OAuth;
 using Microsoft.EntityFrameworkCore;
@@ -52,6 +54,14 @@ public static class TestRunHooks
             .Options;
         await using var adminDbContext = new AdminApiDbContext(adminOptions);
         await adminDbContext.Database.MigrateAsync();
+
+        // 停權連帶斷路（#124）：共用資料庫也要有 developer-api 建立的資料表。
+        var developerOptions = new DbContextOptionsBuilder<DeveloperApiDbContext>()
+            .UseNpgsql(ConnectionString, npgsql => npgsql.MigrationsHistoryTable(DeveloperApiDbContext.MigrationsHistoryTable))
+            .UseSnakeCaseNamingConvention()
+            .Options;
+        await using var developerDbContext = new DeveloperApiDbContext(developerOptions);
+        await developerDbContext.Database.MigrateAsync();
     }
 
     [AfterTestRun]

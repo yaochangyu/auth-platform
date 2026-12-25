@@ -132,6 +132,35 @@ public class AdminApiTestBase
         }
     }
 
+    public void EnsureMember(string name, MemberStatus status)
+    {
+        var memberId = this.MemberId(name);
+        using var dbContext = Members();
+        if (dbContext.Members.Any(m => m.Id == memberId))
+        {
+            return;
+        }
+
+        dbContext.Members.Add(new Member
+        {
+            Id = memberId,
+            Email = $"{memberId:N}@member.test",
+            DisplayName = name,
+            Status = status,
+            Role = "member",
+            SecurityStamp = Guid.NewGuid().ToString("N"),
+            CreatedAt = DateTimeOffset.UtcNow,
+        });
+        dbContext.SaveChanges();
+    }
+
+    public void SetMemberStatus(string name, MemberStatus status)
+    {
+        var memberId = this.MemberId(name);
+        using var dbContext = Members();
+        dbContext.Members.Where(m => m.Id == memberId).ExecuteUpdate(s => s.SetProperty(m => m.Status, status));
+    }
+
     private static IdentityApiDbContext Members() => new(
         new DbContextOptionsBuilder<IdentityApiDbContext>().UseNpgsql(TestRunHooks.ConnectionString).UseSnakeCaseNamingConvention().Options);
 

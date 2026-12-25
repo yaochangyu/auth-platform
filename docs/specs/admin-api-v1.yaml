@@ -138,6 +138,7 @@ paths:
         （使用者需重新授權，開發者需重新發行 API Key）。
 
         停用必須填寫 `reason`。狀態沒有改變回 `409`。
+        擁有者為 `Suspended` 狀態時，不可核准（`PendingReview` → `Active`）或取消停用（`Suspended` → `Active`），回 `409`（`errors/owner-suspended`）。
       operationId: changeApplicationStatus
       requestBody:
         required: true
@@ -161,7 +162,11 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          $ref: '#/components/responses/Conflict'
+          description: 狀態沒有改變、不合法的狀態轉換，或擁有者已停權無法核准／取消停用（errors/owner-suspended）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
 
   /api/v1/admin/audit-logs:
     get:
@@ -171,6 +176,7 @@ paths:
         只提供查詢，沒有任何修改或刪除端點。依時間由新到舊排序。
         會員密碼相關事件（#113，永久保存，`targetType=member`，`actorMemberId` 與 `targetId` 為該會員）：
         `member.login_failed`（details：`reason`、`method`）、`member.password_change`（details：`trigger`）、`member.password_reset`、`member.password_set`。
+        會員停權／復權事件（#124，`targetType=member`）：`member.disable`、`member.enable`。
       operationId: listAuditLogs
       parameters:
         - name: action
@@ -223,11 +229,11 @@ components:
   schemas:
     ApplicationStatus:
       type: string
-      enum: [Active, PendingReview, Suspended]
+      enum: [Active, PendingReview, Suspended, Rejected]
 
     AdminApplicationResponse:
       type: object
-      required: [id, ownerMemberId, clientId, name, description, contactEmail, status, createdAt, updatedAt]
+      required: [id, ownerMemberId, ownerStatus, clientId, name, description, contactEmail, status, createdAt, updatedAt]
       properties:
         id:
           type: string
@@ -235,6 +241,10 @@ components:
         ownerMemberId:
           type: string
           format: uuid
+        ownerStatus:
+          type: string
+          enum: [Pending, Active, Suspended]
+          description: 擁有者會員目前狀態（停權中為 Suspended）
         clientId:
           type: string
         name:

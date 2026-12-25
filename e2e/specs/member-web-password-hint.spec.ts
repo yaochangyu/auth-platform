@@ -75,7 +75,24 @@ test('無密碼會員在「修改密碼」區塊操作前看到「請先設定�
   await expect(page).toHaveURL(/\/social-identities$/)
 })
 
-test('已有密碼的會員在「變更 Email」、「二階段驗證」與「修改密碼」頁不顯示「請先設定密碼」提示', async ({ page, mailpit }) => {
+test('無密碼會員在「裝置管理」頁操作前看到「請先設定密碼」提示與前往設定密碼的連結', async ({ page, mailpit }) => {
+  const member = new MemberPage(page)
+  const email = newEmail()
+  await registerAndActivate(member, mailpit, email)
+  await login(member, email)
+  clearPasswordHash(email)
+
+  await member.gotoDevices()
+
+  await expect(page.getByText(/請先設定密碼/)).toBeVisible()
+  const link = page.getByRole('link', { name: /前往設定密碼/ })
+  await expect(link).toBeVisible()
+
+  await link.click()
+  await expect(page).toHaveURL(/\/social-identities$/)
+})
+
+test('已有密碼的會員在「變更 Email」、「二階段驗證」、「修改密碼」與「裝置管理」頁不顯示「請先設定密碼」提示', async ({ page, mailpit }) => {
   const member = new MemberPage(page)
   const email = newEmail()
   await registerAndActivate(member, mailpit, email)
@@ -95,6 +112,12 @@ test('已有密碼的會員在「變更 Email」、「二階段驗證」與「�
 
   await member.gotoProfile()
   await expect(page.getByRole('heading', { name: '修改密碼' })).toBeVisible()
+  await page.waitForLoadState('networkidle')
+  await expect(page.getByText(/請先設定密碼/)).toBeHidden()
+  await expect(page.getByRole('link', { name: /前往設定密碼/ })).toBeHidden()
+
+  await member.gotoDevices()
+  await expect(page.getByRole('heading', { name: '登入中的裝置' })).toBeVisible()
   await page.waitForLoadState('networkidle')
   await expect(page.getByText(/請先設定密碼/)).toBeHidden()
   await expect(page.getByRole('link', { name: /前往設定密碼/ })).toBeHidden()

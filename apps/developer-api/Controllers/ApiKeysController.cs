@@ -38,7 +38,9 @@ public class ApiKeysController(
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Create(Guid applicationId, ApiKeyRequest request, CancellationToken cancellationToken)
     {
-        var project = await applications.FindAsync(this.CurrentMemberId(), applicationId, cancellationToken);
+        await using var transaction = await applications.BeginTransactionAsync(cancellationToken);
+
+        var project = await applications.FindForShareAsync(this.CurrentMemberId(), applicationId, cancellationToken);
         if (project is null)
         {
             return this.NotFoundProblem();
@@ -57,6 +59,7 @@ public class ApiKeysController(
 
         var created = await apiKeys.CreateAsync(
             applicationId, request.Name, request.Environment, request.Scopes, timeProvider.GetUtcNow(), request.ExpiresAt, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         // 明文只回應這一次，禁止任何快取。
         this.Response.Headers.CacheControl = "no-store";

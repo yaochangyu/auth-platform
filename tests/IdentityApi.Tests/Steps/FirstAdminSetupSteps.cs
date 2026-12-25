@@ -1,10 +1,13 @@
 extern alias admin;
+extern alias developer;
 
 using System.Net.Http.Json;
 using System.Text.Json;
 using admin::AdminApi.Infrastructure;
+using developer::DeveloperApi.Infrastructure;
 using IdentityApi.Entities;
 using IdentityApi.Infrastructure.Persistence;
+using IdentityApi.OAuth;
 using IdentityApi.Tests.Support;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -32,7 +35,7 @@ public class FirstAdminSetupSteps(PostgreSqlTestBase testBase)
 
     internal string ConnectionString => this._database!;
 
-    [AfterScenario("first-admin-setup", "administrator-management")]
+    [AfterScenario("first-admin-setup", "administrator-management", "member-suspension")]
     public async Task 移除情境資料庫()
     {
         if (this._database is null)
@@ -391,6 +394,22 @@ public class FirstAdminSetupSteps(PostgreSqlTestBase testBase)
 
         await using var db = this.Db();
         await db.Database.MigrateAsync();
+
+        var oauthOptions = new DbContextOptionsBuilder<AuthServerDbContext>()
+            .UseNpgsql(this.ConnectionString, npgsql => npgsql.MigrationsHistoryTable(AuthServerDbContext.MigrationsHistoryTable))
+            .UseSnakeCaseNamingConvention()
+            .UseOpenIddict()
+            .Options;
+        await using var oauthDb = new AuthServerDbContext(oauthOptions);
+        await oauthDb.Database.MigrateAsync();
+
+        var developerOptions = new DbContextOptionsBuilder<DeveloperApiDbContext>()
+            .UseNpgsql(this.ConnectionString, npgsql => npgsql.MigrationsHistoryTable(DeveloperApiDbContext.MigrationsHistoryTable))
+            .UseSnakeCaseNamingConvention()
+            .Options;
+        await using var developerDb = new DeveloperApiDbContext(developerOptions);
+        await developerDb.Database.MigrateAsync();
+
         if (withAuditLogs)
         {
             await MigrateAuditLogsAsync(this.ConnectionString);

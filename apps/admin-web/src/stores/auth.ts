@@ -28,6 +28,20 @@ export interface AdminProfile {
   nickname?: string
 }
 
+// Access Token 是未加密的 JWT，解碼 payload 中的 role claim 供前端顯示與導頁（權限仍由後端判定）。
+function parseTokenRole(token: string | null): string | null {
+  if (!token) return null
+  try {
+    const segment = token.split('.')[1]
+    if (!segment) return null
+    const base64 = segment.replace(/-/g, '+').replace(/_/g, '/')
+    const payload = JSON.parse(atob(base64)) as { role?: unknown }
+    return typeof payload.role === 'string' ? payload.role : null
+  } catch {
+    return null
+  }
+}
+
 // 管理後台認證狀態的單一真實來源。
 // Access Token 只存在記憶體，不寫入 localStorage / sessionStorage，降低 XSS 竊取風險；
 // 重新整理頁面後會經由 auth-server 的 SSO 無感重新取得。
@@ -39,6 +53,8 @@ export const useAuthStore = defineStore('auth', () => {
   const isLoading = ref(false)
 
   const isAuthenticated = computed(() => accessToken.value !== null && Date.now() < expiresAt.value - 10_000)
+  const role = computed(() => parseTokenRole(accessToken.value))
+  const isSuperAdmin = computed(() => role.value === 'super_admin')
   const displayIdentity = computed(() => profile.value?.email ?? profile.value?.nickname ?? profile.value?.sub ?? '')
 
   function setToken(token: string, expiresInSeconds: number) {
@@ -148,6 +164,8 @@ export const useAuthStore = defineStore('auth', () => {
     accessToken,
     profile,
     error,
+    role,
+    isSuperAdmin,
     isLoading,
     isAuthenticated,
     displayIdentity,
