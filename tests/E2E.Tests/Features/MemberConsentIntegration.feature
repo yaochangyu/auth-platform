@@ -33,7 +33,7 @@ Feature: 旅程二：開發者環境真實串接，會員同意提供 email 與�
     And 第三方後端 "Alice-Shop" 以 Authorization Code、code_verifier 與正確的 Client Secret 換票
     Then 回應的授權範疇應包含 "openid、email" 且不含 "profile"
     When 第三方後端 "Alice-Shop" 以 Access Token 呼叫 UserInfo
-    Then UserInfo 應只包含欄位 "sub、email、email_verified"
+    Then UserInfo 應只包含欄位 "sub、account_type、email、email_verified"
 
   Scenario: 會員拒絕同意，第三方只收到 access_denied
     When 第三方後端 "Alice-Shop" 帶 PKCE 參數導向會員 "Mary" 至授權端點，要求範疇 "openid、profile、email"
