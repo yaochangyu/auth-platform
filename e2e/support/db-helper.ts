@@ -65,3 +65,9 @@ export function backdatePasswordChangedAt(email: string, daysAgo: number) {
   if (!EMAIL.test(email)) throw new Error(`非法 email：${email}`)
   psql(`UPDATE members SET password_changed_at = now() - interval '${Math.floor(daysAgo)} days' WHERE lower(email)=lower('${email}')`)
 }
+
+/** 直接寫入一筆存量 Pending 會員（不經由註冊寄信） */
+export function seedPendingMember(email: string) {
+  if (!EMAIL.test(email)) throw new Error(`非法 email：${email}`)
+  psql(`INSERT INTO members (id, email, display_name, status, security_stamp, role, auth_source, created_at) VALUES (gen_random_uuid(), '${email}', '存量待驗證', 0, replace(gen_random_uuid()::text, '-', ''), 'member', 'database', now())`)
+}

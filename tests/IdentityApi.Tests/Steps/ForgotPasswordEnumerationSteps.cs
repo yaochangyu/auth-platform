@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using IdentityApi.Entities;
 using IdentityApi.Infrastructure.Persistence;
 using IdentityApi.Tests.Support;
@@ -124,6 +125,39 @@ public class ForgotPasswordEnumerationSteps(PostgreSqlTestBase testBase)
     [Then("^該次回應耗時應至少 (\\d+) 毫秒$")]
     public void Then耗時(int milliseconds) =>
         Assert.True(testBase.LastElapsed >= TimeSpan.FromMilliseconds(milliseconds), $"實際耗時 {testBase.LastElapsed}");
+
+    [When("^使用者以 \"([^\"]*)\" 收到的第 (\\d+) 封註冊驗證信權杖、密碼 \"([^\"]*)\"、暱稱 \"([^\"]*)\" 呼叫完成註冊 API$")]
+    public async Task When以寄出註冊信完成註冊(string email, int index, string password, string displayName)
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var bodies = await db.OutboxMessages
+            .Where(m => m.ToEmail.ToLower() == email.ToLower() && m.Subject == "請驗證您的會員信箱")
+            .OrderBy(m => m.CreatedAt)
+            .Select(m => m.Body)
+            .ToListAsync();
+        Assert.True(bodies.Count >= index, $"預期至少 {index} 封註冊驗證信，實際 {bodies.Count} 封");
+        var match = Regex.Match(bodies[index - 1], @"token=([^\s&""]+)");
+        Assert.True(match.Success, $"信件內文未含 token：{bodies[index - 1]}");
+
+        testBase.LastResponse = await testBase.Client.PostAsJsonAsync("/api/v1/auth/register/complete", new
+        {
+            verificationToken = Uri.UnescapeDataString(match.Groups[1].Value),
+            password,
+            confirmPassword = password,
+            displayName,
+        });
+    }
+
+    [Then("^會員 \"([^\"]*)\" 的既有 PasswordReset 權杖應已作廢$")]
+    public async Task Then既有重設權杖作廢(string email)
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var member = await db.Members.SingleAsync(m => m.Email.ToLower() == email.ToLower());
+        Assert.False(await db.VerificationTokens.AnyAsync(t =>
+            t.MemberId == member.Id && t.Purpose == VerificationTokenPurpose.PasswordReset && t.UsedAt == null));
+    }
 
     private async Task<Snapshot> SnapshotAsync(string email)
     {
