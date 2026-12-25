@@ -1,31 +1,8 @@
 <script setup lang="ts">
-import { shallowRef } from 'vue'
 import { Button } from '@/components/ui/button'
-import type { ProblemDetails } from '@/types/auth'
+import { useEmployeeEmailVerification } from '@/composables/useVerification'
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL ?? ''
-
-const isSending = shallowRef(false)
-const sent = shallowRef(false)
-const error = shallowRef<ProblemDetails | null>(null)
-
-async function sendVerification(): Promise<void> {
-  isSending.value = true
-  error.value = null
-  try {
-    const response = await fetch(`${API_BASE}/api/v1/member/email/verification`, {
-      method: 'POST',
-      credentials: 'include',
-    })
-    if (response.ok) {
-      sent.value = true
-    } else {
-      error.value = (await response.json().catch(() => null)) as ProblemDetails | null
-    }
-  } finally {
-    isSending.value = false
-  }
-}
+const { isSending, sent, error, sendVerification } = useEmployeeEmailVerification()
 </script>
 
 <template>

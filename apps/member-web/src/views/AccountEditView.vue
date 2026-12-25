@@ -15,7 +15,7 @@ const mail = useAccountEdit()
 
 const displayName = shallowRef('')
 const waiting = shallowRef(false)
-const isEmployee = computed(() => store.profile?.authSource === 'ldap')
+const isDatabaseUser = computed(() => store.profile?.authSource === 'database')
 const emailForm = reactive({ newEmail: '', currentPassword: '', secondFactor: '', kind: 'totp' as SecondFactorKind })
 
 if (!store.profile) {
@@ -46,7 +46,7 @@ watchEffect(() => {
       </form>
 
       <form
-        v-if="!isEmployee"
+        v-if="isDatabaseUser"
         class="space-y-3 border-t pt-6"
         @submit.prevent="mail.requestEmailChange(emailForm.newEmail, emailForm.currentPassword, emailForm.secondFactor, emailForm.kind)"
       >

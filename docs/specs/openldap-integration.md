@@ -1,6 +1,6 @@
 # 功能規格書：整合 OpenLDAP（員工／管理員帳號）與 `super_admin` 角色（#119）
 
-狀態：**已定案。拆單 1（#120）、拆單 3（#123）、#124（停權）、#125（LDAP 登入、Email 全域唯一與 OIDC `account_type`）與 #126（LDAP 改密碼、到期與自助重設）已實作，後續拆單為 #127～#128**。決策見 [ADR-0017](../adr/0017-openldap-for-staff-accounts-and-super-admin.md)、[ADR-0018](../adr/0018-bind-third-party-tokens-to-session.md)（已接受）。
+狀態：**已定案。拆單 1（#120）、拆單 3（#123）、#124（停權）、#125（LDAP 登入、Email 全域唯一與 OIDC `account_type`）、#126（LDAP 改密碼、到期與自助重設）與 #141（`member-web` 員工限制、Email 驗證提示與 `two-factor-required` 導向）已實作，後續拆單為 #127～#128**。決策見 [ADR-0017](../adr/0017-openldap-for-staff-accounts-and-super-admin.md)、[ADR-0018](../adr/0018-bind-third-party-tokens-to-session.md)（已接受）。
 標「**預設**」者是未經詢問、本文自行填上的作法；標「**待驗證**」者尚未驗證。出處代號 `[S n]` 見 [§15](#15-出處)。
 
 ## 1. 範圍與已定案

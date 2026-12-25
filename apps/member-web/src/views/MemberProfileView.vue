@@ -9,8 +9,8 @@ const store = useAuthStore()
 
 // 社群登入不經登入表單的提示，在會員中心首頁補上。
 const expiresAt = shallowRef<string | null>(null)
-const isEmployee = computed(() => store.profile?.authSource === 'ldap')
-const needsEmailVerification = computed(() => isEmployee.value && !store.profile?.emailVerifiedAt)
+const isDatabaseUser = computed(() => store.profile?.authSource === 'database')
+const needsEmailVerification = computed(() => store.profile?.authSource === 'ldap' && !store.profile.emailVerifiedAt)
 
 onMounted(async () => {
   const status = await fetchPasswordStatus()
@@ -59,7 +59,7 @@ onMounted(() => {
 
       <div class="space-y-2 border-t pt-6">
         <RouterLink to="/account/edit" class="block text-sm text-muted-foreground hover:underline">
-          {{ isEmployee ? '編輯顯示名稱 →' : '編輯顯示名稱與登入 Email →' }}
+          {{ isDatabaseUser ? '編輯顯示名稱與登入 Email →' : '編輯顯示名稱 →' }}
         </RouterLink>
         <RouterLink to="/two-factor" class="block text-sm text-muted-foreground hover:underline">
           二階段驗證（Authenticator）→
@@ -70,7 +70,7 @@ onMounted(() => {
         <RouterLink to="/login-history" class="block text-sm text-muted-foreground hover:underline">
           查看登入紀錄 →
         </RouterLink>
-        <RouterLink v-if="!isEmployee" to="/social-identities" class="block text-sm text-muted-foreground hover:underline">
+        <RouterLink v-if="isDatabaseUser" to="/social-identities" class="block text-sm text-muted-foreground hover:underline">
           已綁定的社群帳號與密碼設定 →
         </RouterLink>
         <RouterLink to="/connected-apps" class="text-sm text-muted-foreground hover:underline">
