@@ -347,6 +347,28 @@ Feature: 社群帳號綁定管理
     Then 恰有 1 個綁定成功，其餘為 already-linked
     And 提供者使用者代號為 "g-7035" 的社群身分應只有 1 筆
 
+  Scenario: 另一位會員在「查無此社群身分」之後搶先綁定，不會被改綁走
+    Given 已存在一名 Email 已驗證 的 Active 會員，Email 為 "mgmt-steal-a@example.com"，密碼為 "P@ssw0rd2026!"
+    And 該會員以密碼 "P@ssw0rd2026!" 登入並記下 Session 為 "甲"
+    And 已存在一名 Email 已驗證 的 Active 會員，Email 為 "mgmt-steal-b@example.com"，密碼為 "P@ssw0rd2026!"
+    And 該會員以密碼 "P@ssw0rd2026!" 登入並記下 Session 為 "乙"
+    And 假提供者的使用者為 sub "g-7039"、email "mgmt-steal-g@example.com"、email 已驗證、name "被搶的帳號"
+    When 會員 "乙" 綁定 "google" 的回呼停在第一次查詢社群身分之後，此時會員 "甲" 以同一個提供者帳號完成綁定
+    Then 恰有 1 個綁定成功，其餘為 already-linked
+    And 提供者使用者代號為 "g-7039" 的社群身分應屬於回報綁定成功的會員
+
+  Scenario: 兩位會員同時重新啟用同一個已解除的社群帳號，只有一位成功
+    Given 已存在一名 Email 已驗證 的 Active 會員，Email 為 "mgmt-revive-a@example.com"，密碼為 "P@ssw0rd2026!"
+    And 該會員以密碼 "P@ssw0rd2026!" 登入並記下 Session 為 "甲"
+    And 假提供者的使用者為 sub "g-7040"、email "mgmt-revive-g@example.com"、email 已驗證、name "解除過的帳號"
+    And 以 Session "甲" 已綁定 "google"
+    And 以 Session "甲" 已解除綁定 "google"，目前密碼為 "P@ssw0rd2026!"
+    And 已存在一名 Email 已驗證 的 Active 會員，Email 為 "mgmt-revive-b@example.com"，密碼為 "P@ssw0rd2026!"
+    And 該會員以密碼 "P@ssw0rd2026!" 登入並記下 Session 為 "乙"
+    When 會員 "乙" 綁定 "google" 的回呼停在寫入社群身分之前，此時會員 "甲" 以同一個提供者帳號完成綁定
+    Then 恰有 1 個綁定成功，其餘為 already-linked
+    And 提供者使用者代號為 "g-7040" 的社群身分應屬於回報綁定成功的會員
+
   Scenario: 同一位會員同時綁定兩個不同的 Google 帳號，只有一個成功
     Given 已存在一名 Email 已驗證 的 Active 會員，Email 為 "mgmt-race-c@example.com"，密碼為 "P@ssw0rd2026!"
     And 該會員以密碼 "P@ssw0rd2026!" 登入並記下 Session 為 "甲"

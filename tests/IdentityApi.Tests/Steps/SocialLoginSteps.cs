@@ -43,7 +43,11 @@ public partial class SocialLoginSteps(PostgreSqlTestBase testBase, ScenarioConte
 
     [Given("^初始化測試伺服器，並啟用社群登入提供者 \"([^\"]*)\" 與 \"([^\"]*)\"$")]
     public Task Given初始化測試伺服器並啟用兩個提供者(string first, string second) =>
-        testBase.StartAsync(factory => factory.SocialProviders.AddRange([first, second]));
+        testBase.StartAsync(factory =>
+        {
+            factory.SocialProviders.AddRange([first, second]);
+            factory.DbInterceptors.Add(this._linkGate);
+        });
 
     [Given("^初始化測試伺服器，並以提供者的預設端點啟用社群登入提供者 \"([^\"]*)\"$")]
     public Task Given以預設端點啟用提供者(string provider) =>
