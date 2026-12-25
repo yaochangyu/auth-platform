@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue'
 import ProblemNotice from '@/components/ProblemNotice.vue'
+import SetPasswordHint from '@/components/SetPasswordHint.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -27,6 +28,7 @@ async function onSubmit() {
 
 <template>
   <form v-if="!result" class="space-y-4" @submit.prevent="onSubmit">
+    <SetPasswordHint />
     <div class="space-y-2">
       <Label for="currentPassword">目前密碼</Label>
       <Input id="currentPassword" v-model="form.currentPassword" type="password" required />

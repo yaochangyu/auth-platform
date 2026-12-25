@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { reactive, ref, onMounted } from 'vue'
 import ProblemNotice from '@/components/ProblemNotice.vue'
+import SetPasswordHint from '@/components/SetPasswordHint.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -51,6 +52,7 @@ onMounted(fetchStatus)
       </div>
 
       <ProblemNotice v-model:waiting="waiting" :error="error" />
+      <SetPasswordHint />
 
       <p v-if="status?.emailOtpOnly" class="rounded-md border border-destructive p-3 text-sm text-destructive">
         目前只綁定 Email 驗證碼：若您的信箱被盜，攻擊者可以同時通過密碼重設與第二因子。建議同時綁定 Authenticator。
