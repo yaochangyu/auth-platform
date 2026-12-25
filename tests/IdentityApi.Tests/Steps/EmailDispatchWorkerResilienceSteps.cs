@@ -322,6 +322,10 @@ public class EmailDispatchWorkerResilienceSteps(PostgreSqlTestBase testBase)
     public Task Given獨立資料庫與Quit保持靜默的Smtp伺服器(string email) =>
         this.SetupSmtpWorkerAsync(email, FakeSmtpQuitBehavior.HoldFirstQuitThenReply);
 
+    [Given("獨立資料庫有一筆待派發的 Outbox 信件給 \"([^\"]*)\"，且本機 SMTP 伺服器在收到信件後於 QUIT 階段保持靜默且 SMTP 逾時為 (\\d+) 毫秒")]
+    public Task Given獨立資料庫與Quit保持靜默且逾時的Smtp伺服器(string email, int timeoutMs) =>
+        this.SetupSmtpWorkerAsync(email, FakeSmtpQuitBehavior.HoldFirstQuitThenReply, timeoutMs);
+
     [When("EmailDispatchWorker 執行輪詢並在失敗後推進時間至退避週期再次輪詢")]
     public async Task WhenWorker執行輪詢並在失敗後推進時間再次輪詢()
     {
@@ -363,7 +367,7 @@ public class EmailDispatchWorkerResilienceSteps(PostgreSqlTestBase testBase)
         Assert.Equal(expectedRetryCount, message.RetryCount);
     }
 
-    private async Task SetupSmtpWorkerAsync(string email, FakeSmtpQuitBehavior quitBehavior)
+    private async Task SetupSmtpWorkerAsync(string email, FakeSmtpQuitBehavior quitBehavior, int timeoutMs = 120_000)
     {
         await this.SetupIsolatedDatabaseWithOutboxAsync(email, withOAuthMigrations: false);
 
@@ -378,6 +382,7 @@ public class EmailDispatchWorkerResilienceSteps(PostgreSqlTestBase testBase)
             Security = SecureSocketOptions.None,
             FromEmail = "noreply@example.com",
             FromName = "Test",
+            TimeoutMs = timeoutMs,
         });
 
         this._workerServices = new ServiceCollection()
@@ -430,7 +435,7 @@ public class EmailDispatchWorkerResilienceSteps(PostgreSqlTestBase testBase)
                     var client = await this._listener.AcceptTcpClientAsync(this._cts.Token);
                     _ = this.HandleClientAsync(client);
                 }
-                catch (OperationCanceledException)
+                catch (Exception ex) when (ex is OperationCanceledException or SocketException or ObjectDisposedException)
                 {
                     break;
                 }

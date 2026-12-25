@@ -39,3 +39,10 @@ Feature: 寄信背景工作韌性
     Then 本機 SMTP 伺服器應只收到 1 封信件
     And 寄給 "disconnect-cancel@example.com" 的 Outbox 信件應已完成派發
     And 寄給 "disconnect-cancel@example.com" 的 Outbox 信件 RetryCount 應為 0
+
+  Scenario: SMTP 寄信成功後 DisconnectAsync 逾時時，應完成派發且不可重複寄送
+    Given 獨立資料庫有一筆待派發的 Outbox 信件給 "disconnect-timeout@example.com"，且本機 SMTP 伺服器在收到信件後於 QUIT 階段保持靜默且 SMTP 逾時為 500 毫秒
+    When EmailDispatchWorker 執行輪詢並在失敗後推進時間至退避週期再次輪詢
+    Then 本機 SMTP 伺服器應只收到 1 封信件
+    And 寄給 "disconnect-timeout@example.com" 的 Outbox 信件應已完成派發
+    And 寄給 "disconnect-timeout@example.com" 的 Outbox 信件 RetryCount 應為 0

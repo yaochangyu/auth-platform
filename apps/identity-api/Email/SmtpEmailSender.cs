@@ -30,6 +30,7 @@ public class SmtpEmailSender(
         message.Body = bodyBuilder.ToMessageBody();
 
         using var client = new SmtpClient();
+        client.Timeout = _options.TimeoutMs;
         try
         {
             await client.ConnectAsync(_options.Host, _options.Port, _options.Security, cancellationToken);
