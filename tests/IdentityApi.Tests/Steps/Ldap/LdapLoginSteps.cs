@@ -15,6 +15,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Npgsql;
 using Reqnroll;
 
 namespace IdentityApi.Tests.Steps.LdapLogin;
@@ -1558,5 +1559,37 @@ public sealed class LdapLoginSteps(
         using var doc = JsonDocument.Parse(body);
         Assert.True(doc.RootElement.TryGetProperty("authSource", out var prop), $"回應缺少 authSource 欄位：{body}");
         Assert.Equal(expected, prop.GetString());
+    }
+
+    [Then("該會員的到期密碼 advisory lock 應已釋放")]
+    public async Task Then到期密碼AdvisoryLock應已釋放()
+    {
+        var email = ldap.LastEmployeeEmail!;
+        var memberId = ldap.Employees[email].MemberId;
+        var lockKey = $"expired-pw:{memberId:D}";
+
+        using var scope = testBase.Factory.Services.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var cs = new NpgsqlConnectionStringBuilder(dbContext.Database.GetConnectionString())
+        {
+            Pooling = false,
+        }.ConnectionString;
+        await using var conn = new NpgsqlConnection(cs);
+        await conn.OpenAsync();
+
+        await using var tryCmd = conn.CreateCommand();
+        tryCmd.CommandText = "select pg_try_advisory_lock(hashtext(@lock_key))";
+        tryCmd.Parameters.AddWithValue("lock_key", lockKey);
+        var acquired = (bool)(await tryCmd.ExecuteScalarAsync())!;
+
+        if (acquired)
+        {
+            await using var unlockCmd = conn.CreateCommand();
+            unlockCmd.CommandText = "select pg_advisory_unlock(hashtext(@lock_key))";
+            unlockCmd.Parameters.AddWithValue("lock_key", lockKey);
+            await unlockCmd.ExecuteScalarAsync();
+        }
+
+        Assert.True(acquired, $"會員 {memberId:D} 的 advisory lock ({lockKey}) 在請求結束後仍被持有，尚未釋放");
     }
 }

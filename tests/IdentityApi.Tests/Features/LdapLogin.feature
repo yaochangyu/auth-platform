@@ -14,6 +14,7 @@ Feature: LDAP 員工帳號登入、改密碼與故障行為
     Given 已存在一名 Active 的 LDAP 員工 "staff-ok@1111.com.tw"，LDAP 密碼為 "Ld@pPass2026!" 且資料庫鏡像為 null
     When 使用者以 Email "staff-ok@1111.com.tw" 密碼 "Ld@pPass2026!" 呼叫登入 API
     Then 回應狀態碼應為 200
+    And 該會員的到期密碼 advisory lock 應已釋放
     And 回應應發給 Session Cookie
     And 該會員資料庫的 password_changed_at 應已同步為 LDAP 的 pwdChangedTime
 
@@ -66,6 +67,7 @@ Feature: LDAP 員工帳號登入、改密碼與故障行為
     And 回應應帶有 challengeToken 且不發給 Session Cookie
     When 使用者以 challengeToken 與正確 TOTP 驗證碼完成二階段登入
     Then 回應狀態碼應為 200
+    And 該會員的到期密碼 advisory lock 應已釋放
     And 回應應發給 Session Cookie
 
   Scenario: 首次登入或重設後（pwdReset=TRUE）須先強制變更密碼
@@ -96,6 +98,7 @@ Feature: LDAP 員工帳號登入、改密碼與故障行為
     And 該會員以臨時密碼登入並取得 changeToken
     When 以 changeToken、currentPassword "Temp@Ldap2026!" 與新密碼 "NewLd@p2026!" 呼叫到期密碼變更 API
     Then 回應狀態碼應為 200
+    And 該會員的到期密碼 advisory lock 應已釋放
     And 回應應發給 Session Cookie
     And 舊 Session 與第三方 Token 應已失效
     And LDAP 中該員工的 pwdReset 應已清除
@@ -111,19 +114,24 @@ Feature: LDAP 員工帳號登入、改密碼與故障行為
     Then 回應狀態碼應為 401
     And 錯誤類型應為 "https://auth.1111.com.tw/errors/invalid-credentials"
     And 該會員的失敗次數應增加 1 次
+    And 該會員的到期密碼 advisory lock 應已釋放
     When 以同一 changeToken、正確的 currentPassword "Temp@Ldap2026!" 與新密碼 "ValidLd@p2026!" 呼叫到期密碼變更 API
     Then 回應狀態碼應為 200
+    And 該會員的到期密碼 advisory lock 應已釋放
 
   Scenario: LDAP 帳號強制變更密碼強度不足或沿用目前密碼時被拒且票證仍可再用
     Given 已存在一名 Active 的 LDAP 員工 "staff-ppolicy@1111.com.tw"，臨時密碼為 "Temp@Ldap2026!" 且 pwdReset 為 TRUE
     And 該會員以臨時密碼登入並取得 changeToken
     When 以 changeToken、currentPassword "Temp@Ldap2026!" 與強度不足的新密碼 "weak" 呼叫到期密碼變更 API
     Then 回應狀態碼應為 400
+    And 該會員的到期密碼 advisory lock 應已釋放
     When 以 changeToken、currentPassword "Temp@Ldap2026!" 與臨時密碼相同的 "Temp@Ldap2026!" 呼叫到期密碼變更 API
     Then 回應狀態碼應為 400
     And 錯誤類型應為 "https://auth.1111.com.tw/errors/password-reused"
+    And 該會員的到期密碼 advisory lock 應已釋放
     When 以 changeToken、currentPassword "Temp@Ldap2026!" 與合規新密碼 "ValidLd@p2026!" 呼叫到期密碼變更 API
     Then 回應狀態碼應為 200
+    And 該會員的到期密碼 advisory lock 應已釋放
 
   Scenario: 同一 changeToken 並行送出多次變更請求時只成功一次
     Given 已存在一名 Active 的 LDAP 員工 "staff-race@1111.com.tw"，臨時密碼為 "Temp@Ldap2026!" 且 pwdReset 為 TRUE
@@ -202,6 +210,7 @@ Feature: LDAP 員工帳號登入、改密碼與故障行為
     When 使用者以該員工的 changeToken、currentPassword "Ld@pPass2026!" 與新密碼 "ChgLd@p2026!" 呼叫到期密碼變更 API
     Then 回應狀態碼應為 503
     And 錯誤類型應為 "https://auth.1111.com.tw/errors/directory-unavailable"
+    And 該會員的到期密碼 advisory lock 應已釋放
     When 使用者以資料庫會員 Email "db-ok@1111.com.tw" 密碼 "Db@Pass2026!" 呼叫登入 API
     Then 回應狀態碼應為 200
     When 使用者以未註冊 Email "nobody@1111.com.tw" 密碼 "Any@Pass2026!" 呼叫登入 API
