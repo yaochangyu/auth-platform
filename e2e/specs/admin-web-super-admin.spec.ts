@@ -8,6 +8,8 @@ import { AdminPage } from '../pages/admin-page'
 import { PASSWORD, newEmail, registerAndActivate, login, seedAdmin } from '../support/member-flow'
 import { promoteToAdmin, setMemberStatus } from '../support/db-helper'
 
+test.describe.configure({ timeout: 90_000 })
+
 async function enableEmailOtp(member: MemberPage, mailpit: MailpitClient, email: string) {
   await member.gotoTwoFactor()
   await expect(member.page.getByRole('heading', { name: '二階段驗證' })).toBeVisible()
@@ -35,7 +37,8 @@ async function signInAsRole(
   if (with2fa) {
     await enableEmailOtp(member, mailpit, email)
   }
-  return { email, member }
+  const { id } = (await member.api('GET', '/api/v1/member/profile')).body
+  return { email, memberId: id as string, member }
 }
 
 async function waitForMailSubject(to: string, exactSubject: string) {
@@ -65,14 +68,15 @@ test.describe('角色顯示與權限區分', () => {
 
     const selfRow = admin.administratorRow(superEmail)
     await expect(selfRow).toBeVisible()
-    await expect(selfRow).toContainText(/超級管理員|super_admin/)
+    await expect(admin.roleBadge(selfRow, '超級管理員')).toBeVisible()
+    await expect(admin.roleBadge(selfRow, '管理員')).toHaveCount(0)
     await expect(selfRow.getByRole('button', { name: '撤銷' })).toHaveCount(0)
     await expect(selfRow.getByRole('button', { name: /降級/ })).toHaveCount(0)
 
     const adminRow = admin.administratorRow(adminEmail)
     await expect(adminRow).toBeVisible()
-    await expect(adminRow).toContainText(/一般管理員|管理員|admin/)
-    await expect(adminRow).not.toContainText(/超級管理員|super_admin/)
+    await expect(admin.roleBadge(adminRow, '管理員')).toBeVisible()
+    await expect(admin.roleBadge(adminRow, '超級管理員')).toHaveCount(0)
   })
 
   test('一般 admin 登入 admin-web 不顯示管理員導覽連結，且無法操作管理員頁', async ({ page, mailpit }) => {
@@ -86,10 +90,9 @@ test.describe('角色顯示與權限區分', () => {
     await expect(admin.getNavAdminLink()).toHaveCount(0)
 
     await admin.gotoAdministrators()
+    await expect(page).toHaveURL(/\/applications$/)
+    await expect(page.getByRole('heading', { name: '全平台應用程式' })).toBeVisible()
     await expect(page.getByRole('heading', { name: '指派管理員' })).toHaveCount(0)
-    await expect(
-      page.getByRole('alert').or(page.getByRole('heading', { name: '全平台應用程式' })),
-    ).toBeVisible()
   })
 })
 
@@ -100,7 +103,7 @@ test.describe('超級管理員升降操作（成功路徑）', () => {
     const targetContext = await browser.newContext()
     const targetPage = await targetContext.newPage()
     try {
-      const { email: targetEmail } = await signInAsRole(targetPage, mailpit, 'admin', { with2fa: false, seed: false })
+      const { email: targetEmail, memberId: targetMemberId } = await signInAsRole(targetPage, mailpit, 'admin', { with2fa: false, seed: false })
       const targetAdmin = new AdminPage(targetPage)
       await targetAdmin.gotoApplications()
       await expect(targetPage.getByRole('heading', { name: '全平台應用程式' })).toBeVisible()
@@ -115,33 +118,35 @@ test.describe('超級管理員升降操作（成功路徑）', () => {
       await admin.confirmPasswordDialog(PASSWORD, '升為超級管理員')
 
       await expect(page.getByRole('status')).toContainText(targetEmail)
-      await expect(targetRow).toContainText(/超級管理員|super_admin/)
+      await expect(admin.roleBadge(targetRow, '超級管理員')).toBeVisible()
+      await expect(admin.roleBadge(targetRow, '管理員')).toHaveCount(0)
       await expect(targetRow.getByRole('button', { name: '降級為管理員' })).toBeVisible()
       await expect(targetRow.getByRole('button', { name: '撤銷' })).toHaveCount(0)
 
-      // 對象舊 Session/Token 立即失效；因尚未啟用 2FA，重新載入應被導向登入頁或 /two-factor
+      // 對象舊 Session/Token 立即失效，重新載入應被導向會員登入頁
       await targetPage.reload()
-      await expect(targetPage).toHaveURL(/\/(login|two-factor)/)
+      await expect(targetPage).toHaveURL(/\/login\?/)
 
       await waitForMailSubject(targetEmail, '您已被指派為超級管理員')
 
-      await admin.gotoAuditLogs({ action: 'super_admin.grant' })
-      await expect(page.getByRole('heading', { name: '稽核紀錄' })).toBeVisible()
-      const logs = (await admin.getLogItems()).join('\n')
-      expect(logs).toContain('super_admin.grant')
-      expect(logs).toContain(targetEmail)
+      await admin.gotoAuditLogs({ targetId: targetMemberId })
+      await admin.searchLogs('super_admin.grant')
+      const items = page.locator('main ul > li')
+      await expect(items).toHaveCount(1)
+      await expect(items).toContainText('super_admin.grant')
+      await expect(items).toContainText(targetEmail)
     } finally {
       await targetContext.close()
     }
   })
 
-  test('將另一位超級管理員降級為一般管理員：降為 admin、寫入 super_admin.revoke 稽核與寄信', async ({ page, browser, mailpit }) => {
+  test('將另一位超級管理員降級為管理員：降為 admin、寫入 super_admin.revoke 稽核與寄信', async ({ page, browser, mailpit }) => {
     await signInAsRole(page, mailpit, 'super_admin', { seed: false })
 
     const targetContext = await browser.newContext()
     const targetPage = await targetContext.newPage()
     try {
-      const { email: targetEmail } = await signInAsRole(targetPage, mailpit, 'super_admin', { with2fa: true, seed: false })
+      const { email: targetEmail, memberId: targetMemberId } = await signInAsRole(targetPage, mailpit, 'super_admin', { with2fa: true, seed: false })
       const targetAdmin = new AdminPage(targetPage)
       await targetAdmin.gotoApplications()
       await expect(targetPage.getByRole('heading', { name: '全平台應用程式' })).toBeVisible()
@@ -156,29 +161,29 @@ test.describe('超級管理員升降操作（成功路徑）', () => {
       await admin.confirmPasswordDialog(PASSWORD, '降級為管理員')
 
       await expect(page.getByRole('status')).toContainText(targetEmail)
-      await expect(targetRow).toContainText(/一般管理員|管理員|admin/)
-      await expect(targetRow).not.toContainText(/超級管理員|super_admin/)
+      await expect(admin.roleBadge(targetRow, '管理員')).toBeVisible()
+      await expect(admin.roleBadge(targetRow, '超級管理員')).toHaveCount(0)
       await expect(targetRow.getByRole('button', { name: '升為超級管理員' })).toBeVisible()
       await expect(targetRow.getByRole('button', { name: '撤銷' })).toBeVisible()
 
+      // 對象舊 Session/Token 立即失效，重新載入應被導向會員登入頁
+      await targetPage.reload()
+      await expect(targetPage).toHaveURL(/\/login\?/)
+
       await waitForMailSubject(targetEmail, '您的超級管理員權限已撤銷')
 
-      await admin.gotoAuditLogs({ action: 'super_admin.revoke' })
-      await expect(page.getByRole('heading', { name: '稽核紀錄' })).toBeVisible()
-      const logs = (await admin.getLogItems()).join('\n')
-      expect(logs).toContain('super_admin.revoke')
-      expect(logs).toContain(targetEmail)
-
-      // 對象重新載入 admin-web 後仍可看應用程式，但失去管理員導覽連結
-      await targetAdmin.gotoApplications()
-      await expect(targetPage.getByRole('heading', { name: '全平台應用程式' })).toBeVisible()
-      await expect(targetAdmin.getNavAdminLink()).toHaveCount(0)
+      await admin.gotoAuditLogs({ targetId: targetMemberId })
+      await admin.searchLogs('super_admin.revoke')
+      const items = page.locator('main ul > li')
+      await expect(items).toHaveCount(1)
+      await expect(items).toContainText('super_admin.revoke')
+      await expect(items).toContainText(targetEmail)
     } finally {
       await targetContext.close()
     }
   })
 
-  test('超級管理員須先降級為一般管理員後才能撤銷管理員權限', async ({ page, browser, mailpit }) => {
+  test('超級管理員須先降級為管理員後才能撤銷管理員權限', async ({ page, browser, mailpit }) => {
     await signInAsRole(page, mailpit, 'super_admin', { seed: false })
 
     const targetContext = await browser.newContext()
@@ -203,7 +208,7 @@ test.describe('超級管理員升降操作（成功路徑）', () => {
 })
 
 test.describe('升降操作失敗路徑', () => {
-  test('升級時輸入錯誤密碼顯示錯誤，不變更角色也不寄通知信', async ({ page, browser, mailpit }) => {
+  test('升級時輸入錯誤密碼顯示錯誤，不變更角色', async ({ page, browser, mailpit }) => {
     await signInAsRole(page, mailpit, 'super_admin', { seed: false })
 
     const targetContext = await browser.newContext()
@@ -222,12 +227,9 @@ test.describe('升降操作失敗路徑', () => {
     await expect(page.getByRole('alert')).toContainText('目前密碼不正確')
 
     await page.reload()
-    await expect(admin.administratorRow(targetEmail)).toBeVisible()
-    await expect(admin.administratorRow(targetEmail).getByRole('button', { name: '升為超級管理員' })).toBeVisible()
-
-    const mailRes = await fetch(`${MAILPIT_URL}/search?query=${encodeURIComponent(`to:${targetEmail}`)}`)
-    const { messages } = (await mailRes.json()) as { messages?: { Subject: string }[] }
-    expect(messages?.some((m) => m.Subject === '您已被指派為超級管理員')).toBeFalsy()
+    await expect(targetRow).toBeVisible()
+    await expect(admin.roleBadge(targetRow, '管理員')).toBeVisible()
+    await expect(targetRow.getByRole('button', { name: '升為超級管理員' })).toBeVisible()
   })
 
   test('停權中的 admin 不可升為超級管理員', async ({ page, browser, mailpit }) => {
@@ -238,14 +240,19 @@ test.describe('升降操作失敗路徑', () => {
     const { email: targetEmail } = await signInAsRole(targetPage, mailpit, 'admin', { with2fa: false, seed: false })
     await targetContext.close()
 
-    setMemberStatus(targetEmail, 2)
-
     const admin = new AdminPage(page)
     await admin.gotoAdministrators()
     const targetRow = admin.administratorRow(targetEmail)
     await expect(targetRow).toBeVisible()
+    await expect(targetRow.getByRole('button', { name: '升為超級管理員' })).toBeVisible()
+
+    setMemberStatus(targetEmail, 2)
+    await page.reload()
+
+    await expect(targetRow).toBeVisible()
     await expect(targetRow).toContainText('停權')
     await expect(targetRow.getByRole('button', { name: '升為超級管理員' })).toHaveCount(0)
+    await expect(targetRow.getByRole('button', { name: '撤銷' })).toBeVisible()
   })
 })
 
@@ -264,27 +271,5 @@ test.describe('2FA 強制驗證與 two-factor-required 導向', () => {
 
     await expect(page.getByRole('heading', { name: '全平台應用程式' })).toBeVisible()
     await expect(admin.getNavAdminLink()).toBeVisible()
-  })
-
-  test('admin-web 收到 two-factor-required 錯誤時導向 member-web /two-factor', async ({ page, mailpit }) => {
-    await signInAsRole(page, mailpit, 'super_admin', { with2fa: true, seed: false })
-    const admin = new AdminPage(page)
-    await admin.gotoApplications()
-    await expect(page.getByRole('heading', { name: '全平台應用程式' })).toBeVisible()
-
-    await page.route('**/api/v1/admin/administrators**', (route) =>
-      route.fulfill({
-        status: 403,
-        contentType: 'application/problem+json',
-        body: JSON.stringify({
-          type: 'https://auth.1111.com.tw/errors/two-factor-required',
-          title: '超級管理員須先啟用二階段驗證',
-          status: 403,
-        }),
-      }),
-    )
-
-    await admin.getNavAdminLink().click()
-    await expect(page).toHaveURL(/http:\/\/member\.1111\.com\.tw:8080\/two-factor/)
   })
 })

@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 
 const BASE = 'http://admin.1111.com.tw:8093'
 
@@ -18,6 +18,10 @@ export class AdminPage {
 
   administratorRow(email: string) {
     return this.page.locator('main ul > li', { hasText: email })
+  }
+
+  roleBadge(row: Locator, role: '超級管理員' | '管理員') {
+    return row.getByText(role, { exact: true })
   }
 
   async confirmPasswordDialog(password: string, actionLabel: string) {

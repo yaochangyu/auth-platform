@@ -61,11 +61,14 @@ export interface AuditLogList {
   pageSize: number
 }
 
+export type PlatformRole = 'member' | 'employee' | 'admin' | 'super_admin'
+
 export interface Administrator {
   memberId: string
   email: string
   displayName: string
   status: 'Pending' | 'Active' | 'Suspended'
+  role: PlatformRole
   isAdministrator: boolean
   createdAt: string
 }
