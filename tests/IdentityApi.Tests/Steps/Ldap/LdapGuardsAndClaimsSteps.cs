@@ -673,9 +673,9 @@ public sealed class LdapGuardsAndClaimsSteps(
         return query.TryGetValue(name, out var val) ? val.ToString() : null;
     }
 
-    private static string ExtractBootstrapToken(System.Collections.Concurrent.ConcurrentQueue<(Microsoft.Extensions.Logging.EventId Id, string Message)> logs)
+    private static string ExtractBootstrapToken(System.Collections.Concurrent.ConcurrentQueue<(Microsoft.Extensions.Logging.EventId Id, string Message, Microsoft.Extensions.Logging.LogLevel Level)> logs)
     {
-        foreach (var (_, msg) in logs)
+        foreach (var (_, msg, _) in logs)
         {
             // FirstAdminBootstrapToken 啟動時印出的格式通常含有權杖字串
             if (msg.Contains("初始設定權杖") || msg.Contains("啟動權杖"))
