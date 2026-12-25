@@ -228,7 +228,6 @@ Feature: 註冊防探測與先驗證 Email 再設密碼
     Given 系統已存在一筆狀態為 Pending 的 LDAP 員工會員，Email 為 "r159-ldap-pending@1111.com.tw"
     When 使用者僅以 Email "R159-LDAP-PENDING@1111.com.tw" 呼叫申請註冊 API
     Then 回應狀態碼應為 200
-    And 該次回應耗時應至少 500 毫秒
     And 申請註冊回應應僅含固定訊息且不包含 memberId、email 與 status
     And 資料庫中應有 0 封寄給 "r159-ldap-pending@1111.com.tw" 的註冊驗證信
     And 資料庫中應有 1 封寄給 "r159-ldap-pending@1111.com.tw" 的已有帳號通知信

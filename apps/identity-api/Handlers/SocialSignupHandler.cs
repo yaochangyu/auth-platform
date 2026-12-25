@@ -142,7 +142,7 @@ public class SocialSignupHandler(IdentityApiDbContext dbContext, TimeProvider ti
                 CreatedAt = now,
             });
         }
-        else if (existingMember.Status == MemberStatus.Pending)
+        else if (existingMember.Status == MemberStatus.Pending && existingMember.AuthSource != AuthSources.Ldap)
         {
             await RegisterMemberHandler.IssueRegistrationVerificationAsync(dbContext, existingMember.Email, publicBaseUrl, now, cancellationToken);
         }

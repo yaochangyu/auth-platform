@@ -376,3 +376,15 @@ Feature: 社群登入：拿不到可用 email 時補填並驗證
     Then 其中恰有 1 次回應 200，其餘回應 400 或 409
     And 資料庫中 Email 為 "parallel@example.com" 的會員應只有 1 位
     And Email 為 "parallel@example.com" 的會員應只綁定 1 個社群身分
+
+  Scenario: 補填的 Email 屬於 Pending 的 LDAP 員工，回 202 並改寄已有帳號通知信，不核發註冊權杖（#159）
+    Given 系統已存在一筆狀態為 Pending 的 LDAP 員工會員，Email 為 "r159-social-ldap@example.com"
+    And 假提供者的使用者為 sub "g-5036"，沒有 email，name "撞到員工信箱的人"
+    And 瀏覽器已以 "google" 社群登入並在提供者端同意
+    When 使用者以補填票證送出 Email "R159-SOCIAL-LDAP@example.com"
+    Then 回應狀態碼應為 202
+    And 資料庫中應有 0 封寄給 "r159-social-ldap@example.com" 的註冊驗證信
+    And 資料庫中應有 1 封寄給 "r159-social-ldap@example.com" 的已有帳號通知信
+    And 不應寄出任何驗證碼信到 "r159-social-ldap@example.com"
+    And 資料庫中不應存在 Email 為 "r159-social-ldap@example.com" 的註冊驗證權杖
+    And 資料庫中 Email 為 "r159-social-ldap@example.com" 的 LDAP 員工會員狀態應為 "Pending" 且無本機密碼
