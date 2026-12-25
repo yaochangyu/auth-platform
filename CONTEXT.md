@@ -16,7 +16,7 @@ _避免使用_: UnverifiedUser (未驗證使用者), InactiveAccount (未啟用�
 會員紀錄在系統中的生命週期階段（`Pending` 待驗證、`Active` 已啟用、`Suspended` 停權）。
 _避免使用_: AccountState (帳號狀態), UserStatus (使用者狀態)
 
-以下標 #119 的詞彙為已定案、尚未實作的設計（ADR-0017、ADR-0018）。
+以下標 #119 的詞彙為已定案、尚未實作的設計（ADR-0017）。
 
 **Member Suspension (會員停權，#119)**:
 管理員對員工或一般會員的處分：擋下所有登入、撤銷 Session 與授權，並對其啟用中的應用專案觸發緊急斷路。復權不會自動恢復應用專案。不能直接停權管理員。

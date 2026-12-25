@@ -530,7 +530,7 @@ function genSm08() {
 // =========================================================================
 function genSm09() {
   const id = 'sm09';
-  const zones = drawZone(24, 20, 872, 240, 'Session 登入會話（網頁 Cookie SessionId／行動端 sid · 滑動 14 天 · 絕對上限 30 天）');
+  const zones = drawZone(24, 20, 872, 240, 'Session 登入會話（網頁 Cookie SessionId／Token sid · 滑動 14 天 · 絕對上限 30 天）');
 
   const arrows = [
     `<path d="M 54,136 H 260" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
@@ -541,8 +541,8 @@ function genSm09() {
 
   const labels = [
     arrowLabel(157, 126, '登入成功（含第二因子）'),
-    arrowLabel(360, 62, '有活動：節流更新 LastSeenAt'),
-    arrowLabel(632, 74, '登出／改密碼／重設'),
+    arrowLabel(360, 62, '活動／換票：更新 LastSeenAt'),
+    arrowLabel(632, 74, '登出／切換帳號等'),
     arrowLabel(626, 194, '閒置或滿期限', true),
   ].join('\n  ');
 
@@ -558,7 +558,7 @@ function genSm09() {
     920,
     280,
     '登入會話 Session 狀態機',
-    '登入成功建立 Session 進入 Active，有活動時滑動更新；單機登出、登出所有裝置、改密碼或重設密碼轉 Revoked；閒置 14 天或滿 30 天轉 Expired',
+    '登入成功建立 Session 進入 Active，有活動或換票時滑動更新；單機登出、切換帳號、登出所有裝置、改密碼或重設密碼轉 Revoked；閒置 14 天或滿 30 天轉 Expired',
     [zones, arrows, labels, nodes].join('\n  ')
   );
 }

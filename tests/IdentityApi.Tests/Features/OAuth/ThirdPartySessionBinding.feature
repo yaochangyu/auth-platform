@@ -117,7 +117,10 @@ Feature: 第三方 Token 綁定登入 Session
     Given 該會員重新登入
     And 會員重新授權 Client "demo-third-party-app" 並兌換 Token
     And 授權伺服器時間經過 6 天
-    And 已以 Refresh Token 續約
+    And 該會員的 Session 最後活動時間為 6 天前
+    When 以 Refresh Token 續約
+    Then 回應狀態碼應為 200
+    And 該會員 Session 的最後活動時間應已更新
     When 會員以目前的 Session Cookie 呼叫會員中心 API
     Then 回應應重發 Session Cookie，到期時間為目前時間加 14 天
 

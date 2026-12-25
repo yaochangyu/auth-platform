@@ -193,6 +193,14 @@ public sealed class SiteAuthController(
                 (int)tokenResponse.StatusCode,
                 timeProvider.GetUtcNow(),
                 TryParseJson(tokenRaw)));
+
+            // invalid_grant：授權已失效，本站先前的登入一併結束；保留 Session 以顯示原因。
+            if (IsInvalidGrant(tokenRaw))
+            {
+                session.AccessToken = session.IdToken = session.RefreshToken = null;
+                session.UserInfo = null;
+            }
+
             return this.Redirect($"/sites/{slug}");
         }
 
@@ -301,7 +309,7 @@ public sealed class SiteAuthController(
                 TryParseJson(raw)));
 
             // invalid_grant：授權已失效（會員登出、切換帳號或登入過期），本站的登入一併結束。
-            if (TryParseJson(raw).TryGetProperty("error", out var error) && error.GetString() == "invalid_grant")
+            if (IsInvalidGrant(raw))
             {
                 store.RemoveSiteSession(this.Request.Cookies[CookieNameFor(slug)]);
                 this.Response.Cookies.Delete(CookieNameFor(slug), new CookieOptions { Path = "/" });
@@ -485,6 +493,9 @@ public sealed class SiteAuthController(
 
     private static string MaskPreview(string token) =>
         token.Length <= 24 ? token : $"{token[..12]}...{token[^8..]}";
+
+    private static bool IsInvalidGrant(string raw) =>
+        TryParseJson(raw).TryGetProperty("error", out var error) && error.GetString() == "invalid_grant";
 
     private static JsonElement TryParseJson(string raw)
     {
