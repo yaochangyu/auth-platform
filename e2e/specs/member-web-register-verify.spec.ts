@@ -1,7 +1,7 @@
 import { test, expect } from '../support/test-fixtures'
 import { MemberPage } from '../pages/member-page'
 import { PASSWORD, newEmail, newPhone, login } from '../support/member-flow'
-import { getMemberPhone } from '../support/db-helper'
+import { getMemberPhone, seedPendingMember } from '../support/db-helper'
 
 const BASE = 'http://member.1111.com.tw:8080'
 
@@ -86,4 +86,33 @@ test('登入失敗訊息一律加註「剛註冊請先收驗證信」', async ({
   ])
 
   await expect(page.getByText('Email 或密碼不正確。剛註冊請先收驗證信')).toBeVisible()
+})
+
+test('存量 Pending 會員透過忘記密碼頁改收註冊驗證信並完成啟用登入', async ({ page, mailpit }) => {
+  const member = new MemberPage(page)
+  const email = newEmail()
+  seedPendingMember(email)
+
+  await page.goto(`${BASE}/forgot-password`)
+  await expect(page.locator('#email')).toBeVisible()
+  await page.locator('#email').fill(email)
+  await page.getByRole('button', { name: '寄送重設密碼信件' }).click()
+
+  // 回應文案與一般忘記密碼完全相同，不增加探測管道
+  await expect(page.getByText('若該信箱已在平台註冊，系統將寄出重設密碼說明信件，請於 15 分鐘內完成重設。')).toBeVisible()
+
+  const token = await mailpit.waitForToken(email, '請驗證您的會員信箱')
+  await member.gotoCompleteRegister(token)
+  await expect(page.locator('#displayName')).toBeVisible()
+  await member.fillCompleteRegisterForm({ displayName: '忘記密碼啟用', password: PASSWORD })
+  await member.submitCompleteRegister()
+
+  await expect(page.getByText('會員狀態：Active')).toBeVisible()
+
+  await login(member, email)
+  expect(await member.getProfileData()).toMatchObject({
+    email,
+    displayName: '忘記密碼啟用',
+    status: 'Active',
+  })
 })

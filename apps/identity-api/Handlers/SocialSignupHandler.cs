@@ -111,6 +111,25 @@ public class SocialSignupHandler(IdentityApiDbContext dbContext, TimeProvider ti
             return new SocialSignupResult(SocialSignupOutcome.RateLimited, retryAfter);
         }
 
+        if (existingMember is not null)
+        {
+            // 比照 #127：票證列 → 會員列 → registration_tokens；先鎖並重查 Email 與狀態，避免與作廢 Email／register／forgot 併發不一致。
+            await dbContext.Database.ExecuteSqlAsync($"select 1 from members where id = {existingMember.Id} for update", cancellationToken);
+            existingMember = await dbContext.Members.AsNoTracking()
+                .SingleOrDefaultAsync(member => member.Id == existingMember.Id, cancellationToken);
+            if (existingMember is not null && !string.Equals(existingMember.Email, email, StringComparison.OrdinalIgnoreCase))
+            {
+                existingMember = await dbContext.Members.AsNoTracking()
+                    .SingleOrDefaultAsync(member => member.Email.ToLower() == loweredEmail, cancellationToken);
+            }
+
+            if (existingMember is null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+                return new SocialSignupResult(SocialSignupOutcome.Ok);
+            }
+        }
+
         var publicBaseUrl = (configuration?["Auth:PublicBaseUrl"] ?? "https://auth.1111.com.tw").TrimEnd('/');
         if (existingMember is null)
         {
@@ -125,8 +144,7 @@ public class SocialSignupHandler(IdentityApiDbContext dbContext, TimeProvider ti
         }
         else if (existingMember.Status == MemberStatus.Pending)
         {
-            dbContext.OutboxMessages.Add(
-                await RegisterMemberHandler.IssueRegistrationVerificationAsync(dbContext, existingMember.Email, publicBaseUrl, now, cancellationToken));
+            await RegisterMemberHandler.IssueRegistrationVerificationAsync(dbContext, existingMember.Email, publicBaseUrl, now, cancellationToken);
         }
         else
         {
