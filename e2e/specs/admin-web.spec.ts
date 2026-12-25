@@ -62,6 +62,46 @@ test('待審核應用核准上線', async ({ page, mailpit }) => {
   await expect(page.getByText('啟用中', { exact: true })).toBeVisible()
 })
 
+test('待審核應用退件：顯示退件原因並允許開發者修改後重新送出審核', async ({ page, mailpit }) => {
+  const { email, memberId } = await signIn(page, mailpit, true)
+  const id = await createApp(page, email)
+
+  const admin = new AdminPage(page)
+  await admin.gotoAppDetail(id)
+  // 未填原因直接退件應被阻擋並顯示錯誤
+  await admin.rejectApp('')
+  await expect(page.getByText('待審核', { exact: true })).toBeVisible()
+  await expect(page.getByRole('alert')).toBeVisible()
+
+  const rejectReason = 'E2E 測試：請補充隱私權政策說明'
+  await admin.rejectApp(rejectReason)
+  await expect(page.getByText('已退件', { exact: true })).toBeVisible()
+  await expect(page.getByText('此申請單已退件，等待申請人修改後重新送出審核。')).toBeVisible()
+  await expect(page.getByText(`退件原因：${rejectReason}`)).toBeVisible()
+
+  // 清單頁可依「已退件」篩選查到該應用
+  await admin.gotoApplications()
+  await admin.filterByStatus('Rejected')
+  await expect(page.locator(`a[href="/applications/${id}"]`)).toBeVisible()
+
+  // 稽核日誌應記錄退件操作
+  await admin.gotoAuditLogs({ targetId: id })
+  await expect(page.locator('main ul > li')).toHaveCount(1)
+  const logs = (await admin.getLogItems()).join('\n')
+  expect(logs).toContain('application.reject')
+  expect(logs).toContain(memberId)
+
+  // 開發者後台可見退件狀態與原因，並可修改後重新送出審核
+  const dev = new DeveloperPage(page)
+  await dev.gotoAppDetail(id)
+  await expect(page.getByText('已退件', { exact: true })).toBeVisible()
+  await expect(page.getByText(`退件原因：${rejectReason}`)).toBeVisible()
+  await page.locator('#purpose').fill('E2E 測試用途（已依退件意見補充）')
+  await page.getByRole('button', { name: '重新送出審核' }).click()
+  await expect(page.getByText('已重新送出審核申請，目前狀態為「待審核」。')).toBeVisible()
+  await expect(page.getByText('待審核', { exact: true })).toBeVisible()
+})
+
 test('緊急斷路停用與取消停用', async ({ page, mailpit }) => {
   const { email } = await signIn(page, mailpit, true)
   const id = await createApp(page, email)

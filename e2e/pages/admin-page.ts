@@ -62,6 +62,10 @@ export class AdminPage {
   }
 
   clickApprove() { return this.page.getByRole('button', { name: '核准上線' }).click() }
+  async rejectApp(reason: string) {
+    if (reason) await this.page.locator('#reason').fill(reason)
+    await this.page.getByRole('button', { name: '退件申請' }).click()
+  }
   async suspendApp(reason: string) {
     await this.page.locator('#reason').fill(reason)
     await this.page.getByRole('button', { name: '停用應用程式（緊急斷路）' }).click()
