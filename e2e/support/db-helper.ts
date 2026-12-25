@@ -20,6 +20,12 @@ export function promoteToAdmin(email: string, role: 'admin' | 'super_admin' = 'a
   psql(`UPDATE members SET role='${role}' WHERE email='${email}'`)
 }
 
+/** 0: Pending, 1: Active, 2: Suspended */
+export function setMemberStatus(email: string, status: 0 | 1 | 2) {
+  if (!EMAIL.test(email)) throw new Error(`非法 email：${email}`)
+  psql(`UPDATE members SET status=${status} WHERE email='${email}'`)
+}
+
 /** 0: Active, 1: PendingReview, 2: Suspended */
 export function setApplicationStatus(appId: string, status: 0 | 1 | 2) {
   if (!GUID.test(appId)) throw new Error(`非法 appId：${appId}`)

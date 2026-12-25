@@ -11,7 +11,7 @@ export const router = createRouter({
     { path: '/setup', component: () => import('@/views/SetupView.vue') },
     { path: '/applications', component: () => import('@/views/ApplicationListView.vue'), meta: { requiresAuth: true } },
     { path: '/applications/:applicationId', component: () => import('@/views/ApplicationDetailView.vue'), meta: { requiresAuth: true } },
-    { path: '/administrators', component: () => import('@/views/AdministratorsView.vue'), meta: { requiresAuth: true } },
+    { path: '/administrators', component: () => import('@/views/AdministratorsView.vue'), meta: { requiresAuth: true, requiresSuperAdmin: true } },
     { path: '/audit-logs', component: () => import('@/views/AuditLogsView.vue'), meta: { requiresAuth: true } },
   ],
 })
@@ -24,8 +24,13 @@ router.beforeEach(async (to) => {
     return (await isSetupRequired()) || '/applications'
   }
 
-  if (!to.meta.requiresAuth || useAuthStore().isAuthenticated) {
+  if (!to.meta.requiresAuth) {
     return true
+  }
+
+  const auth = useAuthStore()
+  if (auth.isAuthenticated) {
+    return to.meta.requiresSuperAdmin && !auth.isSuperAdmin ? '/applications' : true
   }
 
   if (await isSetupRequired()) {

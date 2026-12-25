@@ -52,6 +52,9 @@ export const useAuthStore = defineStore('auth', {
 
         this.profile = null
         return false
+      } catch {
+        this.profile = null
+        return false
       } finally {
         this.isLoading = false
       }
