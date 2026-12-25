@@ -29,13 +29,11 @@ Feature: Email 全域唯一、資料庫遷移檢查、舊流程防護、員工 E
 
   # --- Email 不分大小寫全域唯一 ---
 
-  Scenario Outline: 以不同大小寫註冊已存在的一般帳號或員工帳號皆回 409 且回應一致
+  Scenario Outline: 以不同大小寫註冊已存在的一般帳號或員工帳號皆回 200 且回應一致（不洩漏帳號是否存在或類型）
     Given 已存在一名 <帳號描述>，Email 為 "<已存在 Email>"
     When 使用者以 Email "<註冊 Email>" 密碼 "P@ssw0rd2026!" 呼叫註冊 API
-    Then 回應狀態碼應為 409
-    And 錯誤類型應為 "https://auth.1111.com.tw/errors/email-already-active"
-    And 錯誤標題不應包含「已完成驗證」
-    And 回應的結構與一般已啟用帳號衝突時一致
+    Then 回應狀態碼應為 200
+    And 回應的註冊結果與一般已啟用帳號衝突時一致
 
     Examples:
       | 帳號描述                 | 已存在 Email          | 註冊 Email            |
@@ -46,7 +44,7 @@ Feature: Email 全域唯一、資料庫遷移檢查、舊流程防護、員工 E
   Scenario: 以不同大小寫重新註冊 Pending 會員時視為同一筆重寄驗證信，不可發生 500
     Given 系統已存在一筆 Email 為 "Pend-Case@1111.com.tw" 且狀態為 Pending 的會員
     When 使用者以 Email "pend-case@1111.com.tw" 密碼 "P@ssw0rd2026!" 呼叫註冊 API
-    Then 回應狀態碼應為 201
+    Then 回應狀態碼應為 200
     And 資料庫中 "Pend-Case@1111.com.tw" 應收到新的驗證信，且會員數仍為 1
 
   Scenario Outline: 變更 Email 時新 Email 與既有會員或員工僅大小寫不同皆回 409

@@ -90,7 +90,7 @@
 
 | 標準術語 | 定義 | 應避免的混淆詞 |
 |---|---|---|
-| **Member / Pending Member** | 已註冊且經驗證 Email 的自然人；剛註冊尚未完成信箱驗證者為 Pending Member | User, Account, InactiveAccount |
+| **Member / Pending Member** | 已註冊且經驗證 Email 的自然人；`#117` 以前遺留的未驗證帳號為 Pending Member（可重新申請註冊啟用） | User, Account, InactiveAccount |
 | **Session Cookie** | 網域 `.1111.com.tw` 的 `HttpOnly`、`SameSite=Lax` 安全 Cookie（`.AspNetCore.Cookies`） | BearerToken, JWT |
 | **Security Stamp** | 會員表上的動態戳記；修改或重設密碼時刷新，使所有舊 Cookie 與歷史授權權杖立即失效 | SessionId, TokenVersion |
 | **Outbox Message** | 與業務寫入在同一資料庫交易產生的通知事件紀錄，由背景服務非同步可靠派發 Email / SMS | MailQueueItem, Job |
@@ -176,14 +176,14 @@ flowchart TB
 ### 場景 2：會員雙軌註冊與啟用（Email 驗證 ＋ 手機 SMS OTP）
 
 - **適用角色**：新註冊自然人會員
-- **前置條件**：未擁有會員帳號（或處於 `Pending` 待驗證狀態）；開發環境可透過 Mailpit (`:8025`) 與 SMSpit (`:8026`) 截獲通知。
+- **前置條件**：未擁有會員帳號（或為 `#117` 以前遺留之 `Pending` 狀態）；開發環境可透過 Mailpit (`:8025`) 與 SMSpit (`:8026`) 截獲通知。
 - **互動步驟拆解**：
-  1. **Email 註冊與 Transactional Outbox**：會員提交 `POST /api/v1/auth/register`，`identity-api` 在單一 PostgreSQL ACID 交易內建立 `Pending` 會員、產生一次性 Verification Token，並寫入 `outbox_messages`（防探測設計：若為已存在但仍 `Pending` 的 Email，重發驗證信仍回一致成功回應）。
-  2. **非同步可靠發信**：背景 `EmailDispatchWorker` 讀取 `outbox_messages`，透過 SMTP 將驗證連結寄至 Mailpit（正式環境寄至真實 SMTP）。
-  3. **Email 啟用帳號**：會員點擊連結，前端送出 `POST /api/v1/auth/verify-email` 核銷 Token，會員狀態轉為 `Active`。
+  1. **申請註冊與 Transactional Outbox**：會員提交 `POST /api/v1/auth/register`（僅送 `email`），`identity-api` 在交易內產生一次性註冊驗證權杖並寫入 `outbox_messages`（防探測設計：不論是否已註冊皆回 `200` 固定訊息與 500ms 最短耗時，已有帳號者改寄通知信）。
+  2. **非同步可靠發信**：背景 `EmailDispatchWorker` 讀取 `outbox_messages`，透過 SMTP 將 `/register/complete?token=...` 連結寄至 Mailpit（正式環境寄至真實 SMTP）。
+  3. **設定密碼並啟用帳號**：會員點擊連結，前端送出 `POST /api/v1/auth/register/complete` 設定密碼、暱稱與選填手機號碼，直接建立 `Active` 會員（存量 `Pending` 則更新為 `Active`）。
   4. **手機 SMS OTP 綁定與驗證**：會員請求 `POST /api/v1/auth/send-sms-otp`（`identity-api` 檢查同門號與用途 `60 秒`冷卻期，否則回 `429 Too Many Requests`），寫入 5 分鐘有效 OTP 並呼叫三竹簡訊／SMSpit；收到 6 碼後呼叫 `POST /api/v1/auth/verify-phone` 完成手機驗證（`phone_verified = true`）。
 - **對應 API 端點**：
-  - `POST /api/v1/auth/register`、`POST /api/v1/auth/verify-email`
+  - `POST /api/v1/auth/register`、`POST /api/v1/auth/register/complete`
   - `POST /api/v1/auth/send-sms-otp`、`POST /api/v1/auth/verify-phone`
 
 <!-- diagram: 02-member-registration-otp | 會員雙軌註冊與啟用（Email Outbox ＋ SMS OTP） -->
@@ -197,22 +197,22 @@ sequenceDiagram
   participant Mail as Mailpit / SMTP
   participant SMS as SMSpit / 三竹簡訊
 
-  U->>W: 填寫 Email、密碼、暱稱送出註冊
+  U->>W: 填寫 Email 送出申請註冊
   W->>M: POST /api/v1/auth/register
-  M->>DB: 交易寫入 Pending Member + Verification Token + OutboxMessage
+  M->>DB: 交易寫入 RegistrationToken + OutboxMessage
   DB-->>M: Commit 成功
-  M-->>W: 201 Created (已寄出驗證信)
+  M-->>W: 200 OK (固定訊息，不洩漏帳號狀態)
 
   loop 背景 EmailDispatchWorker 輪詢
     M->>DB: 撈取待處理 OutboxMessage
-    M->>Mail: SMTP 寄送含驗證 Token 的啟用信
+    M->>Mail: SMTP 寄送含驗證 Token 的註冊連結
     M->>DB: 標記 OutboxMessage 已完成
   end
 
-  U->>W: 點擊信中驗證連結
-  W->>M: POST /api/v1/auth/verify-email (token)
-  M->>DB: 驗證並消耗 Token，狀態改為 Active
-  M-->>W: 200 OK (帳號已啟用)
+  U->>W: 點擊信中連結並設定密碼、暱稱
+  W->>M: POST /api/v1/auth/register/complete
+  M->>DB: 核銷 Token，建立 Active 會員
+  M-->>W: 201 Created (會員狀態 Active)
 
   opt 綁定並驗證手機號碼
     U->>W: 輸入手機門號請求簡訊 OTP

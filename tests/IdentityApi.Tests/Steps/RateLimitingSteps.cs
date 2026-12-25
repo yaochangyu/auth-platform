@@ -161,12 +161,7 @@ public class RateLimitingSteps(PostgreSqlTestBase testBase)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/register")
         {
-            Content = JsonContent.Create(new RegisterRequest(
-                $"{emailPrefix}-{Guid.NewGuid()}@1111.com.tw",
-                "P@ssw0rd2026!",
-                "P@ssw0rd2026!",
-                "限速測試"
-            )),
+            Content = JsonContent.Create(new RegisterRequest($"{emailPrefix}-{Guid.NewGuid()}@1111.com.tw")),
         };
         request.Headers.Add("X-Forwarded-For", clientIp);
         return request;

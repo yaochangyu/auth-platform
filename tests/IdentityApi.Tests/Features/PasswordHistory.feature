@@ -67,6 +67,6 @@ Feature: 禁止沿用目前及前 3 次密碼
   Scenario: 待驗證會員重複註冊不變更密碼、不重新起算
     Given 以 Email "hist-pending@example.com" 與密碼 P1 註冊
     When 以 Email "hist-pending@example.com" 與密碼 P2 註冊
-    Then 回應狀態碼應為 201
+    Then 回應狀態碼應為 200
     And 該會員的密碼雜湊與起算時間應與第一次註冊相同
     And 該會員的密碼歷史應有 0 筆

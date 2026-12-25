@@ -54,14 +54,14 @@ Feature: 登入紀錄與地理位置
   Scenario Outline: 密碼正確但帳號無法登入時記為失敗
     Given 已存在一名狀態為 "<狀態>" 的會員，Email 為 "<Email>"，密碼為 "P@ssw0rd2026!"
     When 會員 "<Email>" 以密碼 "P@ssw0rd2026!" 從 IP "203.0.113.54" 登入
-    Then 回應狀態碼應為 403
+    Then 回應狀態碼應為 <狀態碼>
     And 最新一筆登入紀錄應為失敗，原因為 "<原因>"
     And 最新一筆登入紀錄不應關聯任何 Session
 
     Examples:
-      | 狀態      | Email                          | 原因             |
-      | Pending   | history-pending@example.com    | member-not-active |
-      | Suspended | history-suspended@example.com  | member-suspended  |
+      | 狀態      | Email                          | 狀態碼 | 原因              |
+      | Pending   | history-pending@example.com    | 401    | member-not-active |
+      | Suspended | history-suspended@example.com  | 403    | member-suspended  |
 
   Scenario: 帳號不存在的登入嘗試沒有擁有者，不記錄
     When 會員 "history-nobody@example.com" 以密碼 "P@ssw0rd2026!" 從 IP "203.0.113.55" 登入

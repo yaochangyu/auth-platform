@@ -6,6 +6,7 @@ export class MemberPage {
   constructor(readonly page: Page) {}
 
   gotoRegister() { return this.page.goto(`${BASE}/register`) }
+  gotoCompleteRegister(token: string) { return this.page.goto(`${BASE}/register/complete?token=${token}`) }
   gotoVerifyEmail(token: string) { return this.page.goto(`${BASE}/verify-email?token=${token}`) }
   gotoLogin() { return this.page.goto(`${BASE}/login`) }
   gotoProfile() { return this.page.goto(`${BASE}/member`) }
@@ -14,13 +15,20 @@ export class MemberPage {
   gotoDevices() { return this.page.goto(`${BASE}/devices`) }
   gotoLoginHistory() { return this.page.goto(`${BASE}/login-history`) }
 
-  async fillRegisterForm(f: { email: string; displayName: string; password: string }) {
-    await this.page.locator('#email').fill(f.email)
+  async fillRegisterForm(email: string) {
+    await this.page.locator('#email').fill(email)
+  }
+  submitRegister() { return this.page.getByRole('button', { name: '註冊' }).click() }
+
+  async fillCompleteRegisterForm(f: { displayName: string; password: string; phoneNumber?: string }) {
     await this.page.locator('#displayName').fill(f.displayName)
     await this.page.locator('#password').fill(f.password)
     await this.page.locator('#confirmPassword').fill(f.password)
+    if (f.phoneNumber !== undefined) {
+      await this.page.locator('#phoneNumber').fill(f.phoneNumber)
+    }
   }
-  submitRegister() { return this.page.getByRole('button', { name: '註冊' }).click() }
+  submitCompleteRegister() { return this.page.getByRole('button', { name: '完成註冊' }).click() }
 
   /** account 可為 Email 或手機號碼 */
   async fillLoginForm(account: string, password: string) {

@@ -41,9 +41,8 @@ Feature: 密碼特殊符號只認 ASCII 標點
       | 設定密碼     | newPassword | Abcdef12！ |
 
   Scenario Outline: 其他非 ASCII 標點字元同樣不算特殊符號
-    When 使用者以下列資料呼叫註冊 API
-      | email                   | password | confirmPassword | displayName |
-      | special-other@1111.test | <密碼>   | <密碼>          | 王大明      |
+    Given 一個可於「註冊」送出新密碼的使用者
+    When 於「註冊」送出新密碼 "<密碼>"
     Then 回應狀態碼應為 400
     And 欄位 "password" 的錯誤訊息應包含 "半形標點"
 

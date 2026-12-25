@@ -5,10 +5,11 @@ import { execFileSync } from 'node:child_process'
 const psql = (sql: string) => {
   const project = process.env.E2E_COMPOSE_PROJECT?.trim()
   if (!project) throw new Error('未設定 E2E_COMPOSE_PROJECT（e2e 使用的 docker compose 專案名稱）')
-  execFileSync('docker', ['compose', '-p', project, 'exec', '-T', 'postgres', 'psql', '-U', 'member_api', '-d', 'member_api', '-v', 'ON_ERROR_STOP=1', '-c', sql], {
+  return execFileSync('docker', ['compose', '-p', project, 'exec', '-T', 'postgres', 'psql', '-U', 'member_api', '-d', 'member_api', '-v', 'ON_ERROR_STOP=1', '-t', '-A', '-c', sql], {
     cwd: process.cwd(), // 由專案根目錄執行 playwright
     stdio: 'pipe',
-  })
+    encoding: 'utf8',
+  }).trim()
 }
 
 const GUID = /^[0-9a-f-]{36}$/i
@@ -45,6 +46,12 @@ export function setVerifiedPhone(email: string, phone: string) {
   if (!EMAIL.test(email)) throw new Error(`非法 email：${email}`)
   if (!PHONE.test(phone)) throw new Error(`非法手機號碼：${phone}`)
   psql(`UPDATE members SET phone_number='${phone}', phone_verified_at=now() WHERE email='${email}'`)
+}
+
+/** 查詢會員資料庫的手機號碼欄位 */
+export function getMemberPhone(email: string): string {
+  if (!EMAIL.test(email)) throw new Error(`非法 email：${email}`)
+  return psql(`SELECT COALESCE(phone_number, '') FROM members WHERE email='${email}'`)
 }
 
 /** 回溯 Email OTP 寄送時間，跳過 60 秒重寄冷卻 */

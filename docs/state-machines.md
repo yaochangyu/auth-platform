@@ -26,7 +26,7 @@
 ## 一、會員帳號生命週期與登入防暴力破解（MemberStatus & LoginBackoff）
 
 會員體系由兩個緊密關聯卻獨立儲存的狀態模型構成：
-1. **帳號生命週期（`MemberStatus`）**：追蹤電子郵件註冊與驗證狀態（`Pending = 0` → `Active = 1` → `Suspended = 2`）。同一未驗證 Email 重複註冊會維持 `Pending` 並靜默重寄驗證信，避免洩漏帳號存在與否。
+1. **帳號生命週期（`MemberStatus`）**：追蹤會員帳號狀態（`Active = 1` ⇄ `Suspended = 2`，以及 `#117` 以前遺留的 `Pending = 0`）。自 `#117` 起採「先驗證 Email 再設密碼」兩步註冊：`POST /api/v1/auth/register` 僅受理 Email 並寄出註冊驗證信（不建會員、不洩漏帳號是否存在），完成註冊 `POST /api/v1/auth/register/complete` 才建立 `Active` 會員（存量 `Pending` 則於此時更新為 `Active`）。`POST /api/v1/auth/verify-email` 僅服務 LDAP 員工信箱驗證。
 2. **登入防暴力破解（`LoginBackoffPolicy`）**：`login_backoffs` 記帳號＋來源 IP 的退避，`login_throttles` 記跨 IP 累計與停用；`LoginGuard` 在帳號列鎖內完成判斷、比對與計數。規格見 `docs/specs/login-backoff.md`。
 
 > **實作註記**：首次啟動的初始設定（`FirstAdminSetupHandler`）可直接建立 `Active` 超級管理員，或把 `Pending` 會員升級並啟用；`admin`／`super_admin` 可透過 `POST /api/v1/admin/members/suspensions` 與 `POST /api/v1/admin/members/reinstatements` 停權／復權非管理員帳號（`Active ⇄ Suspended`，`Pending` 不可停權）。
@@ -35,9 +35,8 @@
 ```mermaid
 stateDiagram-v2
   state "會員帳號生命週期 (MemberStatus)" as Account {
-    [*] --> Pending: POST /api/v1/auth/register
-    Pending --> Pending: 同 Email 重複註冊 (靜默重寄驗證信)
-    Pending --> Active: POST /api/v1/auth/verify-email
+    [*] --> Active: POST /api/v1/auth/register + /register/complete
+    Pending --> Active: POST /api/v1/auth/register/complete (存量 Pending 啟用)
     [*] --> Active: POST /api/v1/setup/admin (第一位超級管理員)
     Pending --> Active: POST /api/v1/setup/admin (升級既有會員)
     Active --> Suspended: POST /api/v1/admin/members/suspensions
@@ -59,9 +58,9 @@ stateDiagram-v2
 
 | 所屬模型 | 起點狀態 | 觸發事件 / API 端點 | 前置條件 / 錯誤碼 | 目標狀態 | 副作用（DB 鎖 / 稽核 / 通知） | 程式碼位置 |
 |---|---|---|---|---|---|---|
-| `MemberStatus` | `[*]` | `POST /api/v1/auth/register` | Email 尚未存在（若已為 `Active`/`Suspended` 回 `409`） | `Pending` (`0`) | 建立 `VerificationToken`（24h）＋同交易寫入 `OutboxMessage` | `apps/identity-api/Handlers/RegisterMemberHandler.cs:31-85` |
-| `MemberStatus` | `Pending` | `POST /api/v1/auth/register` | 既有帳號仍為 `Pending` | `Pending` (`0`) | 舊未使用驗證權杖設 `UsedAt=now`，產生新權杖並靜默重寄 | `apps/identity-api/Handlers/RegisterMemberHandler.cs:31-75` |
-| `MemberStatus` | `Pending` | `POST /api/v1/auth/verify-email` | Token 存在、未使用、未過期（非 `Pending` 回 `409`） | `Active` (`1`) | 寫入 `EmailVerifiedAt = now` 並核銷 Token | `apps/identity-api/Handlers/VerifyEmailHandler.cs:26-34` |
+| `MemberStatus` | `[*]` | `POST /api/v1/auth/register` | 僅受理 Email（已有帳號改寄通知信，一律回 `200` 固定訊息） | `[*]`（不建會員） | 建立 `RegistrationToken`（24h）＋60 秒冷卻＋`OutboxMessage` | `apps/identity-api/Handlers/RegisterMemberHandler.cs` |
+| `MemberStatus` | `[*]` / `Pending` | `POST /api/v1/auth/register/complete` | Token 有效且 Email 非已啟用／停權（否則回 `409`） | `Active` (`1`) | 建立 `Active` 會員（或更新存量 `Pending`），寫入 `EmailVerifiedAt` 與 `PasswordChangedAt` | `apps/identity-api/Handlers/CompleteRegistrationHandler.cs` |
+| `MemberStatus` | `Active` (LDAP) | `POST /api/v1/auth/verify-email` | `EmployeeEmailVerification` Token 有效（舊 `EmailVerification` 回 `410`） | `Active` (`1`) | 僅寫入 `EmailVerifiedAt = now` 並核銷 Token | `apps/identity-api/Handlers/VerifyEmailHandler.cs` |
 | `MemberStatus` | `[*]` / `Pending` / `Active` | `POST /api/v1/setup/admin` | 沒有任何超級管理員且啟動權杖正確；既有會員須通過密碼驗證且未停權 | `Active` (`1`) | 寫入 `Role = "super_admin"`、`audit_logs`（`admin.bootstrap`）；升級時刷新 `SecurityStamp` 並撤銷全部 Session | `apps/identity-api/Handlers/FirstAdminSetupHandler.cs` |
 | `MemberStatus` | `Active` | `POST /api/v1/admin/members/suspensions` | 操作者為啟用中 `admin` 或 2FA 已啟用 `super_admin`、對象為非管理員且為 `Active`（`Pending` 回 `409`） | `Suspended` (`2`) | 鎖定會員列 → 應用列；刷新 `SecurityStamp`、撤銷 Session／授權／Token／信任裝置／未用權杖、`Active` 應用連帶斷路、`audit_logs`（`member.disable`＋`application.suspend`）與 Outbox 通知信 | `apps/identity-api/Handlers/MemberSuspensionHandler.cs` |
 | `MemberStatus` | `Suspended` | `POST /api/v1/admin/members/reinstatements` | 操作者為啟用中 `admin` 或 2FA 已啟用 `super_admin`、對象為非管理員且為 `Suspended` | `Active` (`1`) | 恢復會員狀態（**不自動恢復**停用中應用，回應列出清單）、寫入 `audit_logs`（`member.enable`）與 Outbox 通知信 | `apps/identity-api/Handlers/MemberSuspensionHandler.cs` |
@@ -201,9 +200,10 @@ stateDiagram-v2
 
 ## 六、一次性驗證憑證生命週期（VerificationToken & SmsOtp）
 
-會員驗證包含兩種一次性憑證實體，皆具備**「60 秒冷卻防濫發」**與**「發新碼自動作廢舊碼」**的防重放保護：
-1. **Email 權杖（`VerificationToken`）**：`EmailVerification` 與 `EmployeeEmailVerification` 效期 **24 小時**（後者受 **60 秒**單人鎖定冷卻限制，驗證成功僅寫入 `EmailVerifiedAt` 不改會員狀態）、`PasswordReset` 效期 **15 分鐘**，以 `UsedAt` 與 `ExpiresAt` 判斷是否有效（過期核銷回 `410 Gone`）。
-2. **簡訊驗證碼（`SmsOtp`）**：效期 **5 分鐘**、單筆最多允許驗證錯誤 **5 次**（滿 5 次即鎖死回 `400 sms-otp-max-attempts`）。
+會員驗證包含三種一次性憑證實體，皆具備**「60 秒冷卻防濫發」**與**「發新碼自動作廢舊碼」**的防重放保護：
+1. **註冊驗證權杖（`RegistrationToken`）**：效期 **24 小時**（受 **60 秒**同 Email 冷卻保護，記於 `registration_cooldowns`；逾效期後保留 **7 天**再清除，確保晚點連結的使用者仍能收到 `410 Gone` 引導重寄），核銷於 `POST /api/v1/auth/register/complete` 並同時設定密碼建立（或啟用）`Active` 會員。
+2. **Email 權杖（`VerificationToken`）**：`EmployeeEmailVerification` 效期 **24 小時**（受 **60 秒**單人鎖定冷卻限制，驗證成功僅寫入 `EmailVerifiedAt` 不改會員狀態）、`PasswordReset` 效期 **15 分鐘**，以 `UsedAt` 與 `ExpiresAt` 判斷是否有效（過期核銷回 `410 Gone`）；升版前舊的 `EmailVerification` 一律回 `410 Gone`。
+3. **簡訊驗證碼（`SmsOtp`）**：效期 **5 分鐘**、單筆最多允許驗證錯誤 **5 次**（滿 5 次即鎖死回 `400 sms-otp-max-attempts`）。
 
 > **實作進度註記**：`SmsOtpPurpose` 雖已定義 `PhoneVerification (1)`、`Login (2)` 與 `PasswordReset (3)`，現行控制器與 Handler **僅開放 `PhoneVerification`**（手機綁定與驗證），`Login` 與 `PasswordReset` 簡訊驗證端點尚未實作。
 
@@ -235,9 +235,11 @@ stateDiagram-v2
 
 | 憑證類型 | 起點狀態 | 觸發事件 / API 端點 | 前置條件 / 錯誤碼 | 目標狀態 | 副作用（冷卻 / 作廢 / 欄位更新） | 程式碼位置 |
 |---|---|---|---|---|---|---|
-| `VerificationToken` | `[*]` / 舊 `Active` | 註冊 / 忘記密碼 `POST /auth/forgot-password` | `PasswordReset` 受 **60 秒**冷卻限制（以不分大小寫的 Email 記於 `password_reset_cooldowns`，不論是否已註冊） | `Active`（舊碼轉 `Used / Superseded`） | 先將同會員同 `Purpose` 未用權杖設 `UsedAt = now`，再發新碼並寫入 Outbox | `apps/identity-api/Handlers/RegisterMemberHandler.cs:48-75`, `ForgotPasswordHandler.cs:51-79` |
-| `VerificationToken` | `Active` | `verify-email` / `POST /auth/reset-password` | 權杖匹配且未用未過期 | `Used` | 寫入 `UsedAt = now`；若為重設密碼同步刷新 `SecurityStamp` 與撤銷 Token | `apps/identity-api/Handlers/VerifyEmailHandler.cs:19-35`, `ResetPasswordHandler.cs:20-35` |
-| `VerificationToken` | `Active` | 核銷請求發生於效期後 | `UsedAt == null && ExpiresAt < now` | `Expired` | 拒絕核銷並回傳 `410 Gone` | `apps/identity-api/Handlers/VerifyEmailHandler.cs:19-35`, `ResetPasswordHandler.cs:20-35` |
+| `RegistrationToken` | `[*]` / 舊 `Active` | 申請註冊 `POST /auth/register` | 受 **60 秒**冷卻限制（以不分大小寫 Email 雜湊記於 `registration_cooldowns`，不論是否已註冊皆回 `200`） | `Active`（舊碼轉 `Used`） | 先將同 Email 未使用權杖設 `UsedAt = now`，再發新碼並寫入 Outbox | `apps/identity-api/Handlers/RegisterMemberHandler.cs` |
+| `RegistrationToken` | `Active` | `POST /auth/register/complete` | 權杖匹配、未用未過期且對應 Email 非 `Active/Suspended/LDAP` | `Used` | 原子核銷 `UsedAt = now`，同交易建立（或原地啟用）`Active` 會員 | `apps/identity-api/Handlers/CompleteRegistrationHandler.cs` |
+| `VerificationToken` | `[*]` / 舊 `Active` | 忘記密碼 `POST /auth/forgot-password` / 員工驗證 | `PasswordReset` 受 **60 秒**冷卻限制（記於 `password_reset_cooldowns`，不論是否已註冊） | `Active`（舊碼轉 `Used / Superseded`） | 先將同會員同 `Purpose` 未用權杖設 `UsedAt = now`，再發新碼並寫入 Outbox | `apps/identity-api/Handlers/ForgotPasswordHandler.cs`, `EmployeeEmailVerificationHandler.cs` |
+| `VerificationToken` | `Active` | `verify-email`（僅員工）/ `POST /auth/reset-password` | 權杖匹配且未用未過期（舊 `EmailVerification` 回 `410`） | `Used` | 寫入 `UsedAt = now`；若為重設密碼同步刷新 `SecurityStamp` 與撤銷 Token | `apps/identity-api/Handlers/VerifyEmailHandler.cs`, `ResetPasswordHandler.cs` |
+| `VerificationToken` | `Active` | 核銷請求發生於效期後 | `UsedAt == null && ExpiresAt < now` | `Expired` | 拒絕核銷並回傳 `410 Gone` | `apps/identity-api/Handlers/VerifyEmailHandler.cs`, `ResetPasswordHandler.cs` |
 | `VerificationToken` | `[*]` → `Active` → `Used` | 密碼到期或 LDAP `pwdReset=TRUE` 的登入回 `403`；`POST /api/v1/auth/expired-password` | `ExpiredPasswordChange`：10 分鐘、單次；Security Stamp 改變、停權、密碼登入停用時無效（LDAP 帳號須附 `currentPassword`） | `Used` | 成功即改密碼並登入（#113、#125） | `apps/identity-api/Handlers/ExpiredPasswordHandler.cs` |
 | `SmsOtp` | `[*]` / 舊 `Active` | `POST /api/v1/auth/send-sms-otp` | 同手機號同 `Purpose` **60 秒**冷卻保護 | `Active`（舊碼轉 `Consumed`） | 呼叫 `Consume(now)` 作廢未消耗舊碼，建立 5 分鐘效期新 OTP | `apps/identity-api/Sms/SmsOtpService.cs:13-96`, `SendSmsOtpHandler.cs:25-54` |
 | `SmsOtp` | `Active` | `POST /api/v1/auth/verify-phone`（驗證碼錯誤） | 尚未過期且 `Attempts + 1 < 5` | `Active` | `Attempts++`；達第 5 次時轉為 `MaxAttemptsReached` 並回 `400 sms-otp-max-attempts` | `apps/identity-api/Entities/SmsOtp.cs:3-43`, `VerifyPhoneHandler.cs:29-78` |
@@ -267,7 +269,7 @@ stateDiagram-v2
 
 | 起點狀態 | 觸發事件 / 背景輪詢 | 前置條件 / 退避公式 | 目標狀態 | 副作用（欄位更新） | 程式碼位置 |
 |---|---|---|---|---|---|
-| `[*]` | 註冊 / 忘記密碼 Handler Commit | 與會員或權杖建立同一 DB 交易 | `Pending` | `ProcessedAt=null`, `RetryCount=0`, `MaxRetries=5` | `apps/identity-api/Entities/OutboxMessage.cs:3-24`, `RegisterMemberHandler.cs:78-85` |
+| `[*]` | 申請註冊 / 忘記密碼 Handler Commit | 與權杖建立同一 DB 交易 | `Pending` | `ProcessedAt=null`, `RetryCount=0`, `MaxRetries=5` | `apps/identity-api/Entities/OutboxMessage.cs`, `RegisterMemberHandler.cs` |
 | `Pending` / `Retrying` | `EmailDispatchWorker` 寄信成功 | 滿足退避時間且 SMTP 成功 | `Processed` | 寫入 `ProcessedAt = now`，清空 `ErrorMessage` | `apps/identity-api/Workers/EmailDispatchWorker.cs:21-63` |
 | `Pending` | `EmailDispatchWorker` 首次寄信拋出例外 | `RetryCount == 0` | `Retrying / Backoff` | `RetryCount = 1`, 寫入 `LastAttemptAt` 與 `ErrorMessage` | `apps/identity-api/Workers/EmailDispatchWorker.cs:40-63` |
 | `Retrying / Backoff` | 下一次輪詢再失敗（`< 5` 次） | `now >= LastAttemptAt + 2^RetryCount 秒` | `Retrying / Backoff` | `RetryCount++`, 更新 `LastAttemptAt` 與 `ErrorMessage` | `apps/identity-api/Workers/EmailDispatchWorker.cs:21-63` |

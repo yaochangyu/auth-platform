@@ -46,6 +46,13 @@ Feature: 清除過期的信任裝置與 Email 驗證碼
     When 過期資料清除作業的排程時間到來
     Then Email "purge-cooldown@example.com" 應只剩 1 小時前的那筆忘記密碼冷卻紀錄
 
+  Scenario: 註冊驗證權杖逾期後保留 7 天才清除，註冊冷卻紀錄保留 1 天才清除
+    Given 有一筆過期 8 天的註冊驗證權杖與一筆過期 2 天的註冊驗證權杖，Email 為 "purge-reg@example.com"
+    And 有一筆 2 天前與一筆 1 小時前的註冊冷卻紀錄，Email 為 "purge-reg-cooldown@example.com"
+    When 過期資料清除作業的排程時間到來
+    Then Email "purge-reg@example.com" 應只剩 1 筆過期 2 天的註冊驗證權杖
+    And Email "purge-reg-cooldown@example.com" 應只剩 1 小時前的那筆註冊冷卻紀錄
+
   # #112：退避閒置滿 24 小時清除；不存在帳號的累計閒置滿 30 天清除，已停用與會員的紀錄保留。
   Scenario: 退避與不存在帳號的累計依閒置時間清除
     Given 有下列閒置的帳號累計紀錄

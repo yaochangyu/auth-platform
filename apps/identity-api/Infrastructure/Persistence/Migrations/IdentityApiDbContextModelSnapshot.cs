@@ -466,6 +466,67 @@ namespace IdentityApi.Infrastructure.Persistence.Migrations
                     b.ToTable("password_reset_cooldowns", (string)null);
                 });
 
+            modelBuilder.Entity("IdentityApi.Entities.RegistrationCooldown", b =>
+                {
+                    b.Property<string>("EmailHash")
+                        .HasColumnType("text")
+                        .HasColumnName("email_hash");
+
+                    b.Property<DateTimeOffset>("RequestedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("requested_at");
+
+                    b.HasKey("EmailHash")
+                        .HasName("pk_registration_cooldowns");
+
+                    b.HasIndex("RequestedAt")
+                        .HasDatabaseName("ix_registration_cooldowns_requested_at");
+
+                    b.ToTable("registration_cooldowns", (string)null);
+                });
+
+            modelBuilder.Entity("IdentityApi.Entities.RegistrationToken", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("email");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("token_hash");
+
+                    b.Property<DateTimeOffset?>("UsedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("used_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_registration_tokens");
+
+                    b.HasIndex("ExpiresAt")
+                        .HasDatabaseName("ix_registration_tokens_expires_at");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_registration_tokens_token_hash");
+
+                    b.ToTable("registration_tokens", (string)null);
+                });
+
             modelBuilder.Entity("IdentityApi.Entities.RecoveryCode", b =>
                 {
                     b.Property<Guid>("Id")

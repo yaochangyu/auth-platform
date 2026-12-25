@@ -116,12 +116,81 @@ public partial class IdentityEditSteps
         Assert.Equal([ForgotPasswordHandler.HashEmail("new-" + email)], remaining);
     }
 
+    private readonly List<string> _regCooldownKeys = [];
+
+    [Given("^有一筆過期 8 天的註冊驗證權杖與一筆過期 2 天的註冊驗證權杖，Email 為 \"([^\"]*)\"$")]
+    public async Task PurgeGiven註冊驗證權杖(string email)
+    {
+        var now = this.PurgeClock.GetUtcNow();
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        foreach (var expiredDays in new[] { 8, 2 })
+        {
+            db.RegistrationTokens.Add(new RegistrationToken
+            {
+                Id = Guid.NewGuid(),
+                Email = email,
+                TokenHash = Guid.NewGuid().ToString("N"),
+                ExpiresAt = now.AddDays(-expiredDays),
+                CreatedAt = now.AddDays(-expiredDays - 1),
+            });
+        }
+
+        await db.SaveChangesAsync();
+    }
+
+    [Then("^Email \"([^\"]*)\" 應只剩 1 筆過期 2 天的註冊驗證權杖$")]
+    public async Task PurgeThen註冊驗證權杖(string email)
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        Assert.Equal(1, await db.RegistrationTokens.CountAsync(t => t.Email == email));
+    }
+
+    [Given("^有一筆 2 天前與一筆 1 小時前的註冊冷卻紀錄，Email 為 \"([^\"]*)\"$")]
+    public async Task PurgeGiven註冊冷卻紀錄(string email)
+    {
+        var now = this.PurgeClock.GetUtcNow();
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        foreach (var (prefix, age) in new[] { ("old-", TimeSpan.FromDays(2)), ("new-", TimeSpan.FromHours(1)) })
+        {
+            var key = ForgotPasswordHandler.HashEmail(prefix + email);
+            this._regCooldownKeys.Add(key);
+            db.RegistrationCooldowns.Add(new RegistrationCooldown { EmailHash = key, RequestedAt = now - age });
+        }
+
+        await db.SaveChangesAsync();
+    }
+
+    [Then("^Email \"([^\"]*)\" 應只剩 1 小時前的那筆註冊冷卻紀錄$")]
+    public async Task PurgeThen註冊冷卻紀錄(string email)
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var remaining = await db.RegistrationCooldowns
+            .Where(cooldown => this._regCooldownKeys.Contains(cooldown.EmailHash))
+            .Select(cooldown => cooldown.EmailHash)
+            .ToListAsync();
+        Assert.Equal([ForgotPasswordHandler.HashEmail("new-" + email)], remaining);
+    }
+
     private async Task<int> PurgeOldCooldownsRemainAsync()
     {
         using var scope = testBase.Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
         var cutoff = this.PurgeClock.GetUtcNow() - ExpiredRecordPurgeWorker.PasswordResetCooldownRetention;
         return await db.PasswordResetCooldowns.CountAsync(cooldown => this._cooldownKeys.Contains(cooldown.EmailHash) && cooldown.RequestedAt < cutoff);
+    }
+
+    private async Task<int> PurgeOldRegistrationRowsRemainAsync()
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var tokenCutoff = this.PurgeClock.GetUtcNow() - ExpiredRecordPurgeWorker.RegistrationTokenRetention;
+        var cooldownCutoff = this.PurgeClock.GetUtcNow() - ExpiredRecordPurgeWorker.PasswordResetCooldownRetention;
+        return await db.RegistrationTokens.CountAsync(t => t.Email == "purge-reg@example.com" && t.ExpiresAt < tokenCutoff)
+            + await db.RegistrationCooldowns.CountAsync(c => this._regCooldownKeys.Contains(c.EmailHash) && c.RequestedAt < cooldownCutoff);
     }
 
     [When("^過期資料清除作業的排程時間到來$")]
@@ -142,7 +211,8 @@ public partial class IdentityEditSteps
                 this.PurgeClock.Advance(ExpiredRecordPurgeWorker.Interval + TimeSpan.FromMinutes(1));
                 await Task.Delay(100);
                 if (await this.PurgeExpiredRowsRemainAsync() == 0 && await this.PurgeOldSmsRemainAsync() == 0
-                    && await this.PurgeOldCooldownsRemainAsync() == 0 && await this.PurgeStaleLoginRowsRemainAsync() == 0)
+                    && await this.PurgeOldCooldownsRemainAsync() == 0 && await this.PurgeStaleLoginRowsRemainAsync() == 0
+                    && await this.PurgeOldRegistrationRowsRemainAsync() == 0)
                 {
                     break;
                 }

@@ -23,6 +23,10 @@ public class IdentityApiDbContext(DbContextOptions<IdentityApiDbContext> options
 
     public DbSet<PasswordResetCooldown> PasswordResetCooldowns => this.Set<PasswordResetCooldown>();
 
+    public DbSet<RegistrationToken> RegistrationTokens => this.Set<RegistrationToken>();
+
+    public DbSet<RegistrationCooldown> RegistrationCooldowns => this.Set<RegistrationCooldown>();
+
     public DbSet<SmsOtp> SmsOtps => this.Set<SmsOtp>();
 
     public DbSet<Session> Sessions => this.Set<Session>();
@@ -134,6 +138,18 @@ public class IdentityApiDbContext(DbContextOptions<IdentityApiDbContext> options
         {
             builder.HasKey(cooldown => cooldown.EmailHash);
             builder.HasIndex(cooldown => cooldown.RequestedAt);
+        });
+
+        modelBuilder.Entity<RegistrationCooldown>(builder =>
+        {
+            builder.HasKey(cooldown => cooldown.EmailHash);
+            builder.HasIndex(cooldown => cooldown.RequestedAt);
+        });
+
+        modelBuilder.Entity<RegistrationToken>(builder =>
+        {
+            builder.HasIndex(token => token.TokenHash).IsUnique();
+            builder.HasIndex(token => token.ExpiresAt);
         });
 
         modelBuilder.Entity<SmsOtp>(builder =>

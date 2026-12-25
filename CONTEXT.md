@@ -9,11 +9,11 @@
 _避免使用_: User (使用者), Account (帳號), Client (客戶端), Customer (顧客)
 
 **Pending Member (待驗證會員)**:
-已送出註冊申請表單，但尚未完成 Email 所有權驗證確認之會員。
+`#117` 改為「先驗證 Email 再設密碼」前遺留之未驗證會員狀態；新註冊流程不再建立 `Pending` 會員，存量 `Pending` 會員可重新申請註冊並於完成驗證後轉為 `Active`。
 _避免使用_: UnverifiedUser (未驗證使用者), InactiveAccount (未啟用帳號)
 
 **Member Status (會員狀態)**:
-會員紀錄在系統中的生命週期階段（`Pending` 待驗證、`Active` 已啟用、`Suspended` 停權）。
+會員紀錄在系統中的生命週期階段（`Active` 已啟用、`Suspended` 停權，以及 `#117` 以前遺留的 `Pending` 待驗證）。
 _避免使用_: AccountState (帳號狀態), UserStatus (使用者狀態)
 
 以下標 #119 的詞彙為員工帳號整合設計（ADR-0017；#124 停權、#125 LDAP 登入、#126 LDAP 改密碼／到期／自助重設與 #141 員工限制／驗證提示／2FA 導向已實作，#127～#128 續做中）。
@@ -50,8 +50,11 @@ _避免使用_: Secret (機密), Key (金鑰), AuthData (驗證資料)
 密碼強度規則所認的特殊符號只有 32 個可見 ASCII 標點（U+0021–002F、003A–0040、005B–0060、007B–007E）；空白、中文、全形可用在密碼裡但不計入。對使用者顯示為「半形標點符號」。
 _避免使用_: Symbol (符號), Non-alphanumeric (非英數字元)
 
+**Registration Token (註冊驗證權杖)**:
+儲存於 `registration_tokens` 的獨立單次有效權杖（效期 24 小時，逾期後保留 7 天才清除）；於先驗證 Email 再設密碼流程中核銷，核銷後才建立或啟用 `Active` 會員。與 `Verification Token`（綁定既有的 `MemberId`，供員工信箱驗證、重設密碼與變更 Email 使用）分離，避免未驗證註冊預先佔用會員資料。
+
 **Verification Token (驗證權杖)**:
-短效、單次使用的加密權杖，用於驗證信箱所有權或授權重設密碼。
+綁定既有 `MemberId` 的短效、單次使用加密權杖，用於員工信箱驗證、授權重設密碼或變更 Email（舊版一般註冊用 `EmailVerification` 權杖已停用）。
 _避免使用_: OTP (動態密碼), Code (代碼), ActivationKey (啟用金鑰), AuthToken (認證權杖)
 
 **Session Cookie (會話 Cookie)**:

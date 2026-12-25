@@ -69,25 +69,38 @@ VERIFY_JSON=$(c -sf -X POST "$BASE/api/v1/auth/verify-phone" \
 VERIFY_SUCCESS=$(jq '.success' <<<"$VERIFY_JSON")
 expect_eq "手機號碼驗證結果" "$VERIFY_SUCCESS" "true"
 
-step "7. 註冊會員並填寫已驗證的手機號碼 (POST /api/v1/auth/register)"
+step "7. 申請註冊會員 (POST /api/v1/auth/register)"
 MEMBER_EMAIL="smokemember-$(date +%s)@1111.com.tw"
 MEMBER_PWD="P@ssw0rd2026!"
 REG_STATUS=$(c -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/v1/auth/register" \
   -H "Content-Type: application/json" \
-  -d "{\"email\":\"$MEMBER_EMAIL\",\"password\":\"$MEMBER_PWD\",\"confirmPassword\":\"$MEMBER_PWD\",\"displayName\":\"簡訊測試會員\",\"phoneNumber\":\"$MEMBER_PHONE\"}")
-expect_eq "註冊新會員狀態碼" "$REG_STATUS" 201
+  -d "{\"email\":\"$MEMBER_EMAIL\"}")
+expect_eq "申請註冊狀態碼" "$REG_STATUS" 200
 
-step "8. 自 Mailpit 檢索啟用驗證信並啟用會員帳號"
+step "8. 自 Mailpit 檢索驗證信並完成註冊（含選填手機號碼）"
 TOKEN=$(wait_for_token "$MEMBER_EMAIL" "請驗證您的會員信箱") || fail "無法自 Mailpit 取得驗證 Token"
-c -sf -X POST "$BASE/api/v1/auth/verify-email" \
+COMPLETE_STATUS=$(c -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/v1/auth/register/complete" \
   -H "Content-Type: application/json" \
-  -d "{\"verificationToken\":\"$TOKEN\"}" >/dev/null
-ok "會員信箱啟用成功"
+  -d "{\"verificationToken\":\"$TOKEN\",\"password\":\"$MEMBER_PWD\",\"confirmPassword\":\"$MEMBER_PWD\",\"displayName\":\"簡訊測試會員\",\"phoneNumber\":\"$MEMBER_PHONE\"}")
+expect_eq "完成註冊狀態碼" "$COMPLETE_STATUS" 201
 
-step "9. 以「手機號碼 + 密碼」自動雙軌登入 (POST /api/v1/auth/login)"
+step "9. 以 Email 登入、驗證綁定手機號碼後登出，再以「手機號碼 + 密碼」登入"
+c -sf -c "$JAR" -X POST "$BASE/api/v1/auth/login" \
+  -H "Content-Type: application/json" \
+  -d "{\"email\":\"$MEMBER_EMAIL\",\"password\":\"$MEMBER_PWD\"}" >/dev/null
+BIND_PHONE="09$(date +%s | tail -c 8)8"
+c -sf -X POST "$BASE/api/v1/auth/send-sms-otp" \
+  -H "Content-Type: application/json" \
+  -d "{\"phoneNumber\":\"$BIND_PHONE\"}" >/dev/null
+BIND_OTP=$(sms_otp "$BIND_PHONE") || fail "Smspit 未收到門號 $BIND_PHONE 之簡訊"
+c -sf -b "$JAR" -X PUT "$BASE/api/v1/member/phone" \
+  -H "Content-Type: application/json" \
+  -d "{\"phoneNumber\":\"$BIND_PHONE\",\"code\":\"$BIND_OTP\",\"currentPassword\":\"$MEMBER_PWD\"}" >/dev/null
+c -sf -b "$JAR" -c "$JAR" -X POST "$BASE/api/v1/auth/logout" >/dev/null
+
 LOGIN_JSON=$(c -sf -c "$JAR" -X POST "$BASE/api/v1/auth/login" \
   -H "Content-Type: application/json" \
-  -d "{\"email\":\"$MEMBER_PHONE\",\"password\":\"$MEMBER_PWD\"}")
+  -d "{\"email\":\"$BIND_PHONE\",\"password\":\"$MEMBER_PWD\"}")
 LOGIN_EMAIL=$(jq -r '.email' <<<"$LOGIN_JSON")
 expect_eq "以手機登入解析出正確會員 Email" "$LOGIN_EMAIL" "$MEMBER_EMAIL"
 

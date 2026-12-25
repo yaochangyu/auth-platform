@@ -75,11 +75,11 @@ info:
 
     |---|---|---|---|---|
 
-    | 1 | `POST /api/v1/auth/register` | Member API | 匿名 | 建立 `Pending` 會員與 24 小時 `VerificationToken`，同交易寫入 Outbox 寄信；已為
-    `Active`/`Suspended` 回 `409` |
+    | 1 | `POST /api/v1/auth/register` | Member API | 匿名 | 僅送 `email`，建立 24 小時註冊驗證權杖與 Outbox 寄信；不論是否已註冊一律回 `200`
+    固定訊息（已有帳號者寄通知信） |
 
-    | 2 | `POST /api/v1/auth/verify-email` | Member API | 匿名 | 提交信件驗證 Token，核銷並寫入 `EmailVerifiedAt`，帳號轉為 `Active`（`410
-    Gone` 若逾期） |
+    | 2 | `POST /api/v1/auth/register/complete` | Member API | 匿名 | 提交權杖、密碼、確認密碼、暱稱與選填手機號碼，核銷權杖並建立 `Active` 會員（`410
+    Gone` 若逾期，非 Pending 重複回 `409`） |
 
     | 3 | `POST /api/v1/auth/login` | Member API | 匿名 | 以 Email + 密碼登入，簽發 `.AspNetCore.Cookies`（Domain `.1111.com.tw`）與
     `SecurityStamp` |
@@ -414,13 +414,13 @@ info:
 
     | **`401 Unauthorized`** | 缺少、逾期或無效之 Cookie / RS256 Bearer JWT / OAuth Client Secret / HMAC 簽章與時間窗逾 `±5m` |
 
-    | **`403 Forbidden`** | 帳號為 `Suspended`（`member-suspended`）或 `Pending` 登入、Bearer Token 試圖呼叫 `FirstPartyCookie`
-    專屬高敏端點、非 `admin`／`super_admin` 呼叫 Admin API、超級管理員未啟用二階段驗證（`two-factor-required`）、密碼登入已停用（`password-login-disabled`）
-    |
+    | **`403 Forbidden`** | 帳號為 `Suspended`（`member-suspended`）登入、Bearer Token 試圖呼叫 `FirstPartyCookie` 專屬高敏端點、非
+    `admin`／`super_admin` 呼叫 Admin API、超級管理員未啟用二階段驗證（`two-factor-required`）、密碼登入已停用（`password-login-disabled`） |
 
     | **`404 Not Found`** | 應用、Secret、API Key 或會員紀錄不存在（或非本人所有） |
 
-    | **`409 Conflict`** | 重複註冊已啟用會員、Write-Once `birthday` 重寫衝突、`PendingReview` 期間編輯應用、`Rejected` 遭管理員直接切換或未待審切換同狀態 |
+    | **`409 Conflict`** | 完成註冊時 Email 已被非 Pending 帳號使用、Write-Once `birthday` 重寫衝突、`PendingReview` 期間編輯應用、`Rejected`
+    遭管理員直接切換或未待審切換同狀態 |
 
     | **`410 Gone`** | Email 驗證權杖（24h）或密碼重設權杖（15m）已逾效期 |
 
@@ -501,21 +501,19 @@ paths:
     post:
       tags:
         - '[Member] Authentication'
-      summary: 註冊新會員 (Register)
+      summary: 申請註冊新會員 (Register - 先驗證 Email)
       description: >
-        提交 Email、密碼與暱稱以建立新會員身分。
+        提交 Email 發起會員註冊流程（先驗證 Email 再設密碼，防範帳號探測與預先佔位設密碼）。
 
-        - 建立成功後，會員進入「待驗證 (Pending)」狀態。
+        - 僅接收 `email`，不建立帶密碼的會員紀錄（於驗證後 `POST /api/v1/auth/register/complete` 設定密碼並建立 `Active` 會員）。
 
-        - 系統同步在交易中建立驗證權杖 (Verification Token) 並寫入發信交易任務 (Outbox Message) 發送信箱啟用信。
+        - 系統建立單次有效驗證權杖（24 小時效期）並透過 Outbox 寄送驗證信；若重送則作廢先前未使用的註冊驗證權杖。
 
-        - 若送出之 Email 過去已註冊但處於 Pending 狀態，系統將靜默重新寄送啟用信且不更動原憑據（密碼、暱稱、**手機**都維持原值，請求中的新值一律忽略），並回傳一致的成功回應，防範會員狀態探測與惡意竄改。
-
-        - **Email 不分大小寫全域唯一**：若該 Email（不分大小寫）已屬於非 Pending 會員（包含一般已啟用會員與尚未驗證 Email 的 LDAP 員工帳號），回傳
-        `409`（`…/errors/email-already-active`），且員工與一般帳號回應完全一致，不洩漏帳號類型與驗證狀態。
-
-        - **手機號碼防探測與防搶佔**：請求帶的手機已被其他會員**驗證綁定**時**不回
-        409**，照常建立會員但不填手機（回應與一般成功相同）；手機只有「通過簡訊驗證」才獨占，註冊時填寫但未驗證的號碼不擋人，也不能拿來登入。會員之後在個人設定綁定手機時，仍須通過簡訊驗證碼；某會員驗證綁定後，其他會員上未驗證的同號碼失效。
+        - **防探測固定回應與通知信**：不論該 Email（不分大小寫）是否已註冊，一律回傳相同的 `200 OK` 與固定訊息「請到信箱收信，依信中說明完成下一步。」（**不回傳
+        `memberId`、`email`、`status`**，也不回 `409`）。
+          - 未註冊或存量 `Pending` 會員：寄送註冊驗證信（`請驗證您的會員信箱`），連結為 `/register/complete?token=…`；此時不更動存量 `Pending` 會員資料。
+          - 既有帳號（`Active`、`Suspended` 或 `LDAP` 員工）：寄送「您已有帳號」通知信（含登入與忘記密碼連結，不含 token、不提帳號狀態）。
+        - **同 Email 60 秒冷卻與最短耗時**：同一 Email（不分大小寫）於 60 秒內重複請求不重寄驗證信或通知信，且所有分支皆補足固定最短耗時（500ms），避免時間側信道或冷卻差異探測帳號。
       operationId: registerMember
       security: []
       requestBody:
@@ -525,20 +523,89 @@ paths:
             schema:
               $ref: '#/components/schemas/Member_RegisterRequest'
       responses:
-        '201':
-          description: 會員註冊成功，已建立待驗證會員 (Pending Member) 並派發驗證信件
+        '200':
+          description: 請求已受理，回傳固定訊息（不洩漏 Email 是否已註冊）
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Member_RegisterResponse'
         '400':
-          description: 請求參數驗證失敗（如 Email 格式不合規、密碼強度不足或確認密碼不一致）
+          description: 請求參數驗證失敗（如 Email 格式不合規）
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Member_ValidationProblemDetails'
+        '429':
+          description: 請求頻率過高，超出業務層限速上限
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                example: 60
+              description: 建議重試等待時間（秒）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+    servers:
+      - url: http://member.1111.com.tw:8080
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://member.1111.com.tw
+        description: 正式營運環境 (Production)
+      - url: https://auth-staging.1111.com.tw
+        description: 測試/預發環境 (Staging)
+  /api/v1/auth/register/complete:
+    post:
+      tags:
+        - '[Member] Authentication'
+      summary: 驗證 Email 並完成註冊 (Complete Registration)
+      description: >
+        攜帶信箱驗證信中的單次有效權杖，設定密碼、暱稱與選填手機號碼以建立並啟用（`Active`）會員帳號。
+
+        - 權杖驗證通過後寫入 `Active` 會員（`EmailVerifiedAt` 與 `PasswordChangedAt` 同時寫入）並標記權杖為已使用。
+
+        - **存量 Pending 會員更新規則**：若該 Email（不分大小寫）對應到存量 `Pending` 會員，更新原會員並保留 `memberId`：覆寫密碼、暱稱、手機（未填手機則清空）、`Email`
+        改為本次申請寫法、狀態改為 `Active`、寫入 `EmailVerifiedAt` 與 `PasswordChangedAt`、刷新
+        `SecurityStamp`、作廢該會員所有未使用的權杖並清除登入退避與停用；不比對也不寫入密碼歷史。
+
+        - **選填手機號碼**：沿用 `mobile-phone-sms-otp-spec.md` 驗證規則（台灣 09xx 10 碼）。若該號碼已被其他會員驗證綁定，靜默不填（不回 `409`）；未驗證手機不獨占且不可用於登入。
+
+        - 若該 Email（不分大小寫）在驗證完成前已被其他管道註冊為**非 Pending** 的既有會員或 LDAP 員工，回傳 `409`（`…/errors/email-already-active`）。
+      operationId: completeRegistration
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Member_CompleteRegistrationRequest'
+      responses:
+        '201':
+          description: 信箱驗證與密碼設定完成，已建立並啟用會員帳號
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member_CompleteRegistrationResponse'
+        '400':
+          description: 請求參數驗證失敗（如密碼強度不足、確認密碼不一致、暱稱空白或手機號碼格式錯誤）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ValidationProblemDetails'
+        '404':
+          description: 查無此驗證權杖
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
         '409':
-          description: 此 Email 已存在於非待驗證帳號（含已啟用會員與員工帳號），無法重複註冊
+          description: 此 Email 已於驗證期間被其他帳號使用，無法重複註冊
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '410':
+          description: 驗證權杖已過期或已遭使用
           content:
             application/problem+json:
               schema:
@@ -784,10 +851,14 @@ paths:
       tags:
         - '[Member] Authentication'
       summary: 驗證啟用 Email (Verify Email)
-      description: |
+      description: >
         攜帶單次有效的驗證權杖 (Verification Token) 完成信箱驗證：
-        - **一般註冊會員**（`EmailVerification`）：驗證通過後，會員狀態由待驗證 (Pending) 轉換為已啟用 (Active) 並寫入 `EmailVerifiedAt`。
-        - **LDAP 員工帳號**（`EmployeeEmailVerification`）：僅寫入 `EmailVerifiedAt`，會員狀態維持 `Active`；若員工已完成 Email 驗證，再次驗證仍回 `409`。
+
+        - **僅服務 LDAP 員工帳號**（`EmployeeEmailVerification`）：寫入 `EmailVerifiedAt`，會員狀態維持 `Active`；若員工已完成 Email 驗證，再次驗證仍回
+        `409`。
+
+        - 升版前寄出的一般會員註冊驗證權杖（`EmailVerification`）一律視為失效，回傳 `410`（`…/errors/verification-token-expired`），會員狀態維持不變。新註冊會員請使用
+        `POST /api/v1/auth/register/complete`。
       operationId: verifyEmail
       security: []
       requestBody:
@@ -798,7 +869,7 @@ paths:
               $ref: '#/components/schemas/Member_VerifyEmailRequest'
       responses:
         '200':
-          description: 信箱驗證成功，會員狀態已轉為已啟用 (Active)
+          description: 員工信箱驗證成功，會員狀態維持為已啟用 (Active)
           content:
             application/json:
               schema:
@@ -816,7 +887,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Member_ProblemDetails'
         '409':
-          description: 會員目前狀態非待驗證 (Pending)，無法進行信箱驗證
+          description: 員工已完成信箱驗證或帳號狀態不允許再次驗證
           content:
             application/problem+json:
               schema:
@@ -895,7 +966,8 @@ paths:
 
         - 不存在的帳號套用相同的退避與停用，回應完全一致。
 
-        - 未完成信箱驗證的待驗證會員 (Pending Member) 將被明確拒絕登入。
+        - 尚未完成信箱驗證的既有待驗證會員 (Pending Member) 嘗試登入時，回傳與帳密錯誤相同的
+        `401`（`…/errors/invalid-credentials`，標題加註「剛註冊請先收驗證信」）並計入失敗退避，不回 `403` 或專屬提示。
 
         - **密碼到期（#113）**：有密碼的會員超過 180 天未變更時，密碼（與第二因子）通過後回 `403`（`…/errors/password-expired`），不建立 Session，附 `changeToken`
         供 `POST /api/v1/auth/expired-password` 使用。到期前 14 天起，成功回應的 `passwordExpiresAt` 非 null。
@@ -942,7 +1014,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/Member_ValidationProblemDetails'
         '401':
-          description: 認證憑據錯誤（Email 或密碼不正確）
+          description: >-
+            認證憑據錯誤（僅套用於 `invalid-credentials`，包含帳密錯誤、帳號不存在與尚未驗證的 Pending 會員；標題統一為「Email 或密碼不正確。剛註冊請先收驗證信」，退避 `429`、停用
+            `403`、停權 `403` 不變）
           headers:
             Retry-After:
               schema:
@@ -954,7 +1028,7 @@ paths:
                 $ref: '#/components/schemas/Member_BackoffProblemDetails'
         '403':
           description: >-
-            會員身分尚未啟用（信箱未驗證）或會員處於停權狀態；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）；或密碼已到期（`…/errors/password-expired`，帶
+            會員處於停權狀態；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）；或密碼已到期（`…/errors/password-expired`，帶
             `changeToken`）
           content:
             application/problem+json:
@@ -5711,9 +5785,6 @@ components:
       type: object
       required:
         - email
-        - password
-        - confirmPassword
-        - displayName
       properties:
         email:
           type: string
@@ -5721,6 +5792,26 @@ components:
           maxLength: 254
           description: 會員註冊電子信箱（平台唯一識別 Email 憑據）
           example: member@1111.com.tw
+    Member_RegisterResponse:
+      type: object
+      required:
+        - message
+      properties:
+        message:
+          type: string
+          example: 請到信箱收信，依信中說明完成下一步。
+    Member_CompleteRegistrationRequest:
+      type: object
+      required:
+        - verificationToken
+        - password
+        - confirmPassword
+        - displayName
+      properties:
+        verificationToken:
+          type: string
+          description: 於信件中派發之單次有效註冊驗證權杖
+          example: vtoken_8f3b2a1c9e4d5f6a7b8c9d0e1f2a3b4c
         password:
           type: string
           format: password
@@ -5747,7 +5838,7 @@ components:
           nullable: true
           description: 會員聯絡手機號碼（可選，支援台灣 09xx 手機格式）
           example: '0912345678'
-    Member_RegisterResponse:
+    Member_CompleteRegistrationResponse:
       type: object
       required:
         - memberId
@@ -5768,7 +5859,7 @@ components:
           $ref: '#/components/schemas/Member_MemberStatus'
         message:
           type: string
-          example: 註冊成功，請前往信箱點擊驗證連結啟用會員身分。
+          example: 註冊完成，會員身分已啟用，現在可登入使用。
     Member_VerifyEmailRequest:
       type: object
       required:
@@ -5798,7 +5889,7 @@ components:
           $ref: '#/components/schemas/Member_MemberStatus'
         message:
           type: string
-          example: 信箱驗證成功，會員身分已啟用，現在可登入使用。
+          example: 員工信箱驗證成功。
     Member_LoginRequest:
       type: object
       required:

@@ -1,7 +1,7 @@
 # 手機號碼與簡訊 SMS OTP 驗證規格 (待實作 / Backlog)
 
 **交付目標：**
-為平台（Web 與 Native App）擴充手機號碼驗證通道。會員註冊時可填寫手機號碼並透過 6 碼簡訊 OTP 驗證；登入端點支援以「Email 或 手機號碼」雙軌識別。驗證簡訊以 Transactional Outbox Pattern 非同步可靠發送，並建立頻率限制（Rate Limiting）防範簡訊轟炸與撞庫攻擊。
+為平台（Web 與 Native App）擴充手機號碼驗證通道。會員於完成註冊設定密碼時可選填手機號碼，並透過 6 碼簡訊 OTP 驗證綁定；登入端點支援以「Email 或 手機號碼（已驗證）」雙軌識別。驗證簡訊以 Transactional Outbox Pattern 非同步可靠發送，並建立頻率限制（Rate Limiting）防範簡訊轟炸與撞庫攻擊。
 
 **狀態：**
 Backlog / Pending（架構決策已拍板，排程待實作）
@@ -21,7 +21,7 @@ Backlog / Pending（架構決策已拍板，排程待實作）
   - `POST /api/v1/auth/send-sms-otp`（含 IP 與手機號碼發送頻率限制）
   - `POST /api/v1/auth/verify-phone`（校驗 OTP 並標記手機已驗證）
 - [ ] **既有端點擴充**：
-  - `POST /api/v1/auth/register`：支援手機號碼輸入與簡訊驗證啟用
+  - `POST /api/v1/auth/register/complete`：支援選填手機號碼（未驗證手機不獨占且不可用於登入，須經 `PUT /api/v1/member/phone` 驗證綁定）
   - `POST /api/v1/auth/login`：支援「Email 或 手機號碼」自動判斷雙軌登入
 - [ ] **前端整合 (Web & App)**：
   - 整合手機號碼國際區碼/格式輸入元件

@@ -135,6 +135,7 @@ builder.Services.AddControllers(options =>
 builder.Services.AddOpenApi();
 builder.Services.AddProblemDetails();
 builder.Services.AddScoped<IValidator<RegisterRequest>, RegisterRequestValidator>();
+builder.Services.AddScoped<IValidator<CompleteRegistrationRequest>, CompleteRegistrationRequestValidator>();
 builder.Services.AddScoped<IValidator<VerifyEmailRequest>, VerifyEmailRequestValidator>();
 builder.Services.AddScoped<IValidator<RequestEmailChangeRequest>, RequestEmailChangeRequestValidator>();
 builder.Services.AddScoped<IValidator<ChangePhoneRequest>, ChangePhoneRequestValidator>();
@@ -414,6 +415,7 @@ builder.Services.AddMemberHealthChecks(builder.Configuration);
 builder.Services.AddScoped<IMemberRepository, MemberRepository>();
 builder.Services.AddScoped<IConnectedAppRepository, ConnectedAppRepository>();
 builder.Services.AddScoped<RegisterMemberHandler>();
+builder.Services.AddScoped<CompleteRegistrationHandler>();
 builder.Services.AddScoped<VerifyEmailHandler>();
 builder.Services.AddScoped<LoginHandler>();
 builder.Services.AddScoped<LoginChallengeIssuer>();

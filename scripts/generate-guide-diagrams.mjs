@@ -343,20 +343,20 @@ function build02Registration() {
       { label: 'SMSpit / 三竹', sub: ':8026 Mitake' },
     ],
     steps: [
-      { type: 'msg', from: 0, to: 1, label: 'POST /api/v1/auth/register', kind: 'sync' },
-      { type: 'msg', from: 1, to: 2, label: 'ACID 交易寫入 Pending + OutboxMessage', kind: 'sync' },
-      { type: 'msg', from: 1, to: 0, label: '201 Created (已寄出驗證信)', kind: 'return' },
+      { type: 'msg', from: 0, to: 1, label: 'POST /api/v1/auth/register (僅 Email)', kind: 'sync' },
+      { type: 'msg', from: 1, to: 2, label: '交易寫入 RegistrationToken + OutboxMessage', kind: 'sync' },
+      { type: 'msg', from: 1, to: 0, label: '200 OK (固定訊息，不洩漏狀態)', kind: 'return' },
       {
         type: 'fragment',
         kind: 'LOOP',
         guard: '[EmailDispatchWorker 非同步派發]',
         region1Steps: [
           { type: 'msg', from: 1, to: 2, label: '撈取待寄 OutboxMessage', kind: 'sync' },
-          { type: 'msg', from: 1, to: 3, label: 'SMTP 寄出信箱驗證連結', kind: 'async' },
+          { type: 'msg', from: 1, to: 3, label: 'SMTP 寄出完成註冊連結', kind: 'async' },
         ],
       },
-      { type: 'msg', from: 0, to: 1, label: 'POST /api/v1/auth/verify-email (token)', kind: 'sync' },
-      { type: 'msg', from: 1, to: 0, label: '200 OK (會員狀態轉 Active)', kind: 'accent' },
+      { type: 'msg', from: 0, to: 1, label: 'POST /api/v1/auth/register/complete', kind: 'sync' },
+      { type: 'msg', from: 1, to: 0, label: '201 Created (建立 Active 會員)', kind: 'accent' },
       {
         type: 'fragment',
         kind: 'OPT',

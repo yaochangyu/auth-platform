@@ -297,14 +297,25 @@ public partial class PasswordPolicySteps(PostgreSqlTestBase testBase, ScenarioCo
     public async Task When註冊(string email, string password)
     {
         this._email = email;
-        await this.SendAsync(HttpMethod.Post, "/api/v1/auth/register", new { email, password = P(password), confirmPassword = P(password), displayName = "註冊會員" });
-        Assert.Equal(201, (int)testBase.LastResponse!.StatusCode);
         if (this._registered.Hash is null)
         {
+            var seeded = await MemberSeeder.SeedMemberAsync(testBase.Factory, email, MemberStatus.Pending, P(password));
+            using (var scope = testBase.Factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+                var entity = await db.Members.SingleAsync(m => m.Id == seeded.Id);
+                entity.PasswordChangedAt ??= testBase.TimeProvider.GetUtcNow();
+                await db.SaveChangesAsync();
+            }
+
             var member = await this.MemberAsync();
             this._registered = (member.PasswordHash, member.PasswordChangedAt);
             testBase.TimeProvider.Advance(TimeSpan.FromMinutes(2));
+            return;
         }
+
+        await this.SendAsync(HttpMethod.Post, "/api/v1/auth/register", new { email });
+        Assert.Equal(200, (int)testBase.LastResponse!.StatusCode);
     }
 
     [Then("^該會員的密碼雜湊與起算時間應與第一次註冊相同$")]

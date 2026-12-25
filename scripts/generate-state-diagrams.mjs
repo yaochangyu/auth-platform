@@ -135,10 +135,10 @@ function genSm01() {
   ].join('\n  ');
 
   const labels = [
-    arrowLabel(115, 108, 'POST register'),
-    arrowLabel(252, 50, '同 Email 重寄驗證信'),
-    arrowLabel(388, 108, 'verify-email'),
-    arrowLabel(204, 186, '初始設定 (第一位管理員)'),
+    arrowLabel(115, 108, '舊版存量狀態'),
+    arrowLabel(252, 50, '重新申請註冊 (不改原資料)'),
+    arrowLabel(388, 108, 'register/complete'),
+    arrowLabel(204, 186, '完成註冊 / 初始設定'),
     arrowLabel(664, 96, 'suspensions', true),
     arrowLabel(664, 144, 'reinstatements'),
 
@@ -152,7 +152,7 @@ function genSm01() {
 
   const nodes = [
     drawStartDot(48, 116),
-    drawNode(176, 90, 152, 52, 'Pending', 'Status = 0 · 待驗信'),
+    drawNode(176, 90, 152, 52, 'Pending', 'Status = 0 · 存量待驗信'),
     drawNode(448, 90, 156, 52, 'Active', 'Status = 1 · 可登入'),
     drawNode(724, 90, 156, 52, 'Suspended', 'Status = 2 · 已停權', { accent: true }),
 
@@ -392,7 +392,7 @@ function genSm06() {
 
   const labels = [
     arrowLabel(128, 108, '註冊 / 重設 (作廢舊碼)'),
-    arrowLabel(528, 56, 'verify-email / reset / 重發取代'),
+    arrowLabel(528, 56, 'register/complete / reset / 重發取代'),
     arrowLabel(528, 186, '逾 24h / 15m (410 Gone)', true),
 
     arrowLabel(122, 336, 'send-sms-otp (60s 冷卻)'),
