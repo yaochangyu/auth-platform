@@ -96,7 +96,7 @@ async function demoteMember(member: Administrator, password: string) {
           />
           <template v-else>
             <PasswordConfirmButton
-              v-if="member.status === 'Active'"
+              v-if="member.status === 'Active' && member.authSource === 'database'"
               label="升為超級管理員"
               :title="`確定要將「${member.email}」升為超級管理員？`"
               description="對方將擁有管理員指派與超級管理員升降等最高權限。對方的所有登入會立即失效，且須先啟用二階段驗證才能使用管理後台，也會收到通知信。"
