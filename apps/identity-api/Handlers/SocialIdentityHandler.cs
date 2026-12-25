@@ -1,6 +1,7 @@
 using IdentityApi.Entities;
 using IdentityApi.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace IdentityApi.Handlers;
 
@@ -31,18 +32,24 @@ public class SocialIdentityHandler(IdentityApiDbContext dbContext, TimeProvider 
         }
 
         var now = timeProvider.GetUtcNow();
-        // 曾被解除的同一個社群帳號：由已登入的會員重新啟用（不論原本屬於誰），其餘新增一列。
-        var previous = await dbContext.ExternalIdentities.IgnoreQueryFilters()
-            .SingleOrDefaultAsync(identity => identity.Provider == profile.Provider && identity.Subject == profile.Subject, cancellationToken);
-        if (previous is not null)
+        try
         {
-            previous.MemberId = memberId;
-            previous.UnlinkedAt = null;
-            previous.LinkedAt = now;
-            previous.LastLoginAt = null;
-        }
-        else
-        {
+            // 曾被解除的同一個社群帳號：由已登入的會員重新啟用（不論原本屬於誰），其餘新增一列。
+            // 條件式更新只動仍為解除狀態的列，避免並行時覆蓋別人剛完成的綁定。
+            var reactivated = await dbContext.ExternalIdentities.IgnoreQueryFilters()
+                .Where(identity => identity.Provider == profile.Provider && identity.Subject == profile.Subject && identity.UnlinkedAt != null)
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(identity => identity.MemberId, memberId)
+                        .SetProperty(identity => identity.UnlinkedAt, (DateTimeOffset?)null)
+                        .SetProperty(identity => identity.LinkedAt, now)
+                        .SetProperty(identity => identity.LastLoginAt, (DateTimeOffset?)null),
+                    cancellationToken);
+            if (reactivated > 0)
+            {
+                return LinkSocialOutcome.Linked;
+            }
+
             dbContext.ExternalIdentities.Add(new ExternalIdentity
             {
                 Id = Guid.NewGuid(),
@@ -51,13 +58,14 @@ public class SocialIdentityHandler(IdentityApiDbContext dbContext, TimeProvider 
                 Subject = profile.Subject,
                 LinkedAt = now,
             });
-        }
-
-        try
-        {
             await dbContext.SaveChangesAsync(cancellationToken);
         }
         catch (DbUpdateException)
+        {
+            return LinkSocialOutcome.AlreadyLinked;
+        }
+        // ExecuteUpdate 的唯一索引衝突不會包成 DbUpdateException。
+        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UniqueViolation)
         {
             return LinkSocialOutcome.AlreadyLinked;
         }
