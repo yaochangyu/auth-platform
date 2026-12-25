@@ -108,7 +108,7 @@
 - 內容只有時間、會員 Id、事件、原因、來源 IP；不含 Email、密碼、雜湊、驗證碼、權杖。取不到 IP 記 `unknown`。
 - 不存在的帳號不寫。
 - `actorMemberId` 在登入失敗時是**被嘗試的帳號**，實際操作者可能是他人；admin-web 的說明需註明。
-- 順序：密碼、歷史、Session 撤銷、稽核**同一個資料庫交易**提交 → 再撤銷第三方 Token（另一個 DbContext，不在交易內）。
+- 順序：密碼、歷史、Session 撤銷、稽核、第三方 Token 撤銷都在**同一個資料庫交易**提交。
 - 稽核寫不進去（表不存在或拒絕新增）時回 `503` `…/errors/audit-not-ready`，密碼、歷史、權杖、第三方 Token 都不變。登入失敗的稽核寫入失敗只記錯誤日誌，不改變登入回應。
 - 查詢沿用 `GET /api/v1/admin/audit-logs`（`action`、`targetId` 篩選）；admin-web 的動作下拉加上這 4 項。
 
