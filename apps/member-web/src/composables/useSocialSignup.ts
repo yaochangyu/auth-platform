@@ -4,6 +4,18 @@ import { apiFetch } from '@/lib/apiFetch'
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? ''
 const BASE = `${API_BASE}/api/v1/auth/external/complete`
+const FALLBACK_ERROR: ProblemDetails = {
+  type: 'about:blank',
+  title: '無法連線或伺服器回應異常，請稍後再試。',
+  status: 503,
+}
+
+function parseRetryAfterSeconds(value: string | null): number | undefined {
+  const trimmed = value?.trim()
+  if (!trimmed || !/^\d+$/.test(trimmed)) return undefined
+  const seconds = Number(trimmed)
+  return seconds > 0 ? seconds : undefined
+}
 
 // 拿不到可用 Email 的社群登入：補填 Email → 寄驗證碼 → 驗證完成註冊並登入。
 export function useSocialSignup(ticket: string) {
@@ -23,11 +35,24 @@ export function useSocialSignup(ticket: string) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       })
-      const data = response.status === 202 ? null : await response.json()
+      const data = response.status === 202 ? null : await response.json().catch(() => null)
       if (!response.ok) {
-        error.value = data as ProblemDetails
+        const problem = (data && typeof data === 'object' ? data : null) as ProblemDetails | null
+        const base: ProblemDetails = problem?.title
+          ? problem
+          : { type: 'about:blank', title: FALLBACK_ERROR.title, status: response.status || 500 }
+        const retryAfter = base.retryAfterSeconds ?? parseRetryAfterSeconds(response.headers.get('Retry-After'))
+        error.value = retryAfter ? { ...base, retryAfterSeconds: retryAfter } : base
+        return { ok: false, data }
       }
-      return { ok: response.ok, data }
+      if (response.status !== 202 && data === null) {
+        error.value = FALLBACK_ERROR
+        return { ok: false, data: null }
+      }
+      return { ok: true, data }
+    } catch {
+      error.value = FALLBACK_ERROR
+      return { ok: false, data: null }
     } finally {
       isSubmitting.value = false
     }
