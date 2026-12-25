@@ -7,7 +7,6 @@ public enum LoginOutcome
 {
     Success,
     InvalidCredentials,
-    MemberPending,
     MemberSuspended,
     TwoFactorRequired,
     PasswordExpired,

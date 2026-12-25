@@ -152,11 +152,13 @@ Feature: 註冊防探測與先驗證 Email 再設密碼
     Then 回應狀態碼應為 410
     And 錯誤類型應為 "https://auth.1111.com.tw/errors/verification-token-expired"
 
-  Scenario: 並行申請註冊、並行完成註冊與唯一索引衝突處理（R10）
+  Scenario: 並行申請註冊與並行完成註冊（R10）
     When 同時以 "r117-conc-reg@1111.com.tw" 與 "R117-CONC-REG@1111.com.tw" 混合大小寫並行申請註冊 5 筆
     Then 該 5 筆並行申請註冊應全部回應 200 且只寄出 1 封註冊驗證信
     When 使用最新一封註冊驗證信的權杖並行送出 2 筆完成註冊請求
     Then 該 2 筆並行完成註冊應恰有 1 筆回應 201、1 筆回應 410 且資料庫只有 1 筆會員
+
+  Scenario: 申請註冊後、完成前該 Email 已成為 Active 會員時，完成註冊回 409 且既有會員資料不變（R10）
     Given 使用者僅以 Email "r117-race-complete@1111.com.tw" 呼叫申請註冊 API
     And 系統已存在一筆狀態為 Active 的會員，Email 為 "r117-race-complete@1111.com.tw"，密碼為 "Existing@2026!"
     When 使用者以最新一封註冊驗證信的權杖、密碼 "NewPass@2026!"、暱稱 "搶先者" 呼叫完成註冊 API

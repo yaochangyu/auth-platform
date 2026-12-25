@@ -58,9 +58,10 @@ source "$SCRIPT_DIR/lib-mail.sh"
 
 register_and_login() { # email displayName jar
   c -f -o /dev/null -X POST "$MEMBER/api/v1/auth/register" -H 'Content-Type: application/json' \
-    -d "{\"email\":\"$1\",\"password\":\"$PASSWORD\",\"confirmPassword\":\"$PASSWORD\",\"displayName\":\"$2\"}"
+    -d "{\"email\":\"$1\"}"
   local token; token=$(mail_token "$1" "請驗證您的會員信箱") || fail "找不到 $1 的驗證信"
-  c -f -o /dev/null -X POST "$MEMBER/api/v1/auth/verify-email" -H 'Content-Type: application/json' -d "{\"verificationToken\":\"$token\"}"
+  c -f -o /dev/null -X POST "$MEMBER/api/v1/auth/register/complete" -H 'Content-Type: application/json' \
+    -d "{\"verificationToken\":\"$token\",\"password\":\"$PASSWORD\",\"confirmPassword\":\"$PASSWORD\",\"displayName\":\"$2\"}"
   c -f -o /dev/null -c "$3" -X POST "$MEMBER/api/v1/auth/login" -H 'Content-Type: application/json' \
     -d "{\"email\":\"$1\",\"password\":\"$PASSWORD\"}"
 }

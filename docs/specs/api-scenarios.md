@@ -34,8 +34,8 @@
 
 | 步驟 | HTTP Method & Path | 所屬服務 | 認證方式 | 關鍵規則與安全重點 |
 |---|---|---|---|---|
-| 1 | `POST /api/v1/auth/register` | Member API | 匿名 | 建立 `Pending` 會員與 24 小時 `VerificationToken`，同交易寫入 Outbox 寄信；已為 `Active`/`Suspended` 回 `409` |
-| 2 | `POST /api/v1/auth/verify-email` | Member API | 匿名 | 提交信件驗證 Token，核銷並寫入 `EmailVerifiedAt`，帳號轉為 `Active`（`410 Gone` 若逾期） |
+| 1 | `POST /api/v1/auth/register` | Member API | 匿名 | 僅送 `email`，建立 24 小時註冊驗證權杖與 Outbox 寄信；不論是否已註冊一律回 `200` 固定訊息（已有帳號者寄通知信） |
+| 2 | `POST /api/v1/auth/register/complete` | Member API | 匿名 | 提交權杖、密碼、確認密碼、暱稱與選填手機號碼，核銷權杖並建立 `Active` 會員（`410 Gone` 若逾期，非 Pending 重複回 `409`） |
 | 3 | `POST /api/v1/auth/login` | Member API | 匿名 | 以 Email + 密碼登入，簽發 `.AspNetCore.Cookies`（Domain `.1111.com.tw`）與 `SecurityStamp` |
 | 4 | `POST /api/v1/auth/send-sms-otp` | Member API | 匿名 / Cookie | 發送 6 碼簡訊 OTP（效期 5 分鐘），同號碼同用途設 **60 秒** 冷卻並自動作廢舊碼 |
 | 5 | `POST /api/v1/auth/verify-phone` | Member API | Cookie（綁定時） | 驗證碼錯誤上限 **5 次**（滿 5 次回 `400 sms-otp-max-attempts`）；成功且已登入時寫入 `phone_number` 與 `phone_verified_at` |
@@ -194,7 +194,7 @@
 |---|---|
 | **`400 Bad Request`** | 欄位格式錯誤、OTP 錯滿 5 次（`sms-otp-max-attempts`）、OTP 逾期（`sms-otp-expired`）、Consent Ticket 過期或重複消費、管理員試圖設為 `PendingReview` |
 | **`401 Unauthorized`** | 缺少、逾期或無效之 Cookie / RS256 Bearer JWT / OAuth Client Secret / HMAC 簽章與時間窗逾 `±5m` |
-| **`403 Forbidden`** | 帳號為 `Suspended`（`member-suspended`）或 `Pending` 登入、Bearer Token 試圖呼叫 `FirstPartyCookie` 專屬高敏端點、非 `admin`／`super_admin` 呼叫 Admin API、超級管理員未啟用二階段驗證（`two-factor-required`）、密碼登入已停用（`password-login-disabled`） |
+| **`403 Forbidden`** | 帳號為 `Suspended`（`member-suspended`）登入、Bearer Token 試圖呼叫 `FirstPartyCookie` 專屬高敏端點、非 `admin`／`super_admin` 呼叫 Admin API、超級管理員未啟用二階段驗證（`two-factor-required`）、密碼登入已停用（`password-login-disabled`） |
 | **`404 Not Found`** | 應用、Secret、API Key 或會員紀錄不存在（或非本人所有） |
 | **`409 Conflict`** | 重複註冊已啟用會員、Write-Once `birthday` 重寫衝突、`PendingReview` 期間編輯應用、`Rejected` 遭管理員直接切換或未待審切換同狀態 |
 | **`410 Gone`** | Email 驗證權杖（24h）或密碼重設權杖（15m）已逾效期 |

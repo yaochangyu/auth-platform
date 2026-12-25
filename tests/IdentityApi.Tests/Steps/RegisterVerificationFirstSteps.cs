@@ -51,6 +51,7 @@ public partial class RegisterVerificationFirstSteps(PostgreSqlTestBase testBase)
             Email = email,
             DisplayName = "LDAP 員工",
             AuthSource = AuthSources.Ldap,
+            Role = "employee",
             LdapEntryUuid = Guid.NewGuid(),
             PasswordHash = null,
             Status = MemberStatus.Active,

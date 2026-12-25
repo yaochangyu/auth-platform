@@ -48,6 +48,9 @@ onMounted(() => {
 
   <div v-else-if="error" class="mt-4 space-y-2">
     <p class="text-destructive">{{ error.title }}</p>
+    <div v-if="error.status === 410" class="pt-2 text-sm">
+      <RouterLink to="/register" class="text-primary hover:underline">請重新申請註冊</RouterLink>
+    </div>
   </div>
 
   <p v-else class="mt-4 text-muted-foreground">缺少驗證權杖。</p>

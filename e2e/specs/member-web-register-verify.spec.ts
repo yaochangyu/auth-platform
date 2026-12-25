@@ -1,6 +1,7 @@
 import { test, expect } from '../support/test-fixtures'
 import { MemberPage } from '../pages/member-page'
 import { PASSWORD, newEmail, newPhone, login } from '../support/member-flow'
+import { getMemberPhone } from '../support/db-helper'
 
 const BASE = 'http://member.1111.com.tw:8080'
 
@@ -48,9 +49,7 @@ test('先驗證 Email 再設密碼（含選填手機號碼）全鏈路', async (
     status: 'Active',
   })
 
-  const profile = await member.api('GET', '/api/v1/member/profile')
-  expect(profile.status).toBe(200)
-  expect(profile.body.phoneNumber).toBe(phone)
+  expect(getMemberPhone(email)).toBe(phone)
 })
 
 test('設定密碼步驟填寫錯誤格式手機號碼時顯示驗證錯誤', async ({ page, mailpit }) => {

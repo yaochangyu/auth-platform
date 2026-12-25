@@ -9,6 +9,7 @@ export const router = createRouter({
     { path: '/', redirect: '/login' },
     { path: '/login', component: () => import('@/views/LoginView.vue'), meta: { guestOnly: true } },
     { path: '/register', component: () => import('@/views/RegisterView.vue') },
+    { path: '/register/complete', component: () => import('@/views/CompleteRegistrationView.vue') },
     { path: '/verify-email', component: () => import('@/views/VerifyEmailView.vue') },
     { path: '/confirm-email-change', component: () => import('@/views/ConfirmEmailChangeView.vue') },
     { path: '/forgot-password', component: () => import('@/views/ForgotPasswordView.vue') },

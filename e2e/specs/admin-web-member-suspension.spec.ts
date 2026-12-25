@@ -195,15 +195,12 @@ test.describe('會員停權與復權失敗路徑', () => {
   test('待驗證（Pending）會員與管理員帳號不可直接停權', async ({ page, browser, mailpit }) => {
     const { email: selfEmail } = await signInAdmin(page, mailpit)
 
-    // 建立 Pending 會員
+    // 建立 Pending 會員（兩步註冊不寫入 Pending，改為啟用後再設回 Pending）
     const pendingCtx = await browser.newContext()
     const pendingPage = await pendingCtx.newPage()
     const pendingEmail = newEmail()
-    const pendingMember = new MemberPage(pendingPage)
-    await pendingMember.gotoRegister()
-    await pendingMember.fillRegisterForm({ email: pendingEmail, displayName: '待驗證會員', password: PASSWORD })
-    await pendingMember.submitRegister()
-    await expect(pendingPage.getByText('會員狀態：Pending')).toBeVisible()
+    await registerAndActivate(new MemberPage(pendingPage), mailpit, pendingEmail)
+    setMemberStatus(pendingEmail, 0)
     await pendingCtx.close()
 
     // 建立另一位一般 admin

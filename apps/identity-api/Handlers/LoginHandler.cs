@@ -32,6 +32,7 @@ public class LoginHandler(
 
         var secondFactor = member is null ? null : await challengeIssuer.EvaluateAsync(member, trustedDeviceToken, cancellationToken);
         CredentialVerificationResult? verificationResult = null;
+        var pendingWithValidPassword = false;
 
         // 已啟用 2FA 時，密碼正確不能歸零（否則可用正確密碼反覆重置，無限猜第二因子）；改在第二步成功後歸零。
         var verified = await loginGuard.PasswordAsync(
@@ -57,20 +58,22 @@ public class LoginHandler(
                     return false;
                 }
 
+                // Pending 會員先比對雜湊再拒絕，才會計入退避且回應與帳密錯誤完全一致。
+                if (result.Succeeded && member.Status == MemberStatus.Pending)
+                {
+                    pendingWithValidPassword = true;
+                    return false;
+                }
+
                 verificationResult = result;
                 return result.Succeeded;
             },
             secondFactor is not { Required: true },
-            cancellationToken);
+            cancellationToken,
+            () => pendingWithValidPassword ? LoginFailureReasons.MemberNotActive : null);
         if (!verified || member is null || secondFactor is null)
         {
             return new LoginResult(LoginOutcome.InvalidCredentials, null, null);
-        }
-
-        if (member.Status == MemberStatus.Pending)
-        {
-            await loginAttemptRecorder.RecordAsync(member.Id, LoginFailureReasons.MemberNotActive, null, cancellationToken);
-            return new LoginResult(LoginOutcome.MemberPending, null, member);
         }
 
         if (member.Status == MemberStatus.Suspended)
@@ -90,7 +93,7 @@ public class LoginHandler(
                     : LoginFailureReasons.MemberNotActive;
                 await loginAttemptRecorder.RecordAsync(member.Id, reason, null, cancellationToken);
                 return new LoginResult(
-                    member.Status == MemberStatus.Suspended ? LoginOutcome.MemberSuspended : LoginOutcome.MemberPending,
+                    member.Status == MemberStatus.Suspended ? LoginOutcome.MemberSuspended : LoginOutcome.InvalidCredentials,
                     null,
                     member);
             }

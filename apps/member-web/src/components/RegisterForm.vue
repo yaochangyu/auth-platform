@@ -8,9 +8,6 @@ import { useAuth } from '@/composables/useAuth'
 
 const form = reactive({
   email: '',
-  password: '',
-  confirmPassword: '',
-  displayName: '',
 })
 
 const route = useRoute()
@@ -25,7 +22,7 @@ watch(result, (value) => {
 })
 
 function onSubmit() {
-  register({ ...form })
+  register({ email: form.email })
 }
 </script>
 
@@ -39,30 +36,6 @@ function onSubmit() {
       </p>
     </div>
 
-    <div class="space-y-2">
-      <Label for="displayName">暱稱</Label>
-      <Input id="displayName" v-model="form.displayName" type="text" required />
-      <p v-if="error?.errors?.displayName" class="text-sm text-destructive">
-        {{ error.errors.displayName[0] }}
-      </p>
-    </div>
-
-    <div class="space-y-2">
-      <Label for="password">密碼</Label>
-      <Input id="password" v-model="form.password" type="password" required />
-      <p v-if="error?.errors?.password" class="text-sm text-destructive">
-        {{ error.errors.password[0] }}
-      </p>
-    </div>
-
-    <div class="space-y-2">
-      <Label for="confirmPassword">確認密碼</Label>
-      <Input id="confirmPassword" v-model="form.confirmPassword" type="password" required />
-      <p v-if="error?.errors?.confirmPassword" class="text-sm text-destructive">
-        {{ error.errors.confirmPassword[0] }}
-      </p>
-    </div>
-
     <p v-if="error && !error.errors" class="text-sm text-destructive">{{ error.title }}</p>
 
     <Button type="submit" class="w-full" :disabled="isSubmitting">
@@ -72,7 +45,6 @@ function onSubmit() {
 
   <div v-else class="space-y-2">
     <p class="text-card-foreground">{{ result.message }}</p>
-    <p class="text-sm text-muted-foreground">會員狀態：{{ result.status }}</p>
     <div class="pt-2 text-sm">
       <RouterLink
         :to="returnUrl ? { path: '/login', query: { returnUrl } } : '/login'"

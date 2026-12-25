@@ -19,17 +19,17 @@ step() { echo "== $1 =="; }
 RESOLVE=(--resolve member.1111.com.tw:8080:127.0.0.1)
 c() { curl "${RESOLVE[@]}" "$@"; }
 
-step "1. 註冊"
+step "1. 申請註冊"
 c -sf -c "$JAR" -X POST "$BASE/api/v1/auth/register" \
   -H "Content-Type: application/json" \
-  -d "{\"email\":\"$EMAIL\",\"password\":\"$PASSWORD\",\"confirmPassword\":\"$PASSWORD\",\"displayName\":\"Smoke Test\"}"
+  -d "{\"email\":\"$EMAIL\"}"
 echo
 
-step "2. 啟用信箱"
+step "2. 取得信箱權杖並完成註冊"
 TOKEN=$(wait_for_token "$EMAIL" "請驗證您的會員信箱")
-c -sf -c "$JAR" -X POST "$BASE/api/v1/auth/verify-email" \
+c -sf -c "$JAR" -X POST "$BASE/api/v1/auth/register/complete" \
   -H "Content-Type: application/json" \
-  -d "{\"verificationToken\":\"$TOKEN\"}"
+  -d "{\"verificationToken\":\"$TOKEN\",\"password\":\"$PASSWORD\",\"confirmPassword\":\"$PASSWORD\",\"displayName\":\"Smoke Test\"}"
 echo
 
 step "3. 登入"

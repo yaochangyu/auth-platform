@@ -2,12 +2,21 @@ export type MemberStatus = 'Pending' | 'Active' | 'Suspended'
 
 export interface RegisterRequest {
   email: string
-  password: string
-  confirmPassword: string
-  displayName: string
 }
 
 export interface RegisterResponse {
+  message: string
+}
+
+export interface CompleteRegistrationRequest {
+  verificationToken: string
+  password: string
+  confirmPassword: string
+  displayName: string
+  phoneNumber?: string | null
+}
+
+export interface CompleteRegistrationResponse {
   memberId: string
   email: string
   status: MemberStatus

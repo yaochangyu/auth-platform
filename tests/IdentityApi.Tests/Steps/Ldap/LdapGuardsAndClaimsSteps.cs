@@ -239,33 +239,18 @@ public sealed class LdapGuardsAndClaimsSteps(
 
     [When("使用者以 Email {string} 密碼 {string} 呼叫註冊 API")]
     public Task When呼叫註冊Api(string email, string password) =>
-        this.PostJsonAsync("/api/v1/auth/register", new { email, password, confirmPassword = password, displayName = "TestUser" });
+        this.PostJsonAsync("/api/v1/auth/register", new { email });
 
-    [Then("錯誤標題不應包含「已完成驗證」")]
-    public void Then標題不含已完成驗證()
+    [Then("回應的註冊結果與一般已啟用帳號衝突時一致")]
+    public async Task Then註冊結果一致()
     {
-        Assert.NotNull(testBase.LastProblemDetails);
-        Assert.DoesNotContain("已完成驗證", testBase.LastProblemDetails!.Title);
-    }
-
-    [Then("回應的結構與一般已啟用帳號衝突時一致")]
-    public async Task Then衝突結構一致()
-    {
-        Assert.NotNull(testBase.LastProblemDetails);
-        var employeeProblem = testBase.LastProblemDetails!;
-        // T7：建立一位已啟用的資料庫會員並觸發同款註冊衝突，逐欄比對 Type、Status、Title 與 Detail。
+        var employeeBody = await testBase.LastResponse!.Content.ReadAsStringAsync();
         var normalEmail = $"active-dup-{Guid.NewGuid():N}@1111.com.tw";
         await this.Given一般資料庫會員ByEmail(normalEmail);
-        var res = await this.PostJsonAsync("/api/v1/auth/register", new { email = normalEmail, password = "P@ssw0rd2026!", confirmPassword = "P@ssw0rd2026!", displayName = "TestUser" });
-        Assert.Equal(409, (int)res.StatusCode);
-        var normalProblem = JsonSerializer.Deserialize<Microsoft.AspNetCore.Mvc.ProblemDetails>(
-            await res.Content.ReadAsStringAsync(),
-            new JsonSerializerOptions(JsonSerializerDefaults.Web));
-        Assert.NotNull(normalProblem);
-        Assert.Equal(normalProblem!.Type, employeeProblem.Type);
-        Assert.Equal(normalProblem.Status, employeeProblem.Status);
-        Assert.Equal(normalProblem.Title, employeeProblem.Title);
-        Assert.Equal(normalProblem.Detail, employeeProblem.Detail);
+        var res = await this.PostJsonAsync("/api/v1/auth/register", new { email = normalEmail });
+        Assert.Equal(200, (int)res.StatusCode);
+        var normalBody = await res.Content.ReadAsStringAsync();
+        Assert.Equal(normalBody, employeeBody);
     }
 
     [Then("資料庫中 {string} 應收到新的驗證信，且會員數仍為 {int}")]
@@ -274,7 +259,7 @@ public sealed class LdapGuardsAndClaimsSteps(
         using var scope = testBase.Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
         Assert.Equal(expectedCount, await db.Members.CountAsync(m => m.Email.ToLower() == email.ToLower()));
-        Assert.True(await db.OutboxMessages.AnyAsync(m => m.ToEmail == email));
+        Assert.True(await db.OutboxMessages.AnyAsync(m => m.ToEmail.ToLower() == email.ToLower()));
     }
 
     [Given("會員 {string} 已登入並持有 Session Cookie")]

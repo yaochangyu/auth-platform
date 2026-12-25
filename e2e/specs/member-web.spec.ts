@@ -20,13 +20,18 @@ test('手機 OTP 驗證與手機號碼登入', async ({ page, mailpit, smspit })
   const email = newEmail()
   const phone = newPhone()
   await member.gotoLogin() // 取得同源以便呼叫 API
-  // 註冊表單無手機欄位，改以 API 帶 PhoneNumber 註冊
-  const reg = await member.api('POST', '/api/v1/auth/register', {
-    email, password: PASSWORD, confirmPassword: PASSWORD, displayName: 'E2E 測試員', phoneNumber: phone,
+  // 註冊表單無手機欄位，改以兩步 API 帶 PhoneNumber 註冊
+  const reg = await member.api('POST', '/api/v1/auth/register', { email })
+  expect(reg.status).toBe(200)
+  const token = await mailpit.waitForToken(email, '請驗證您的會員信箱')
+  const complete = await member.api('POST', '/api/v1/auth/register/complete', {
+    verificationToken: token,
+    password: PASSWORD,
+    confirmPassword: PASSWORD,
+    displayName: 'E2E 測試員',
+    phoneNumber: phone,
   })
-  expect(reg.status).toBe(201)
-  await member.gotoVerifyEmail(await mailpit.waitForToken(email, '請驗證您的會員信箱'))
-  await expect(page.getByText('會員狀態：Active')).toBeVisible()
+  expect(complete.status).toBe(201)
 
   // verify-phone 只校驗驗證碼、不寫入手機（驗證碼用過即失效，故另用一支號碼）
   const otherPhone = newPhone()

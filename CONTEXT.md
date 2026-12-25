@@ -9,11 +9,11 @@
 _避免使用_: User (使用者), Account (帳號), Client (客戶端), Customer (顧客)
 
 **Pending Member (待驗證會員)**:
-已送出註冊申請表單，但尚未完成 Email 所有權驗證確認之會員。
+`#117` 改為「先驗證 Email 再設密碼」前遺留之未驗證會員狀態；新註冊流程不再建立 `Pending` 會員，存量 `Pending` 會員可重新申請註冊並於完成驗證後轉為 `Active`。
 _避免使用_: UnverifiedUser (未驗證使用者), InactiveAccount (未啟用帳號)
 
 **Member Status (會員狀態)**:
-會員紀錄在系統中的生命週期階段（`Pending` 待驗證、`Active` 已啟用、`Suspended` 停權）。
+會員紀錄在系統中的生命週期階段（`Active` 已啟用、`Suspended` 停權，以及 `#117` 以前遺留的 `Pending` 待驗證）。
 _避免使用_: AccountState (帳號狀態), UserStatus (使用者狀態)
 
 以下標 #119 的詞彙為員工帳號整合設計（ADR-0017；#124 停權與 #125 LDAP 登入已實作，#126～#128 續做中）。

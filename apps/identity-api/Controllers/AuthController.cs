@@ -19,6 +19,7 @@ namespace IdentityApi.Controllers;
 [Route("api/v1/auth")]
 public class AuthController(
     RegisterMemberHandler registerMemberHandler,
+    CompleteRegistrationHandler completeRegistrationHandler,
     VerifyEmailHandler verifyEmailHandler,
     EmailChangeHandler emailChangeHandler,
     LoginHandler loginHandler,
@@ -28,6 +29,7 @@ public class AuthController(
     ForgotPasswordHandler forgotPasswordHandler,
     ResetPasswordHandler resetPasswordHandler,
     IValidator<RegisterRequest> registerValidator,
+    IValidator<CompleteRegistrationRequest> completeRegistrationValidator,
     IValidator<VerifyEmailRequest> verifyEmailValidator,
     IValidator<LoginRequest> loginValidator,
     IValidator<ForgotPasswordRequest> forgotPasswordValidator,
@@ -43,14 +45,14 @@ public class AuthController(
     IValidator<ExpiredPasswordRequest> expiredPasswordValidator,
     IMemberRepository memberRepository) : IdentityApiControllerBase
 {
+    private const string RegisterAcceptedMessage = "請到信箱收信，依信中說明完成下一步。";
     private const string ForgotPasswordAcceptedMessage = "若該信箱已在平台註冊，系統將寄出重設密碼說明信件，請於 15 分鐘內完成重設。";
-    private static readonly TimeSpan ForgotPasswordMinimumDuration = TimeSpan.FromMilliseconds(500);
+    private static readonly TimeSpan MinimumAuthDuration = TimeSpan.FromMilliseconds(500);
 
     [HttpPost("register")]
     [EnableRateLimiting(RateLimitingPolicies.PublicAuth)]
-    [ProducesResponseType(typeof(RegisterResponse), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(RegisterResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> Register(RegisterRequest request, CancellationToken cancellationToken)
     {
@@ -60,16 +62,52 @@ public class AuthController(
             return this.ToValidationProblem(validationResult, "請求參數驗證失敗");
         }
 
-        var result = await registerMemberHandler.RegisterAsync(request, cancellationToken);
-        if (result.Outcome == RegisterOutcome.EmailAlreadyActive)
+        var startedAt = Stopwatch.GetTimestamp();
+        await registerMemberHandler.RegisterAsync(request, cancellationToken);
+
+        var remaining = MinimumAuthDuration - Stopwatch.GetElapsedTime(startedAt);
+        if (remaining > TimeSpan.Zero)
         {
-            return this.Problem(
-                type: "https://auth.1111.com.tw/errors/email-already-active",
-                title: "此 Email 已被使用，無法重複註冊",
-                statusCode: StatusCodes.Status409Conflict);
+            await Task.Delay(remaining, cancellationToken);
         }
 
-        return this.StatusCode(StatusCodes.Status201Created, result.Response);
+        return this.Ok(new RegisterResponse(RegisterAcceptedMessage));
+    }
+
+    [HttpPost("register/complete")]
+    [AllowAnonymous]
+    [EnableRateLimiting(RateLimitingPolicies.PublicAuth)]
+    [ProducesResponseType(typeof(CompleteRegistrationResponse), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status410Gone)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+    public async Task<IActionResult> CompleteRegistration(CompleteRegistrationRequest request, CancellationToken cancellationToken)
+    {
+        var validationResult = await completeRegistrationValidator.ValidateAsync(request, cancellationToken);
+        if (!validationResult.IsValid)
+        {
+            return this.ToValidationProblem(validationResult, "請求參數驗證失敗");
+        }
+
+        var result = await completeRegistrationHandler.CompleteAsync(request, cancellationToken);
+        return result.Outcome switch
+        {
+            CompleteRegistrationOutcome.Completed => this.StatusCode(StatusCodes.Status201Created, result.Response),
+            CompleteRegistrationOutcome.TokenNotFound => this.Problem(
+                type: "https://auth.1111.com.tw/errors/verification-token-not-found",
+                title: "查無此驗證權杖",
+                statusCode: StatusCodes.Status404NotFound),
+            CompleteRegistrationOutcome.EmailAlreadyActive => this.Problem(
+                type: "https://auth.1111.com.tw/errors/email-already-active",
+                title: "此 Email 已被使用，無法重複註冊",
+                statusCode: StatusCodes.Status409Conflict),
+            _ => this.Problem(
+                type: "https://auth.1111.com.tw/errors/verification-token-expired",
+                title: "驗證權杖已過期或已遭使用",
+                statusCode: StatusCodes.Status410Gone),
+        };
     }
 
     [HttpPost("confirm-email-change")]
@@ -169,16 +207,8 @@ public class AuthController(
         {
             return this.Problem(
                 type: "https://auth.1111.com.tw/errors/invalid-credentials",
-                title: "Email 或密碼不正確",
+                title: "Email 或密碼不正確。剛註冊請先收驗證信",
                 statusCode: StatusCodes.Status401Unauthorized);
-        }
-
-        if (result.Outcome == LoginOutcome.MemberPending)
-        {
-            return this.Problem(
-                type: "https://auth.1111.com.tw/errors/member-not-active",
-                title: "會員身分尚未啟用，請先完成信箱驗證",
-                statusCode: StatusCodes.Status403Forbidden);
         }
 
         if (result.Outcome == LoginOutcome.MemberSuspended)
@@ -324,7 +354,7 @@ public class AuthController(
 
         // 200 與冷卻 429 都補足到固定耗時，避免以回應時間分辨帳號是否存在。
         // 放在交易結束之後，等待期間不占列鎖與連線；用真實時間（TimeProvider 在測試中是假時鐘）。
-        var remaining = ForgotPasswordMinimumDuration - Stopwatch.GetElapsedTime(startedAt);
+        var remaining = MinimumAuthDuration - Stopwatch.GetElapsedTime(startedAt);
         if (remaining > TimeSpan.Zero)
         {
             await Task.Delay(remaining, cancellationToken);

@@ -1,96 +1,85 @@
 using IdentityApi.Contracts;
 using IdentityApi.Entities;
+using IdentityApi.Infrastructure.Persistence;
 using IdentityApi.Repositories;
 using IdentityApi.Security;
-using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 
 namespace IdentityApi.Handlers;
 
 public class RegisterMemberHandler(
     IMemberRepository memberRepository,
-    IPasswordHasher<Member> passwordHasher,
+    IdentityApiDbContext dbContext,
     TimeProvider timeProvider,
     IConfiguration? configuration = null)
 {
+    private static readonly TimeSpan CooldownDuration = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan TokenLifetime = TimeSpan.FromHours(24);
 
-    public async Task<RegisterResult> RegisterAsync(RegisterRequest request, CancellationToken cancellationToken)
+    public async Task RegisterAsync(RegisterRequest request, CancellationToken cancellationToken)
     {
         var now = timeProvider.GetUtcNow();
-        var existingMember = await memberRepository.FindByEmailIgnoreCaseAsync(request.Email, cancellationToken);
+        var cooldownCutoff = now - CooldownDuration;
+        var emailHash = ForgotPasswordHandler.HashEmail(request.Email);
 
-        Member member;
-        var isNewMember = existingMember is null;
-        if (existingMember is null)
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+
+        // 先判定冷卻再查會員。單一敘述的原子判定：併發只有一筆受理，被拒絕的請求不延長冷卻。
+        var accepted = await dbContext.Database.ExecuteSqlAsync(
+            $"""
+             INSERT INTO registration_cooldowns AS c (email_hash, requested_at) VALUES ({emailHash}, {now})
+             ON CONFLICT (email_hash) DO UPDATE SET requested_at = excluded.requested_at
+             WHERE c.requested_at <= {cooldownCutoff}
+             """,
+            cancellationToken);
+        if (accepted == 0)
         {
-            member = new Member
+            return;
+        }
+
+        var existingMember = await memberRepository.FindByEmailIgnoreCaseAsync(request.Email, cancellationToken);
+        var publicBaseUrl = (configuration?["Auth:PublicBaseUrl"] ?? "https://auth.1111.com.tw").TrimEnd('/');
+
+        if (existingMember is null || existingMember.Status == MemberStatus.Pending)
+        {
+            var normalizedEmail = request.Email.ToLowerInvariant();
+            await dbContext.RegistrationTokens
+                .Where(token => token.Email.ToLower() == normalizedEmail && token.UsedAt == null)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(token => token.UsedAt, now), cancellationToken);
+
+            var rawToken = VerificationTokenGenerator.Generate();
+            dbContext.RegistrationTokens.Add(new RegistrationToken
             {
                 Id = Guid.NewGuid(),
                 Email = request.Email,
-                DisplayName = request.DisplayName,
-                PasswordHash = string.Empty,
-                Status = MemberStatus.Pending,
-                SecurityStamp = Guid.NewGuid().ToString("N"),
+                TokenHash = VerificationTokenHasher.Hash(rawToken),
+                ExpiresAt = now + TokenLifetime,
                 CreatedAt = now,
-            };
-            member.PasswordHash = passwordHasher.HashPassword(member, request.Password);
-            member.PasswordChangedAt = now;
-            memberRepository.AddMember(member);
-        }
-        else if (existingMember.Status != MemberStatus.Pending)
-        {
-            return new RegisterResult(RegisterOutcome.EmailAlreadyActive, null);
+            });
+
+            memberRepository.AddOutboxMessage(new OutboxMessage
+            {
+                Id = Guid.NewGuid(),
+                ToEmail = request.Email,
+                Subject = "請驗證您的會員信箱",
+                Body = $"請點擊連結以驗證您的信箱：{publicBaseUrl}/register/complete?token={rawToken}",
+                CreatedAt = now,
+            });
         }
         else
         {
-            // 靜默重寄驗證信，維持原密碼雜湊不變
-            member = existingMember;
-
-            // 每個會員同時僅維持單一有效權杖，重新申請時作廢既有未使用權杖
-            var activeTokens = await memberRepository.FindActiveVerificationTokensAsync(member.Id, VerificationTokenPurpose.EmailVerification, cancellationToken);
-            foreach (var activeToken in activeTokens)
+            // 既有帳號（Active、Suspended 或 LDAP 員工）一律寄出相同的通知信，不含 token 且不洩漏狀態。
+            memberRepository.AddOutboxMessage(new OutboxMessage
             {
-                activeToken.UsedAt = now;
-            }
+                Id = Guid.NewGuid(),
+                ToEmail = existingMember.Email,
+                Subject = "您已有帳號",
+                Body = $"您已於本平台擁有帳號，請前往登入：{publicBaseUrl}/login 。若忘記密碼，請前往重設：{publicBaseUrl}/forgot-password 。",
+                CreatedAt = now,
+            });
         }
-
-        // 手機只在「新建會員」時寫入：Pending 會員被他人以同一 Email 重新註冊時，不得改寫既有資料（否則可把驗證用手機換成自己的）。
-        // 手機已被其他會員使用時不回 409（否則註冊端點可探測手機號碼是否已註冊）：靜默不填，會員之後綁定手機時仍須通過簡訊驗證。
-        if (isNewMember && !string.IsNullOrWhiteSpace(request.PhoneNumber)
-            && await memberRepository.FindByPhoneAsync(request.PhoneNumber, cancellationToken) is null)
-        {
-            member.PhoneNumber = request.PhoneNumber;
-        }
-
-        var rawToken = VerificationTokenGenerator.Generate();
-        memberRepository.AddVerificationToken(new VerificationToken
-        {
-            Id = Guid.NewGuid(),
-            MemberId = member.Id,
-            TokenHash = VerificationTokenHasher.Hash(rawToken),
-            Purpose = VerificationTokenPurpose.EmailVerification,
-            ExpiresAt = now + TokenLifetime,
-            CreatedAt = now,
-        });
-
-        var publicBaseUrl = (configuration?["Auth:PublicBaseUrl"] ?? "https://auth.1111.com.tw").TrimEnd('/');
-        memberRepository.AddOutboxMessage(new OutboxMessage
-        {
-            Id = Guid.NewGuid(),
-            ToEmail = member.Email,
-            Subject = "請驗證您的會員信箱",
-            Body = $"請點擊連結以驗證您的信箱：{publicBaseUrl}/verify-email?token={rawToken}",
-            CreatedAt = now,
-        });
 
         await memberRepository.SaveChangesAsync(cancellationToken);
-
-        var response = new RegisterResponse(
-            member.Id,
-            member.Email,
-            MemberStatus.Pending,
-            "註冊成功，請前往信箱點擊驗證連結啟用會員身分。");
-
-        return new RegisterResult(RegisterOutcome.Created, response);
+        await transaction.CommitAsync(cancellationToken);
     }
 }

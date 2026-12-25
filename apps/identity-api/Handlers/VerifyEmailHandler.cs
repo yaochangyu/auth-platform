@@ -17,6 +17,12 @@ public class VerifyEmailHandler(IMemberRepository memberRepository, TimeProvider
             return new VerifyEmailResult(VerifyEmailOutcome.TokenNotFound, null);
         }
 
+        if (token.Purpose == VerificationTokenPurpose.EmailVerification)
+        {
+            // 升版前寄出的一般會員註冊驗證權杖一律視為失效，避免以註冊前設定的密碼啟用。
+            return new VerifyEmailResult(VerifyEmailOutcome.TokenExpiredOrUsed, null);
+        }
+
         var now = timeProvider.GetUtcNow();
         if (token.UsedAt is not null || token.ExpiresAt < now)
         {

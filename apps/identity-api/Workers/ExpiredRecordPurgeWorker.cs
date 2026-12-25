@@ -34,8 +34,10 @@ public class ExpiredRecordPurgeWorker(IServiceScopeFactory scopeFactory, TimePro
                 var smsCutoff = now - SmsOtpRetention;
                 var smsOtps = await dbContext.SmsOtps.Where(otp => otp.CreatedAt < smsCutoff).ExecuteDeleteAsync(stoppingToken);
                 var signupTickets = await dbContext.SocialSignupTickets.Where(ticket => ticket.ExpiresAt < now).ExecuteDeleteAsync(stoppingToken);
+                var registrationTokens = await dbContext.RegistrationTokens.Where(token => token.ExpiresAt < now).ExecuteDeleteAsync(stoppingToken);
                 var cooldownCutoff = now - PasswordResetCooldownRetention;
                 await dbContext.PasswordResetCooldowns.Where(cooldown => cooldown.RequestedAt < cooldownCutoff).ExecuteDeleteAsync(stoppingToken);
+                await dbContext.RegistrationCooldowns.Where(cooldown => cooldown.RequestedAt < cooldownCutoff).ExecuteDeleteAsync(stoppingToken);
                 var backoffCutoff = now - LoginBackoffPolicy.IdleReset;
                 await dbContext.LoginBackoffs.Where(backoff => backoff.LastFailureAt <= backoffCutoff).ExecuteDeleteAsync(stoppingToken);
                 // 只清不存在帳號且未停用的累計；已停用的若清掉，403 變回 401 就能分辨帳號是否存在。

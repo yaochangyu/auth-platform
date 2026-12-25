@@ -171,13 +171,38 @@ public partial class SocialLoginSteps
 
     private async Task RegisterAsync(string email, string password, string? ip = null)
     {
-        var request = Json(HttpMethod.Post, "/api/v1/auth/register", new { email, password, confirmPassword = password, displayName = "王大明" });
+        var token = await this.IssueRegistrationTokenAsync(email);
+        var request = Json(HttpMethod.Post, "/api/v1/auth/register/complete", new
+        {
+            verificationToken = token,
+            password,
+            confirmPassword = password,
+            displayName = "王大明",
+        });
         if (ip is not null)
         {
             request.Headers.Add("X-Forwarded-For", ip);
         }
 
         await testBase.SendAndRecordAsync(request);
+    }
+
+    private async Task<string> IssueRegistrationTokenAsync(string email)
+    {
+        var rawToken = VerificationTokenGenerator.Generate();
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var now = testBase.TimeProvider.GetUtcNow();
+        db.RegistrationTokens.Add(new RegistrationToken
+        {
+            Id = Guid.NewGuid(),
+            Email = email,
+            TokenHash = VerificationTokenHasher.Hash(rawToken),
+            ExpiresAt = now.AddHours(24),
+            CreatedAt = now,
+        });
+        await db.SaveChangesAsync();
+        return rawToken;
     }
 
     private async Task BackdatePasswordAsync(int days)

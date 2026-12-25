@@ -1,6 +1,8 @@
 import { defineStore } from 'pinia'
 import { router } from '@/router'
 import type {
+  CompleteRegistrationRequest,
+  CompleteRegistrationResponse,
   LoginRequest,
   LoginResponse,
   LogoutResponse,
@@ -22,6 +24,7 @@ export const useAuthStore = defineStore('auth', {
     isSubmitting: false,
     error: null as ProblemDetails | null,
     registerResult: null as RegisterResponse | null,
+    completeRegistrationResult: null as CompleteRegistrationResponse | null,
     loginResult: null as LoginResponse | null,
     // 已啟用 2FA 的會員密碼通過後只拿到待驗證票證（5 分鐘有效），尚未登入。
     twoFactorChallengeToken: null as string | null,
@@ -75,6 +78,29 @@ export const useAuthStore = defineStore('auth', {
 
         if (response.ok) {
           this.registerResult = data as RegisterResponse
+        } else {
+          this.error = data as ProblemDetails
+        }
+      } finally {
+        this.isSubmitting = false
+      }
+    },
+
+    async completeRegistration(payload: CompleteRegistrationRequest): Promise<void> {
+      this.isSubmitting = true
+      this.error = null
+      this.completeRegistrationResult = null
+
+      try {
+        const response = await fetch(`${API_BASE}/api/v1/auth/register/complete`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        })
+        const data = await response.json()
+
+        if (response.ok) {
+          this.completeRegistrationResult = data as CompleteRegistrationResponse
         } else {
           this.error = data as ProblemDetails
         }
@@ -223,6 +249,7 @@ export const useAuthStore = defineStore('auth', {
     clearFeedback() {
       this.error = null
       this.registerResult = null
+      this.completeRegistrationResult = null
     },
   },
 })

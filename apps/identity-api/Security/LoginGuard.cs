@@ -34,8 +34,23 @@ public class LoginGuard(IdentityApiDbContext dbContext, TimeProvider timeProvide
     public Task<bool> PasswordAsync(LoginSubject subject, string method, Func<bool> verify, bool resetOnSuccess, CancellationToken cancellationToken) =>
         this.PasswordAsync(subject, method, () => Task.FromResult(verify()), resetOnSuccess, cancellationToken);
 
-    public async Task<bool> PasswordAsync(LoginSubject subject, string method, Func<Task<bool>> verify, bool resetOnSuccess, CancellationToken cancellationToken) =>
-        await this.AttemptAsync(subject, false, method, LoginFailureReasons.InvalidPassword, null, verify, resetOnSuccess, cancellationToken) == true;
+    public Task<bool> PasswordAsync(
+        LoginSubject subject,
+        string method,
+        Func<Task<bool>> verify,
+        bool resetOnSuccess,
+        CancellationToken cancellationToken,
+        Func<string?>? failureReasonOverride = null) =>
+        this.PasswordAsyncInternal(subject, method, verify, resetOnSuccess, cancellationToken, failureReasonOverride);
+
+    private async Task<bool> PasswordAsyncInternal(
+        LoginSubject subject,
+        string method,
+        Func<Task<bool>> verify,
+        bool resetOnSuccess,
+        CancellationToken cancellationToken,
+        Func<string?>? failureReasonOverride) =>
+        await this.AttemptAsync(subject, false, method, LoginFailureReasons.InvalidPassword, null, verify, resetOnSuccess, cancellationToken, failureReasonOverride) == true;
 
     public Task<bool?> PasswordWithCheckAsync(LoginSubject subject, string method, Func<Task<bool>> stillValid, Func<Task<bool>> verify, bool resetOnSuccess, CancellationToken cancellationToken) =>
         this.AttemptAsync(subject, false, method, LoginFailureReasons.InvalidPassword, stillValid, verify, resetOnSuccess, cancellationToken);
@@ -79,7 +94,8 @@ public class LoginGuard(IdentityApiDbContext dbContext, TimeProvider timeProvide
 
     private async Task<bool?> AttemptAsync(
         LoginSubject subject, bool secondFactor, string? recordMethod, string failureReason,
-        Func<Task<bool>>? stillValid, Func<Task<bool>> verify, bool resetOnSuccess, CancellationToken cancellationToken)
+        Func<Task<bool>>? stillValid, Func<Task<bool>> verify, bool resetOnSuccess, CancellationToken cancellationToken,
+        Func<string?>? failureReasonOverride = null)
     {
         var key = subject.Key;
         var ip = this.CurrentIp();
@@ -128,6 +144,10 @@ public class LoginGuard(IdentityApiDbContext dbContext, TimeProvider timeProvide
                      """,
                     cancellationToken);
                 disabled = await this.CountFailureAsync(subject, throttle, secondFactor, now, cancellationToken);
+                if (!disabled && failureReasonOverride?.Invoke() is { } overrideReason)
+                {
+                    reason = overrideReason;
+                }
                 await transaction.CommitAsync(cancellationToken);
             }
         }

@@ -273,7 +273,7 @@ LDAP 與 PostgreSQL 沒有共同交易。密碼異動一律：
 **驗證**
 
 - 建立時 `EmailVerifiedAt = null`。首次登入後，會員中心提示驗證；`POST /api/v1/member/email/verification`（限本人、LDAP 帳號、60 秒冷卻）寄驗證信。
-- 現行 `VerifyEmailHandler` 只接受 `Pending` 會員；新增權杖用途 `EmployeeEmailVerification`，只寫 `EmailVerifiedAt`，不改狀態。
+- `#117` 起 `VerifyEmailHandler` 只服務 `EmployeeEmailVerification`（只寫 `EmailVerifiedAt`，不改狀態）；一般會員舊 `EmailVerification` 權杖一律回 `410`。
 - 未驗證不阻擋登入（**預設**）。
 
 **OAuth claim**
@@ -354,7 +354,7 @@ LDAP 與 PostgreSQL 沒有共同交易。密碼異動一律：
 | 社群登入，提供者回傳**其他** Email（如私人信箱） | 建立一般帳號 | 不變：系統無法得知是同一人 |
 | 會員中心綁定社群帳號 | 允許 | 員工帳號拒絕（403） |
 | 已綁定在一般帳號的社群身分，其 Email 後來成為員工 Email | 依（提供者, `sub`）登入該一般帳號 | 不變（**預設**）：不會進到員工帳號、不建帳號 |
-| 註冊員工 Email | 非 `Pending` 回 `409 email-already-active`（區分大小寫） | 改不分大小寫；員工與一般帳號回應相同。標題不再寫「已完成驗證」（員工可能未驗證） |
+| 註冊員工 Email | 非 `Pending` 回 `409 email-already-active`（區分大小寫） | `#117` 後 `/register` 不分大小寫一律回固定 `200` 並寄「您已有帳號」通知信；`/register/complete` 遇既有帳號回 `409 email-already-active` |
 | 忘記密碼 | 不分大小寫查找 | §5.6；回應相同 |
 | 變更 Email 成員工 Email | 區分大小寫比對 | 改不分大小寫 |
 | 初始設定以員工 Email 升級 | 驗資料庫密碼 | 拒絕 LDAP 帳號 |
