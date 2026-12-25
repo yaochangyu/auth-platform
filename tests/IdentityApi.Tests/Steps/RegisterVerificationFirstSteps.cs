@@ -34,6 +34,10 @@ public partial class RegisterVerificationFirstSteps(PostgreSqlTestBase testBase)
     private string? _lastEmail;
     private string? _lastUsedCompleteToken;
     private Guid? _recordedMemberId;
+    private string? _recordedSecurityStamp;
+    private string? _recordedDisplayName;
+    private readonly List<HttpStatusCode> _indexRaceStatuses = [];
+    private string? _indexRaceEmail;
 
     [GeneratedRegex(@"token=([^\s&""]+)")]
     private static partial Regex TokenQueryRegex();
@@ -73,20 +77,52 @@ public partial class RegisterVerificationFirstSteps(PostgreSqlTestBase testBase)
         await dbContext.SaveChangesAsync();
     }
 
-    [Given("記錄會員 \"([^\"]*)\" 的原始 Id")]
-    public async Task GivenRecordOriginalMemberIdAsync(string email)
+    [Given("會員 \"([^\"]*)\" 尚有未使用的 PasswordReset 權杖且已達密碼登入停用")]
+    public async Task GivenPendingMemberHasResetTokenAndDisabledLoginAsync(string email)
     {
         using var scope = testBase.Factory.Services.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
-        this._recordedMemberId = (await dbContext.Members.SingleAsync(m => m.Email.ToLower() == email.ToLower())).Id;
+        var member = await dbContext.Members.SingleAsync(m => m.Email.ToLower() == email.ToLower());
+        var now = testBase.TimeProvider.GetUtcNow();
+        dbContext.VerificationTokens.Add(new VerificationToken
+        {
+            Id = Guid.NewGuid(),
+            MemberId = member.Id,
+            TokenHash = VerificationTokenHasher.Hash(VerificationTokenGenerator.Generate()),
+            Purpose = VerificationTokenPurpose.PasswordReset,
+            ExpiresAt = now.AddMinutes(30),
+            CreatedAt = now,
+        });
+        await dbContext.SaveChangesAsync();
+        await LoginThrottleData.SetAsync(testBase.Factory, email, IdentityApi.Domain.LoginBackoffPolicy.DisableThreshold, disabled: true);
     }
 
-    [Given("該會員持有一筆舊的 EmailVerification 權杖 \"([^\"]*)\"")]
-    public async Task GivenMemberHasLegacyEmailVerificationTokenAsync(string rawToken)
+    [Given("記錄會員 \"([^\"]*)\" 的原始 Id 與 SecurityStamp")]
+    public async Task GivenRecordOriginalMemberIdAndStampAsync(string email)
     {
         using var scope = testBase.Factory.Services.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
-        var member = await dbContext.Members.OrderByDescending(m => m.CreatedAt).FirstAsync();
+        var member = await dbContext.Members.SingleAsync(m => m.Email.ToLower() == email.ToLower());
+        this._recordedMemberId = member.Id;
+        this._recordedSecurityStamp = member.SecurityStamp;
+    }
+
+    [Given("記錄會員 \"([^\"]*)\" 的原始 Id 與既有暱稱")]
+    public async Task GivenRecordOriginalMemberIdAndDisplayNameAsync(string email)
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var member = await dbContext.Members.SingleAsync(m => m.Email.ToLower() == email.ToLower());
+        this._recordedMemberId = member.Id;
+        this._recordedDisplayName = member.DisplayName;
+    }
+
+    [Given("會員 \"([^\"]*)\" 持有一筆舊的 EmailVerification 權杖 \"([^\"]*)\"")]
+    public async Task GivenMemberHasLegacyEmailVerificationTokenAsync(string email, string rawToken)
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var member = await dbContext.Members.SingleAsync(m => m.Email.ToLower() == email.ToLower());
         var now = testBase.TimeProvider.GetUtcNow();
         dbContext.VerificationTokens.Add(new VerificationToken
         {
@@ -104,6 +140,10 @@ public partial class RegisterVerificationFirstSteps(PostgreSqlTestBase testBase)
     [When("使用者僅以 Email \"([^\"]*)\" 呼叫申請註冊 API")]
     public Task CallRegisterEmailOnlyAsync(string email)
         => this.SendRegisterPayloadAsync(email, new { email });
+
+    [When("使用者以含前後空白的 Email \"([^\"]*)\" 呼叫申請註冊 API")]
+    public Task CallRegisterPaddedEmailAsync(string email)
+        => this.SendRegisterPayloadAsync(email, new { email = $" {email} " });
 
     [When("使用者以 Email \"([^\"]*)\" 並多帶密碼 \"([^\"]*)\" 與暱稱 \"([^\"]*)\" 呼叫申請註冊 API")]
     public Task CallRegisterWithExtraFieldsAsync(string email, string password, string displayName)
@@ -124,13 +164,19 @@ public partial class RegisterVerificationFirstSteps(PostgreSqlTestBase testBase)
     [Then("兩者每一次申請註冊的回應狀態碼、整份內容與標頭（排除 Date）應完全相同，且各自耗時至少 (\\d+) 毫秒")]
     public void AssertSnapshotsEqual(int minMilliseconds)
     {
-        foreach (var (target, unknown) in this._targetSnapshots.Zip(this._unknownSnapshots))
+        const string expectedMessage = "請到信箱收信，依信中說明完成下一步。";
+        var all = this._targetSnapshots.Concat(this._unknownSnapshots).ToList();
+        var first = all[0];
+        Assert.Equal(HttpStatusCode.OK, first.Status);
+        var message = JsonDocument.Parse(first.Body).RootElement.GetProperty("message").GetString();
+        Assert.Equal(expectedMessage, message);
+
+        foreach (var snap in all)
         {
-            Assert.Equal(unknown.Status, target.Status);
-            Assert.Equal(unknown.Body, target.Body);
-            Assert.Equal(unknown.Headers, target.Headers);
-            Assert.True(target.Elapsed >= TimeSpan.FromMilliseconds(minMilliseconds), $"目標耗時 {target.Elapsed}");
-            Assert.True(unknown.Elapsed >= TimeSpan.FromMilliseconds(minMilliseconds), $"基準耗時 {unknown.Elapsed}");
+            Assert.Equal(first.Status, snap.Status);
+            Assert.Equal(first.Body, snap.Body);
+            Assert.Equal(first.Headers, snap.Headers);
+            Assert.True(snap.Elapsed >= TimeSpan.FromMilliseconds(minMilliseconds), $"回應耗時 {snap.Elapsed}");
         }
     }
 
@@ -327,8 +373,8 @@ public partial class RegisterVerificationFirstSteps(PostgreSqlTestBase testBase)
         Assert.Equal(expectedStatus, member.Status.ToString());
     }
 
-    [Then("資料庫中 Email 為 \"([^\"]*)\" 的會員應保留原始 Id、狀態為 \"([^\"]*)\"、暱稱為 \"([^\"]*)\" 且手機號碼為空")]
-    public async Task AssertPendingMemberUpdatedInPlaceAsync(string email, string expectedStatus, string expectedDisplayName)
+    [Then("資料庫中 Email 為 \"([^\"]*)\" 的會員應保留原始 Id、狀態為 \"([^\"]*)\"、暱稱為 \"([^\"]*)\"、手機號碼為空、已更新 SecurityStamp、寫入 EmailVerifiedAt 與 PasswordChangedAt、舊權杖全數作廢、無密碼歷史且退避與停用已清除")]
+    public async Task AssertPendingMemberUpdatedInPlaceFullAsync(string email, string expectedStatus, string expectedDisplayName)
     {
         using var scope = testBase.Factory.Services.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
@@ -337,6 +383,77 @@ public partial class RegisterVerificationFirstSteps(PostgreSqlTestBase testBase)
         Assert.Equal(expectedStatus, member.Status.ToString());
         Assert.Equal(expectedDisplayName, member.DisplayName);
         Assert.Null(member.PhoneNumber);
+        Assert.Null(member.PhoneVerifiedAt);
+        Assert.NotEqual(this._recordedSecurityStamp, member.SecurityStamp);
+        Assert.NotNull(member.EmailVerifiedAt);
+        Assert.NotNull(member.PasswordChangedAt);
+        Assert.False(await dbContext.VerificationTokens.AnyAsync(t => t.MemberId == member.Id && t.UsedAt == null));
+        Assert.Equal(0, await dbContext.PasswordHistories.CountAsync(h => h.MemberId == member.Id));
+        Assert.False(await dbContext.LoginBackoffs.AnyAsync(b => b.AccountKey == $"m:{member.Id}"));
+        Assert.False(await dbContext.LoginThrottles.AnyAsync(t => t.AccountKey == $"m:{member.Id}" && (t.DisabledAt != null || t.FailedCount > 0)));
+    }
+
+    [Then("資料庫中 Email 為 \"([^\"]*)\" 的會員狀態為 \"([^\"]*)\"、手機號碼為 \"([^\"]*)\" 且 PhoneVerifiedAt 為空")]
+    public async Task AssertMemberStatusPhoneAndUnverifiedAsync(string email, string expectedStatus, string expectedPhone)
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var member = await dbContext.Members.SingleAsync(m => m.Email.ToLower() == email.ToLower());
+        Assert.Equal(expectedStatus, member.Status.ToString());
+        Assert.Equal(expectedPhone, member.PhoneNumber);
+        Assert.Null(member.PhoneVerifiedAt);
+    }
+
+    [Then("資料庫中 Email 為 \"([^\"]*)\" 的會員應保留原始 Id 與既有暱稱")]
+    public async Task AssertMemberPreservedIdAndDisplayNameAsync(string email)
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var member = await dbContext.Members.SingleAsync(m => m.Email.ToLower() == email.ToLower());
+        Assert.Equal(this._recordedMemberId, member.Id);
+        Assert.Equal(this._recordedDisplayName, member.DisplayName);
+    }
+
+    [When("兩筆僅 Email 大小寫不同的註冊權杖 \"([^\"]*)\" 與 \"([^\"]*)\" 同時呼叫完成註冊")]
+    public async Task ConcurrentCompleteDifferentCaseAsync(string emailA, string emailB)
+    {
+        this._indexRaceEmail = emailA;
+        var tokenA = VerificationTokenGenerator.Generate();
+        var tokenB = VerificationTokenGenerator.Generate();
+        using (var scope = testBase.Factory.Services.CreateScope())
+        {
+            var dbContext = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+            var now = testBase.TimeProvider.GetUtcNow();
+            dbContext.RegistrationTokens.AddRange(
+                new RegistrationToken { Id = Guid.NewGuid(), Email = emailA, TokenHash = VerificationTokenHasher.Hash(tokenA), ExpiresAt = now.AddHours(24), CreatedAt = now },
+                new RegistrationToken { Id = Guid.NewGuid(), Email = emailB, TokenHash = VerificationTokenHasher.Hash(tokenB), ExpiresAt = now.AddHours(24), CreatedAt = now });
+            await dbContext.SaveChangesAsync();
+        }
+
+        this._indexRaceStatuses.Clear();
+        var tasks = new[] { tokenA, tokenB }.Select(async (t, idx) =>
+        {
+            using var res = await testBase.Client.PostAsJsonAsync("/api/v1/auth/register/complete", new
+            {
+                verificationToken = t,
+                password = "P@ssw0rd2026!",
+                confirmPassword = "P@ssw0rd2026!",
+                displayName = $"索引競態{idx}",
+            });
+            return res.StatusCode;
+        });
+        this._indexRaceStatuses.AddRange(await Task.WhenAll(tasks));
+    }
+
+    [Then("該 (\\d+) 筆完成註冊應恰有 1 筆回應 201、1 筆回應 409 且資料庫只有 1 筆會員")]
+    public async Task AssertIndexRaceAsync(int total)
+    {
+        Assert.Equal(total, this._indexRaceStatuses.Count);
+        Assert.Equal(1, this._indexRaceStatuses.Count(s => s == HttpStatusCode.Created));
+        Assert.Equal(1, this._indexRaceStatuses.Count(s => s == HttpStatusCode.Conflict));
+        using var scope = testBase.Factory.Services.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        Assert.Equal(1, await dbContext.Members.CountAsync(m => m.Email.ToLower() == this._indexRaceEmail!.ToLower()));
     }
 
     [Then("資料庫中 Email 為 \"([^\"]*)\" 的會員狀態應為 \"([^\"]*)\" 且手機號碼為 \"([^\"]*)\"")]

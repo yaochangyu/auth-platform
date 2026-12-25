@@ -59,3 +59,9 @@ export function clearEmailOtpCooldown(email: string) {
   if (!EMAIL.test(email)) throw new Error(`非法 email：${email}`)
   psql(`UPDATE email_otps SET sent_at = now() - interval '2 minutes' WHERE member_id = (SELECT id FROM members WHERE email='${email}')`)
 }
+
+/** 回溯資料庫會員的 password_changed_at，模擬密碼到期 */
+export function backdatePasswordChangedAt(email: string, daysAgo: number) {
+  if (!EMAIL.test(email)) throw new Error(`非法 email：${email}`)
+  psql(`UPDATE members SET password_changed_at = now() - interval '${Math.floor(daysAgo)} days' WHERE lower(email)=lower('${email}')`)
+}

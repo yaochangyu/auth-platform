@@ -30,44 +30,22 @@ public class VerifyEmailHandler(IMemberRepository memberRepository, TimeProvider
         }
 
         var member = token.Member!;
-        if (token.Purpose == VerificationTokenPurpose.EmployeeEmailVerification)
+        if (member.AuthSource != AuthSources.Ldap)
         {
-            if (member.AuthSource != AuthSources.Ldap)
-            {
-                return new VerifyEmailResult(VerifyEmailOutcome.TokenNotFound, null);
-            }
-
-            if (member.EmailVerifiedAt is not null)
-            {
-                return new VerifyEmailResult(VerifyEmailOutcome.MemberNotPending, null);
-            }
-
-            token.UsedAt = now;
-            member.EmailVerifiedAt = now;
-            await memberRepository.SaveChangesAsync(cancellationToken);
-
-            return new VerifyEmailResult(
-                VerifyEmailOutcome.Verified,
-                new VerifyEmailResponse(member.Id, member.Email, member.Status, "員工信箱驗證成功。"));
+            return new VerifyEmailResult(VerifyEmailOutcome.TokenNotFound, null);
         }
 
-        if (member.Status != MemberStatus.Pending)
+        if (member.EmailVerifiedAt is not null)
         {
             return new VerifyEmailResult(VerifyEmailOutcome.MemberNotPending, null);
         }
 
         token.UsedAt = now;
-        member.Status = MemberStatus.Active;
         member.EmailVerifiedAt = now;
-
         await memberRepository.SaveChangesAsync(cancellationToken);
 
-        var response = new VerifyEmailResponse(
-            member.Id,
-            member.Email,
-            MemberStatus.Active,
-            "信箱驗證成功，會員身分已啟用，現在可登入使用。");
-
-        return new VerifyEmailResult(VerifyEmailOutcome.Verified, response);
+        return new VerifyEmailResult(
+            VerifyEmailOutcome.Verified,
+            new VerifyEmailResponse(member.Id, member.Email, member.Status, "員工信箱驗證成功。"));
     }
 }

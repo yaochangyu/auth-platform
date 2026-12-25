@@ -54,8 +54,20 @@ Feature: 註冊防探測與先驗證 Email 再設密碼
     Then 回應狀態碼應為 201
     And 資料庫中 Email 為 "r117-cooldown@1111.com.tw" 的會員狀態應為 "Active"
 
-  Scenario: 無效 Email 格式申請註冊時回傳 400
-    When 使用者僅以 Email "not-an-email" 呼叫申請註冊 API
+  Scenario Outline: 無效 Email 格式或含顯示名稱與註解變體申請註冊時回傳 400（D2）
+    When 使用者僅以 Email "<Email>" 呼叫申請註冊 API
+    Then 回應狀態碼應為 400
+    And 回應內容應為符合 RFC 7807 的驗證錯誤 Problem Details
+
+    Examples:
+      | Email                      |
+      | not-an-email               |
+      | x<victim@1111.com.tw>      |
+      | (a)victim@1111.com.tw      |
+      | victim@1111.com.tw(b)      |
+
+  Scenario: 含前後空白的 Email 申請註冊時回傳 400（D2）
+    When 使用者以含前後空白的 Email "victim@1111.com.tw" 呼叫申請註冊 API
     Then 回應狀態碼應為 400
     And 回應內容應為符合 RFC 7807 的驗證錯誤 Problem Details
 
@@ -65,24 +77,32 @@ Feature: 註冊防探測與先驗證 Email 再設密碼
     And 申請註冊回應應僅含固定訊息且不包含 memberId、email 與 status
     And 資料庫中不應存在 Email 為 "r117-extra-fields@1111.com.tw" 的會員
 
-  Scenario: 存量 Pending 會員帶攻擊者憑據時，本人重新申請並完成註冊後原會員 Id 不變且三項資料皆更新為本人值（R5、R8）
+  Scenario: 存量 Pending 會員帶攻擊者憑據時，本人重新申請並完成註冊後原會員 Id 不變且三項資料與安全狀態皆更新為本人值（R5、R8、D5）
     Given 系統已存在一筆狀態為 Pending 的會員，Email 為 "r117-pending-takeover@1111.com.tw"，密碼為 "Attacker@2026!"，暱稱 "攻擊者"，手機 "0911000111"
-    And 記錄會員 "r117-pending-takeover@1111.com.tw" 的原始 Id
+    And 會員 "r117-pending-takeover@1111.com.tw" 尚有未使用的 PasswordReset 權杖且已達密碼登入停用
+    And 記錄會員 "r117-pending-takeover@1111.com.tw" 的原始 Id 與 SecurityStamp
     When 使用者僅以 Email "R117-Pending-Takeover@1111.com.tw" 呼叫申請註冊 API
     Then 回應狀態碼應為 200
     And 資料庫中應有 1 封寄給 "r117-pending-takeover@1111.com.tw" 的註冊驗證信
     And 資料庫中應有 0 封寄給 "r117-pending-takeover@1111.com.tw" 的已有帳號通知信
     When 使用者以最新一封註冊驗證信的權杖、密碼 "Victim@2026!"、暱稱 "真正的本人" 呼叫完成註冊 API
     Then 回應狀態碼應為 201
-    And 資料庫中 Email 為 "R117-Pending-Takeover@1111.com.tw" 的會員應保留原始 Id、狀態為 "Active"、暱稱為 "真正的本人" 且手機號碼為空
+    And 資料庫中 Email 為 "R117-Pending-Takeover@1111.com.tw" 的會員應保留原始 Id、狀態為 "Active"、暱稱為 "真正的本人"、手機號碼為空、已更新 SecurityStamp、寫入 EmailVerifiedAt 與 PasswordChangedAt、舊權杖全數作廢、無密碼歷史且退避與停用已清除
     When 使用者以 Email "R117-Pending-Takeover@1111.com.tw" 密碼 "Attacker@2026!" 呼叫登入 API
     Then 回應狀態碼應為 401
     When 使用者以 Email "R117-Pending-Takeover@1111.com.tw" 密碼 "Victim@2026!" 呼叫登入 API
     Then 回應狀態碼應為 200
 
-  Scenario: 存量 Pending 會員升版前舊的 EmailVerification 權杖呼叫 verify-email 回 410，狀態維持 Pending（R11）
+  Scenario: 存量 Pending 會員填寫本人手機號碼完成註冊後，手機換成本人的值且未驗證（D5）
+    Given 系統已存在一筆狀態為 Pending 的會員，Email 為 "r117-pending-phone@1111.com.tw"，密碼為 "Attacker@2026!"，暱稱 "舊暱稱"，手機 "0911000111"
+    When 使用者僅以 Email "r117-pending-phone@1111.com.tw" 呼叫申請註冊 API
+    And 使用者以最新一封註冊驗證信的權杖、密碼 "Victim@2026!"、暱稱 "本人" 與選填手機 "0911000222" 呼叫完成註冊 API
+    Then 回應狀態碼應為 201
+    And 資料庫中 Email 為 "r117-pending-phone@1111.com.tw" 的會員狀態為 "Active"、手機號碼為 "0911000222" 且 PhoneVerifiedAt 為空
+
+  Scenario: 存量 Pending 會員升版前舊的 EmailVerification 權杖呼叫 verify-email 回 410，狀態維持 Pending（R11、D6）
     Given 系統已存在一筆狀態為 Pending 的會員，Email 為 "r117-old-link@1111.com.tw"，密碼為 "OldPending@2026!"
-    And 該會員持有一筆舊的 EmailVerification 權杖 "r117-legacy-verify-token"
+    And 會員 "r117-old-link@1111.com.tw" 持有一筆舊的 EmailVerification 權杖 "r117-legacy-verify-token"
     When 使用者攜帶驗證權杖 "r117-legacy-verify-token" 呼叫 Email 驗證 API
     Then 回應狀態碼應為 410
     And 錯誤類型應為 "https://auth.1111.com.tw/errors/verification-token-expired"
@@ -158,14 +178,20 @@ Feature: 註冊防探測與先驗證 Email 再設密碼
     When 使用最新一封註冊驗證信的權杖並行送出 2 筆完成註冊請求
     Then 該 2 筆並行完成註冊應恰有 1 筆回應 201、1 筆回應 410 且資料庫只有 1 筆會員
 
-  Scenario: 申請註冊後、完成前該 Email 已成為 Active 會員時，完成註冊回 409 且既有會員資料不變（R10）
+  Scenario: 申請註冊後、完成前該 Email 已成為 Active 會員時，完成註冊回 409 且既有會員資料不變（R10、D4）
     Given 使用者僅以 Email "r117-race-complete@1111.com.tw" 呼叫申請註冊 API
     And 系統已存在一筆狀態為 Active 的會員，Email 為 "r117-race-complete@1111.com.tw"，密碼為 "Existing@2026!"
+    And 記錄會員 "r117-race-complete@1111.com.tw" 的原始 Id 與既有暱稱
     When 使用者以最新一封註冊驗證信的權杖、密碼 "NewPass@2026!"、暱稱 "搶先者" 呼叫完成註冊 API
     Then 回應狀態碼應為 409
     And 錯誤類型應為 "https://auth.1111.com.tw/errors/email-already-active"
+    And 資料庫中 Email 為 "r117-race-complete@1111.com.tw" 的會員應保留原始 Id 與既有暱稱
     When 使用者以 Email "r117-race-complete@1111.com.tw" 密碼 "Existing@2026!" 呼叫登入 API
     Then 回應狀態碼應為 200
+
+  Scenario: 兩個不同大小寫申請的完成註冊請求同時撞擊 lower(email) 唯一索引時，僅一筆 201 另一筆 409（D4）
+    When 兩筆僅 Email 大小寫不同的註冊權杖 "r117-idx-race@1111.com.tw" 與 "R117-IDX-RACE@1111.com.tw" 同時呼叫完成註冊
+    Then 該 2 筆完成註冊應恰有 1 筆回應 201、1 筆回應 409 且資料庫只有 1 筆會員
 
   Scenario: 尚未驗證的 Pending 既有會員登入回傳相同 401 並計入失敗退避（R1、R4）
     Given 系統已存在一筆狀態為 Pending 的會員，Email 為 "r117-pending-401@1111.com.tw"，密碼為 "P@ssw0rd2026!"

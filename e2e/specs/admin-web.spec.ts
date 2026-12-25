@@ -145,3 +145,33 @@ test('稽核日誌可查到停用與啟用紀錄', async ({ page, mailpit }) => 
   expect(logs).toContain(memberId) // 操作人
   expect(logs).toMatch(/\d{1,2}:\d{2}/) // 時間戳記
 })
+
+test('稽核「動作」可篩選 application.approve 與 application.reject', async ({ page, mailpit }) => {
+  const { email } = await signIn(page, mailpit, true)
+  const idApprove = await createApp(page, email)
+  const idReject = await createApp(page, email)
+
+  const admin = new AdminPage(page)
+  await admin.gotoAppDetail(idApprove)
+  await admin.clickApprove()
+  await expect(page.getByText('啟用中', { exact: true })).toBeVisible()
+
+  await admin.gotoAppDetail(idReject)
+  await admin.rejectApp('E2E 測試：退件篩選')
+  await expect(page.getByText('已退件', { exact: true })).toBeVisible()
+
+  await admin.gotoAuditLogs()
+  await expect(page.locator('#action option[value="application.approve"]')).toBeAttached()
+  await expect(page.locator('#action option[value="application.reject"]')).toBeAttached()
+
+  await admin.searchLogs('application.approve', idApprove)
+  await expect(page.locator('main ul > li')).toHaveCount(1)
+  expect((await admin.getLogItems())[0]).toContain('application.approve')
+
+  await admin.searchLogs('application.reject', idReject)
+  await expect(page.locator('main ul > li')).toHaveCount(1)
+  expect((await admin.getLogItems())[0]).toContain('application.reject')
+
+  await admin.searchLogs('application.reject', idApprove)
+  await expect(page.getByText('沒有符合條件的稽核紀錄。')).toBeVisible()
+})

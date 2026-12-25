@@ -1523,4 +1523,22 @@ public sealed class LdapLoginSteps(
         req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
         await testBase.SendAndRecordAsync(req);
     }
+
+    [When("該會員以目前 Session 呼叫 GET \\/api\\/v1\\/member\\/profile")]
+    public Task When目前Session查個人資料()
+    {
+        var cookie = testBase.LastResponse!.Headers.GetValues("Set-Cookie").First();
+        var req = new HttpRequestMessage(HttpMethod.Get, "/api/v1/member/profile");
+        req.Headers.Add("Cookie", cookie.Split(';')[0]);
+        return testBase.SendAndRecordAsync(req);
+    }
+
+    [Then("回應欄位的 authSource 應為 {string}")]
+    public async Task Then回應欄位AuthSource為(string expected)
+    {
+        var body = await testBase.LastResponse!.Content.ReadAsStringAsync();
+        using var doc = JsonDocument.Parse(body);
+        Assert.True(doc.RootElement.TryGetProperty("authSource", out var prop), $"回應缺少 authSource 欄位：{body}");
+        Assert.Equal(expected, prop.GetString());
+    }
 }

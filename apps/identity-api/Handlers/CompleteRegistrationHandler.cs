@@ -94,6 +94,7 @@ public class CompleteRegistrationHandler(
             member.Email = token.Email;
             member.DisplayName = request.DisplayName;
             member.PhoneNumber = phoneToSave;
+            member.PhoneVerifiedAt = null;
             member.PasswordHash = passwordHasher.HashPassword(member, request.Password);
             member.Status = MemberStatus.Active;
             member.EmailVerifiedAt = now;

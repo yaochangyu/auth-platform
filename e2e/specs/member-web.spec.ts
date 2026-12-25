@@ -20,7 +20,7 @@ test('手機 OTP 驗證與手機號碼登入', async ({ page, mailpit, smspit })
   const email = newEmail()
   const phone = newPhone()
   await member.gotoLogin() // 取得同源以便呼叫 API
-  // 註冊表單無手機欄位，改以兩步 API 帶 PhoneNumber 註冊
+  // 以兩步註冊 API 帶 phoneNumber 完成註冊並驗證寫入
   const reg = await member.api('POST', '/api/v1/auth/register', { email })
   expect(reg.status).toBe(200)
   const token = await mailpit.waitForToken(email, '請驗證您的會員信箱')

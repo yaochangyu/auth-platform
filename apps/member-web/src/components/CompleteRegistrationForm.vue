@@ -93,7 +93,7 @@ function goToLogin() {
     </div>
 
     <p v-if="error && !error.errors" class="text-sm text-destructive">{{ error.title }}</p>
-    <div v-if="error?.status === 410" class="text-sm">
+    <div v-if="error?.status === 404 || error?.status === 410" class="text-sm">
       <RouterLink to="/register" class="text-primary hover:underline">請重新申請註冊</RouterLink>
     </div>
 

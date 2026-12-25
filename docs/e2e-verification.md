@@ -25,7 +25,7 @@ echo "127.0.0.1 member.1111.com.tw" | sudo tee -a /etc/hosts
 
 ## 3. 端到端流程驗證
 
-`scripts/smoke-test.sh` 以 curl 依序執行：註冊 → 啟用信箱 → 登入 → 取得個人檔案 → 變更密碼 → 忘記密碼 → 重設密碼 → 以新密碼重新登入 → 查詢已連結應用程式清單。
+`scripts/smoke-test.sh` 以 curl 依序執行：申請註冊 → 驗證信箱並完成設定密碼 → 登入 → 取得個人檔案 → 變更密碼 → 忘記密碼 → 重設密碼 → 以新密碼重新登入 → 查詢已連結應用程式清單。
 
 驗證信/重設密碼信由 `LoggingEmailSender` 輸出至 `identity-api` 容器日誌（開發用途，未串接真實寄信服務），腳本會自動從日誌撈取連結中的 token。
 

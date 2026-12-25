@@ -19,6 +19,9 @@ public class ExpiredRecordPurgeWorker(IServiceScopeFactory scopeFactory, TimePro
     // 冷卻只需 60 秒，保留 1 天留足多實例時鐘偏差的餘裕。
     public static readonly TimeSpan PasswordResetCooldownRetention = TimeSpan.FromDays(1);
 
+    // 註冊權杖逾期後再保留 7 天才清除，讓晚點點信的使用者仍能看到 410 引導重寄，而非 404。
+    public static readonly TimeSpan RegistrationTokenRetention = TimeSpan.FromDays(7);
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
@@ -34,7 +37,8 @@ public class ExpiredRecordPurgeWorker(IServiceScopeFactory scopeFactory, TimePro
                 var smsCutoff = now - SmsOtpRetention;
                 var smsOtps = await dbContext.SmsOtps.Where(otp => otp.CreatedAt < smsCutoff).ExecuteDeleteAsync(stoppingToken);
                 var signupTickets = await dbContext.SocialSignupTickets.Where(ticket => ticket.ExpiresAt < now).ExecuteDeleteAsync(stoppingToken);
-                var registrationTokens = await dbContext.RegistrationTokens.Where(token => token.ExpiresAt < now).ExecuteDeleteAsync(stoppingToken);
+                var registrationTokenCutoff = now - RegistrationTokenRetention;
+                var registrationTokens = await dbContext.RegistrationTokens.Where(token => token.ExpiresAt < registrationTokenCutoff).ExecuteDeleteAsync(stoppingToken);
                 var cooldownCutoff = now - PasswordResetCooldownRetention;
                 await dbContext.PasswordResetCooldowns.Where(cooldown => cooldown.RequestedAt < cooldownCutoff).ExecuteDeleteAsync(stoppingToken);
                 await dbContext.RegistrationCooldowns.Where(cooldown => cooldown.RequestedAt < cooldownCutoff).ExecuteDeleteAsync(stoppingToken);
@@ -45,9 +49,9 @@ public class ExpiredRecordPurgeWorker(IServiceScopeFactory scopeFactory, TimePro
                 await dbContext.LoginThrottles
                     .Where(throttle => throttle.AccountKey.StartsWith("u:") && throttle.DisabledAt == null && throttle.LastFailureAt < throttleCutoff)
                     .ExecuteDeleteAsync(stoppingToken);
-                if (devices + otps + smsOtps + signupTickets > 0)
+                if (devices + otps + smsOtps + signupTickets + registrationTokens > 0)
                 {
-                    logger.LogInformation("已清除 {Devices} 筆過期的信任裝置、{Otps} 筆過期的 Email 驗證碼與 {SmsOtps} 筆超過保留期限的簡訊驗證碼", devices, otps, smsOtps);
+                    logger.LogInformation("已清除 {Devices} 筆過期的信任裝置、{Otps} 筆過期的 Email 驗證碼、{SmsOtps} 筆超過保留期限的簡訊驗證碼與 {RegistrationTokens} 筆過期的註冊驗證權杖", devices, otps, smsOtps, registrationTokens);
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)

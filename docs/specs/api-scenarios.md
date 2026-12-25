@@ -196,6 +196,6 @@
 | **`401 Unauthorized`** | 缺少、逾期或無效之 Cookie / RS256 Bearer JWT / OAuth Client Secret / HMAC 簽章與時間窗逾 `±5m` |
 | **`403 Forbidden`** | 帳號為 `Suspended`（`member-suspended`）登入、Bearer Token 試圖呼叫 `FirstPartyCookie` 專屬高敏端點、非 `admin`／`super_admin` 呼叫 Admin API、超級管理員未啟用二階段驗證（`two-factor-required`）、密碼登入已停用（`password-login-disabled`） |
 | **`404 Not Found`** | 應用、Secret、API Key 或會員紀錄不存在（或非本人所有） |
-| **`409 Conflict`** | 重複註冊已啟用會員、Write-Once `birthday` 重寫衝突、`PendingReview` 期間編輯應用、`Rejected` 遭管理員直接切換或未待審切換同狀態 |
+| **`409 Conflict`** | 完成註冊時 Email 已被非 Pending 帳號使用、Write-Once `birthday` 重寫衝突、`PendingReview` 期間編輯應用、`Rejected` 遭管理員直接切換或未待審切換同狀態 |
 | **`410 Gone`** | Email 驗證權杖（24h）或密碼重設權杖（15m）已逾效期 |
 | **`429 Too Many Requests`** | 登入或重新輸入密碼的退避等待中（`retryAfterSeconds`）；忘記密碼或簡訊 OTP 觸發 **60 秒** 發送冷卻限制 |

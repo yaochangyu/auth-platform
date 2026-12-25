@@ -50,7 +50,7 @@
 
 ### 到期後：密碼登入
 
-- 判斷順序：停用 → 退避 → 密碼 →（Pending／停權）→ 第二因子（含信任裝置）→ **到期**。
+- 判斷順序：停用 → 退避 → 密碼 →（Pending 轉回 `401 invalid-credentials` 並計入退避／停權回 `403`）→ 第二因子（含信任裝置）→ **到期**。
 - 密碼與第二因子都通過才回到期錯誤，避免只知道密碼的人繞過 2FA 改掉密碼。
 - 回應 `403` `…/errors/password-expired`，不建立 Session，另帶 `changeToken`（10 分鐘、單次成功使用、只存雜湊）與 `returnUrl`。
 - `POST /api/v1/auth/expired-password`（`changeToken`、`newPassword`、`confirmPassword`）：改密碼並直接登入，回應同登入成功。套用登入的 IP 限流。

@@ -79,7 +79,7 @@ timeout 3600 bash -c 'until [ -s "$1" ]; do sleep 15; done' _ <worktree>/.scratc
 
 ## 5. 隔離環境
 
-`S = 單號 % 128 + 128`，範圍固定在 128～255：port 用 `S00`～`S99`（12800～25599，低於系統隨機埠 32768），網段用 `10.201.S`。不會撞到主目錄的 `10.201.112` 與預設埠，也不會撞到測試固定使用的 11200～11299。
+`S = 單號 % 128 + 128`，範圍固定在 128～255：port 用 `S00`～`S99`（12800～25599，低於系統隨機埠 32768），網段用 `10.201.S`。不會撞到主目錄的 `10.201.112` 與預設埠，也不會撞到未指定 `LDAP_TEST_PORT_BASE` 時測試預設使用的 26000～31999。
 
 ```bash
 N=125; S=$((N % 128 + 128))
@@ -92,11 +92,11 @@ docker network ls -q | xargs docker network inspect -f '{{range .IPAM.Config}}{{
 ```bash
 export E2E_COMPOSE_PROJECT=auth-e2e-$N AUTH_NET_PREFIX=10.201.$S
 export E2E_MEMBER_PORT=${S}00 E2E_AUTH_PORT=${S}01 E2E_DEVELOPER_PORT=${S}02 E2E_ADMIN_PORT=${S}03 E2E_MAILPIT_PORT=${S}04 E2E_SMSPIT_PORT=${S}05
-export LDAP_TEST_NET_PREFIX_1=10.202.$S LDAP_TEST_NET_PREFIX_2=10.203.$S
+export LDAP_TEST_NET_PREFIX_1=10.202.$S LDAP_TEST_NET_PREFIX_2=10.203.$S LDAP_TEST_PORT_BASE=${S}10
 ```
 
 - 啟動、執行與關閉 e2e 的指令見 `README.md`「執行瀏覽器端到端測試」。後端測試：`dotnet test AuthPlatform.slnx`。
-- 其他臨時服務用 `S10`～`S99`。
+- `S10`～`S99` 保留給後端測試（`LDAP_TEST_PORT_BASE=${S}10`，完整執行會取到 `${S}95`）；臨時服務只用 `S06`～`S09`，需要更多埠時不與後端測試同時跑。
 - 寫進指令樣板時，先把 `N`、`S` 換成實際數字。
 
 ## 6. 併入最新的 `main`
@@ -114,9 +114,10 @@ git -C "$ROOT/$N-$SLUG" merge main -m "🔀 chore(git)(#$N): 合併 main" -m "Bu
 
 ## 7. 併回、清除、關單
 
-整段在**一次** Bash 呼叫執行，不要接 `| tail`，也不要拆開或改用 `;`、`||` 串接。任何一步失敗就會停下，後面的刪除與關單不會執行。
+整段透過 `bash <<'EOF'` 在獨立子行程執行（`set -euo pipefail` 才會生效），不要接 `| tail`，也不要拆開或改用 `;`、`||` 串接。任何一步失敗就會停下，確認 `main` 已含該分支後才會刪除 worktree 與關單。
 
 ```bash
+bash <<'EOF'
 set -euxo pipefail
 N=125; SLUG=ldap-login
 ROOT=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
@@ -134,11 +135,12 @@ orca-ide worktree rm --worktree "name:$N-$SLUG" --delete-branch --json </dev/nul
 if git -C "$ROOT" show-ref --verify --quiet "refs/heads/$BR"; then git -C "$ROOT" branch -d "$BR"; fi
 gh issue close "$N" --comment "已併回本機 main（尚未推送）。"
 echo "#$N 完成"
+EOF
 ```
 
 最後沒有印出「#125 完成」就是失敗，看最後一行 `+` 是哪一步，先查原因：
 
-- `--ff-only` 失敗：`main` 又前進了，回第 6 節。
+- `--ff-only` 失敗：`main` 又前進了，回第 6 節先在該單分支併入 `main` 並重跑完整測試，通過後再重試。
 - worktree 有未提交的檔案：查清楚是什麼，該 commit 的 commit。不要用 `--force` 或 `branch -D`。
 - 已合併但刪除失敗：排除原因後整段重跑（可重複執行）。worktree 已刪、只差關單時，只補跑 `gh issue close`。
 

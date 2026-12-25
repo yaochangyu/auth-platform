@@ -42,6 +42,8 @@ function go(target: number) {
           <option value="super_admin.grant">super_admin.grant</option>
           <option value="super_admin.revoke">super_admin.revoke</option>
           <option value="super_admin.migrate">super_admin.migrate</option>
+          <option value="application.approve">application.approve</option>
+          <option value="application.reject">application.reject</option>
           <option value="application.suspend">application.suspend</option>
           <option value="application.activate">application.activate</option>
           <option value="member.disable">member.disable</option>

@@ -8,7 +8,7 @@ using Reqnroll;
 
 namespace IdentityApi.Tests.Steps.OpenLdap;
 
-/// <summary>compose 編排與版控內容；啟動服務時用獨立專案名稱、port 11200-11299、網段 10.201.120／121。</summary>
+/// <summary>compose 編排與版控內容；啟動服務時用獨立專案名稱、port <see cref="Cli.PortBase"/> 起算 100 埠、網段 10.201.120／121。</summary>
 [Binding]
 [Scope(Tag = "deployment")]
 public partial class DeploymentSteps(IReqnrollOutputHelper output)
@@ -164,7 +164,7 @@ public partial class DeploymentSteps(IReqnrollOutputHelper output)
         Assert.False(dependsOn.TryGetProperty("openldap", out _));
     }
 
-    [Given("第一套以 AUTH_NET_PREFIX \"(.*)\" 與一組 11200 起的 port 設定啟動")]
+    [Given("第一套以 AUTH_NET_PREFIX \"(.*)\" 與一組測試 port 設定啟動")]
     [Given("第二套以 AUTH_NET_PREFIX \"(.*)\" 與另一組不重複的 port 設定啟動")]
     public async Task GivenStack(string prefix) => await this.NewStack(prefix == "10.201.120" ? FirstPrefix : SecondPrefix)
         .ComposeAsync("up", "-d", "--build", "--wait");
@@ -197,7 +197,7 @@ public partial class DeploymentSteps(IReqnrollOutputHelper output)
                 .Distinct()
                 .ToList();
             Assert.Equal(7, published.Count);
-            Assert.All(published, p => Assert.InRange(p, 11200, 11299));
+            Assert.All(published, p => Assert.InRange(p, Cli.PortBase, Cli.PortBase + 99));
             ports.AddRange(published);
         }
 

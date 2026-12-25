@@ -5,7 +5,7 @@ Feature: OpenLDAP 部署
   以便員工帳號的密碼有安全的存放處，且多個 worktree 可以並存
 
   # 規格：docs/specs/openldap-integration.md §2.1、§14（#120）。
-  # 本檔檢查 compose 編排與版控內容；需要啟動服務時只用 port 11200-11299、網段 10.201.120、10.201.121 與獨立的專案名稱。
+  # 本檔檢查 compose 編排與版控內容；需要啟動服務時只用獨立的專案名稱、指定埠段（預設 26000–31999 依 worktree 分段，或以 LDAP_TEST_PORT_BASE 指定起點）與網段 10.201.120、10.201.121（或以 LDAP_TEST_NET_PREFIX_1／_2 指定）。
 
   Scenario: compose 啟動後 OpenLDAP 可用且不對外開 port
     Given 以獨立的 compose 專案名稱啟動 openldap
@@ -36,7 +36,7 @@ Feature: OpenLDAP 部署
 
   @slow
   Scenario: 兩個 worktree 以不同 port 與網段同時啟動
-    Given 第一套以 AUTH_NET_PREFIX "10.201.120" 與一組 11200 起的 port 設定啟動
+    Given 第一套以 AUTH_NET_PREFIX "10.201.120" 與一組測試 port 設定啟動
     And 第二套以 AUTH_NET_PREFIX "10.201.121" 與另一組不重複的 port 設定啟動
     Then 兩套有健康檢查的服務都應為健康，其餘都應在執行中
     And 兩套公開到主機的 port 應全部不重複

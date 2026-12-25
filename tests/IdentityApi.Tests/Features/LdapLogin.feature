@@ -280,3 +280,15 @@ Feature: LDAP 員工帳號登入、改密碼與故障行為
     When LDAP 管理員 "ldap-op-admin@1111.com.tw" 在密碼鏡像已到期時停權 "target-susp@1111.com.tw"
     Then 回應狀態碼應為 403
     And 錯誤類型應為 "https://auth.1111.com.tw/errors/password-expired"
+
+  Scenario: 個人資料 API 回傳 authSource 供前端區分員工與一般帳號
+    Given 已存在一名 Active 的 LDAP 員工 "staff-profile@1111.com.tw"，LDAP 密碼為 "Ld@pPass2026!"
+    And 已存在一名 Active 的一般資料庫會員 "db-profile@1111.com.tw"，密碼為 "Db@Pass2026!"
+    When 使用者以 Email "staff-profile@1111.com.tw" 密碼 "Ld@pPass2026!" 呼叫登入 API
+    And 該會員以目前 Session 呼叫 GET /api/v1/member/profile
+    Then 回應狀態碼應為 200
+    And 回應欄位的 authSource 應為 "ldap"
+    When 使用者以資料庫會員 Email "db-profile@1111.com.tw" 密碼 "Db@Pass2026!" 呼叫登入 API
+    And 該會員以目前 Session 呼叫 GET /api/v1/member/profile
+    Then 回應狀態碼應為 200
+    And 回應欄位的 authSource 應為 "database"

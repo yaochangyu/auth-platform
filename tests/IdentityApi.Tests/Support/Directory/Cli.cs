@@ -18,14 +18,16 @@ public static class Cli
     public static uint WorktreeId { get; } =
         RepositoryRoot.Aggregate(2166136261u, (hash, c) => unchecked((hash ^ c) * 16777619u));
 
-    /// <summary>主機埠號只用 11200-11299（#120）。起點依 worktree 錯開，降低同時執行時搶到同一個埠的機會。</summary>
+    public static int PortBase { get; } = ResolvePortBase();
+
+    /// <summary>主機埠號從 <see cref="PortBase"/> 起算 100 埠（可用 LDAP_TEST_PORT_BASE 指定，未指定時依 worktree 錯開 26000–31999 區段）。</summary>
     public static int NextPort()
     {
         lock (Handed)
         {
             for (var i = 0; i < 100; i++)
             {
-                var port = 11200 + (int)((WorktreeId + (uint)i) % 100);
+                var port = PortBase + i;
                 if (Handed.Contains(port))
                 {
                     continue;
@@ -46,7 +48,20 @@ public static class Cli
             }
         }
 
-        throw new InvalidOperationException("11200-11299 沒有可用的埠。");
+        throw new InvalidOperationException($"{PortBase}-{PortBase + 99} 沒有可用的埠。");
+    }
+
+    private static int ResolvePortBase()
+    {
+        var raw = Environment.GetEnvironmentVariable("LDAP_TEST_PORT_BASE");
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return 26000 + (int)(WorktreeId % 60) * 100;
+        }
+
+        return int.TryParse(raw, out var portBase) && portBase is >= 1024 and <= 65435
+            ? portBase
+            : throw new InvalidOperationException($"LDAP_TEST_PORT_BASE 無效：{raw}（須為 1024–65435 的整數）。");
     }
 
     public static async Task<CliResult> TryRunAsync(

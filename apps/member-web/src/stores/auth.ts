@@ -32,6 +32,7 @@ export const useAuthStore = defineStore('auth', {
     twoFactorDefaultMethod: null as string | null,
     // 密碼到期時登入回應附的短效票證；只放記憶體。
     changeToken: null as string | null,
+    passwordExpiredTrigger: null as string | null,
   }),
 
   getters: {
@@ -220,6 +221,7 @@ export const useAuthStore = defineStore('auth', {
       }
 
       this.changeToken = problem.changeToken
+      this.passwordExpiredTrigger = problem.details?.trigger ?? null
       await router.push('/password-expired')
       return true
     },

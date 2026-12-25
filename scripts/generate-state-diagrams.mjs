@@ -138,7 +138,7 @@ function genSm01() {
     arrowLabel(115, 108, '舊版存量狀態'),
     arrowLabel(252, 50, '重新申請註冊 (不改原資料)'),
     arrowLabel(388, 108, 'register/complete'),
-    arrowLabel(204, 186, '初始設定 (第一位管理員)'),
+    arrowLabel(204, 186, '完成註冊 / 初始設定'),
     arrowLabel(664, 96, 'suspensions', true),
     arrowLabel(664, 144, 'reinstatements'),
 

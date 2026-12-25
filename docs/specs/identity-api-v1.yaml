@@ -389,7 +389,7 @@ paths:
               $ref: '#/components/schemas/VerifyEmailRequest'
       responses:
         '200':
-          description: 信箱驗證成功，會員狀態已轉為已啟用 (Active)
+          description: 員工信箱驗證成功，會員狀態維持為已啟用 (Active)
           content:
             application/json:
               schema:
@@ -407,7 +407,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '409':
-          description: 會員目前狀態非待驗證 (Pending)，無法進行信箱驗證
+          description: 員工已完成信箱驗證或帳號狀態不允許再次驗證
           content:
             application/problem+json:
               schema:
@@ -742,6 +742,7 @@ paths:
         - **簡訊轟炸防護（發送額度）**：除了上述冷卻，另有三道額度，超過一律回 429（`…/errors/too-many-requests`）並帶 `Retry-After`（距離最早一筆額度釋出的秒數）：每支手機（不分用途）**每小時 3 則、每日 10 則**；每個來源 IP **每日 20 則**。額度以「已發送的紀錄」計，簡訊供應商失敗的也算。額度可由設定 `Sms:HourlyLimitPerPhone`、`Sms:DailyLimitPerPhone`、`Sms:DailyLimitPerIp` 調整。
         - **每個會員額度**：呼叫時帶有有效的 Session Cookie（已登入）者，另計**每個會員每日 10 則**，超過回 429；匿名呼叫不受此限（仍受上面三道額度）。可由 `Sms:DailyLimitPerMember` 調整。
         - **全域每日上限**：全站 24 小時內發送總量超過 `Sms:GlobalDailyLimit`（預設 5000）時，一律回 **503**（`…/errors/sms-capacity-exceeded`）並帶 `Retry-After`，同時寫入警告日誌，用來擋殭屍網路等分散來源的簡訊費用暴衝；已發出的驗證碼與其他功能不受影響。
+        - **系統忙碌保護**：為避免高併發或資料庫鎖競爭耗盡連線池，每個實例限制同時等鎖上限（`Sms:MaxConcurrentLockWaiters`，預設 10）並設定進閘門與等鎖逾時（`Sms:LockWaitTimeoutSeconds`，預設各 2 秒）；逾時一律回 **503**（`…/errors/sms-busy`）並帶 `Retry-After: 5`，不寫入簡訊紀錄、不扣額度。
       operationId: sendSmsOtp
       security: []
       requestBody:
@@ -764,7 +765,10 @@ paths:
               schema:
                 $ref: '#/components/schemas/ValidationProblemDetails'
         '503':
-          description: 全站每日簡訊發送量已達上限（`…/errors/sms-capacity-exceeded`），請稍後再試
+          description: |
+            暫時無法發送簡訊，依 `type` 區分原因：
+            - `…/errors/sms-capacity-exceeded`：全站每日簡訊發送量已達上限
+            - `…/errors/sms-busy`：系統忙碌或等鎖逾時（帶 `Retry-After: 5`），不扣額度
           headers:
             Retry-After:
               schema:
@@ -3270,6 +3274,14 @@ components:
             returnUrl:
               type: string
               nullable: true
+            details:
+              type: object
+              nullable: true
+              properties:
+                trigger:
+                  type: string
+                  enum: [reset]
+                  description: "LDAP 帳號因首次登入或管理員重設密碼（pwdReset=TRUE）觸發時為 reset"
 
     ExpiredPasswordRequest:
       type: object
@@ -3465,7 +3477,7 @@ components:
           $ref: '#/components/schemas/MemberStatus'
         message:
           type: string
-          example: "信箱驗證成功，會員身分已啟用，現在可登入使用。"
+          example: "員工信箱驗證成功。"
 
     LoginRequest:
       type: object
@@ -3636,6 +3648,7 @@ components:
         - email
         - displayName
         - status
+        - authSource
         - createdAt
       properties:
         id:
@@ -3654,6 +3667,11 @@ components:
           example: "王大明"
         status:
           $ref: '#/components/schemas/MemberStatus'
+        authSource:
+          type: string
+          enum: [database, ldap]
+          description: 密碼來源（database 或 ldap）
+          example: "database"
         emailVerifiedAt:
           type: string
           format: date-time
