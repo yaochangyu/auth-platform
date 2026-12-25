@@ -1,6 +1,7 @@
 extern alias admin;
 extern alias developer;
 
+using System.DirectoryServices.Protocols;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
@@ -21,7 +22,9 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
+using OpenIddict.Abstractions;
 using Reqnroll;
+using static OpenIddict.Abstractions.OpenIddictConstants;
 
 namespace IdentityApi.Tests.Steps.LdapLogin;
 
@@ -43,6 +46,7 @@ public sealed class LdapEmployeeManagementSteps(
     private readonly Dictionary<string, (Guid Id, string Password, string? SecurityStamp)> _users = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _employeeStampsBefore = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Guid> _employeeSessionIds = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, DateTimeOffset?> _employeeChangedAtBefore = new(StringComparer.OrdinalIgnoreCase);
     private Guid? _lastTargetEmployeeId;
     private Guid? _occupierId;
     private string? _temporaryPassword;
@@ -132,27 +136,38 @@ public sealed class LdapEmployeeManagementSteps(
     [Given("隔離環境已存在 Active LDAP 員工 {string}，LDAP 密碼為 {string}")]
     public async Task GivenActive員工(string email, string password)
     {
-        var (memberId, _) = await ldap.CreateEmployeeAsync(testBase, email, password, emailVerified: false);
+        var (memberId, changedAt) = await ldap.CreateEmployeeAsync(testBase, email, password, emailVerified: false);
         this._users[email] = (memberId, password, null);
+        this._employeeChangedAtBefore[email] = changedAt;
+        this._lastTargetEmployeeId = memberId;
+    }
+
+    [Given("隔離環境已存在 Active LDAP 來源管理員 {string}，LDAP 密碼為 {string}")]
+    public async Task GivenActiveLdapAdmin(string email, string password)
+    {
+        var (memberId, changedAt) = await ldap.CreateEmployeeAsync(testBase, email, password, emailVerified: true, role: MemberRoles.Admin);
+        this._users[email] = (memberId, password, null);
+        this._employeeChangedAtBefore[email] = changedAt;
         this._lastTargetEmployeeId = memberId;
     }
 
     [Given("隔離環境已存在 Active 且已驗證的 LDAP 員工 {string}，LDAP 密碼為 {string}")]
     public async Task GivenVerified員工(string email, string password)
     {
-        var (memberId, _) = await ldap.CreateEmployeeAsync(testBase, email, password, emailVerified: true);
+        var (memberId, changedAt) = await ldap.CreateEmployeeAsync(testBase, email, password, emailVerified: true);
         this._users[email] = (memberId, password, null);
+        this._employeeChangedAtBefore[email] = changedAt;
         this._lastTargetEmployeeId = memberId;
     }
 
     [Given("隔離環境已存在 Suspended LDAP 員工 {string}，LDAP 密碼為 {string}")]
     public async Task GivenSuspended員工(string email, string password)
     {
-        var (memberId, _) = await ldap.CreateEmployeeAsync(testBase, email, password, status: MemberStatus.Suspended);
+        var (memberId, changedAt) = await ldap.CreateEmployeeAsync(testBase, email, password, status: MemberStatus.Suspended);
         var dn = $"uid={memberId:D},{LdapServer.People}";
-        var endTime = DateTimeOffset.UtcNow.AddMinutes(-1).ToString("yyyyMMddHHmmss'Z'", CultureInfo.InvariantCulture);
-        await ldap.Server.AdminModifyAsync($"dn: {dn}\nchangetype: modify\nreplace: pwdEndTime\npwdEndTime: {endTime}\n");
+        await ldap.Server.AdminModifyAsync($"dn: {dn}\nchangetype: modify\nreplace: pwdEndTime\npwdEndTime: 20000101000000Z\n");
         this._users[email] = (memberId, password, null);
+        this._employeeChangedAtBefore[email] = changedAt;
         this._lastTargetEmployeeId = memberId;
     }
 
@@ -164,24 +179,46 @@ public sealed class LdapEmployeeManagementSteps(
     }
 
     [Given("隔離環境已存在 Pending 未驗證一般帳號 {string}，密碼為 {string}")]
+    [Given("隔離環境已存在 Pending 未驗證一般帳號 {string}，密碼為 {string} 且持有未用權杖")]
     public async Task GivenPendingMember(string email, string password)
     {
-        this._occupierId = await this.SeedDatabaseUserAsync(email, password, MemberStatus.Pending, MemberRoles.Member, verified: false);
+        var id = await this.SeedDatabaseUserAsync(email, password, MemberStatus.Pending, MemberRoles.Member, verified: false);
+        this._occupierId = id;
+        await using var scope = testBase.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        db.VerificationTokens.Add(new VerificationToken
+        {
+            Id = Guid.NewGuid(),
+            MemberId = id,
+            TokenHash = Convert.ToHexString(SHA256.HashData(RandomNumberGenerator.GetBytes(32))),
+            Purpose = VerificationTokenPurpose.EmailVerification,
+            ExpiresAt = DateTimeOffset.UtcNow.AddHours(24),
+            CreatedAt = DateTimeOffset.UtcNow,
+        });
+        await db.SaveChangesAsync();
+    }
+
+    [Given("隔離環境已移除 audit_logs 資料表")]
+    public async Task GivenAuditLogsRemoved()
+    {
+        await using var scope = testBase.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AdminApiDbContext>();
+        await db.Database.ExecuteSqlRawAsync("DROP TABLE IF EXISTS audit_logs CASCADE;");
     }
 
     [Given("隔離環境員工 {string} 已有登入 Session、信任裝置、未用權杖與登入失敗退避")]
-    public async Task Given員工有狀態與退避(string email)
-    {
-        await this.SeedEmployeeSessionTokensAsync(email, withBackoff: true);
-    }
+    public Task Given員工有狀態與退避(string email) =>
+        this.SeedEmployeeSessionTokensAsync(email, withBackoff: true, withRefreshToken: false);
 
-    [Given("隔離環境員工 {string} 已有登入 Session、信任裝置與未用權杖")]
-    public async Task Given員工有狀態(string email)
-    {
-        await this.SeedEmployeeSessionTokensAsync(email, withBackoff: false);
-    }
+    [Given("隔離環境員工 {string} 已有登入 Session、信任裝置、未用權杖、第三方 Refresh Token 與登入失敗退避")]
+    public Task Given員工有狀態Refresh與退避(string email) =>
+        this.SeedEmployeeSessionTokensAsync(email, withBackoff: true, withRefreshToken: true);
 
-    private async Task SeedEmployeeSessionTokensAsync(string email, bool withBackoff)
+    [Given("隔離環境員工 {string} 已有登入 Session、信任裝置、未用權杖與第三方 Refresh Token")]
+    public Task Given員工有狀態與Refresh(string email) =>
+        this.SeedEmployeeSessionTokensAsync(email, withBackoff: false, withRefreshToken: true);
+
+    private async Task SeedEmployeeSessionTokensAsync(string email, bool withBackoff, bool withRefreshToken)
     {
         var memberId = this._users[email].Id;
         await using var scope = testBase.Factory.Services.CreateAsyncScope();
@@ -192,13 +229,7 @@ public sealed class LdapEmployeeManagementSteps(
 
         var sid = Guid.NewGuid();
         this._employeeSessionIds[email] = sid;
-        db.Sessions.Add(new Session
-        {
-            Id = sid,
-            MemberId = memberId,
-            CreatedAt = now,
-            LastSeenAt = now,
-        });
+        db.Sessions.Add(new Session { Id = sid, MemberId = memberId, CreatedAt = now, LastSeenAt = now });
         db.TrustedDevices.Add(new TrustedDevice
         {
             Id = Guid.NewGuid(),
@@ -235,6 +266,49 @@ public sealed class LdapEmployeeManagementSteps(
             });
         }
         await db.SaveChangesAsync();
+
+        if (withRefreshToken)
+        {
+            await SeedThirdPartyRefreshTokenAsync(scope.ServiceProvider, memberId);
+        }
+    }
+
+    internal static async Task SeedThirdPartyRefreshTokenAsync(IServiceProvider sp, Guid memberId)
+    {
+        var apps = sp.GetRequiredService<IOpenIddictApplicationManager>();
+        var clientId = $"rp-{Guid.NewGuid():N}";
+        var app = await apps.CreateAsync(new OpenIddictApplicationDescriptor
+        {
+            ClientId = clientId,
+            DisplayName = "Third Party RP",
+            RedirectUris = { new Uri("https://rp.example.com/cb") },
+            Permissions = { Permissions.Endpoints.Authorization, Permissions.Endpoints.Token, Permissions.GrantTypes.AuthorizationCode, Permissions.GrantTypes.RefreshToken },
+        });
+        var appId = (await apps.GetIdAsync(app))!;
+
+        var authorizations = sp.GetRequiredService<IOpenIddictAuthorizationManager>();
+        var auth = await authorizations.CreateAsync(new OpenIddictAuthorizationDescriptor
+        {
+            ApplicationId = appId,
+            Subject = memberId.ToString(),
+            Status = Statuses.Valid,
+            Type = AuthorizationTypes.Permanent,
+            Scopes = { "openid", "offline_access" },
+        });
+        var authId = (await authorizations.GetIdAsync(auth))!;
+
+        var tokens = sp.GetRequiredService<IOpenIddictTokenManager>();
+        await tokens.CreateAsync(new OpenIddictTokenDescriptor
+        {
+            ApplicationId = appId,
+            AuthorizationId = authId,
+            Subject = memberId.ToString(),
+            Status = Statuses.Valid,
+            Type = TokenTypeHints.RefreshToken,
+            Payload = $"rt-{Guid.NewGuid():N}",
+            CreationDate = DateTimeOffset.UtcNow,
+            ExpirationDate = DateTimeOffset.UtcNow.AddDays(14),
+        });
     }
 
     // ---- When ----
@@ -289,6 +363,15 @@ public sealed class LdapEmployeeManagementSteps(
                 var rId2 = this._users["root@1111.com.tw"].Id;
                 req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", TestJwtIssuer.Create(rId2, AuthScopes.AdminApi, role: MemberRoles.SuperAdmin));
                 break;
+            case "已停權的超級管理員 Token":
+                var suspSuperId = await this.SeedDatabaseUserAsync("caller-susp-super@1111.com.tw", Password, MemberStatus.Suspended, MemberRoles.SuperAdmin, true);
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await this.IssueAdminTokenAsync(suspSuperId, MemberRoles.SuperAdmin));
+                break;
+            case "Session 已撤銷的超級管理員 Token":
+                var rId3 = this._users["root@1111.com.tw"].Id;
+                var revokedSid = await this.CreateSessionAsync(rId3, revoked: true);
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", TestJwtIssuer.Create(rId3, AuthScopes.AdminApi, sessionId: revokedSid.ToString("N"), role: MemberRoles.SuperAdmin));
+                break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(caller), caller);
         }
@@ -309,7 +392,30 @@ public sealed class LdapEmployeeManagementSteps(
     public Task When重設不存在會員密碼(string actorEmail, string password) =>
         this.SendAsSuperAdminAsync(actorEmail, ResetPasswordEndpoint, new { memberId = Guid.NewGuid(), currentPassword = password });
 
+    [When("超級管理員 {string} 連續輸錯密碼呼叫重設員工密碼端點 {string} 達退避上限")]
+    public async Task When連續輸錯重設(string actorEmail, string targetEmail)
+    {
+        var targetId = this._users[targetEmail].Id;
+        for (var i = 0; i < 6; i++)
+        {
+            await this.SendAsSuperAdminAsync(actorEmail, ResetPasswordEndpoint, new { memberId = targetId, currentPassword = $"Wrong{i}@2026!" });
+            if (testBase.LastResponse!.StatusCode == HttpStatusCode.TooManyRequests) return;
+        }
+    }
+
+    [When("超級管理員 {string} 連續輸錯密碼呼叫修改員工 Email 端點 {string} 達退避上限")]
+    public async Task When連續輸錯改Email(string actorEmail, string targetEmail)
+    {
+        var targetId = this._users[targetEmail].Id;
+        for (var i = 0; i < 6; i++)
+        {
+            await this.SendAsSuperAdminAsync(actorEmail, ChangeEmailEndpoint, new { memberId = targetId, newEmail = $"t{i}@1111.com.tw", currentPassword = $"Wrong{i}@2026!" });
+            if (testBase.LastResponse!.StatusCode == HttpStatusCode.TooManyRequests) return;
+        }
+    }
+
     [When("超級管理員 {string} 以密碼 {string} 停權員工 {string}，原因為 {string}")]
+    [When("超級管理員 {string} 以密碼 {string} 停權一般會員 {string}，原因為 {string}")]
     public async Task When停權員工(string actorEmail, string password, string targetEmail, string reason)
     {
         var targetId = this._users[targetEmail].Id;
@@ -317,6 +423,7 @@ public sealed class LdapEmployeeManagementSteps(
     }
 
     [When("超級管理員 {string} 以密碼 {string} 復權員工 {string}")]
+    [When("超級管理員 {string} 以密碼 {string} 復權一般會員 {string}")]
     public async Task When復權員工(string actorEmail, string password, string targetEmail)
     {
         var targetId = this._users[targetEmail].Id;
@@ -347,6 +454,20 @@ public sealed class LdapEmployeeManagementSteps(
         });
     }
 
+    [When("超級管理員 {string} 以密碼 {string} 將員工 {string} 的 Email 改為 {string} 並強制指定作廢該已驗證會員")]
+    public async Task When強制指定作廢已驗證(string actorEmail, string password, string targetEmail, string conflictEmail)
+    {
+        var targetId = this._users[targetEmail].Id;
+        var occupierId = this._users[conflictEmail].Id;
+        await this.SendAsSuperAdminAsync(actorEmail, ChangeEmailEndpoint, new
+        {
+            memberId = targetId,
+            newEmail = conflictEmail,
+            currentPassword = password,
+            releaseUnverifiedMemberId = occupierId,
+        });
+    }
+
     [When("隔離環境停止 OpenLDAP 服務")]
     public Task When停止OpenLdap() => ldap.Server.StopAsync();
 
@@ -360,6 +481,13 @@ public sealed class LdapEmployeeManagementSteps(
         });
     }
 
+    [When("在隔離環境以 Email {string} 與密碼 {string} 呼叫登入 API")]
+    public Task When以帳密登入(string email, string password) =>
+        this.SendAndCaptureAsync(new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/login")
+        {
+            Content = JsonContent.Create(new { email, password }),
+        });
+
     // ---- Then ----
 
     [Then("隔離環境回應狀態碼應為 {int}")]
@@ -370,10 +498,8 @@ public sealed class LdapEmployeeManagementSteps(
     }
 
     [Then("隔離環境回應應為 Problem Details")]
-    public void ThenProblemDetails()
-    {
+    public void ThenProblemDetails() =>
         Assert.Equal("application/problem+json", testBase.LastResponse!.Content.Headers.ContentType?.MediaType);
-    }
 
     [Then("隔離環境錯誤類型應為 {string}")]
     public void Then錯誤類型(string expectedType)
@@ -383,10 +509,8 @@ public sealed class LdapEmployeeManagementSteps(
     }
 
     [Then("隔離環境回應標頭應包含 Cache-Control {string}")]
-    public void ThenCacheControl(string expected)
-    {
+    public void ThenCacheControl(string expected) =>
         Assert.True(testBase.LastResponse!.Headers.CacheControl?.NoStore ?? false, $"預期 Cache-Control 含 {expected}");
-    }
 
     [Then("隔離環境重設密碼回應應包含非空臨時密碼")]
     public void Then檢查臨時密碼()
@@ -397,8 +521,26 @@ public sealed class LdapEmployeeManagementSteps(
         this._temporaryPassword = temp;
     }
 
-    [Then("隔離環境員工 {string} 的 Session、信任裝置、未用權杖與登入退避應已清除且 SecurityStamp 已輪替")]
-    public async Task Then檢查清除與輪替(string email)
+    [Then("隔離環境員工 {string} 仍應以原密碼 {string} 向 OpenLDAP bind 成功且 mail 未變")]
+    public async Task Then原密碼Bind且Mail未變(string email, string password)
+    {
+        var dn = $"uid={this._users[email].Id:D},{LdapServer.People}";
+        using var conn = ldap.Server.Bind(dn, password);
+        var mails = await ldap.Server.AdminReadAsync(dn, "mail");
+        Assert.Single(mails);
+        Assert.Equal(email, mails[0]);
+    }
+
+    [Then("隔離環境應無 {string} 與 {string} 稽核紀錄")]
+    public async Task Then無兩種稽核(string action1, string action2)
+    {
+        await using var scope = testBase.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AdminApiDbContext>();
+        Assert.False(await db.AuditLogs.AsNoTracking().AnyAsync(l => l.Action == action1 || l.Action == action2));
+    }
+
+    [Then("隔離環境員工 {string} 的 Session、信任裝置、未用權杖、第三方 Refresh Token 與登入退避應已清除且 SecurityStamp 已輪替")]
+    public async Task Then檢查清除與輪替含Refresh(string email)
     {
         var memberId = this._users[email].Id;
         await using var scope = testBase.Factory.Services.CreateAsyncScope();
@@ -411,6 +553,21 @@ public sealed class LdapEmployeeManagementSteps(
         Assert.All(await db.VerificationTokens.AsNoTracking().Where(t => t.MemberId == memberId).ToListAsync(), t => Assert.NotNull(t.UsedAt));
         var throttle = await db.LoginThrottles.AsNoTracking().SingleOrDefaultAsync(t => t.AccountKey == $"m:{memberId:D}");
         Assert.True(throttle is null || throttle.DisabledAt is null);
+        Assert.Empty(await db.LoginBackoffs.AsNoTracking().Where(b => b.AccountKey == $"m:{memberId:D}").ToListAsync());
+
+        await AssertRefreshTokensRevokedAsync(scope.ServiceProvider, memberId);
+    }
+
+    private static async Task AssertRefreshTokensRevokedAsync(IServiceProvider sp, Guid memberId)
+    {
+        var tokens = sp.GetRequiredService<IOpenIddictTokenManager>();
+        var count = 0;
+        await foreach (var tok in tokens.FindBySubjectAsync(memberId.ToString()))
+        {
+            count++;
+            Assert.Equal(Statuses.Revoked, await tokens.GetStatusAsync(tok));
+        }
+        Assert.True(count > 0, "預期應有至少一筆第三方 Token 被撤銷");
     }
 
     [Then("隔離環境 OpenLDAP 中 {string} 的 pwdReset 應為 TRUE")]
@@ -421,21 +578,30 @@ public sealed class LdapEmployeeManagementSteps(
         Assert.Contains("TRUE", values, StringComparer.OrdinalIgnoreCase);
     }
 
-    [Then("隔離環境應有 {int} 筆 {string} 稽核紀錄，對象為 {string} 且不含密碼")]
-    public async Task Then檢查稽核依Email(int count, string action, string targetEmail)
-    {
-        var memberId = this._users[targetEmail].Id.ToString("D");
-        await this.AssertAuditLogAsync(count, action, memberId);
-    }
+    [Then("隔離環境應有 {int} 筆 {string} 稽核紀錄，操作者為 {string}、對象為 {string}、authSource 為 {string} 且不含密碼")]
+    public Task Then檢查稽核依Email(int count, string action, string actorEmail, string targetEmail, string authSource) =>
+        this.AssertAuditLogAsync(count, action, this._users[actorEmail].Id, this._users[targetEmail].Id.ToString("D"), authSource);
 
-    [Then("隔離環境應有 {int} 筆 {string} 稽核紀錄，對象為該員工且不含密碼")]
-    public Task Then檢查稽核依最後目標(int count, string action)
+    [Then("隔離環境應有 {int} 筆 {string} 稽核紀錄，操作者為 {string}、對象為該員工、authSource 為 {string} 且不含密碼")]
+    public Task Then檢查稽核依最後目標(int count, string action, string actorEmail, string authSource)
     {
         Assert.NotNull(this._lastTargetEmployeeId);
-        return this.AssertAuditLogAsync(count, action, this._lastTargetEmployeeId!.Value.ToString("D"));
+        return this.AssertAuditLogAsync(count, action, this._users[actorEmail].Id, this._lastTargetEmployeeId!.Value.ToString("D"), authSource);
     }
 
-    private async Task AssertAuditLogAsync(int count, string action, string targetId)
+    [Then("隔離環境應有 {int} 筆 {string} 稽核紀錄，reason 為 {string}")]
+    public async Task Then檢查EmailVoid稽核(int count, string action, string expectedReason)
+    {
+        Assert.NotNull(this._occupierId);
+        await using var scope = testBase.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AdminApiDbContext>();
+        var logs = await db.AuditLogs.AsNoTracking().Where(l => l.Action == action && l.TargetId == this._occupierId!.Value.ToString("D")).ToListAsync();
+        Assert.Equal(count, logs.Count);
+        using var doc = JsonDocument.Parse(logs[0].DetailsJson!);
+        Assert.Equal(expectedReason, doc.RootElement.GetProperty("reason").GetString());
+    }
+
+    private async Task AssertAuditLogAsync(int count, string action, Guid expectedActorId, string targetId, string expectedAuthSource)
     {
         await using var scope = testBase.Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AdminApiDbContext>();
@@ -443,11 +609,14 @@ public sealed class LdapEmployeeManagementSteps(
         Assert.Equal(count, logs.Count);
         foreach (var log in logs)
         {
+            Assert.Equal(expectedActorId, log.ActorMemberId);
             Assert.DoesNotContain(Password, log.DetailsJson ?? string.Empty);
             if (!string.IsNullOrEmpty(this._temporaryPassword))
             {
                 Assert.DoesNotContain(this._temporaryPassword, log.DetailsJson ?? string.Empty);
             }
+            using var doc = JsonDocument.Parse(log.DetailsJson!);
+            Assert.Equal(expectedAuthSource, doc.RootElement.GetProperty("authSource").GetString());
         }
     }
 
@@ -482,17 +651,38 @@ public sealed class LdapEmployeeManagementSteps(
         Assert.Contains("TRUE", await ldap.Server.AdminReadAsync(dn, "pwdReset"), StringComparer.OrdinalIgnoreCase);
     }
 
-    [Then("隔離環境員工 {string} 的舊 Session 應仍有效且無 {string} 稽核")]
-    public async Task Then檢查無變更(string email, string action)
+    [Then("隔離環境員工 {string} 的所有資料庫狀態、退避、通知信與 PasswordChangedAt 應完全未變且無 {string} 稽核")]
+    public async Task Then檢查503完全未變(string email, string action)
     {
         var memberId = this._users[email].Id;
         await using var scope = testBase.Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var member = await db.Members.AsNoTracking().SingleAsync(m => m.Id == memberId);
+        Assert.Equal(this._employeeStampsBefore[email], member.SecurityStamp);
+        Assert.Equal(this._employeeChangedAtBefore[email], member.PasswordChangedAt);
+
         var session = await db.Sessions.AsNoTracking().SingleAsync(s => s.Id == this._employeeSessionIds[email]);
         Assert.Null(session.RevokedAt);
+        Assert.NotEmpty(await db.TrustedDevices.AsNoTracking().Where(d => d.MemberId == memberId).ToListAsync());
+        Assert.All(await db.VerificationTokens.AsNoTracking().Where(t => t.MemberId == memberId).ToListAsync(), t => Assert.Null(t.UsedAt));
+        Assert.NotEmpty(await db.LoginBackoffs.AsNoTracking().Where(b => b.AccountKey == $"m:{memberId:D}").ToListAsync());
+        var throttle = await db.LoginThrottles.AsNoTracking().SingleOrDefaultAsync(t => t.AccountKey == $"m:{memberId:D}");
+        Assert.NotNull(throttle?.DisabledAt);
+        Assert.Empty(await db.OutboxMessages.AsNoTracking().Where(m => m.ToEmail == email).ToListAsync());
 
         var admDb = scope.ServiceProvider.GetRequiredService<AdminApiDbContext>();
         Assert.False(await admDb.AuditLogs.AsNoTracking().AnyAsync(l => l.Action == action && l.TargetId == memberId.ToString("D")));
+    }
+
+    [Then("隔離環境應無針對 {string} 的 {string} 稽核與復權通知信")]
+    public async Task Then無復權稽核與通知信(string email, string action)
+    {
+        var memberId = this._users[email].Id;
+        await using var scope = testBase.Factory.Services.CreateAsyncScope();
+        var admDb = scope.ServiceProvider.GetRequiredService<AdminApiDbContext>();
+        Assert.False(await admDb.AuditLogs.AsNoTracking().AnyAsync(l => l.Action == action && l.TargetId == memberId.ToString("D")));
+        var idDb = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        Assert.Empty(await idDb.OutboxMessages.AsNoTracking().Where(m => m.ToEmail == email).ToListAsync());
     }
 
     [Then("隔離環境回應的 directorySynced 應為 true")]
@@ -522,14 +712,15 @@ public sealed class LdapEmployeeManagementSteps(
         Assert.Empty(await ldap.Server.AdminReadAsync(dn, "pwdEndTime"));
     }
 
-    [Then("以 {string} 與密碼 {string} 直接向隔離環境 OpenLDAP bind 應失敗")]
-    public void ThenBind失敗(string email, string password)
+    [Then("以 {string} 與密碼 {string} 直接向隔離環境 OpenLDAP bind 應因帳密錯誤 {int} 失敗")]
+    public void ThenBind49失敗(string email, string password, int errorCode)
     {
         var dn = $"uid={this._users[email].Id:D},{LdapServer.People}";
-        Assert.ThrowsAny<Exception>(() =>
+        var ex = Assert.Throws<LdapException>(() =>
         {
             using var conn = ldap.Server.Bind(dn, password);
         });
+        Assert.Equal(errorCode, ex.ErrorCode);
     }
 
     [Then("以 {string} 與密碼 {string} 直接向隔離環境 OpenLDAP bind 應成功")]
@@ -550,7 +741,7 @@ public sealed class LdapEmployeeManagementSteps(
         Assert.Null(member.EmailVerifiedAt);
     }
 
-    [Then("隔離環境該員工的舊 Session 與未用權杖應已失效且 SecurityStamp 已輪替")]
+    [Then("隔離環境該員工的舊 Session、信任裝置、未用權杖與第三方 Refresh Token 應已失效且 SecurityStamp 已輪替")]
     public async Task Then檢查改Email後撤銷()
     {
         Assert.NotNull(this._lastTargetEmployeeId);
@@ -560,7 +751,9 @@ public sealed class LdapEmployeeManagementSteps(
         var member = await db.Members.AsNoTracking().SingleAsync(m => m.Id == memberId);
         Assert.NotEqual(this._employeeStampsBefore.Values.First(), member.SecurityStamp);
         Assert.All(await db.Sessions.AsNoTracking().Where(s => s.MemberId == memberId).ToListAsync(), s => Assert.NotNull(s.RevokedAt));
+        Assert.Empty(await db.TrustedDevices.AsNoTracking().Where(d => d.MemberId == memberId).ToListAsync());
         Assert.All(await db.VerificationTokens.AsNoTracking().Where(t => t.MemberId == memberId).ToListAsync(), t => Assert.NotNull(t.UsedAt));
+        await AssertRefreshTokensRevokedAsync(scope.ServiceProvider, memberId);
     }
 
     [Then("隔離環境 OpenLDAP 中該員工的 mail 應為 {string}")]
@@ -569,7 +762,8 @@ public sealed class LdapEmployeeManagementSteps(
         Assert.NotNull(this._lastTargetEmployeeId);
         var dn = $"uid={this._lastTargetEmployeeId!.Value:D},{LdapServer.People}";
         var mails = await ldap.Server.AdminReadAsync(dn, "mail");
-        Assert.Contains(expectedMail, mails);
+        Assert.Single(mails);
+        Assert.Equal(expectedMail, mails[0]);
     }
 
     [Then("隔離環境寄信佇列應同時有給 {string} 與 {string} 的通知信")]
@@ -581,14 +775,31 @@ public sealed class LdapEmployeeManagementSteps(
         Assert.True(await db.OutboxMessages.AsNoTracking().AnyAsync(m => m.ToEmail == newEmail));
     }
 
-    [Then("隔離環境原佔用者的 Email 應已改為 {string} 保留網域")]
-    public async Task Then檢查佔用者作廢(string suffix)
+    [Then("隔離環境 409 回應不應包含佔用者欄位")]
+    public void ThenNoOccupier()
+    {
+        using var doc = JsonDocument.Parse(this._lastBody);
+        Assert.False(doc.RootElement.TryGetProperty("memberId", out _));
+    }
+
+    [Then("隔離環境 409 回應應包含佔用者欄位且 emailVerified 為 true")]
+    public void ThenHasVerifiedOccupier()
+    {
+        using var doc = JsonDocument.Parse(this._lastBody);
+        Assert.True(doc.RootElement.TryGetProperty("memberId", out _));
+        Assert.True(doc.RootElement.GetProperty("emailVerified").GetBoolean());
+    }
+
+    [Then("隔離環境原佔用者的 Email 應已改為 {string} 保留網域、狀態維持 {string} 且未用權杖已失效")]
+    public async Task Then檢查佔用者作廢(string suffix, string expectedStatus)
     {
         Assert.NotNull(this._occupierId);
         await using var scope = testBase.Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
         var occupier = await db.Members.AsNoTracking().SingleAsync(m => m.Id == this._occupierId!.Value);
         Assert.EndsWith(suffix, occupier.Email, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(Enum.Parse<MemberStatus>(expectedStatus), occupier.Status);
+        Assert.All(await db.VerificationTokens.AsNoTracking().Where(t => t.MemberId == this._occupierId!.Value).ToListAsync(), t => Assert.NotNull(t.UsedAt));
     }
 
     // ---- Helpers ----
@@ -633,12 +844,19 @@ public sealed class LdapEmployeeManagementSteps(
         return member.Id;
     }
 
-    private async Task<Guid> CreateSessionAsync(Guid memberId)
+    private async Task<Guid> CreateSessionAsync(Guid memberId, bool revoked = false)
     {
         await using var scope = testBase.Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
         var now = testBase.TimeProvider.GetUtcNow();
-        var session = new Session { Id = Guid.NewGuid(), MemberId = memberId, CreatedAt = now, LastSeenAt = now };
+        var session = new Session
+        {
+            Id = Guid.NewGuid(),
+            MemberId = memberId,
+            CreatedAt = now,
+            LastSeenAt = now,
+            RevokedAt = revoked ? now : null,
+        };
         db.Sessions.Add(session);
         await db.SaveChangesAsync();
         return session.Id;

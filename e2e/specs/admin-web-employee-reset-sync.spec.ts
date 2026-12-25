@@ -164,13 +164,73 @@ test.describe('admin-web 員工密碼重設、改 Email 與停權同步 OpenLDAP
     const row = admin.memberRow(staffEmail)
     await expect(row).toBeVisible()
     await admin.suspendMember(row, '離職同步測試', PASSWORD)
-    await expect(row).toContainText('停權')
+    await expect(row.getByRole('button', { name: '復權', exact: true })).toBeVisible()
     expect(hasPwdEndTimeInLdap(memberId)).toBe(true)
     expect(canBindInLdap(memberId, STAFF_PASSWORD)).toBe(false)
 
     await admin.reinstateMember(row, PASSWORD, '復職同步測試')
-    await expect(row).toContainText('啟用中')
+    await expect(row.getByRole('button', { name: '停權', exact: true })).toBeVisible()
     expect(hasPwdEndTimeInLdap(memberId)).toBe(false)
     expect(canBindInLdap(memberId, STAFF_PASSWORD)).toBe(true)
+  })
+
+  test('停權與修改員工 Email 回應 directorySynced: false 時畫面顯示「目錄尚未同步」提示（A7）', async ({ page, mailpit }) => {
+    const staffEmail = newEmail()
+    const newStaffEmail = newEmail()
+    const { memberId } = seedLdapEmployee({ email: staffEmail, password: STAFF_PASSWORD, emailVerified: true })
+
+    await signInAsRole(page, mailpit, 'super_admin')
+    const admin = new AdminPage(page)
+    await admin.gotoMembers()
+    await admin.searchMember(staffEmail)
+
+    const row = admin.memberRow(staffEmail)
+    await expect(row).toBeVisible()
+
+    // 以 page.route 攔截停權回應改寫為 directorySynced: false，避免停止共用 openldap（不用 route.fetch 以免 Node 端無法解析 1111.com.tw）
+    await page.route('**/api/v1/admin/members/suspensions', async (route) => {
+      const json = {
+        member: {
+          memberId,
+          email: staffEmail,
+          displayName: staffEmail.split('@')[0],
+          status: 'Suspended',
+          isAdministrator: false,
+          role: 'employee',
+          createdAt: new Date().toISOString(),
+        },
+        suspendedApplications: [],
+        circuitBreaker: { revokedApiKeys: 0, revokedAuthorizations: 0, revokedTokens: 0 },
+        directorySynced: false,
+      }
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(json) })
+    })
+    await admin.suspendMember(row, '模擬同步失敗', PASSWORD)
+    await expect(row.getByRole('button', { name: '復權', exact: true })).toBeVisible()
+    await expect(page.getByRole('status')).toContainText('目錄尚未同步')
+    await page.unroute('**/api/v1/admin/members/suspensions')
+
+    // 以 page.route 攔截修改員工 Email 回應為 directorySynced: false
+    await page.route('**/api/v1/admin/employees/email-changes', async (route) => {
+      const json = {
+        member: {
+          memberId,
+          email: newStaffEmail,
+          displayName: staffEmail.split('@')[0],
+          status: 'Suspended',
+          isAdministrator: false,
+          role: 'employee',
+          createdAt: new Date().toISOString(),
+        },
+        directorySynced: false,
+      }
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(json) })
+    })
+    await row.getByRole('button', { name: '修改 Email' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('新 Email').fill(newStaffEmail)
+    await dialog.locator('#currentPassword').fill(PASSWORD)
+    await dialog.getByRole('button', { name: '確定修改' }).click()
+    await expect(page.getByRole('status')).toContainText('目錄尚未同步')
   })
 })

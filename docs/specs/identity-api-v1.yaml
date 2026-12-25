@@ -2561,7 +2561,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '503':
-          description: 稽核資料表尚未建立（errors/audit-not-ready），或操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
+          description: 稽核資料表尚未建立（errors/audit-not-ready）、操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），或對象為 LDAP 員工且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -2663,7 +2663,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '503':
-          description: 稽核資料表尚未建立（errors/audit-not-ready），或操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
+          description: 稽核資料表尚未建立（errors/audit-not-ready）、操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），或對象為 LDAP 員工且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -2726,7 +2726,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '503':
-          description: 稽核資料表尚未建立（errors/audit-not-ready），或操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
+          description: 稽核資料表尚未建立（errors/audit-not-ready）、操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），或對象為 LDAP 員工且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -2786,7 +2786,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '503':
-          description: 稽核資料表尚未建立（errors/audit-not-ready），或操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
+          description: 稽核資料表尚未建立（errors/audit-not-ready）、操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），或對象為 LDAP 員工且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -2839,6 +2839,7 @@ paths:
         `admin` 或 `super_admin` 可停權 `Active` 狀態的非管理員（`member`、`employee`）；`admin` 與 `super_admin` 不可直接停權（回 409，須先撤銷或降級）。`Pending` 帳號不可停權（避免「停用再啟用」跳過 Email 驗證）。
         操作者須重新輸入目前密碼（與登入共用退避、帳號累計與限流）。所有角色異動與停用皆在 `pg_advisory_xact_lock(hashtext('administrator-roles'))` 鎖內重查操作者權限，並依「會員列 → 應用列」順序鎖定。
         成功時在同一交易：狀態改為 `Suspended`、刷新 `SecurityStamp`、撤銷全部 Session／授權／Token／信任裝置／未用權杖、對名下 `Active` 開發者應用執行連帶緊急斷路（`PendingReview` 與 `Rejected` 不動）、寫入 `member.disable` 與各應用 `application.suspend` 稽核紀錄、經 Transactional Outbox 寄停權通知信（告知帳號已停權、聯絡管道與被斷路的應用名稱，**不含停權原因、操作者 Email 與任何密碼**）。任一步失敗整個回滾；失敗的操作不寫稽核、不寄信。
+        若對象為 LDAP 員工（依 `auth_source = ldap` 判斷，不看角色），資料庫提交後再寫入 OpenLDAP `pwdEndTime`（失敗時資料庫不回滾，回應 `directorySynced: false`，由定期比對補寫）；資料庫帳號固定回傳 `directorySynced: true`。
       operationId: suspendMember
       security:
         - OAuth2BearerAuth: [admin_api]
@@ -2891,7 +2892,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '503':
-          description: 稽核資料表尚未建立（errors/audit-not-ready），或操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
+          description: 稽核資料表尚未建立（errors/audit-not-ready）、操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），或對象為 LDAP 員工且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -2903,6 +2904,7 @@ paths:
         `admin` 或 `super_admin` 可將 `Suspended` 狀態的會員恢復為 `Active`。操作者須重新輸入目前密碼（與登入共用退避、帳號累計與限流）。
         成功時在同一交易：狀態改為 `Active`、寫入 `member.enable` 稽核紀錄、經 Transactional Outbox 寄復權通知信（**不含操作者 Email 與任何密碼**）。
         **不自動恢復**停權期間被斷路或原本即為 `Suspended` 的開發者應用；回應列出該會員目前仍為 `Suspended` 的應用，提示管理者逐一取消停用。任一步失敗整個回滾；失敗的操作不寫稽核、不寄信。
+        若對象為 LDAP 員工（依 `auth_source = ldap` 判斷，不看角色），先清除 OpenLDAP `pwdEndTime`，成功才改資料庫；目錄服務無法使用時回傳 `503 …/errors/directory-unavailable`，資料庫維持 `Suspended`。
       operationId: reinstateMember
       security:
         - OAuth2BearerAuth: [admin_api]
@@ -2955,7 +2957,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '503':
-          description: 稽核資料表尚未建立（errors/audit-not-ready），或操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
+          description: 稽核資料表尚未建立（errors/audit-not-ready）、操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），或對象為 LDAP 員工且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -3052,6 +3054,11 @@ paths:
               schema: { $ref: '#/components/schemas/ResetEmployeePasswordResponse' }
         '400':
           description: 欄位驗證失敗、目前密碼錯誤（errors/invalid-current-password），或操作者尚未設定密碼（errors/password-not-set）
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成退避等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/BackoffProblemDetails' }
@@ -3088,7 +3095,8 @@ paths:
       summary: 修改員工 Email
       description: |
         僅限啟用中且已啟用二階段驗證的 `super_admin` 呼叫，並須重新輸入目前密碼（`PasswordReentryGuard`）。對象須為 `auth_source = ldap`。
-        Email 不分大小寫全域唯一（含 `@void.invalid` 拒收）；撞到未驗證 `database` `member` 時可於重試帶入 `releaseUnverifiedMemberId` 作廢佔用者 Email。
+        Email 不分大小寫全域唯一（含 `@void.invalid` 拒收）；與原 Email 不分大小寫相同時回 `400 …/errors/email-unchanged`。
+        撞到未驗證 `database` `member` 時可於重試帶入 `releaseUnverifiedMemberId` 作廢佔用者 Email：於同一資料庫交易內鎖定佔用者列並重查條件，將其 Email 改為 `<members.id>@void.invalid`、作廢未用權杖與 Email 驗證碼、輪替 `SecurityStamp`、撤銷 Session／第三方 Token／信任裝置，並寫入 `member.email_void` 稽核（`details` 含原 Email、`authSource: "database"` 與 `reason: "employee_email_change"`，**不停權、不刪除、不寄通知信**）。
         資料庫先生效：更新 `members.email`、清除 `EmailVerifiedAt`、作廢未用權杖、輪替 `SecurityStamp`、撤銷全部 Session／授權／Token／信任裝置、寫入 `member.email_change` 稽核並通知新舊信箱。隨後更新 OpenLDAP `mail`，失敗時不回滾資料庫，於回應標示 `directorySynced: false` 由定期比對補寫。
       operationId: changeEmployeeEmail
       security:
@@ -3105,7 +3113,12 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ChangeEmployeeEmailResponse' }
         '400':
-          description: 欄位驗證失敗（含 `@void.invalid` 保留網域）、目前密碼錯誤（errors/invalid-current-password），或操作者尚未設定密碼（errors/password-not-set）
+          description: 欄位驗證失敗（含 `@void.invalid` 保留網域）、新舊 Email 不分大小寫相同（errors/email-unchanged）、目前密碼錯誤（errors/invalid-current-password），或操作者尚未設定密碼（errors/password-not-set）
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成退避等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/BackoffProblemDetails' }
@@ -3125,7 +3138,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '409':
-          description: 對象非 LDAP 員工帳號（errors/employee-account-required）、Email 已被使用（errors/email-in-use），或不符合 Email 作廢條件（errors/cannot-void-email）
+          description: 對象非 LDAP 員工帳號（errors/employee-account-required）、Email 已被使用（errors/email-in-use，撞到資料庫帳號時附佔用者資訊；撞到 LDAP 員工帳號時不附），或不符合 Email 作廢條件（errors/cannot-void-email）
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/EmailInUseProblemDetails' }
@@ -3235,7 +3248,7 @@ components:
         revokedTokens: { type: integer }
     MemberSuspensionResponse:
       type: object
-      required: [member, suspendedApplications, circuitBreaker]
+      required: [member, suspendedApplications, circuitBreaker, directorySynced]
       properties:
         member: { $ref: '#/components/schemas/AdminMember' }
         suspendedApplications:
@@ -3245,8 +3258,7 @@ components:
         circuitBreaker: { $ref: '#/components/schemas/MemberCircuitBreakerSummary' }
         directorySynced:
           type: boolean
-          default: true
-          description: 員工帳號同步寫入 OpenLDAP `pwdEndTime` 是否成功；失敗時為 `false`（資料庫仍已停權，由定期比對補寫）
+          description: 員工帳號（`auth_source = ldap`）同步寫入 OpenLDAP `pwdEndTime` 是否成功；失敗時為 `false`（資料庫仍已停權，由定期比對補寫）。資料庫帳號固定為 `true`
     MemberReinstatementResponse:
       type: object
       required: [member, suspendedApplications]
