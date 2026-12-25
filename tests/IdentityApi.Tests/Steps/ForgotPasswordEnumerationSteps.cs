@@ -250,16 +250,51 @@ public class ForgotPasswordEnumerationSteps(PostgreSqlTestBase testBase)
 
         var lockPid = lockConn.ProcessID;
         var forgotTask = testBase.Client.PostAsJsonAsync(Path, new { email });
-        var forgotPid = await WaitForBlockedPidAsync(pollConn, lockPid, forgotTask, "forgotTask 未進入資料庫列鎖等待");
+        Task<HttpResponseMessage>? secondTask = null;
+        try
+        {
+            var forgotPid = await WaitForBlockedPidAsync(pollConn, lockPid, forgotTask, "forgotTask 未進入資料庫列鎖等待");
 
-        var secondTask = sendSecond();
-        await WaitForBlockedPidAsync(pollConn, forgotPid, secondTask, "secondTask 未進入資料庫列鎖等待");
+            secondTask = sendSecond();
+            await WaitForBlockedPidAsync(pollConn, forgotPid, secondTask, "secondTask 未進入資料庫列鎖等待");
 
-        await lockTx.CommitAsync();
+            await lockTx.CommitAsync();
+        }
+        catch
+        {
+            try
+            {
+                await lockTx.RollbackAsync();
+            }
+            catch
+            {
+                // 放鎖失敗仍須嘗試回收背景請求，保留原始斷言例外。
+            }
+
+            await DrainResponseAsync(forgotTask);
+            if (secondTask is not null)
+            {
+                await DrainResponseAsync(secondTask);
+            }
+
+            throw;
+        }
 
         using var forgotRes = await forgotTask;
         using var secondRes = await secondTask;
         this._lockRaceStatuses = (forgotRes.StatusCode, secondRes.StatusCode);
+    }
+
+    private static async Task DrainResponseAsync(Task<HttpResponseMessage> task)
+    {
+        try
+        {
+            using var res = await task.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        catch
+        {
+            // 失敗路徑僅盡力回收背景請求與回應，保留原始斷言例外。
+        }
     }
 
     private static async Task<int> WaitForBlockedPidAsync(
@@ -284,7 +319,7 @@ public class ForgotPasswordEnumerationSteps(PostgreSqlTestBase testBase)
         {
             if (pendingTask.IsCompleted)
             {
-                var res = await pendingTask;
+                using var res = await pendingTask;
                 var body = await res.Content.ReadAsStringAsync();
                 Assert.Fail($"{failMessage}（請求已提前結束：{(int)res.StatusCode} {res.StatusCode} {body}）");
             }
