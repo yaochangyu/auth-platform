@@ -27,6 +27,7 @@ Feature: LDAP 員工密碼到期自助重設流程
       | 狀態描述  | 員工 Email                | 未註冊 Email               | 天數 |
       | Active    | active-emp@1111.com.tw    | unknown-emp-1@1111.com.tw  | 10   |
       | Suspended | suspended-emp@1111.com.tw | unknown-emp-2@1111.com.tw  | 181  |
+      | Pending   | pending-emp@1111.com.tw   | unknown-emp-3@1111.com.tw  | 181  |
 
   @isolated
   Scenario: OpenLDAP 故障時申請忘記密碼不連 LDAP、不回 503，回應與正常時一致

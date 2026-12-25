@@ -167,6 +167,7 @@ Feature: 忘記密碼與重設密碼流程
     Then 兩者每一次回應的狀態碼、內容與標頭應完全相同（不含 traceId 與 Date）
     And 第 1 次回應狀態碼應為 200，第 2 次應為 429 且 Retry-After 為 60
     And 系統不應寄給 "pending-forgot-none@1111.com.tw" 任何信件
+    And 系統不應寄給 "PENDING-Forgot-Enum@1111.com.tw" 任何信件
     And 系統寄給 "pending-forgot-enum@1111.com.tw" 的重設密碼信應為 0 封
     And 系統不應為 "pending-forgot-enum@1111.com.tw" 寫入重設密碼驗證權杖
     And 資料庫中應有 1 封寄給 "pending-forgot-enum@1111.com.tw" 的註冊驗證信，且連結指向 "/register/complete"
@@ -200,3 +201,29 @@ Feature: 忘記密碼與重設密碼流程
     When 使用者以 "pending-forgot-resend@1111.com.tw" 收到的第 2 封註冊驗證信權杖、密碼 "N3wPending@2026!"、暱稱 "新信成功" 呼叫完成註冊 API
     Then 回應狀態碼應為 201
     And 資料庫中 Email 為 "pending-forgot-resend@1111.com.tw" 的會員狀態應為 "Active"
+
+  Scenario: 存量 Pending 會員先申請註冊再立即申請忘記密碼，受共用註冊冷卻保護不重寄且不作廢既有權杖（#156）
+    Given 系統已存在一筆待驗證的會員，Email 為 "pending-reg-then-forgot@1111.com.tw"
+    When 使用者僅以 Email "pending-reg-then-forgot@1111.com.tw" 呼叫申請註冊 API
+    Then 回應狀態碼應為 200
+    When 使用者以 Email "pending-reg-then-forgot@1111.com.tw" 呼叫忘記密碼 API
+    Then 回應狀態碼應為 200
+    When 使用者以 Email "pending-reg-then-forgot@1111.com.tw" 呼叫忘記密碼 API
+    Then 回應狀態碼應為 429
+    And 資料庫中應有 1 封寄給 "pending-reg-then-forgot@1111.com.tw" 的註冊驗證信
+    And 系統寄給 "pending-reg-then-forgot@1111.com.tw" 的重設密碼信應為 0 封
+    When 使用者以 "pending-reg-then-forgot@1111.com.tw" 收到的第 1 封註冊驗證信權杖、密碼 "N3wPending@2026!"、暱稱 "先註冊" 呼叫完成註冊 API
+    Then 回應狀態碼應為 201
+    And 資料庫中 Email 為 "pending-reg-then-forgot@1111.com.tw" 的會員狀態應為 "Active"
+
+  Scenario: 存量 Pending 會員先申請忘記密碼再立即申請註冊，受共用註冊冷卻保護不重寄且不作廢既有權杖（#156）
+    Given 系統已存在一筆待驗證的會員，Email 為 "pending-forgot-then-reg@1111.com.tw"
+    When 使用者以 Email "pending-forgot-then-reg@1111.com.tw" 呼叫忘記密碼 API
+    Then 回應狀態碼應為 200
+    When 使用者僅以 Email "pending-forgot-then-reg@1111.com.tw" 呼叫申請註冊 API
+    Then 回應狀態碼應為 200
+    And 資料庫中應有 1 封寄給 "pending-forgot-then-reg@1111.com.tw" 的註冊驗證信
+    And 系統寄給 "pending-forgot-then-reg@1111.com.tw" 的重設密碼信應為 0 封
+    When 使用者以 "pending-forgot-then-reg@1111.com.tw" 收到的第 1 封註冊驗證信權杖、密碼 "N3wPending@2026!"、暱稱 "先忘記密碼" 呼叫完成註冊 API
+    Then 回應狀態碼應為 201
+    And 資料庫中 Email 為 "pending-forgot-then-reg@1111.com.tw" 的會員狀態應為 "Active"
