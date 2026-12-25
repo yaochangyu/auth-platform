@@ -431,7 +431,7 @@ function genSm06() {
 function genSm07() {
   const id = 'sm07';
   const zones = [
-    drawZone(24, 20, 872, 288, 'EmailDispatchWorker 非同步寄信狀態機 (輪詢週期 5 秒 · MaxRetries = 5 · 指數退避 2^Retry 秒)'),
+    drawZone(24, 20, 872, 288, 'EmailDispatchWorker 非同步寄信狀態機 (輪詢週期 5 秒 · MaxRetries = 5 · 指數退避 2^n 秒 · 寄信前先存次數)'),
   ].join('\n  ');
 
   const arrows = [
@@ -446,18 +446,18 @@ function genSm07() {
   const labels = [
     arrowLabel(117, 126, '同 DB 交易寫入'),
     arrowLabel(564, 72, '首次寄信成功 (寫 ProcessedAt)'),
-    arrowLabel(340, 224, '寄信失敗 RetryCount=1'),
-    arrowLabel(522, 282, '再失敗 Retry++ (退避 2^n 秒)'),
+    arrowLabel(340, 224, '寄信或寫回失敗'),
+    arrowLabel(522, 282, '再失敗 (退避 2^n 秒)'),
     arrowLabel(644, 146, '重試寄信成功'),
     arrowLabel(656, 194, '達 5 次上限', true),
   ].join('\n  ');
 
   const nodes = [
     drawStartDot(48, 136),
-    drawNode(180, 108, 172, 56, 'Pending', 'Processed=null, Retry=0'),
-    drawNode(436, 176, 172, 56, 'Retrying / Backoff', '0 < Retry < 5'),
+    drawNode(180, 108, 172, 56, 'Pending', 'Retry=0, Attempt=0'),
+    drawNode(436, 176, 172, 56, 'Retrying / Backoff', '未完成且次數 < 5'),
     drawNode(684, 56, 188, 56, 'Processed', 'ProcessedAt != null'),
-    drawNode(704, 176, 172, 56, 'Exhausted', 'Retry >= 5 (停止撈取)', { accent: true }),
+    drawNode(704, 176, 172, 56, 'Exhausted', '任一次數達 5', { accent: true }),
   ].join('\n  ');
 
   return svgWrap(

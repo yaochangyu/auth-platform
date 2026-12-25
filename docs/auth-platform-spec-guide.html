@@ -2748,8 +2748,8 @@ node scripts/build-docs.mjs --theme nord</code></pre>
 <td>Transactional Outbox 寄信</td>
 <td><code>outbox_messages</code>（<code>OutboxMessage</code>）</td>
 <td><code>Pending</code> / <code>Retrying</code> / <code>Processed</code> / <code>Exhausted</code></td>
-<td>與業務請求同 DB 交易原子寫入；最多 5 次指數退避 <code>2^n</code> 秒</td>
-<td>達 <code>MaxRetries = 5</code> 後 Worker 停止撈取，不自動刪除</td>
+<td>與業務請求同 DB 交易原子寫入；寄信前先存次數，最多 5 次指數退避 <code>2^n</code> 秒</td>
+<td><code>RetryCount</code> 或 <code>AttemptCount</code> 達 <code>MaxRetries = 5</code> 後 Worker 停止撈取，不自動刪除</td>
 </tr>
 <tr>
 <td><strong>八</strong></td>
@@ -3862,8 +3862,11 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
 <h2 id="sm-七transactional-outbox-寄信任務生命週期outboxmessage"><a class="anchor-link" href="#sm-七transactional-outbox-寄信任務生命週期outboxmessage" aria-label="章節連結">#</a>七、Transactional Outbox 寄信任務生命週期（OutboxMessage）</h2>
 <p>為避免「註冊成功寫入 DB 但寄信失敗」或「寄出信件卻 DB 回滾」的雙寫不一致問題（ADR 0003），<code>identity-api</code> 將所有驗證信與密碼重設信與業務異動包裝於<strong>同一資料庫交易</strong>寫入 <code>outbox_messages</code>，交由背景 <code>EmailDispatchWorker</code> 每 <strong>5 秒</strong>輪詢非同步派發：</p>
 <ul>
-<li>派發失敗時不會永久丟失，而是將 <code>RetryCount++</code>、記錄 <code>ErrorMessage</code> 與 <code>LastAttemptAt</code>，並套用指數退避 <code>2^RetryCount</code> 秒後重試。</li>
-<li>當 <code>RetryCount</code> 達到上限 <code>MaxRetries = 5</code> 時進入 <code>Exhausted</code> 終態，Worker 查詢條件不再撈取該筆任務。</li>
+<li>每次寄信<strong>前</strong>先寫入 <code>LastAttemptAt</code> 並將 <code>AttemptCount++</code> 存檔，存檔失敗就不寄、不計次；寄出後寫回持續失敗時，重寄仍受退避與上限限制（最多 5 次）。</li>
+<li>派發失敗時不會永久丟失，而是將 <code>RetryCount++</code>、記錄 <code>ErrorMessage</code>，並套用指數退避 <code>2^max(RetryCount, AttemptCount)</code> 秒後重試。</li>
+<li>當 <code>RetryCount</code> 或 <code>AttemptCount</code> 任一達到上限 <code>MaxRetries = 5</code> 時進入 <code>Exhausted</code> 終態，Worker 查詢條件不再撈取該筆任務。</li>
+<li>正常停機取消寄送時退回 <code>AttemptCount</code>（保留 <code>LastAttemptAt</code>），不消耗寄送額度；程序被強制終止時照樣計次。</li>
+<li>以 SQL 人工重寄時，<code>retry_count</code> 與 <code>attempt_count</code> 要一起歸零。</li>
 </ul>
 <figure class="diagram-figure" data-diagram-id="sm-7" data-diagram-mode="inline-svg">
   <div class="diagram-toolbar">
@@ -3890,8 +3893,8 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
   </defs>
   <rect x="0" y="0" width="920" height="328" rx="8" fill="var(--svg-paper)"/>
   <rect x="24" y="20" width="872" height="288" rx="8" fill="var(--raised)" fill-opacity="0.45" stroke="var(--rule-strong)" stroke-width="1" stroke-dasharray="4,3"/>
-  <rect x="36" y="24" width="550" height="14" rx="2" fill="var(--svg-paper)"/>
-  <text x="42" y="35" fill="var(--muted)" font-size="10" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="start">EmailDispatchWorker 非同步寄信狀態機 (輪詢週期 5 秒 · MaxRetries = 5 · 指數退避 2^Retry 秒)</text>
+  <rect x="36" y="24" width="614" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="42" y="35" fill="var(--muted)" font-size="10" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="start">EmailDispatchWorker 非同步寄信狀態機 (輪詢週期 5 秒 · MaxRetries = 5 · 指數退避 2^n 秒 · 寄信前先存次數)</text>
   <path d="M 54,136 H 180" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm07-arrow)"/>
   <path d="M 352,124 H 460 Q 468,124 468,116 V 92 Q 468,84 476,84 H 684" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm07-arrow)"/>
   <path d="M 266,164 V 196 Q 266,204 274,204 H 436" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm07-arrow)"/>
@@ -3902,10 +3905,10 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
   <text x="117" y="126" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">同 DB 交易寫入</text>
   <rect x="464" y="61" width="200" height="14" rx="2" fill="var(--svg-paper)"/>
   <text x="564" y="72" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">首次寄信成功 (寫 ProcessedAt)</text>
-  <rect x="260" y="213" width="160" height="14" rx="2" fill="var(--svg-paper)"/>
-  <text x="340" y="224" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">寄信失敗 RetryCount=1</text>
-  <rect x="422" y="271" width="200" height="14" rx="2" fill="var(--svg-paper)"/>
-  <text x="522" y="282" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">再失敗 Retry++ (退避 2^n 秒)</text>
+  <rect x="290" y="213" width="100" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="340" y="224" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">寄信或寫回失敗</text>
+  <rect x="448" y="271" width="148" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="522" y="282" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">再失敗 (退避 2^n 秒)</text>
   <rect x="600" y="135" width="88" height="14" rx="2" fill="var(--svg-paper)"/>
   <text x="644" y="146" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">重試寄信成功</text>
   <rect x="612" y="183" width="88" height="14" rx="2" fill="var(--svg-paper)"/>
@@ -3915,11 +3918,11 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
   <rect x="180" y="108" width="172" height="56" rx="8" fill="var(--svg-paper)"/>
   <rect x="180" y="108" width="172" height="56" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
   <text x="266" y="132" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Pending</text>
-  <text x="266" y="149" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Processed=null, Retry=0</text>
+  <text x="266" y="149" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Retry=0, Attempt=0</text>
   <rect x="436" y="176" width="172" height="56" rx="8" fill="var(--svg-paper)"/>
   <rect x="436" y="176" width="172" height="56" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
   <text x="522" y="200" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Retrying / Backoff</text>
-  <text x="522" y="217" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">0 &lt; Retry &lt; 5</text>
+  <text x="522" y="217" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">未完成且次數 &lt; 5</text>
   <rect x="684" y="56" width="188" height="56" rx="8" fill="var(--svg-paper)"/>
   <rect x="684" y="56" width="188" height="56" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
   <text x="778" y="80" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Processed</text>
@@ -3927,15 +3930,15 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
   <rect x="704" y="176" width="172" height="56" rx="8" fill="var(--svg-paper)"/>
   <rect x="704" y="176" width="172" height="56" rx="8" fill="var(--svg-accent-fill)" stroke="var(--svg-accent)" stroke-width="1.6"/>
   <text x="790" y="200" fill="var(--svg-accent)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Exhausted</text>
-  <text x="790" y="217" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Retry &gt;= 5 (停止撈取)</text>
+  <text x="790" y="217" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">任一次數達 5</text>
 </svg></div>
   <pre class="mermaid-src" id="mermaid-src-sm-7" hidden>stateDiagram-v2
-  [*] --&gt; Pending: 註冊 / 忘記密碼同 DB 交易寫入 (RetryCount=0)
+  [*] --&gt; Pending: 註冊 / 忘記密碼同 DB 交易寫入 (RetryCount=0, AttemptCount=0)
   Pending --&gt; Processed: EmailDispatchWorker (5s 輪詢) 寄信成功
-  Pending --&gt; Retrying: 寄信失敗 (RetryCount=1, 寫 ErrorMessage)
-  Retrying --&gt; Retrying: 重試失敗且 RetryCount &lt; 5 (指數退避 2^n 秒)
+  Pending --&gt; Retrying: 寄信失敗，或寄出後寫回失敗 (AttemptCount=1)
+  Retrying --&gt; Retrying: 再失敗且次數 &lt; 5 (指數退避 2^n 秒)
   Retrying --&gt; Processed: 重試寄信成功 (寫 ProcessedAt, 清空 ErrorMessage)
-  Retrying --&gt; Exhausted: 第 5 次失敗 (RetryCount == MaxRetries=5, 停止撈取)</pre>
+  Retrying --&gt; Exhausted: RetryCount 或 AttemptCount 達 5 (停止撈取)</pre>
 </figure>
 <h3 id="sm-狀態轉換表-6"><a class="anchor-link" href="#sm-狀態轉換表-6" aria-label="章節連結">#</a>狀態轉換表</h3>
 <div class="table-wrap">
@@ -3955,40 +3958,64 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
 <td>申請註冊 / 忘記密碼 Handler Commit</td>
 <td>與權杖建立同一 DB 交易</td>
 <td><code>Pending</code></td>
-<td><code>ProcessedAt=null</code>, <code>RetryCount=0</code>, <code>MaxRetries=5</code></td>
+<td><code>ProcessedAt=null</code>, <code>RetryCount=0</code>, <code>AttemptCount=0</code>, <code>MaxRetries=5</code></td>
 <td><code>apps/identity-api/Entities/OutboxMessage.cs</code>, <code>RegisterMemberHandler.cs</code></td>
 </tr>
 <tr>
 <td><code>Pending</code> / <code>Retrying</code></td>
+<td>寄信前存檔</td>
+<td>滿足退避時間</td>
+<td>（狀態不變）</td>
+<td>寫入 <code>LastAttemptAt = now</code>、<code>AttemptCount++</code></td>
+<td><code>apps/identity-api/Workers/EmailDispatchWorker.cs:56-58</code></td>
+</tr>
+<tr>
+<td><code>Pending</code> / <code>Retrying</code></td>
 <td><code>EmailDispatchWorker</code> 寄信成功</td>
-<td>滿足退避時間且 SMTP 成功</td>
+<td>SMTP 成功且寫回成功</td>
 <td><code>Processed</code></td>
 <td>寫入 <code>ProcessedAt = now</code>，清空 <code>ErrorMessage</code></td>
-<td><code>apps/identity-api/Workers/EmailDispatchWorker.cs:21-63</code></td>
+<td><code>apps/identity-api/Workers/EmailDispatchWorker.cs:62-84</code></td>
 </tr>
 <tr>
-<td><code>Pending</code></td>
-<td><code>EmailDispatchWorker</code> 首次寄信拋出例外</td>
-<td><code>RetryCount == 0</code></td>
+<td><code>Pending</code> / <code>Retrying</code></td>
+<td>寄信拋出例外</td>
+<td><code>RetryCount + 1 &lt; 5</code> 且 <code>AttemptCount &lt; 5</code></td>
 <td><code>Retrying / Backoff</code></td>
-<td><code>RetryCount = 1</code>, 寫入 <code>LastAttemptAt</code> 與 <code>ErrorMessage</code></td>
-<td><code>apps/identity-api/Workers/EmailDispatchWorker.cs:40-63</code></td>
+<td><code>RetryCount++</code>, 寫入 <code>ErrorMessage</code></td>
+<td><code>apps/identity-api/Workers/EmailDispatchWorker.cs:77-82</code></td>
+</tr>
+<tr>
+<td><code>Pending</code> / <code>Retrying</code></td>
+<td>寄出後寫回失敗</td>
+<td><code>AttemptCount &lt; 5</code></td>
+<td><code>Retrying / Backoff</code>（會重寄）</td>
+<td>僅保留寄信前存的 <code>LastAttemptAt</code> 與 <code>AttemptCount</code>；該輪其餘信件延到下一輪</td>
+<td><code>apps/identity-api/Workers/EmailDispatchWorker.cs:62-84</code></td>
 </tr>
 <tr>
 <td><code>Retrying / Backoff</code></td>
-<td>下一次輪詢再失敗（<code>&lt; 5</code> 次）</td>
-<td><code>now &gt;= LastAttemptAt + 2^RetryCount 秒</code></td>
-<td><code>Retrying / Backoff</code></td>
-<td><code>RetryCount++</code>, 更新 <code>LastAttemptAt</code> 與 <code>ErrorMessage</code></td>
-<td><code>apps/identity-api/Workers/EmailDispatchWorker.cs:21-63</code></td>
+<td>下一次輪詢</td>
+<td><code>now &gt;= LastAttemptAt + 2^max(RetryCount, AttemptCount) 秒</code></td>
+<td>（再次寄送）</td>
+<td>同「寄信前存檔」</td>
+<td><code>apps/identity-api/Workers/EmailDispatchWorker.cs:50</code></td>
+</tr>
+<tr>
+<td><code>Pending</code> / <code>Retrying</code></td>
+<td>寄送中正常停機</td>
+<td>停機取消</td>
+<td>（狀態不變）</td>
+<td><code>AttemptCount--</code>，保留 <code>LastAttemptAt</code></td>
+<td><code>apps/identity-api/Workers/EmailDispatchWorker.cs:66-76</code></td>
 </tr>
 <tr>
 <td><code>Retrying / Backoff</code></td>
-<td>第 5 次嘗試仍然失敗</td>
-<td><code>RetryCount + 1 &gt;= MaxRetries (5)</code></td>
+<td>第 5 次嘗試未成功寫回</td>
+<td><code>RetryCount &gt;= 5</code> 或 <code>AttemptCount &gt;= 5</code></td>
 <td><code>Exhausted</code></td>
 <td>Worker 篩選條件不再撈取，留存於表供維運排查</td>
-<td><code>apps/identity-api/Workers/EmailDispatchWorker.cs:25-60</code></td>
+<td><code>apps/identity-api/Workers/EmailDispatchWorker.cs:37</code></td>
 </tr>
 </tbody></table>
 </div>
