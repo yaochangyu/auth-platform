@@ -114,9 +114,10 @@ git -C "$ROOT/$N-$SLUG" merge main -m "🔀 chore(git)(#$N): 合併 main" -m "Bu
 
 ## 7. 併回、清除、關單
 
-整段在**一次** Bash 呼叫執行，不要接 `| tail`，也不要拆開或改用 `;`、`||` 串接。任何一步失敗就會停下，後面的刪除與關單不會執行。
+整段透過 `bash <<'EOF'` 在獨立子行程執行（`set -euo pipefail` 才會生效），不要接 `| tail`，也不要拆開或改用 `;`、`||` 串接。任何一步失敗就會停下，確認 `main` 已含該分支後才會刪除 worktree 與關單。
 
 ```bash
+bash <<'EOF'
 set -euxo pipefail
 N=125; SLUG=ldap-login
 ROOT=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
@@ -134,11 +135,12 @@ orca-ide worktree rm --worktree "name:$N-$SLUG" --delete-branch --json </dev/nul
 if git -C "$ROOT" show-ref --verify --quiet "refs/heads/$BR"; then git -C "$ROOT" branch -d "$BR"; fi
 gh issue close "$N" --comment "已併回本機 main（尚未推送）。"
 echo "#$N 完成"
+EOF
 ```
 
 最後沒有印出「#125 完成」就是失敗，看最後一行 `+` 是哪一步，先查原因：
 
-- `--ff-only` 失敗：`main` 又前進了，回第 6 節。
+- `--ff-only` 失敗：`main` 又前進了，回第 6 節先在該單分支併入 `main` 並重跑完整測試，通過後再重試。
 - worktree 有未提交的檔案：查清楚是什麼，該 commit 的 commit。不要用 `--force` 或 `branch -D`。
 - 已合併但刪除失敗：排除原因後整段重跑（可重複執行）。worktree 已刪、只差關單時，只補跑 `gh issue close`。
 
