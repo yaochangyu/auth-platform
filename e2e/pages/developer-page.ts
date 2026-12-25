@@ -35,6 +35,7 @@ export class DeveloperPage {
 
   private alert() { return this.page.getByRole('alert') }
   issueSecret() { return this.page.getByRole('button', { name: '產生新 Secret' }).click() }
+  getClientId() { return this.page.locator('p', { hasText: 'Client ID：' }).locator('code').innerText() }
   getIssuedSecretText() { return this.alert().locator('code').innerText() }
   copySecret() { return this.alert().getByRole('button', { name: '一鍵複製' }).click() }
   dismissSecret() { return this.alert().getByRole('button', { name: '我已保存，關閉' }).click() }
@@ -48,4 +49,10 @@ export class DeveloperPage {
   getIssuedApiKeyText() { return this.alert().locator('code').first().innerText() }
   copyApiKey() { return this.alert().getByRole('button', { name: '複製 API Key' }).click() }
   dismissApiKey() { return this.alert().getByRole('button', { name: '我已保存，關閉' }).click() }
+
+  async resubmitApp(purpose: string) {
+    await this.page.locator('#purpose').fill(purpose)
+    await this.page.getByRole('button', { name: '重新送出審核' }).click()
+  }
+  clickLogout() { return this.page.getByRole('button', { name: '登出' }).click() }
 }

@@ -9,6 +9,15 @@ public class Member
     // 空值代表「尚未設定密碼」（社群登入建立的會員）：所有驗證密碼的流程遇到空值一律視為驗證失敗。
     public string? PasswordHash { get; set; }
 
+    // #125：密碼來源（database | ldap），建立後不可變更。LDAP 帳號另存 entryUUID。
+    public string AuthSource { get; set; } = AuthSources.Database;
+
+    public Guid? LdapEntryUuid { get; set; }
+
+    public bool HasPassword => this.AuthSource == AuthSources.Ldap || !string.IsNullOrEmpty(this.PasswordHash);
+
+    public string AccountType => this.AuthSource == AuthSources.Ldap ? "employee" : "general";
+
     // #113：密碼有效期限的起算點；沒有密碼者為 null。
     public DateTimeOffset? PasswordChangedAt { get; set; }
 

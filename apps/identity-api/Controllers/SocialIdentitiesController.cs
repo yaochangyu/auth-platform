@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using IdentityApi.Domain;
 using IdentityApi.Contracts;
+using IdentityApi.Entities;
 using IdentityApi.Handlers;
 using IdentityApi.Infrastructure.Persistence;
 using IdentityApi.Security;
@@ -44,7 +45,9 @@ public class SocialIdentitiesController(
             .OrderBy(identity => identity.LinkedAt)
             .Select(identity => new SocialIdentityDto(identity.Provider, identity.LinkedAt, identity.LastLoginAt))
             .ToListAsync(cancellationToken);
-        var hasPassword = await dbContext.Members.AsNoTracking().AnyAsync(member => member.Id == memberId && member.PasswordHash != null && member.PasswordHash != string.Empty, cancellationToken);
+        var hasPassword = await dbContext.Members.AsNoTracking().AnyAsync(
+            member => member.Id == memberId && (member.AuthSource == AuthSources.Ldap || (member.PasswordHash != null && member.PasswordHash != string.Empty)),
+            cancellationToken);
         return this.Ok(new SocialIdentityListResponse(items, hasPassword));
     }
 
@@ -63,6 +66,17 @@ public class SocialIdentitiesController(
         if (!ReturnUrlPolicy.IsValid(returnUrl, !configuration.GetValue("Auth:RequireHttps", true), allowRelative: false))
         {
             return this.Problem(type: "https://auth.1111.com.tw/errors/invalid-return-url", title: "returnUrl 須為 .1111.com.tw 網域下的絕對網址", statusCode: StatusCodes.Status400BadRequest);
+        }
+
+        // #125 §5.11：LDAP 員工帳號禁止綁定社群帳號。
+        var isLdap = await dbContext.Members.AsNoTracking()
+            .AnyAsync(member => member.Id == this.CurrentMemberId() && member.AuthSource == AuthSources.Ldap, cancellationToken);
+        if (isLdap)
+        {
+            return this.Problem(
+                type: "https://auth.1111.com.tw/errors/employee-account-not-allowed",
+                title: "員工帳號不支援社群登入與綁定",
+                statusCode: StatusCodes.Status403Forbidden);
         }
 
         // 這是瀏覽器導覽：密碼到期時導向強制變更頁，而不是回 JSON（#113）。

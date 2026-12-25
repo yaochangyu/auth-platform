@@ -17,8 +17,22 @@ public class ChangePasswordHandler(IMemberRepository memberRepository, PasswordC
         }
 
         // 當前裝置沿用原 Session，由 Controller 在回應中以新戳記重新發行 Cookie。
-        await passwordChanger.ApplyAsync(
-            member, request.NewPassword, currentSessionId, consume: null, AuditActions.PasswordChange, new { trigger = "voluntary" }, cancellationToken);
+        try
+        {
+            await passwordChanger.ApplyAsync(
+                member,
+                member.AuthSource == AuthSources.Ldap ? request.CurrentPassword : null,
+                request.NewPassword,
+                currentSessionId,
+                consume: null,
+                AuditActions.PasswordChange,
+                new { trigger = "voluntary", authSource = member.AuthSource },
+                cancellationToken);
+        }
+        catch (IdentityApi.Directories.DirectoryInvalidCredentialsException)
+        {
+            return new ChangePasswordResult(ChangePasswordOutcome.InvalidCurrentPassword, null);
+        }
 
         return new ChangePasswordResult(ChangePasswordOutcome.Success, member);
     }

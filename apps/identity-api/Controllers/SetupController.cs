@@ -58,6 +58,10 @@ public class SetupController(FirstAdminSetupHandler handler, IValidator<CreateFi
                 type: "https://auth.1111.com.tw/errors/setup-not-ready",
                 title: "稽核資料表尚未建立，請確認 admin-api 已啟動後再試",
                 statusCode: StatusCodes.Status503ServiceUnavailable),
+            FirstAdminOutcome.EmployeeAccountNotAllowed => this.Problem(
+                type: "https://auth.1111.com.tw/errors/employee-account-not-allowed",
+                title: "員工帳號不可升級為超級管理員",
+                statusCode: StatusCodes.Status403Forbidden),
             _ => throw new InvalidOperationException($"未知的結果: {result.Outcome}"),
         };
     }

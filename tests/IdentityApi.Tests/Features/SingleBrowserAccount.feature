@@ -71,3 +71,12 @@ Feature: 同一瀏覽器同時只登入一個帳號
     And 瀏覽器 X 的 Session Cookie 已過期而不再送出
     When 會員乙在瀏覽器 X 以密碼登入
     Then 會員甲的第三方 Refresh Token 續約應回 200
+
+  Scenario: 資料庫帳號與 LDAP 員工帳號在同一瀏覽器切換登入，前一個 Session 立即撤銷
+    Given 會員甲已授權第三方應用程式並取得 Token
+    And 會員甲已授權第一方應用程式並取得 Token
+    And 另有一名 Active 的 LDAP 員工在目錄中密碼為 "Ld@pPass2026!"
+    When 該 LDAP 員工在瀏覽器 X 以 LDAP 密碼登入
+    Then 回應狀態碼應為 200
+    And 會員甲在瀏覽器 X 的 Session 應已撤銷
+    And 會員甲的第三方與第一方 Refresh Token 續約皆應回 400 "invalid_grant"

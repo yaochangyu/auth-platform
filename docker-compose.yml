@@ -96,6 +96,10 @@ services:
       # libldap 在行程啟動時讀取：信任的 CA，以及連線／TLS 階段的逾時秒數（LdapConnection.Timeout 管不到）。
       LDAPTLS_CACERT: /ldap-client/ca.crt
       LDAPNETWORK_TIMEOUT: "3"
+      Ldap__Url: ldaps://openldap:636
+      Ldap__BaseDn: dc=auth,dc=1111,dc=com.tw
+      Ldap__ServiceDn: cn=identity-api,ou=services,dc=auth,dc=1111,dc=com.tw
+      Ldap__ServicePasswordFile: /ldap-client/service-password
     volumes:
       - dp-keys:/keys/dp
       - auth-keys:/keys/auth

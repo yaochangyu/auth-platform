@@ -5,14 +5,11 @@ namespace IdentityApi.OAuth;
 
 public static class KeyStore
 {
-    private static readonly Lock FileLock = new();
-
-    // ponytail: 私鑰以 PEM 落地於磁碟（僅擁有者可讀）；多實例同時首次啟動可能各自產生金鑰，
-    // 需輪替、多實例或 Vault/KMS 注入時再換實作。
+    // ponytail: 私鑰以 PEM 落地於磁碟（僅擁有者可讀）；共用目錄時同時啟動會讀回同一份金鑰，
+    // 不共用目錄或需輪替／Vault／KMS 注入時再換實作。
     public static RsaSecurityKey LoadOrCreateSigningKey(string directory)
     {
-        var path = Path.Combine(directory, "auth-signing-key.pem");
-        var pem = System.Text.Encoding.ASCII.GetString(ReadOrCreate(path, () =>
+        var pem = System.Text.Encoding.ASCII.GetString(ReadOrCreate(directory, "auth-signing-key.pem", () =>
         {
             using var generated = RSA.Create(2048);
             return System.Text.Encoding.ASCII.GetBytes(generated.ExportPkcs8PrivateKeyPem());
@@ -26,47 +23,41 @@ public static class KeyStore
     }
 
     // 加密金鑰只用於 Authorization Code / Refresh Token 等內部票據，不會發布到 JWKS。
-    public static SymmetricSecurityKey LoadOrCreateEncryptionKey(string directory)
-    {
-        var path = Path.Combine(directory, "auth-encryption.key");
-        return new SymmetricSecurityKey(ReadOrCreate(path, () => RandomNumberGenerator.GetBytes(32)));
-    }
+    public static SymmetricSecurityKey LoadOrCreateEncryptionKey(string directory) =>
+        new(ReadOrCreate(directory, "auth-encryption.key", () => RandomNumberGenerator.GetBytes(32)));
 
-    // 先寫獨立暫存檔再原子改名，避免多執行緒／多實例同時首次啟動互相覆蓋或搶刪暫存檔。
-    private static byte[] ReadOrCreate(string path, Func<byte[]> create)
+    // 先以 0600 權限寫獨立暫存檔再原子改名，避免多執行緒／多實例同時首次啟動互相覆蓋或搶刪暫存檔。
+    private static byte[] ReadOrCreate(string directory, string fileName, Func<byte[]> create)
     {
-        lock (FileLock)
+        var path = Path.Combine(directory, fileName);
+        if (File.Exists(path))
         {
-            if (File.Exists(path))
-            {
-                return File.ReadAllBytes(path);
-            }
+            return File.ReadAllBytes(path);
+        }
 
-            var dir = Path.GetDirectoryName(path);
-            if (!string.IsNullOrEmpty(dir))
-            {
-                Directory.CreateDirectory(dir);
-            }
+        System.IO.Directory.CreateDirectory(directory);
+        var temp = $"{path}.{Guid.NewGuid():N}.tmp";
+        var content = create();
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+        if (!OperatingSystem.IsWindows())
+        {
+            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        }
 
-            var temp = $"{path}.{Guid.NewGuid():N}.tmp";
-            var content = create();
-            File.WriteAllBytes(temp, content);
+        using (var stream = new FileStream(temp, options))
+        {
+            stream.Write(content);
+        }
 
-            if (!OperatingSystem.IsWindows())
-            {
-                File.SetUnixFileMode(temp, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-            }
-
-            try
-            {
-                File.Move(temp, path, overwrite: false);
-                return content;
-            }
-            catch (IOException) when (File.Exists(path))
-            {
-                File.Delete(temp);
-                return File.ReadAllBytes(path);
-            }
+        try
+        {
+            File.Move(temp, path, overwrite: false);
+            return content;
+        }
+        catch (IOException) when (File.Exists(path))
+        {
+            File.Delete(temp);
+            return File.ReadAllBytes(path);
         }
     }
 }

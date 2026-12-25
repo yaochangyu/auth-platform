@@ -264,6 +264,13 @@ namespace IdentityApi.Infrastructure.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("address");
 
+                    b.Property<string>("AuthSource")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text")
+                        .HasDefaultValue("database")
+                        .HasColumnName("auth_source");
+
                     b.Property<DateOnly?>("Birthday")
                         .HasColumnType("date")
                         .HasColumnName("birthday");
@@ -293,6 +300,10 @@ namespace IdentityApi.Infrastructure.Persistence.Migrations
                     b.Property<string>("JobTitle")
                         .HasColumnType("text")
                         .HasColumnName("job_title");
+
+                    b.Property<Guid?>("LdapEntryUuid")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ldap_entry_uuid");
 
                     b.Property<DateTimeOffset?>("PasswordChangedAt")
                         .HasColumnType("timestamp with time zone")
@@ -333,16 +344,26 @@ namespace IdentityApi.Infrastructure.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("pk_members");
 
-                    b.HasIndex("Email")
+                    b.HasIndex("LdapEntryUuid")
                         .IsUnique()
-                        .HasDatabaseName("ix_members_email");
+                        .HasDatabaseName("ix_members_ldap_entry_uuid")
+                        .HasFilter("ldap_entry_uuid IS NOT NULL");
 
                     b.HasIndex("PhoneNumber")
                         .IsUnique()
                         .HasDatabaseName("ix_members_phone_number")
                         .HasFilter("phone_verified_at IS NOT NULL");
 
-                    b.ToTable("members", (string)null);
+                    b.ToTable("members", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_members_employee_ldap", "role <> 'employee' OR auth_source = 'ldap'");
+
+                            t.HasCheckConstraint("ck_members_ldap_password", "auth_source <> 'ldap' OR (password_hash IS NULL AND ldap_entry_uuid IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_members_member_database", "role <> 'member' OR auth_source = 'database'");
+
+                            t.HasCheckConstraint("ck_members_super_admin_database", "role <> 'super_admin' OR auth_source = 'database'");
+                        });
                 });
 
             modelBuilder.Entity("IdentityApi.Entities.OutboxMessage", b =>
@@ -736,6 +757,10 @@ namespace IdentityApi.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("MemberId")
                         .HasColumnType("uuid")
                         .HasColumnName("member_id");
+
+                    b.Property<bool>("PasswordResetRequired")
+                        .HasColumnType("boolean")
+                        .HasColumnName("password_reset_required");
 
                     b.Property<string>("Payload")
                         .HasColumnType("text")

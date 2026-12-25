@@ -27,11 +27,11 @@ public class HealthCheckSteps(PostgreSqlTestBase testBase)
         this._healthResponse = await this._response.Content.ReadFromJsonAsync<HealthResponse>(JsonOptions);
     }
 
-    [Then("回應內容的 status 欄位應為 \"Healthy\"")]
-    public void Then回應內容的Status欄位應為Healthy()
+    [Then("回應內容的 status 欄位應為 {string}")]
+    public void Then回應內容的Status欄位應為(string expectedStatus)
     {
         Assert.NotNull(this._healthResponse);
-        Assert.Equal(HealthStatus.Healthy, this._healthResponse!.Status);
+        Assert.Equal(Enum.Parse<HealthStatus>(expectedStatus), this._healthResponse!.Status);
     }
 
     [Then("回應內容應包含 timestamp 與 version 欄位")]
@@ -42,12 +42,12 @@ public class HealthCheckSteps(PostgreSqlTestBase testBase)
         Assert.False(string.IsNullOrWhiteSpace(this._healthResponse.Version));
     }
 
-    [Then("回應內容的 checks 應包含名稱為 \"PostgreSQL\" 且 status 為 \"Healthy\" 的檢測項目")]
-    public void Then回應內容的Checks應包含PostgreSql檢測項目()
+    [Then("回應內容的 checks 應包含名稱為 {string} 且 status 為 {string} 的檢測項目")]
+    public void Then回應內容的Checks應包含檢測項目(string component, string status)
     {
         Assert.NotNull(this._healthResponse);
         Assert.Contains(
             this._healthResponse!.Checks,
-            item => item.Component == "PostgreSQL" && item.Status == HealthCheckStatus.Healthy);
+            item => item.Component == component && item.Status == Enum.Parse<HealthCheckStatus>(status));
     }
 }

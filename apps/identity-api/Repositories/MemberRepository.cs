@@ -8,16 +8,17 @@ public class MemberRepository(IdentityApiDbContext dbContext) : IMemberRepositor
 {
     public Task<Member?> FindByEmailAsync(string email, CancellationToken cancellationToken)
     {
-        return dbContext.Members.SingleOrDefaultAsync(member => member.Email == email, cancellationToken);
+        // D5：保留 lower(email) 索引命中，同時維持原本的大小寫完全相符語意。
+        var normalized = email.ToLowerInvariant();
+        return dbContext.Members.SingleOrDefaultAsync(
+            member => member.Email.ToLower() == normalized && member.Email == email,
+            cancellationToken);
     }
 
-    public async Task<Member?> FindByEmailIgnoreCaseAsync(string email, CancellationToken cancellationToken)
+    public Task<Member?> FindByEmailIgnoreCaseAsync(string email, CancellationToken cancellationToken)
     {
-        // EF 轉成 lower(email)，有對應的運算式索引。
-        var matches = await dbContext.Members
-            .Where(member => member.Email.ToLower() == email.ToLower())
-            .ToListAsync(cancellationToken);
-        return matches.FirstOrDefault(member => member.Email == email) ?? (matches.Count == 1 ? matches[0] : null);
+        // #125：lower(email) 已為唯一索引，直接單筆查詢。
+        return dbContext.Members.SingleOrDefaultAsync(member => member.Email.ToLower() == email.ToLower(), cancellationToken);
     }
 
     public Task<Member?> FindByPhoneAsync(string phoneNumber, CancellationToken cancellationToken)

@@ -16,8 +16,14 @@ public class AuthServerWebApplicationFactory(string connectionString, string key
     // 模擬升版前簽發的 Token：開啟時，簽發前移除 sid（Token 仍是授權伺服器真正簽發、有資料庫紀錄的）。
     public bool StripSessionClaim { get; set; }
 
+    public Dictionary<string, string> Settings { get; } = [];
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        foreach (var (key, value) in this.Settings)
+        {
+            builder.UseSetting(key, value);
+        }
         builder.UseSetting("hostBuilder:reloadConfigOnChange", "false");
         builder.UseSetting("ConnectionStrings:MemberApiDb", connectionString);
         builder.UseSetting("Email:Provider", "Logging");

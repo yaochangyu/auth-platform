@@ -80,6 +80,21 @@ public class TokenController(IMemberDirectory members, SessionStore sessions, Tw
         // 續約時重設 destination，確保新的 Access Token 仍帶 sid。
         principal.Claims.First(claim => claim.Type == SessionClaims.TokenSessionClaim).SetDestinations(Destinations.AccessToken);
 
+        // #125 §5.9：ID Token 帶 account_type（隨 openid）與 email_verified（隨 openid + email）。
+        if (principal.HasScope(Scopes.OpenId))
+        {
+            principal.SetClaim("account_type", member.AccountType);
+            principal.Claims.First(claim => claim.Type == "account_type").SetDestinations(Destinations.IdentityToken);
+
+            if (principal.HasScope(Scopes.Email))
+            {
+                principal.SetClaim(Claims.Email, member.Email);
+                principal.Claims.First(claim => claim.Type == Claims.Email).SetDestinations(Destinations.IdentityToken);
+                principal.SetClaim(Claims.EmailVerified, member.EmailVerified);
+                principal.Claims.First(claim => claim.Type == Claims.EmailVerified).SetDestinations(Destinations.IdentityToken);
+            }
+        }
+
         // 管理後台的 Token 附上會員「當下」的平台角色（不沿用授權當時的值，降級的管理員換票時立即失去 admin）。
         // 未授予 admin_api 範疇的 Token 一律不帶角色，第三方看不到會員是否為管理員。
         if (principal.HasScope(AuthScopes.AdminApi))

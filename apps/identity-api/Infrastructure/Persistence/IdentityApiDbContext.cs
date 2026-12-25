@@ -43,10 +43,19 @@ public class IdentityApiDbContext(DbContextOptions<IdentityApiDbContext> options
     {
         modelBuilder.Entity<Member>(builder =>
         {
-            builder.HasIndex(member => member.Email).IsUnique();
+            // lower(email) 唯一索引於 Migration 中建立（ix_members_email_lower）；此處不建區分大小寫索引。
+            builder.Property(member => member.AuthSource).HasDefaultValue(AuthSources.Database);
+            builder.HasIndex(member => member.LdapEntryUuid).IsUnique().HasFilter("ldap_entry_uuid IS NOT NULL");
             // 只有「已驗證」的手機才獨占：註冊時填寫但未驗證的號碼不得擋住真正的擁有者（#86）。
             builder.HasIndex(member => member.PhoneNumber).IsUnique().HasFilter("phone_verified_at IS NOT NULL");
             builder.Property(member => member.Role).HasDefaultValue("member");
+            builder.ToTable(table =>
+            {
+                table.HasCheckConstraint("ck_members_ldap_password", "auth_source <> 'ldap' OR (password_hash IS NULL AND ldap_entry_uuid IS NOT NULL)");
+                table.HasCheckConstraint("ck_members_super_admin_database", "role <> 'super_admin' OR auth_source = 'database'");
+                table.HasCheckConstraint("ck_members_member_database", "role <> 'member' OR auth_source = 'database'");
+                table.HasCheckConstraint("ck_members_employee_ldap", "role <> 'employee' OR auth_source = 'ldap'");
+            });
         });
 
         modelBuilder.Entity<PasswordHistory>(builder =>

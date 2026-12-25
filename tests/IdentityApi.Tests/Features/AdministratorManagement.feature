@@ -130,11 +130,6 @@ Feature: 管理員指派與撤銷
       | my@1111.com.tw     | 0    |
       | nobody@1111.com.tw | 0    |
 
-  Scenario: 僅大小寫不同的帳號全部回傳
-    Given 初始設定資料庫有一位一般會員 "Amy@1111.com.tw"，密碼為 "P@ssw0rd2026!"
-    When 管理員 "root@1111.com.tw" 以 Email "amy@1111.com.tw" 搜尋指派對象
-    Then 搜尋結果應有 2 筆
-
   Scenario Outline: 搜尋的 Email 缺少或格式錯誤
     When 管理員 "root@1111.com.tw" 以 Email "<查詢>" 搜尋指派對象
     Then 回應狀態碼應為 400

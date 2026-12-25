@@ -84,6 +84,7 @@ public class AdministratorsController(AdministratorHandler handler, IValidator<A
             AdministratorOutcome.SuperAdministratorMustBeDemoted => this.Error(StatusCodes.Status409Conflict, "super-administrator-must-be-demoted", "超級管理員須先降級為管理員"),
             AdministratorOutcome.AlreadySuperAdministrator => this.Error(StatusCodes.Status409Conflict, "already-super-administrator", "該會員已經是超級管理員"),
             AdministratorOutcome.NotSuperAdministrator => this.Error(StatusCodes.Status409Conflict, "not-super-administrator", "該會員不是超級管理員"),
+            AdministratorOutcome.EmployeeAccountNotAllowed => this.Error(StatusCodes.Status409Conflict, "employee-account-not-allowed", "員工帳號不可指派為超級管理員"),
             AdministratorOutcome.AuditNotReady => this.Error(StatusCodes.Status503ServiceUnavailable, "audit-not-ready", "稽核資料表尚未建立，請確認 admin-api 已啟動後再試"),
             _ => throw new InvalidOperationException($"未知的結果: {result.Outcome}"),
         };

@@ -20,7 +20,7 @@ public class SmsOtpQuotaSteps
 
     private static int _nextIpSequence;
 
-    // 每次取得不重複的測試來源 IP（198.18.0.0/15），避免與其他共用資料庫的情境互相吃到每日額度。
+    // 每次取得不重複的測試來源 IP（198.18.0.0/16，64,000 次後循環），避免與其他共用資料庫的情境互相吃到每日額度。
     private static IPAddress NextIp()
     {
         var n = Interlocked.Increment(ref _nextIpSequence);

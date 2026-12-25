@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace IdentityApi.Handlers;
 
-public enum RequestEmailChangeOutcome { Accepted, InvalidPassword, MemberNotActive, EmailUnchanged, EmailInUse, RateLimited, SecondFactorRequired, InvalidSecondFactor }
+public enum RequestEmailChangeOutcome { Accepted, InvalidPassword, MemberNotActive, EmailUnchanged, EmailInUse, RateLimited, SecondFactorRequired, InvalidSecondFactor, EmployeeAccountNotAllowed }
 
 public enum ConfirmEmailChangeOutcome { Confirmed, TokenNotFound, TokenExpiredOrUsed, MemberNotActive, EmailInUse }
 
@@ -34,6 +34,12 @@ public class EmailChangeHandler(
             return RequestEmailChangeOutcome.InvalidPassword;
         }
 
+        // #125 §5.9：LDAP 員工（含 LDAP 來源之 admin）禁止自行變更 Email，驗密碼前即拒絕。
+        if (member.AuthSource == AuthSources.Ldap)
+        {
+            return RequestEmailChangeOutcome.EmployeeAccountNotAllowed;
+        }
+
         var now = timeProvider.GetUtcNow();
 
         // 先做不消耗第二因子的檢查，避免復原碼、TOTP 區間、Email 驗證碼白白作廢。
@@ -42,7 +48,8 @@ public class EmailChangeHandler(
             return RequestEmailChangeOutcome.MemberNotActive;
         }
 
-        if (request.NewEmail == member.Email)
+        // D3：只改自己 Email 的大小寫視為相同。
+        if (string.Equals(request.NewEmail, member.Email, StringComparison.OrdinalIgnoreCase))
         {
             return RequestEmailChangeOutcome.EmailUnchanged;
         }
@@ -84,7 +91,7 @@ public class EmailChangeHandler(
             return RequestEmailChangeOutcome.InvalidPassword;
         }
 
-        if (await memberRepository.FindByEmailAsync(request.NewEmail, cancellationToken) is not null)
+        if (await memberRepository.FindByEmailIgnoreCaseAsync(request.NewEmail, cancellationToken) is not null)
         {
             return RequestEmailChangeOutcome.EmailInUse;
         }
@@ -139,7 +146,7 @@ public class EmailChangeHandler(
         }
 
         var newEmail = token.Payload;
-        if (await memberRepository.FindByEmailAsync(newEmail, cancellationToken) is not null)
+        if (await memberRepository.FindByEmailIgnoreCaseAsync(newEmail, cancellationToken) is not null)
         {
             return (ConfirmEmailChangeOutcome.EmailInUse, null);
         }

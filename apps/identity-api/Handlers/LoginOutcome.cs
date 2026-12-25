@@ -19,4 +19,5 @@ public record LoginResult(
     Member? Member,
     TwoFactorChallengeResponse? Challenge = null,
     bool ViaTrustedDevice = false,
-    string? ChangeToken = null);
+    string? ChangeToken = null,
+    string? Trigger = null);

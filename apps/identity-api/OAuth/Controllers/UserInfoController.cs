@@ -42,8 +42,16 @@ public class UserInfoController(IMemberDirectory members, ISessionDirectory sess
                 OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme);
         }
 
-        // 最小權限：只回傳 Access Token 內已授權範疇對應的欄位。
-        var claims = new Dictionary<string, object> { [Claims.Subject] = memberId.ToString() };
+        // 最小權限：只回傳 Access Token 內已授權範疇對應的欄位（account_type 隨 openid 提供）。
+        var claims = new Dictionary<string, object>
+        {
+            [Claims.Subject] = memberId.ToString(),
+        };
+
+        if (this.User.HasScope(Scopes.OpenId))
+        {
+            claims["account_type"] = member.AccountType;
+        }
 
         if (this.User.HasScope(Scopes.Email))
         {

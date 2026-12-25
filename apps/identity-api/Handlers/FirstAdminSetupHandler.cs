@@ -21,6 +21,7 @@ public enum FirstAdminOutcome
     WeakPassword,
     CredentialsInvalid,
     Suspended,
+    EmployeeAccountNotAllowed,
 }
 
 public record FirstAdminResult(FirstAdminOutcome Outcome, CreateFirstAdminResponse? Response = null, ValidationResult? Validation = null);
@@ -59,7 +60,7 @@ public class FirstAdminSetupHandler(
             return new(FirstAdminOutcome.NotReady);
         }
 
-        // Email 不分大小寫視為同一會員（唯一索引區分大小寫）：完全相符優先，否則取最早建立的那筆。
+        // Email 不分大小寫視為同一會員（lower(email) 已為唯一索引）。
         var email = request.Email.ToLowerInvariant();
         var member = await dbContext.Members
             .Where(candidate => candidate.Email.ToLower() == email)
@@ -76,6 +77,11 @@ public class FirstAdminSetupHandler(
             {
                 return new(FirstAdminOutcome.WeakPassword, Validation: validation);
             }
+        }
+        // #125 §5.11：LDAP 員工帳號不可升級為超級管理員（驗密碼前即拒絕，不計失敗）。
+        else if (member.AuthSource == AuthSources.Ldap)
+        {
+            return new(FirstAdminOutcome.EmployeeAccountNotAllowed);
         }
         // 與登入共用退避、累計與成功歸零（PasswordReentryGuard）；它自帶交易，不可包在建立管理員的交易內。
         // 社群登入會員沒有密碼：不可直接升級，也不計入失敗次數（不讓 guard 回 password-not-set）。

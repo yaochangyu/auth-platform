@@ -60,7 +60,26 @@ public partial class IdentityEditSteps(PostgreSqlTestBase testBase)
     [Given("^會員 \"([^\"]*)\" 已以密碼 \"([^\"]*)\" 登入並持有 Session Cookie$")]
     public async Task Given登入(string email, string password)
     {
-        using var response = await testBase.Client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest(this.A(email), password, null));
+        var actualEmail = this.A(email);
+        using (var scope = testBase.Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+            var ldapOpts = scope.ServiceProvider.GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<IdentityApi.Directories.LdapOptions>>().CurrentValue;
+            var member = await db.Members.SingleOrDefaultAsync(m => m.Email == actualEmail);
+            if (member is not null && member.AuthSource == AuthSources.Ldap && !ldapOpts.IsConfigured)
+            {
+                var sessionStore = scope.ServiceProvider.GetRequiredService<SessionStore>();
+                var sessionId = await sessionStore.CreateAsync(member.Id, SessionAuthMethods.Password, CancellationToken.None);
+                var principal = MemberClaimsFactory.Build(member, Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationDefaults.AuthenticationScheme, sessionId);
+                var cookieOpts = scope.ServiceProvider.GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationOptions>>()
+                    .Get(Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationDefaults.AuthenticationScheme);
+                var ticket = new Microsoft.AspNetCore.Authentication.AuthenticationTicket(principal, Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationDefaults.AuthenticationScheme);
+                this._cookieByEmail[email] = $"{cookieOpts.Cookie.Name}={cookieOpts.TicketDataFormat.Protect(ticket)}";
+                return;
+            }
+        }
+
+        using var response = await testBase.Client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest(actualEmail, password, null));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.True(response.Headers.TryGetValues("Set-Cookie", out var values));
         this._cookieByEmail[email] = string.Join("; ", values).Split(';')[0].Trim();

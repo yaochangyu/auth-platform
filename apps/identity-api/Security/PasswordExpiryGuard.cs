@@ -23,10 +23,11 @@ public class PasswordExpiryGuard(IdentityApiDbContext dbContext, TimeProvider ti
 
         var member = await dbContext.Members.AsNoTracking()
             .Where(candidate => candidate.Id == memberId)
-            .Select(candidate => new { candidate.PasswordHash, candidate.PasswordChangedAt, candidate.CreatedAt })
+            .Select(candidate => new { candidate.AuthSource, candidate.PasswordHash, candidate.PasswordChangedAt, candidate.CreatedAt })
             .SingleOrDefaultAsync(cancellationToken);
+        var hasPassword = member is not null && (member.AuthSource == AuthSources.Ldap || !string.IsNullOrEmpty(member.PasswordHash));
         if (member is null
-            || !PasswordPolicy.IsExpired(PasswordPolicy.ExpiresAt(member.PasswordHash, member.PasswordChangedAt, member.CreatedAt), timeProvider.GetUtcNow()))
+            || !PasswordPolicy.IsExpired(PasswordPolicy.ExpiresAt(hasPassword, member.PasswordChangedAt, member.CreatedAt), timeProvider.GetUtcNow()))
         {
             return false;
         }

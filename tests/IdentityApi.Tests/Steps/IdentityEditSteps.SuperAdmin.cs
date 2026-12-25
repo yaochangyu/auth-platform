@@ -20,7 +20,16 @@ public partial class IdentityEditSteps
     private List<int> _disableStatuses = [];
 
     [Given("^會員 \"([^\"]*)\" 的角色為 \"([^\"]*)\"$")]
-    public Task Given角色(string email, string role) => this.UpdateMemberAsync(this.A(email), member => member.Role = role);
+    public Task Given角色(string email, string role) => this.UpdateMemberAsync(this.A(email), member =>
+    {
+        member.Role = role;
+        if (role == MemberRoles.Employee)
+        {
+            member.AuthSource = AuthSources.Ldap;
+            member.PasswordHash = null;
+            member.LdapEntryUuid ??= Guid.NewGuid();
+        }
+    });
 
     [Given("^會員 \"([^\"]*)\" 的密碼已於 (\\d+) 天前設定$")]
     public Task Given密碼設定於(string email, int days) =>

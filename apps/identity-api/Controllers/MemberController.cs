@@ -3,6 +3,7 @@ using System.Security.Claims;
 using FluentValidation;
 using IdentityApi.Contracts;
 using IdentityApi.Domain;
+using IdentityApi.Entities;
 using IdentityApi.Handlers;
 using IdentityApi.Security;
 using Microsoft.AspNetCore.Authentication;
@@ -478,6 +479,10 @@ public class MemberController(
                         type: "https://auth.1111.com.tw/errors/email-unchanged",
                         title: "新 Email 與目前 Email 相同",
                         statusCode: StatusCodes.Status400BadRequest),
+                    RequestEmailChangeOutcome.EmployeeAccountNotAllowed => this.Problem(
+                        type: "https://auth.1111.com.tw/errors/employee-account-not-allowed",
+                        title: "員工帳號不可自行變更 Email，請洽管理員",
+                        statusCode: StatusCodes.Status403Forbidden),
                     RequestEmailChangeOutcome.EmailInUse => this.Problem(
                         type: "https://auth.1111.com.tw/errors/email-already-in-use",
                         title: "此 Email 已被其他會員使用",
@@ -485,6 +490,43 @@ public class MemberController(
                     _ => throw new InvalidOperationException($"未知的結果: {outcome}"),
                 };
         }
+    }
+
+    [HttpPost("email/verification")]
+    [Authorize(Policy = "FirstPartyOnly")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+    public async Task<IActionResult> SendEmployeeEmailVerification(
+        [FromServices] EmployeeEmailVerificationHandler handler,
+        CancellationToken cancellationToken)
+    {
+        var result = await handler.SendAsync(this.CurrentMemberId(), cancellationToken);
+        if (result.Outcome == EmployeeEmailVerificationOutcome.TooManyRequests && result.RetryAfterSeconds is { } retryAfter)
+        {
+            this.Response.Headers.RetryAfter = retryAfter.ToString();
+        }
+
+        return result.Outcome switch
+        {
+            EmployeeEmailVerificationOutcome.Success => this.NoContent(),
+            EmployeeEmailVerificationOutcome.MemberNotFound => this.MemberNotFoundProblem(),
+            EmployeeEmailVerificationOutcome.NotEmployee => this.Problem(
+                type: "https://auth.1111.com.tw/errors/employee-account-required",
+                title: "此端點僅限員工帳號使用",
+                statusCode: StatusCodes.Status403Forbidden),
+            EmployeeEmailVerificationOutcome.AlreadyVerified => this.Problem(
+                type: "https://auth.1111.com.tw/errors/email-already-verified",
+                title: "員工信箱已完成驗證",
+                statusCode: StatusCodes.Status409Conflict),
+            EmployeeEmailVerificationOutcome.TooManyRequests => this.Problem(
+                type: "https://auth.1111.com.tw/errors/too-many-requests",
+                title: "驗證信寄送過於頻繁，請稍後再試",
+                statusCode: StatusCodes.Status429TooManyRequests),
+            _ => throw new InvalidOperationException($"未知的結果: {result.Outcome}"),
+        };
     }
 
     [HttpPost("sessions/logout-all")]

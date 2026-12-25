@@ -11,7 +11,7 @@ Feature: OIDC UserInfo 端點與 Scope 欄位過濾
     And 已以 Client "member-web-spa" 取得僅含範疇 "openid" 的 Access Token
     When 以 Bearer Access Token 呼叫 GET /connect/userinfo
     Then 回應狀態碼應為 200
-    And 回應應只包含欄位 "sub"
+    And 回應應只包含欄位 "sub、account_type"
     And 回應的 sub 應為該會員
 
   Scenario: 授權 email 範疇時回傳 email 與 email_verified
@@ -19,7 +19,7 @@ Feature: OIDC UserInfo 端點與 Scope 欄位過濾
     And 已以 Client "member-web-spa" 取得僅含範疇 "openid、email" 的 Access Token
     When 以 Bearer Access Token 呼叫 GET /connect/userinfo
     Then 回應狀態碼應為 200
-    And 回應應只包含欄位 "sub、email、email_verified"
+    And 回應應只包含欄位 "sub、account_type、email、email_verified"
     And 回應的 email 應為會員的 Email
     And 回應的 email_verified 應為 true
 
@@ -28,7 +28,7 @@ Feature: OIDC UserInfo 端點與 Scope 欄位過濾
     And 已以 Client "member-web-spa" 取得僅含範疇 "openid、profile" 的 Access Token
     When 以 Bearer Access Token 呼叫 GET /connect/userinfo
     Then 回應狀態碼應為 200
-    And 回應應只包含欄位 "sub、nickname、updated_at"
+    And 回應應只包含欄位 "sub、account_type、nickname、updated_at"
     And 回應的 nickname 應為會員的顯示名稱
     And 回應的 updated_at 應為會員資料最後更新時間的 Unix 秒數
     And 回應應帶有 Cache-Control 為 "no-store"
@@ -38,14 +38,14 @@ Feature: OIDC UserInfo 端點與 Scope 欄位過濾
     And 已以 Client "member-web-spa" 取得僅含範疇 "openid" 的 Access Token
     When 以 Bearer Access Token 呼叫 POST /connect/userinfo
     Then 回應狀態碼應為 200
-    And 回應應只包含欄位 "sub"
+    And 回應應只包含欄位 "sub、account_type"
 
   Scenario: 授權全部範疇時回傳完整的標準 Claims
     Given 會員已登入且持有有效的主網域 Session Cookie
     And 已以 Client "member-web-spa" 取得僅含範疇 "openid、profile、email" 的 Access Token
     When 以 Bearer Access Token 呼叫 GET /connect/userinfo
     Then 回應狀態碼應為 200
-    And 回應應只包含欄位 "sub、email、email_verified、nickname、updated_at"
+    And 回應應只包含欄位 "sub、account_type、email、email_verified、nickname、updated_at"
 
   Scenario: Access Token 未包含 openid 範疇時拒絕存取
     Given 會員已登入且持有有效的主網域 Session Cookie

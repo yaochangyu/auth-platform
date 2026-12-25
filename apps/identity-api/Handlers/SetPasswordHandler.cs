@@ -45,7 +45,7 @@ public class SetPasswordHandler(
             return new SetPasswordResult(SetPasswordOutcome.MemberNotFound);
         }
 
-        if (!string.IsNullOrEmpty(member.PasswordHash))
+        if (member.HasPassword)
         {
             return new SetPasswordResult(SetPasswordOutcome.AlreadySet);
         }
@@ -110,7 +110,7 @@ public class SetPasswordHandler(
             return new SetPasswordResult(SetPasswordOutcome.MemberNotFound);
         }
 
-        if (!string.IsNullOrEmpty(member.PasswordHash))
+        if (member.HasPassword)
         {
             return new SetPasswordResult(SetPasswordOutcome.AlreadySet);
         }

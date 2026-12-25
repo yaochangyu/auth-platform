@@ -482,6 +482,11 @@ components:
           items:
             type: string
           example: [openid, profile, email, offline_access, developer_api, admin_api]
+        claims_supported:
+          type: array
+          items:
+            type: string
+          example: [sub, email, email_verified, nickname, updated_at, account_type]
 
     JwksDocument:
       type: object
@@ -557,7 +562,7 @@ components:
           example: openid profile email
         id_token:
           type: string
-          description: 若授權包含 `openid` 時簽發之 OIDC ID Token
+          description: 若授權包含 `openid` 時簽發之 OIDC ID Token（含 `account_type`，授權 `email` 範疇時含 `email` 與依驗證狀態計算之 `email_verified`）
         refresh_token:
           type: string
           description: 若授權包含 `offline_access` 時簽發之輪替式 Refresh Token（30 天滑動）
@@ -579,12 +584,16 @@ components:
 
     UserInfoResponse:
       type: object
-      required: [sub]
+      required: [sub, account_type]
       properties:
         sub:
           type: string
           format: uuid
           description: 會員唯一識別碼 (MemberId)
+        account_type:
+          type: string
+          enum: [general, employee]
+          description: 帳號類型（隨 `openid` 範疇提供：`general` 為一般資料庫帳號，`employee` 為 LDAP 員工帳號）
         email:
           type: string
           format: email

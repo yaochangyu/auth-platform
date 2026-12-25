@@ -1,10 +1,12 @@
+using System.Security.Claims;
+using IdentityApi.Directories;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 
 namespace IdentityApi.Security;
 
 // 把 LoginGuard 的結果轉成 HTTP 回應：停用 403、等待中 429、造成等待的失敗補上 Retry-After 與 retryAfterSeconds。
-public class LoginGuardFilter : IExceptionFilter, IAlwaysRunResultFilter
+public class LoginGuardFilter(ILogger<LoginGuardFilter> logger) : IExceptionFilter, IAlwaysRunResultFilter
 {
     public void OnException(ExceptionContext context)
     {
@@ -20,7 +22,19 @@ public class LoginGuardFilter : IExceptionFilter, IAlwaysRunResultFilter
             PasswordLoginDisabledException => new ProblemDetails
             {
                 Type = "https://auth.1111.com.tw/errors/password-login-disabled",
-                Title = "密碼登入已停用，請使用忘記密碼重設",
+                Title = "密碼登入已停用，請依帳號類型重設密碼或聯絡管理員",
+                Status = StatusCodes.Status403Forbidden,
+            },
+            DirectoryInvalidCredentialsException => new ProblemDetails
+            {
+                Type = "https://auth.1111.com.tw/errors/invalid-credentials",
+                Title = "目前密碼不正確",
+                Status = StatusCodes.Status401Unauthorized,
+            },
+            PasswordExpiredReentryException => new ProblemDetails
+            {
+                Type = PasswordExpiryGuard.ErrorType,
+                Title = PasswordExpiryGuard.ErrorTitle,
                 Status = StatusCodes.Status403Forbidden,
             },
             LoginBackoffException => new ProblemDetails
@@ -30,6 +44,14 @@ public class LoginGuardFilter : IExceptionFilter, IAlwaysRunResultFilter
                 Status = StatusCodes.Status429TooManyRequests,
             },
             PasswordReusedException => Reused(),
+            DirectoryPasswordPolicyException policy when policy.IsReused => Reused(),
+            DirectoryPasswordPolicyException => WeakDirectoryPassword(),
+            DirectoryUnavailableException => new ProblemDetails
+            {
+                Type = "https://auth.1111.com.tw/errors/directory-unavailable",
+                Title = "目錄服務暫時無法使用，請稍後再試",
+                Status = StatusCodes.Status503ServiceUnavailable,
+            },
             AuditUnavailableException => new ProblemDetails
             {
                 Type = "https://auth.1111.com.tw/errors/audit-not-ready",
@@ -43,6 +65,12 @@ public class LoginGuardFilter : IExceptionFilter, IAlwaysRunResultFilter
             return;
         }
 
+        if (context.Exception is DirectoryUnavailableException)
+        {
+            var memberId = context.HttpContext.User.FindFirstValue("sub");
+            logger.LogError(context.Exception, "OpenLDAP directory unavailable (memberId={MemberId}).", memberId);
+        }
+
         if (context.Exception is LoginBackoffException backoff)
         {
             context.HttpContext.Items[LoginGuard.RetryAfterItem] = backoff.RetryAfterSeconds;
@@ -51,6 +79,16 @@ public class LoginGuardFilter : IExceptionFilter, IAlwaysRunResultFilter
         context.Result = new ObjectResult(problem) { StatusCode = problem.Status, ContentTypes = { "application/problem+json" } };
         context.ExceptionHandled = true;
     }
+
+    private static ValidationProblemDetails WeakDirectoryPassword() => new(new Dictionary<string, string[]>
+    {
+        ["newPassword"] = ["新密碼不符合密碼強度政策。"],
+    })
+    {
+        Type = "https://auth.1111.com.tw/errors/validation-error",
+        Title = "新密碼不符合密碼強度政策",
+        Status = StatusCodes.Status400BadRequest,
+    };
 
     private static ValidationProblemDetails Reused() => new(new Dictionary<string, string[]>
     {

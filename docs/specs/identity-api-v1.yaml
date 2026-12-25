@@ -61,12 +61,12 @@ paths:
       tags:
         - Health
       summary: 檢查服務運作健康狀態
-      description: 回傳 API 服務與資料庫等相依元件的即時健康度檢查結果。
+      description: 回傳 API 服務與 PostgreSQL、OpenLDAP 等相依元件的即時健康度檢查結果。OpenLDAP 異常時整體狀態回傳 `Degraded`（HTTP 200），不回傳 `Unhealthy`。
       operationId: checkHealth
       security: []
       responses:
         '200':
-          description: 服務健康正常運作中
+          description: 服務正常運作中（`Healthy`）或僅 OpenLDAP 降級（`Degraded`）
           content:
             application/json:
               schema:
@@ -94,6 +94,7 @@ paths:
         - 建立成功後，會員進入「待驗證 (Pending)」狀態。
         - 系統同步在交易中建立驗證權杖 (Verification Token) 並寫入發信交易任務 (Outbox Message) 發送信箱啟用信。
         - 若送出之 Email 過去已註冊但處於 Pending 狀態，系統將靜默重新寄送啟用信且不更動原憑據（密碼、暱稱、**手機**都維持原值，請求中的新值一律忽略），並回傳一致的成功回應，防範會員狀態探測與惡意竄改。
+        - **Email 不分大小寫全域唯一**：若該 Email（不分大小寫）已屬於非 Pending 會員（包含一般已啟用會員與尚未驗證 Email 的 LDAP 員工帳號），回傳 `409`（`…/errors/email-already-active`），且員工與一般帳號回應完全一致，不洩漏帳號類型與驗證狀態。
         - **手機號碼防探測與防搶佔**：請求帶的手機已被其他會員**驗證綁定**時**不回 409**，照常建立會員但不填手機（回應與一般成功相同）；手機只有「通過簡訊驗證」才獨占，註冊時填寫但未驗證的號碼不擋人，也不能拿來登入。會員之後在個人設定綁定手機時，仍須通過簡訊驗證碼；某會員驗證綁定後，其他會員上未驗證的同號碼失效。
       operationId: registerMember
       security: []
@@ -117,7 +118,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ValidationProblemDetails'
         '409':
-          description: 此 Email 已完成驗證並處於已啟用 (Active) 狀態，無法重複註冊
+          description: 此 Email 已存在於非待驗證帳號（含已啟用會員與員工帳號），無法重複註冊
           content:
             application/problem+json:
               schema:
@@ -317,8 +318,9 @@ paths:
         - Authentication
       summary: 驗證啟用 Email (Verify Email)
       description: |
-        攜帶單次有效的驗證權杖 (Verification Token) 啟用會員身分。
-        驗證通過後，會員狀態由待驗證 (Pending) 轉換為已啟用 (Active)。
+        攜帶單次有效的驗證權杖 (Verification Token) 完成信箱驗證：
+        - **一般註冊會員**（`EmailVerification`）：驗證通過後，會員狀態由待驗證 (Pending) 轉換為已啟用 (Active) 並寫入 `EmailVerifiedAt`。
+        - **LDAP 員工帳號**（`EmployeeEmailVerification`）：僅寫入 `EmailVerifiedAt`，會員狀態維持 `Active`；若員工已完成 Email 驗證，再次驗證仍回 `409`。
       operationId: verifyEmail
       security: []
       requestBody:
@@ -377,7 +379,13 @@ paths:
         - Authentication
       summary: 會員登入 (Login)
       description: |
-        驗證會員 Email 與認證憑據 (密碼)。
+        驗證會員 Email 與認證憑據 (密碼)。依帳號的 `auth_source`（`database` 或 `ldap`）分派比對方式，不做失敗回退（fallback）。
+        - **LDAP 員工帳號**：以 LDAPS simple bind 驗證密碼；空白密碼於驗證前直接拒絕。
+          - 若目錄服務無法連線、逾時、TLS 失敗、服務帳號驗證失敗或未設定 `Ldap__Url`，回 `503`（`…/errors/directory-unavailable`），不計失敗次數與退避、不寫登入失敗稽核；查無帳號或資料庫帳號完全不受影響。
+          - 首次登入或管理員重設後（`pwdReset = TRUE`）：密碼（與第二因子）通過後回 `403`（`…/errors/password-expired`，`details.trigger = "reset"`）並帶 `changeToken`，不建立 Session。
+          - 密碼超過 180 天到期（寬限 0）：bind 失敗並回一般 `401` 並計失敗，不透露已到期；到期前 14 天起成功登入仍依資料庫鏡像值回傳 `passwordExpiresAt`。
+          - 停用中之員工帳號在 LDAP 已被停用（`pwdEndTime`）時，bind 失敗並回一般 `401`（若僅資料庫為 `Suspended` 而 LDAP 尚未同步則回 `403 member-suspended`）。
+          - 退避、100 次停用密碼登入、稽核紀錄、2FA、信任裝置與新位置通知皆與資料庫帳號一致。
         - 登入成功時若判斷為「新位置」（本次國家，或裝置的類型與作業系統，未曾出現在該會員近 90 天的成功登入紀錄中），另寄一封「新位置登入通知」Email（經 Outbox，寄至會員帳號 Email，不論以 Email 或手機登入；內容含台北時間、地點、裝置、IP 與建議處理方式；並行的新位置登入可能各寄一封）。沒有比對基準（第一次登入、近 90 天無成功登入）、地點為未知、或登入失敗時不通知；瀏覽器種類與版本不列入比對。
         - **已啟用二階段驗證（2FA）的會員**：密碼正確時**不建立 Session、不發 Cookie**，回 `202` 與一張待驗證票證（`challengeToken`：5 分鐘有效、成功使用一次後作廢、綁定該會員與本次的 `returnUrl`），再呼叫 `POST /api/v1/auth/login/two-factor` 提交第二因子才會建立 Session。此時退避與帳號累計**不歸零**（與第二因子失敗共用）；也不寫成功的登入紀錄。
         - **OAuth 授權流程**：授權端點（identity-api 的 OAuth 部分）沒有自己的登入端點，會員未登入時只會 302 到會員登入頁（`returnUrl` 為原授權網址）；唯一能發出 Session Cookie 的是本端點與 `login/two-factor`，所以已啟用 2FA 的會員走授權流程同樣必須通過第二步，不存在繞過路徑。授權網址作為 `returnUrl` 原樣（含查詢字串）在兩步之間保留，第二步通過後由前端導回；非 `.1111.com.tw` 的 `returnUrl` 在第一步即回 400。
@@ -452,6 +460,12 @@ paths:
                 $ref: '#/components/schemas/PasswordExpiredProblemDetails'
         '429':
           $ref: '#/components/responses/TooManyAttempts'
+        '503':
+          description: 目錄服務（OpenLDAP）無法使用（`…/errors/directory-unavailable`），僅限 LDAP 帳號；不計入失敗次數與退避
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
 
   /api/v1/auth/expired-password:
     post:
@@ -459,7 +473,8 @@ paths:
         - Authentication
       summary: 到期密碼強制變更 (Change Expired Password)
       description: |
-        以登入時取得的 `changeToken`（10 分鐘、成功使用一次後作廢）設定新密碼並直接登入。規格見 docs/specs/password-policy.md。
+        以登入時取得的 `changeToken`（10 分鐘、成功使用一次後作廢）設定新密碼並直接登入。規格見 docs/specs/password-policy.md 與 docs/specs/openldap-integration.md §5.3。
+        - **LDAP 員工帳號（首次登入或重設後 `pwdReset = TRUE`）**：必須額外提供 `currentPassword`（臨時密碼），系統以本人身分透過 LDAP Password Modify 變更密碼；未提供回 `400`，`currentPassword` 錯誤回 `401`（共用登入退避與帳號累計）。
         - 成功的副作用與變更密碼相同（輪替 Security Stamp、撤銷舊 Session、清除信任裝置、撤銷已授權應用程式的 Token），並建立新 Session。
         - 新密碼不得與目前及前 3 次相同（`…/errors/password-reused`）；被拒時票證仍可再用。
         - 套用與登入相同的 IP 限流。
@@ -485,7 +500,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/ValidationProblemDetails'
         '401':
-          description: 票證無效、逾時、已使用或已失效（`…/errors/password-change-token-invalid`）
+          description: 票證無效、逾時、已使用或已失效（`…/errors/password-change-token-invalid`）；或 LDAP 帳號之 `currentPassword` 不正確（帶退避標頭）
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/BackoffProblemDetails'
+        '403':
+          description: 帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
           content:
             application/problem+json:
               schema:
@@ -493,7 +519,7 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyAttempts'
         '503':
-          description: 稽核紀錄資料表尚未建立（`…/errors/audit-not-ready`），密碼未變更
+          description: 稽核紀錄資料表尚未建立（`…/errors/audit-not-ready`）或目錄服務無法使用（`…/errors/directory-unavailable`），密碼未變更
           content:
             application/problem+json:
               schema:
@@ -539,8 +565,9 @@ paths:
       summary: 申請忘記密碼 (Forgot Password)
       description: |
         輸入會員 Email 申請重設密碼驗證信。
-        - **隱私防護 (Privacy-Preserving)**：回應不因 Email 是否已註冊而不同（受理回 200、冷卻中回 429），阻斷攻擊者枚舉探測平台會員清單。
+        - **隱私防護 (Privacy-Preserving)**：回應不因 Email 是否已註冊或帳號來源而不同（受理回 200、冷卻中回 429），阻斷攻擊者枚舉探測平台會員清單。
           帳號不存在、待驗證、已停權或未設定密碼時，回應的狀態碼、內容與標頭皆相同；不存在的 Email 不寄信、不產生權杖。
+        - **LDAP 員工帳號（到期自助重設）**：此端點**不連 LDAP**（不會回 `503`），以資料庫鏡像的密碼變更時間判斷是否超過 180 天到期。僅在員工帳號處於 `Active` 且已到期時（含 Email 尚未驗證者）寄發 15 分鐘單次重設權杖；未到期或非 `Active` 則寄出「請洽管理員重設」通知信，不發權杖。
         - **權杖單一有效性**：若會員存在，既有尚未使用的重設密碼 Verification Token 即刻失效，僅最新派發的權杖有效。
         - **冷卻間隔**：同一個 Email（不分大小寫）兩次受理之間須間隔 60 秒，**不論該 Email 是否已註冊**；
           冷卻中回 `429`，且被拒絕的請求不會延長冷卻。冷卻狀態存於資料庫，併發請求只有一筆受理，多個服務實例行為一致。
@@ -592,6 +619,7 @@ paths:
         3. 解除密碼登入停用，清除該帳號的累計次數與所有 IP 的退避。
         新密碼不得與目前及前 3 次相同（`400` `…/errors/password-reused`，權杖不消耗）；成功後重新起算 180 天。
         權杖無效、過期或已使用時不做任何撤銷。
+        - **LDAP 員工帳號（到期自助重設）**：持權杖重設時會查詢 LDAP 現值確認符合「未設 `pwdReset` 且超過 180 天到期」，不符時視同權杖無效（回 `410`）；目錄無法使用時回 `503`（`…/errors/directory-unavailable`），且不核銷權杖。重設成功後若該員工 `EmailVerifiedAt` 為空，一併寫入目前時間視為已驗證。
       operationId: resetPassword
       security: []
       requestBody:
@@ -626,7 +654,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '503':
-          description: 稽核紀錄資料表尚未建立（`…/errors/audit-not-ready`），密碼未變更、權杖未消耗
+          description: 稽核紀錄資料表尚未建立（`…/errors/audit-not-ready`）或目錄服務無法使用（`…/errors/directory-unavailable`），密碼未變更、權杖未消耗
           content:
             application/problem+json:
               schema:
@@ -847,6 +875,7 @@ paths:
         舊密碼不正確時不做任何撤銷。
         新密碼不得與目前及前 3 次相同（`400` `…/errors/password-reused`）；成功後重新起算 180 天。
         - **重新輸入密碼的退避與限流**：輸錯目前密碼與登入失敗共用同一組退避與帳號累計（見 `POST /api/v1/auth/login`）。等待中回 `429`（`…/errors/login-backoff`，不比對密碼）、密碼登入已停用回 `403`（`…/errors/password-login-disabled`）；造成等待的失敗回應帶 `Retry-After` 與 `retryAfterSeconds`。此端點另套用與登入相同的 IP 限流（每 IP＋路徑每分鐘 15 次，超過回 `429`、`…/errors/too-many-requests`）。
+        - **LDAP 員工帳號**：先由 `PasswordReentryGuard` 檢查資料庫鏡像是否已到期（已到期回 `403 …/errors/password-expired`，不連 LDAP、不計失敗）；未到期則以本人身分透過 LDAP Password Modify 變更密碼；目錄無法使用回 `503`（`…/errors/directory-unavailable`）。
       operationId: changeMemberPassword
       security:
         - SessionCookieAuth: []
@@ -893,7 +922,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '503':
-          description: 稽核紀錄資料表尚未建立（`…/errors/audit-not-ready`），密碼未變更
+          description: 稽核紀錄資料表尚未建立（`…/errors/audit-not-ready`）或目錄服務無法使用（`…/errors/directory-unavailable`），密碼未變更
           content:
             application/problem+json:
               schema:
@@ -972,6 +1001,7 @@ paths:
         - 重複呼叫會取代尚未啟用的舊密鑰；已啟用時回 409；會員狀態非 Active 回 409（`…/errors/member-not-active`）。
         - 密鑰以 Data Protection 加密儲存，之後不會再從任何 API 回傳。
         - **重新輸入密碼的退避與限流**：輸錯目前密碼與登入失敗共用同一組退避與帳號累計（見 `POST /api/v1/auth/login`）。等待中回 `429`（`…/errors/login-backoff`，不比對密碼）、密碼登入已停用回 `403`（`…/errors/password-login-disabled`）；造成等待的失敗回應帶 `Retry-After` 與 `retryAfterSeconds`。此端點另套用與登入相同的 IP 限流（每 IP＋路徑每分鐘 15 次，超過回 `429`、`…/errors/too-many-requests`）。
+        - **LDAP 員工帳號**：先由 `PasswordReentryGuard` 檢查資料庫鏡像是否已到期（已到期回 `403 …/errors/password-expired`，不連 LDAP、不計失敗）；未到期則以 LDAP bind 驗證目前密碼；目錄無法使用回 `503`（`…/errors/directory-unavailable`）。
         - 密碼到期且 Session 由密碼登入建立時回 `403`（`…/errors/password-expired`）（#113）。
       operationId: setupTotp
       security:
@@ -1020,6 +1050,12 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
         '429':
           $ref: '#/components/responses/TooManyAttempts'
+        '503':
+          description: 目錄服務無法使用（`…/errors/directory-unavailable`），僅限 LDAP 帳號
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
 
 
   /api/v1/member/two-factor/totp/enable:
@@ -1086,6 +1122,7 @@ paths:
         - 每位會員每分鐘最多 1 封（超過回 429 與 `Retry-After`）、10 分鐘過期、新碼作廢舊碼（含不同 `purpose` 的舊碼）；驗證碼只存雜湊，信件以 Outbox 寄出。
         - 退避等待中回 429（`…/errors/login-backoff`）。
         - **重新輸入密碼的退避與限流**：輸錯目前密碼與登入失敗共用同一組退避與帳號累計（見 `POST /api/v1/auth/login`）。等待中回 `429`（`…/errors/login-backoff`，不比對密碼）、密碼登入已停用回 `403`（`…/errors/password-login-disabled`）；造成等待的失敗回應帶 `Retry-After` 與 `retryAfterSeconds`。此端點另套用與登入相同的 IP 限流（每 IP＋路徑每分鐘 15 次，超過回 `429`、`…/errors/too-many-requests`）。
+        - **LDAP 員工帳號**：先由 `PasswordReentryGuard` 檢查資料庫鏡像是否已到期（已到期回 `403 …/errors/password-expired`，不連 LDAP、不計失敗）；未到期則以 LDAP bind 驗證目前密碼；目錄無法使用回 `503`（`…/errors/directory-unavailable`）。
         - 密碼到期且 Session 由密碼登入建立時回 `403`（`…/errors/password-expired`）（#113）。
       operationId: sendEmailOtp
       security:
@@ -1138,6 +1175,12 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/BackoffProblemDetails'
+        '503':
+          description: 目錄服務無法使用（`…/errors/directory-unavailable`），僅限 LDAP 帳號
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
 
   /api/v1/member/two-factor/email-otp/enable:
     post:
@@ -1201,6 +1244,7 @@ paths:
         - 成功後只解除 Email 驗證碼；若這是最後一種第二因子，同時刪除全部復原碼並作廢登入票證（2FA 完全關閉）。回 204，寄 Email 通知。
         - Email 驗證碼未綁定回 409（`…/errors/two-factor-not-enabled`）。
         - **重新輸入密碼的退避與限流**：輸錯目前密碼與登入失敗共用同一組退避與帳號累計（見 `POST /api/v1/auth/login`）。等待中回 `429`（`…/errors/login-backoff`，不比對密碼）、密碼登入已停用回 `403`（`…/errors/password-login-disabled`）；造成等待的失敗回應帶 `Retry-After` 與 `retryAfterSeconds`。此端點另套用與登入相同的 IP 限流（每 IP＋路徑每分鐘 15 次，超過回 `429`、`…/errors/too-many-requests`）。
+        - **LDAP 員工帳號**：先由 `PasswordReentryGuard` 檢查資料庫鏡像是否已到期（已到期回 `403 …/errors/password-expired`，不連 LDAP、不計失敗）；未到期則以 LDAP bind 驗證目前密碼；目錄無法使用回 `503`（`…/errors/directory-unavailable`）。
         - 密碼到期且 Session 由密碼登入建立時回 `403`（`…/errors/password-expired`）（#113）。
       operationId: disableEmailOtp
       security:
@@ -1250,6 +1294,12 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
         '429':
           $ref: '#/components/responses/TooManyAttempts'
+        '503':
+          description: 目錄服務無法使用（`…/errors/directory-unavailable`），僅限 LDAP 帳號
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
 
 
   /api/v1/member/two-factor/recovery-codes:
@@ -1262,6 +1312,7 @@ paths:
         判斷順序：停用回 403 → 退避等待中回 429 → 密碼錯誤回 401 → 未啟用回 409（`…/errors/two-factor-not-enabled`）→ 第二因子錯誤回 400 並計入失敗次數（與關閉 2FA、密碼登入共用退避）。
         復原碼只存雜湊、用過即作廢。
         - **重新輸入密碼的退避與限流**：輸錯目前密碼與登入失敗共用同一組退避與帳號累計（見 `POST /api/v1/auth/login`）。等待中回 `429`（`…/errors/login-backoff`，不比對密碼）、密碼登入已停用回 `403`（`…/errors/password-login-disabled`）；造成等待的失敗回應帶 `Retry-After` 與 `retryAfterSeconds`。此端點另套用與登入相同的 IP 限流（每 IP＋路徑每分鐘 15 次，超過回 `429`、`…/errors/too-many-requests`）。
+        - **LDAP 員工帳號**：先由 `PasswordReentryGuard` 檢查資料庫鏡像是否已到期（已到期回 `403 …/errors/password-expired`，不連 LDAP、不計失敗）；未到期則以 LDAP bind 驗證目前密碼；目錄無法使用回 `503`（`…/errors/directory-unavailable`）。
         - 密碼到期且 Session 由密碼登入建立時回 `403`（`…/errors/password-expired`）（#113）。
       operationId: regenerateRecoveryCodes
       security:
@@ -1315,6 +1366,12 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
         '429':
           $ref: '#/components/responses/TooManyAttempts'
+        '503':
+          description: 目錄服務無法使用（`…/errors/directory-unavailable`），僅限 LDAP 帳號
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
 
 
   /api/v1/member/two-factor/disable:
@@ -1329,6 +1386,7 @@ paths:
         - 成功後刪除密鑰，回 204，並寄 Email 通知；不撤銷任何 Session。若 Email 驗證碼仍綁定，復原碼保留；若這是最後一種第二因子，同時刪除全部復原碼並作廢登入票證。
         - 同一個時間區間的驗證碼不可重複使用。Authenticator 未綁定回 409（`…/errors/two-factor-not-enabled`）。
         - **重新輸入密碼的退避與限流**：輸錯目前密碼與登入失敗共用同一組退避與帳號累計（見 `POST /api/v1/auth/login`）。等待中回 `429`（`…/errors/login-backoff`，不比對密碼）、密碼登入已停用回 `403`（`…/errors/password-login-disabled`）；造成等待的失敗回應帶 `Retry-After` 與 `retryAfterSeconds`。此端點另套用與登入相同的 IP 限流（每 IP＋路徑每分鐘 15 次，超過回 `429`、`…/errors/too-many-requests`）。
+        - **LDAP 員工帳號**：先由 `PasswordReentryGuard` 檢查資料庫鏡像是否已到期（已到期回 `403 …/errors/password-expired`，不連 LDAP、不計失敗）；未到期則以 LDAP bind 驗證目前密碼；目錄無法使用回 `503`（`…/errors/directory-unavailable`）。
         - 密碼到期且 Session 由密碼登入建立時回 `403`（`…/errors/password-expired`）（#113）。
       operationId: disableTwoFactor
       security:
@@ -1378,6 +1436,12 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
         '429':
           $ref: '#/components/responses/TooManyAttempts'
+        '503':
+          description: 目錄服務無法使用（`…/errors/directory-unavailable`），僅限 LDAP 帳號
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
 
 
   /api/v1/member/phone:
@@ -1395,6 +1459,7 @@ paths:
         - 成功後寫入手機與驗證時間，並寄通知信到會員的 Email（手機只顯示末三碼）；不撤銷任何 Session。
         - 已啟用 2FA 時的第二因子要求不含在此（手機非 2FA 憑據）。
         - **重新輸入密碼的退避與限流**：輸錯目前密碼與登入失敗共用同一組退避與帳號累計（見 `POST /api/v1/auth/login`）。等待中回 `429`（`…/errors/login-backoff`，不比對密碼）、密碼登入已停用回 `403`（`…/errors/password-login-disabled`）；造成等待的失敗回應帶 `Retry-After` 與 `retryAfterSeconds`。此端點另套用與登入相同的 IP 限流（每 IP＋路徑每分鐘 15 次，超過回 `429`、`…/errors/too-many-requests`）。
+        - **LDAP 員工帳號**：先由 `PasswordReentryGuard` 檢查資料庫鏡像是否已到期（已到期回 `403 …/errors/password-expired`，不連 LDAP、不計失敗）；未到期則以 LDAP bind 驗證目前密碼；目錄無法使用回 `503`（`…/errors/directory-unavailable`）。
         - 密碼到期且 Session 由密碼登入建立時回 `403`（`…/errors/password-expired`）（#113）。
       operationId: changePhone
       security:
@@ -1443,6 +1508,12 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
         '429':
           $ref: '#/components/responses/TooManyAttempts'
+        '503':
+          description: 目錄服務無法使用（`…/errors/directory-unavailable`），僅限 LDAP 帳號
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
 
 
   /api/v1/member/email-change:
@@ -1454,7 +1525,8 @@ paths:
         重新輸入目前密碼後，對「新 Email」寄出確認信；僅限第一方 Cookie（第三方 Bearer Token 回 403）。
         - 新 Email 在確認前**不生效**，目前的登入 Email 與所有 Session 都不受影響；實際變更見 `POST /api/v1/auth/confirm-email-change`。
         - 同一會員 **60 秒**內只能申請一次（回 429）；重新申請時，先前尚未使用的變更權杖立即作廢。
-        - 新 Email 已被任何會員使用（不論狀態）回 409，會明確告知；新 Email 與目前 Email 相同回 400。
+        - 新 Email 已被任何會員使用（不分大小寫、不論狀態與帳號來源）回 409，會明確告知；新 Email 與目前 Email 相同（含僅大小寫不同）回 400（`…/errors/email-unchanged`）。
+        - **LDAP 員工帳號（`auth_source = ldap`，含 LDAP 來源的 `admin`）**：禁止自行變更 Email，驗密碼前即回 `403`（`…/errors/employee-account-not-allowed`）。
         - **已啟用 2FA 的會員**，除密碼外還須帶第二因子（`code`、`recoveryCode`、`emailCode` 擇一）。驗證發生在改信箱之前：Email 驗證碼（先以 `POST /api/v1/member/two-factor/email-otp/send` 取得）寄到**目前**信箱，所以僅憑密碼無法把驗證碼轉到他人信箱。
           - 缺少第二因子回 400（`…/errors/two-factor-required`），不計入失敗次數；第二因子錯誤回 400（`…/errors/invalid-two-factor-code`），與登入密碼錯誤、關閉 2FA 共用退避與帳號累計（等待中回 429）。
           - 未啟用 2FA 的流程不變，多帶的第二因子欄位會被忽略。
@@ -1500,7 +1572,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/BackoffProblemDetails'
         '403':
-          description: 非第一方 Cookie 呼叫；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
+          description: 非第一方 Cookie 呼叫；LDAP 員工帳號不可自行變更 Email；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
           content:
             application/problem+json:
               schema:
@@ -1521,6 +1593,53 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/BackoffProblemDetails'
+
+  /api/v1/member/email/verification:
+    post:
+      tags:
+        - Member Profile
+      summary: 寄送員工 Email 驗證信 (Send Employee Email Verification)
+      description: |
+        僅限已登入之 LDAP 員工帳號（`auth_source = ldap`）且 Email 尚未驗證者使用（僅限第一方 Cookie）。
+        - 寄出單次有效的驗證信（權杖用途 `EmployeeEmailVerification`），由 `POST /api/v1/auth/verify-email` 完成驗證（僅寫入 `EmailVerifiedAt`，不變更狀態）。
+        - 同一會員 **60 秒**內只能寄送一次（超過回 `429` 與 `Retry-After`）。
+        - 非 LDAP 帳號（一般資料庫會員）呼叫回 `403`；Email 已驗證者呼叫回 `409`。
+      operationId: sendEmployeeEmailVerification
+      security:
+        - SessionCookieAuth: []
+      responses:
+        '204':
+          description: 驗證信已派發
+        '401':
+          description: 未登入或會話已逾期
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: 非第一方 Cookie 呼叫，或非 LDAP 員工帳號（`…/errors/employee-account-required`）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: 員工 Email 已完成驗證（`…/errors/email-already-verified`）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: 60 秒冷卻中，寄送過於頻繁
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                example: 60
+              description: 建議重試等待時間（秒）
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
 
   /api/v1/member/sessions:
     get:
@@ -1622,6 +1741,7 @@ paths:
         4. **不**輪替 Security Stamp（Security Stamp 僅用於改密碼與重設密碼）。
         密碼不正確時不做任何撤銷。僅限第一方瀏覽器會話 (Cookie)。
         - **重新輸入密碼的退避與限流**：輸錯目前密碼與登入失敗共用同一組退避與帳號累計（見 `POST /api/v1/auth/login`）。等待中回 `429`（`…/errors/login-backoff`，不比對密碼）、密碼登入已停用回 `403`（`…/errors/password-login-disabled`）；造成等待的失敗回應帶 `Retry-After` 與 `retryAfterSeconds`。此端點另套用與登入相同的 IP 限流（每 IP＋路徑每分鐘 15 次，超過回 `429`、`…/errors/too-many-requests`）。
+        - **LDAP 員工帳號**：先由 `PasswordReentryGuard` 檢查資料庫鏡像是否已到期（已到期回 `403 …/errors/password-expired`，不連 LDAP、不計失敗）；未到期則以 LDAP bind 驗證目前密碼；目錄無法使用回 `503`（`…/errors/directory-unavailable`）。
       operationId: logoutAllDevices
       security:
         - SessionCookieAuth: []
@@ -1663,6 +1783,12 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
         '429':
           $ref: '#/components/responses/TooManyAttempts'
+        '503':
+          description: 目錄服務無法使用（`…/errors/directory-unavailable`），僅限 LDAP 帳號
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
 
 
   /api/v1/member/login-attempts:
@@ -1847,7 +1973,7 @@ paths:
         1. **已有此社群身分**，或**可自動綁定**（提供者回報 email 已驗證，且本站同 email 會員的 Email 也已驗證；Microsoft 因 email 一律視為未驗證，永不自動綁定）：套用與密碼登入相同的登入後處理（停用、登入紀錄、新位置通知）。
            - 無需第二因子（未啟用 2FA，或帶有效 `trusted_device` Cookie）：發行 Session Cookie，302 到 `returnUrl`（未帶則為會員中心首頁）。
            - 須第二因子：不發 Cookie，302 到會員登入頁，查詢字串 `social=two-factor`、`challengeToken`（沿用 `POST /api/v1/auth/login` 的待驗證票證）與 `returnUrl`，前端再呼叫 `POST /api/v1/auth/login/two-factor`。
-        2. **本站已有同 email 的會員但不能自動綁定**：不建立、不綁定，302 到登入頁 `social=link-required&provider=…`，請會員先用原方式登入，再到會員中心綁定。
+        2. **本站已有同 email 的會員但不能自動綁定（含 `auth_source = ldap` 的員工帳號）**：不建立、不綁定，302 到登入頁 `social=link-required&provider=…`，請會員先用原方式登入，再到會員中心綁定。即使員工帳號與提供者的 Email 皆已驗證，亦**永不自動綁定**。
         3. **查無會員且提供者有回 email**：自動建立無密碼會員（email 已驗證才標記已驗證），發行 Session Cookie，302 到 `returnUrl`。
         4. **查無會員且提供者沒有回可用的 email**（沒有 email、格式不合法或超過 254 字元）：302 到登入頁 `social=email-required&ticket=…&returnUrl=…`；`ticket` 為 15 分鐘、單次使用的加密票證，並同時設定綁定該票證的 HttpOnly Cookie（`SocialSignup-…`，Path `/api/v1/auth/external`，15 分鐘），由別的瀏覽器取得票證也不能使用；前端以 `POST /api/v1/auth/external/complete` 補填（須帶 Cookie）。
         5. **會員被停權**：302 到登入頁 `social=error&code=suspended`，不發 Cookie。密碼退避與停用不影響社群登入。
@@ -1957,6 +2083,7 @@ paths:
       summary: 查詢已綁定的社群帳號 (List Social Identities)
       description: |
         列出目前會員已綁定的社群帳號（提供者、綁定時間、最後登入時間）以及會員是否已設定密碼（`hasPassword`），供前端判斷哪些登入方式可解除。僅限第一方 Cookie。
+        LDAP 員工帳號（`auth_source = ldap`）的 `hasPassword` 固定為 `true`。
       operationId: listSocialIdentities
       security:
         - SessionCookieAuth: []
@@ -2020,7 +2147,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '403':
-          description: "`super_admin` 尚未啟用二階段驗證（`…/errors/two-factor-required`）"
+          description: "`super_admin` 尚未啟用二階段驗證（`…/errors/two-factor-required`），或 LDAP 員工帳號不支援社群登入綁定（`…/errors/employee-account-not-allowed`）"
           content:
             application/problem+json:
               schema:
@@ -2045,6 +2172,7 @@ paths:
         - 目前密碼錯誤與其他敏感操作共用退避（429）與帳號累計（403）。
         - 未綁定該提供者回 404。
         - 密碼到期且 Session 由密碼登入建立時回 `403`（`…/errors/password-expired`）（#113）。
+        - **LDAP 員工帳號**：由 `PasswordReentryGuard` 以 LDAP bind 驗證目前密碼；鏡像已到期回 `403`（`…/errors/password-expired`）；目錄無法使用回 `503`（`…/errors/directory-unavailable`）。
       operationId: unlinkSocialIdentity
       security:
         - SessionCookieAuth: []
@@ -2090,6 +2218,12 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
         '429':
           $ref: '#/components/responses/TooManyAttempts'
+        '503':
+          description: 目錄服務無法使用（`…/errors/directory-unavailable`），僅限 LDAP 帳號
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
 
   /api/v1/member/password/set-code:
     post:
@@ -2100,7 +2234,7 @@ paths:
         僅限**尚未設定密碼**的已登入會員：寄 6 位數驗證碼到會員 Email（10 分鐘有效、每分鐘 1 封、新碼取代舊碼、錯誤 5 次作廢）。
 
         **沒有密碼的會員做需要「目前密碼」的操作**（變更密碼、變更 Email、變更手機、啟用／停用二階段驗證、產生復原碼、登出所有裝置）一律回 `400`，`type` 為 `https://auth.1111.com.tw/errors/password-not-set`（「請先設定密碼」），不計入退避與累計、不寫入失敗紀錄；請先走本流程設定密碼，或使用「忘記密碼」。
-        - 會員已有密碼時回 409（請改用變更密碼）。
+        - 會員已有密碼（含 LDAP 員工帳號）時回 409（請改用變更密碼）。
         - 會員 Email 未驗證時回 400。
       operationId: sendSetPasswordCode
       security:
@@ -2127,7 +2261,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '409':
-          description: 會員已設定密碼
+          description: 會員已設定密碼（含 LDAP 員工帳號）
           content:
             application/problem+json:
               schema:
@@ -2185,7 +2319,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '409':
-          description: 會員已設定密碼
+          description: 會員已設定密碼（含 LDAP 員工帳號）
           content:
             application/problem+json:
               schema:
@@ -2256,7 +2390,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/BackoffProblemDetails' }
         '403':
-          description: 啟動權杖錯誤（errors/setup-token-invalid），或既有會員已停權（errors/member-suspended）；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
+          description: 啟動權杖錯誤（errors/setup-token-invalid）、既有會員已停權（errors/member-suspended）、既有會員為 LDAP 員工帳號不可升級為超級管理員（`…/errors/employee-account-not-allowed`）；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -2361,7 +2495,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '503':
-          description: 稽核資料表尚未建立（errors/audit-not-ready），未做任何變更
+          description: 稽核資料表尚未建立（errors/audit-not-ready），或操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -2463,7 +2597,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '503':
-          description: 稽核資料表尚未建立（errors/audit-not-ready），未做任何變更
+          description: 稽核資料表尚未建立（errors/audit-not-ready），或操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -2514,7 +2648,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '409':
-          description: 對象已是超級管理員（errors/already-super-administrator）、不是管理員（errors/not-administrator），或狀態不是 Active（errors/member-not-active）
+          description: 對象已是超級管理員（errors/already-super-administrator）、不是管理員（errors/not-administrator）、狀態不是 Active（errors/member-not-active），或對象為 LDAP 員工帳號（errors/employee-account-not-allowed）
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -2526,7 +2660,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '503':
-          description: 稽核資料表尚未建立（errors/audit-not-ready），未做任何變更
+          description: 稽核資料表尚未建立（errors/audit-not-ready），或操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -2586,7 +2720,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '503':
-          description: 稽核資料表尚未建立（errors/audit-not-ready），未做任何變更
+          description: 稽核資料表尚未建立（errors/audit-not-ready），或操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -2669,7 +2803,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '403':
-          description: 缺少 admin_api 範疇、role 不是 admin 或 super_admin、沒有 sid、sub 不是會員識別碼、該會員目前不是啟用中的管理員（super_admin 須已啟用二階段驗證）；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
+          description: 缺少 admin_api 範疇、role 不是 admin 或 super_admin、沒有 sid、sub 不是會員識別碼、該會員目前不是啟用中的管理員（super_admin 須已啟用二階段驗證）、帳號累計失敗達上限密碼登入已停用（`…/errors/password-login-disabled`），或 LDAP 管理員密碼已到期（`…/errors/password-expired`）
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -2691,7 +2825,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '503':
-          description: 稽核資料表尚未建立（errors/audit-not-ready），未做任何變更
+          description: 稽核資料表尚未建立（errors/audit-not-ready），或操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -2733,7 +2867,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '403':
-          description: 缺少 admin_api 範疇、role 不是 admin 或 super_admin、沒有 sid、sub 不是會員識別碼、該會員目前不是啟用中的管理員（super_admin 須已啟用二階段驗證）；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
+          description: 缺少 admin_api 範疇、role 不是 admin 或 super_admin、沒有 sid、sub 不是會員識別碼、該會員目前不是啟用中的管理員（super_admin 須已啟用二階段驗證）、帳號累計失敗達上限密碼登入已停用（`…/errors/password-login-disabled`），或 LDAP 管理員密碼已到期（`…/errors/password-expired`）
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -2755,7 +2889,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '503':
-          description: 稽核資料表尚未建立（errors/audit-not-ready），未做任何變更
+          description: 稽核資料表尚未建立（errors/audit-not-ready），或操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -3085,6 +3219,11 @@ components:
       properties:
         changeToken:
           type: string
+        currentPassword:
+          type: string
+          format: password
+          nullable: true
+          description: "目前密碼（LDAP 帳號首次登入或管理員重設後變更密碼時必填，供本人身分驗證；資料庫帳號不需提供）"
         newPassword:
           description: "新密碼。8–128 字，須含大寫、小寫、數字與特殊符號；特殊符號僅認 32 個 ASCII 標點（U+0021–002F、003A–0040、005B–0060、007B–007E），空白、中文、全形可使用但不計入"
           type: string

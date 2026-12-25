@@ -124,3 +124,31 @@ test('API Key 發行：ak_test_ 前綴與明文警告', async ({ page, browser, 
   await expect(page.getByRole('alert')).toHaveCount(0)
   await expect(page.getByText(keyName)).toBeVisible()
 })
+
+test('開發者後台跨站登出（Single Sign-Out）：撤銷 SSO Session 並使會員中心失效', async ({ page, mailpit }) => {
+  const { dev } = await signedInDeveloper(page, mailpit)
+
+  await dev.clickLogout()
+  await expect(page).toHaveURL(/member\.1111\.com\.tw:8080\/login/)
+
+  // SSO Session 已撤銷：前往會員中心受保護頁應被導向登入頁
+  await new MemberPage(page).gotoProfile()
+  await expect(page).toHaveURL(/member\.1111\.com\.tw:8080\/login\?returnUrl=\/member/)
+
+  // 重新前往開發者後台亦須重新登入
+  await dev.gotoApps()
+  await expect(page).toHaveURL(/member\.1111\.com\.tw:8080\/login/)
+})
+
+test('會員中心登出後，開發者後台無法以 SSO 免密登入', async ({ page, mailpit }) => {
+  const email = newEmail()
+  const member = new MemberPage(page)
+  await registerAndActivate(member, mailpit, email)
+  await login(member, email)
+
+  await member.clickLogout()
+  await expect(page).toHaveURL(/\/login$/)
+
+  await new DeveloperPage(page).gotoApps()
+  await expect(page).toHaveURL(/member\.1111\.com\.tw:8080\/login/)
+})

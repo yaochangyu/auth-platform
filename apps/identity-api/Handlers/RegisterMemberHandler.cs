@@ -17,7 +17,7 @@ public class RegisterMemberHandler(
     public async Task<RegisterResult> RegisterAsync(RegisterRequest request, CancellationToken cancellationToken)
     {
         var now = timeProvider.GetUtcNow();
-        var existingMember = await memberRepository.FindByEmailAsync(request.Email, cancellationToken);
+        var existingMember = await memberRepository.FindByEmailIgnoreCaseAsync(request.Email, cancellationToken);
 
         Member member;
         var isNewMember = existingMember is null;

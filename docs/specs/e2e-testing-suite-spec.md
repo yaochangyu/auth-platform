@@ -29,14 +29,14 @@
 8. As an authenticated member, I want to incrementally update my profile fields (such as birthday) once, so that my personal details are accurate while preventing duplicate overwrites.
 9. As an authenticated member, I want to log out from the member portal, so that my SSO session is revoked across the entire domain.
 10. As a developer, I want to visit the developer portal and be automatically recognized via the existing SSO session, so that I do not need to re-enter credentials.
-11. As a developer, I want to see my authenticated email and role displayed in the developer navigation bar, so that I am aware of my active context.
+11. As a developer, I want to see my authenticated email displayed in the developer navigation bar, so that I am aware of my active context.
 12. As a developer, I want to create a new OAuth application with specified redirect URIs and client types (Confidential vs Public), so that I can integrate my third-party service.
 13. As a developer, I want to generate a new Client Secret and be presented with a clear plaintext copy warning, so that I can securely store my credential before it is permanently masked.
 14. As a developer, I want to generate a new API Key with environment and scope configurations, so that I can perform machine-to-machine HMAC authentication.
 15. As a developer, I want to submit my draft application for administrative review, so that its status transitions to Pending.
 16. As a developer, I want to trigger a full-link logout from the developer portal, so that all active sessions and local authentication states are purged.
 17. As an administrator, I want to log into the admin portal using administrative credentials, so that I can access governance functions.
-18. As an administrator, I want to see my identity and administrator privileges in the admin navigation bar, so that I know I have system review authorization.
+18. As an administrator, I want to see my authenticated email displayed in the admin navigation bar, so that I am aware of my active context.
 19. As an administrator, I want to view a list of applications waiting for review, so that I can process developer onboarding requests.
 20. As an administrator, I want to approve a pending application, so that the OAuth client becomes active and capable of issuing tokens.
 21. As an administrator, I want to reject a pending application with a specified reason, so that the developer can correct their submission.
@@ -65,7 +65,7 @@
 ## Testing Decisions
 
 - **測試原則**：
-  - 僅驗證外部可觀測行為（頁面渲染、導航重定向、文字與錯誤提示呈現、HTTP 回應狀態），嚴禁依賴內部私有變數或資料庫直接竄改。
+  - 僅驗證外部可觀測行為（頁面渲染、導航重定向、文字與錯誤提示呈現、HTTP 回應狀態），不依賴內部私有變數；測試前置資料（如升級管理員、調整狀態或跳過冷卻）得透過共用 `db-helper` 直接寫入資料庫，其餘驗證不得竄改資料庫。
   - 所有測試必須具備可重現性與獨立性，使用動態時間戳與隨機郵件/手機號碼建立獨立測試帳號，避免彼此干擾。
 - **覆蓋模組**：
   - `apps/member-web`
