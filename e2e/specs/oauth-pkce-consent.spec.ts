@@ -251,3 +251,47 @@ test('Consent 縮減授權範疇：取消勾選 email 後 UserInfo 不含 email'
     await ctx.close()
   }
 })
+
+test('OAuth consent 遇 2FA 強制驗證時導向 /two-factor 並帶 returnUrl，啟用後接回原授權', async ({ page, browser, mailpit }) => {
+  const { clientId, clientSecret } = await setupApprovedOAuthClient(page, browser, mailpit)
+  const { verifier, challenge } = createPkce()
+  const state = crypto.randomUUID()
+
+  const { ctx, userPage, userEmail, consent } = await startAuthorizeFlow(browser, mailpit, clientId, state, challenge)
+  try {
+    // 進入同意頁後升為未啟用 2FA 的超級管理員，重載觸發 Consent GET 回傳 403 two-factor-required（含 returnUrl）
+    promoteToAdmin(userEmail, 'super_admin')
+    await userPage.reload()
+
+    await expect(userPage).toHaveURL(/\/two-factor\?returnUrl=.+/)
+    await expect(userPage.getByRole('heading', { name: '二階段驗證' })).toBeVisible()
+
+    // 完成 Email OTP 綁定
+    await userPage.locator('#password').fill(PASSWORD)
+    await userPage.getByRole('button', { name: '寄出驗證碼到我的信箱' }).click()
+    const otpCode = await mailpit.waitForCode(userEmail)
+    await userPage.locator('#enableEmailCode').fill(otpCode)
+    await userPage.getByRole('button', { name: '綁定', exact: true }).click()
+
+    // 啟用後若顯示「繼續」按鈕則點擊，否則直接等待導回原授權的同意頁
+    const continueBtn = userPage.getByRole('button', { name: /繼續|返回|前往授權/ })
+    const redirected = userPage.waitForURL(/\/oauth\/consent\?consent_id=.+/, { timeout: 15000 })
+    await Promise.race([
+      redirected,
+      continueBtn.waitFor({ state: 'visible', timeout: 15000 }).then(() => continueBtn.click()),
+    ])
+    await redirected
+    await expect(consent.approveButton()).toBeVisible()
+
+    const cb = await submitAndCaptureCallback(userPage, () => consent.approve())
+    const code = cb.searchParams.get('code')
+    expect(code).toBeTruthy()
+    expect(cb.searchParams.get('state')).toBe(state)
+
+    const tokenRes = await exchangeCode(clientId, clientSecret, code!, verifier)
+    expect(tokenRes.status).toBe(200)
+    expect(tokenRes.body.access_token).toBeTruthy()
+  } finally {
+    await ctx.close()
+  }
+})
