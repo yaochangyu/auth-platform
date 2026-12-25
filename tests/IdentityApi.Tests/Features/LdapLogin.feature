@@ -237,6 +237,7 @@ Feature: LDAP 員工帳號登入、改密碼與故障行為
       | 未設定 Ldap__Url     |
 
   @isolated
+  @isolated-db
   Scenario: 寫入順序保護：稽核表異常不寫 LDAP；LDAP 唯讀寫入失敗時資料庫交易回復
     Given 已存在一名 Active 的 LDAP 員工 "staff-order@1111.com.tw"，LDAP 密碼為 "Ld@pPass2026!"
     And 該員工已登入並持有 Session Cookie，且另有另一台裝置的有效 Session

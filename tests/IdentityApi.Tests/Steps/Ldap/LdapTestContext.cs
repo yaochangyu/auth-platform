@@ -220,12 +220,15 @@ public sealed class HangingTcpProxy : IAsyncDisposable
     private readonly TaskCompletionSource _resumeTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _connectionCount;
     private int _openConnections;
+    private int _hasHung;
     private volatile bool _hangSecondAfterBind;
     private Task? _acceptLoop;
 
     public int Port => ((IPEndPoint)this._listener.LocalEndpoint).Port;
 
     public int ConnectionCount => Volatile.Read(ref this._connectionCount);
+
+    public bool HasHung => Volatile.Read(ref this._hasHung) != 0;
 
     public HangingTcpProxy(int targetPort)
     {
@@ -292,36 +295,47 @@ public sealed class HangingTcpProxy : IAsyncDisposable
 
             var cStream = client.GetStream();
             var sStream = server.GetStream();
-            var serverResponses = 0;
+            var clientAppDataCount = 0;
+            var isTls13 = 0;
             var hangMode = this._hangSecondAfterBind && connectionIndex >= 2;
 
             var sToC = Task.Run(async () =>
             {
-                var buf = new byte[8192];
+                var buf = new byte[5 + 16640];
                 while (true)
                 {
-                    var read = await sStream.ReadAsync(buf, this._cts.Token);
-                    if (read <= 0) break;
-                    Interlocked.Increment(ref serverResponses);
-                    await cStream.WriteAsync(buf.AsMemory(0, read), this._cts.Token);
+                    var total = await ReadTlsRecordAsync(sStream, buf, this._cts.Token);
+                    if (total == 0) break;
+                    // TLS 1.3 的 Server EncryptedExtensions/Finished 外層即為 0x17，且必早於 Client Finished(0x17) 送出。
+                    if (buf[0] == 0x17 && Volatile.Read(ref clientAppDataCount) == 0)
+                    {
+                        Volatile.Write(ref isTls13, 1);
+                    }
+
+                    await cStream.WriteAsync(buf.AsMemory(0, total), this._cts.Token);
                 }
             });
 
             var cToS = Task.Run(async () =>
             {
-                var buf = new byte[8192];
-                var appDataCount = 0;
+                var buf = new byte[5 + 16640];
                 while (true)
                 {
-                    var read = await cStream.ReadAsync(buf, this._cts.Token);
-                    if (read <= 0) break;
-                    // 第 2 條連線（服務帳號）在 TLS handshake 後第 1 筆 0x17 是 BindRequest，第 2 筆之後才是 SearchRequest。
-                    if (hangMode && buf[0] == 0x17 && ++appDataCount >= 2 && Volatile.Read(ref serverResponses) >= 2)
+                    var total = await ReadTlsRecordAsync(cStream, buf, this._cts.Token);
+                    if (total == 0) break;
+                    if (buf[0] == 0x17)
                     {
-                        await this._resumeTcs.Task.WaitAsync(this._cts.Token);
+                        var count = Interlocked.Increment(ref clientAppDataCount);
+                        // TLS 1.2：第 1 筆 0x17 為 BindRequest、第 2 筆起為 SearchRequest；TLS 1.3：第 1 筆為 Finished、第 2 筆為 BindRequest、第 3 筆起為 SearchRequest。
+                        var hangThreshold = Volatile.Read(ref isTls13) != 0 ? 3 : 2;
+                        if (hangMode && count >= hangThreshold)
+                        {
+                            Volatile.Write(ref this._hasHung, 1);
+                            await this._resumeTcs.Task.WaitAsync(this._cts.Token);
+                        }
                     }
 
-                    await sStream.WriteAsync(buf.AsMemory(0, read), this._cts.Token);
+                    await sStream.WriteAsync(buf.AsMemory(0, total), this._cts.Token);
                 }
             });
 
@@ -341,6 +355,44 @@ public sealed class HangingTcpProxy : IAsyncDisposable
             client.Dispose();
             server.Dispose();
         }
+    }
+
+    private static async Task<int> ReadTlsRecordAsync(NetworkStream stream, byte[] buffer, CancellationToken ct)
+    {
+        if (!await ReadExactAsync(stream, buffer.AsMemory(0, 5), ct))
+        {
+            return 0;
+        }
+
+        var payloadLen = (buffer[3] << 8) | buffer[4];
+        if (payloadLen > buffer.Length - 5)
+        {
+            throw new InvalidOperationException($"TLS record length {payloadLen} exceeds buffer.");
+        }
+
+        if (payloadLen > 0 && !await ReadExactAsync(stream, buffer.AsMemory(5, payloadLen), ct))
+        {
+            return 0;
+        }
+
+        return 5 + payloadLen;
+    }
+
+    private static async Task<bool> ReadExactAsync(NetworkStream stream, Memory<byte> target, CancellationToken ct)
+    {
+        var offset = 0;
+        while (offset < target.Length)
+        {
+            var read = await stream.ReadAsync(target[offset..], ct);
+            if (read == 0)
+            {
+                return false;
+            }
+
+            offset += read;
+        }
+
+        return true;
     }
 
     public async ValueTask DisposeAsync()
