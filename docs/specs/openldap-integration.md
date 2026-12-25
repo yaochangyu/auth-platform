@@ -533,7 +533,7 @@ to * by * none
 
 ### 10.1 升版
 
-1. 部署 openldap（拆單 1），identity-api 尚未使用。升版前查詢 `select lower(email) from members group by 1 having count(*) > 1`：現行索引區分大小寫，可能已有重複，須先人工處理，否則 Migration 失敗。
+1. 部署 openldap（拆單 1），identity-api 尚未使用。升版前查詢 `select lower(email) from members group by 1 having count(*) > 1`：現行索引區分大小寫，可能已有重複，須先人工處理，否則 Migration 失敗。並確認至少有一位 `Active` 的 `admin`（升版後唯一能管理管理員的人；初始設定只看有無 `super_admin`，不看狀態）：`select email, password_hash is null as no_password from members where role = 'admin' and status = 1`；沒有密碼者公告時請其先以「忘記密碼」設定密碼（否則無法啟用二階段驗證）。
 2. Migration（identity-api）：加欄位（既有帳號一律 `database`）、Email 唯一索引改為 `lower(email)`、加 check constraint；`update members set role = 'super_admin' where role = 'admin'`，寫一筆稽核 `super_admin.migrate`（`audit_logs` 不存在的全新環境略過）。
 3. identity-api 與 admin-api **必須同批部署**：admin-api 的授權 SQL 寫死 `role = 'admin'`，只升一邊會讓管理者全部 403。
 4. 升版後 `super_admin` 首次使用管理功能前須啟用 2FA；**先公告**。舊 Access Token 的 `role=admin` 最長 15 分鐘。

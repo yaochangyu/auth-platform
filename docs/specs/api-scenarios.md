@@ -18,7 +18,7 @@
 | 機制名稱 | 適用端點範圍 | 傳遞方式與安全規則 |
 |---|---|---|
 | **FirstPartyCookie** | Member API 高敏端點（改密碼、已連結應用檢視/撤銷）、Auth Server `/connect/authorize` Silent SSO | 由 `.AspNetCore.Cookies`（HttpOnly / `.1111.com.tw` 共享主域）乘載，Data Protection 金鑰跨容器共享，每次驗證核對 `SecurityStamp` |
-| **Bearer JWT (RS256)** | Member API `/api/v1/member/profile`、Developer API（`/api/v1/applications/**`）、Admin API（`/api/v1/admin/**`） | `Authorization: Bearer <access_token>`（15 分鐘無狀態 JWT，停用加密以利各服務透過 `JWKS` 離線驗簽）；Admin API 強制要求同時具備 `admin_api` scope 與 `role=admin` |
+| **Bearer JWT (RS256)** | Member API `/api/v1/member/profile`、Developer API（`/api/v1/applications/**`）、Admin API（`/api/v1/admin/**`） | `Authorization: Bearer <access_token>`（15 分鐘無狀態 JWT，停用加密以利各服務透過 `JWKS` 離線驗簽）；Admin API 強制要求同時具備 `admin_api` scope 與 `role=admin` 或 `super_admin`（後者須已啟用二階段驗證） |
 | **OAuth Client Secret** | Auth Server `/connect/token`、`/connect/revocation` | 機密型（Confidential）Client 透過 `client_secret_basic` 或 `client_secret_post` 提交；支援同時最多 2 把有效金鑰平滑輪替 |
 | **HMAC-SHA256 API Key** | Developer API S2S 端點（`POST /api/v1/m2m/echo`） | HTTP Header 帶 `X-Api-Key`、`X-Timestamp`（`±5 分鐘` 時間窗）與 `X-Signature`（需 API Key 與所屬應用皆為 `Active`） |
 
@@ -151,16 +151,16 @@
 
 #### 場景 8｜平台管理員審核、一鍵緊急斷路器與不可篡改稽核查詢
 
-- **適用角色**：平台管理員（`admin-web`，資料庫 `members.role = 'admin'`）
-- **前置條件**：透過 Dogfooding OAuth 取得同時含 `admin_api` scope 與 `role=admin` 之 Access Token
+- **適用角色**：平台管理員（`admin-web`，資料庫 `members.role` 為 `admin` 或已啟用二階段驗證的 `super_admin`）
+- **前置條件**：透過 Dogfooding OAuth 取得同時含 `admin_api` scope 與 `role=admin`／`super_admin` 之 Access Token
 - **API 呼叫流程**：
 
 | 步驟 | HTTP Method & Path | 所屬服務 | 認證方式 | 關鍵規則與安全重點 |
 |---|---|---|---|---|
-| 1 | `GET /api/v1/admin/applications` | Admin API | Bearer JWT（`admin_api` + `admin`） | 篩選待審核（`PendingReview`）、營運中（`Active`）、退件或停用之全平台應用清單 |
-| 2 | `GET /api/v1/admin/applications/{applicationId}` | Admin API | Bearer JWT（`admin_api` + `admin`） | 檢視應用詳情、OAuth Client 設定與歷史審核紀錄 |
-| 3 | `PUT /api/v1/admin/applications/{applicationId}/status` | Admin API | Bearer JWT（`admin_api` + `admin`） | **核准 (`Active`)** 寄核准信並寫 `application.approve`；**退件 (`Rejected`)** 必填 `reason` 寄退件信並寫 `application.reject`；**緊急斷路 (`Suspended`)** 以 `SELECT ... FOR UPDATE` 單交易整批作廢所有 API Key、OpenIddict Authorizations 與 Tokens；**復原 (`Active`)** 不復原舊憑證 |
-| 4 | `GET /api/v1/admin/audit-logs` | Admin API | Bearer JWT（`admin_api` + `admin`） | 查詢含操作者 ID、動作、前後狀態、原因、作廢統計與真實 IP 之不可篡改稽核日誌（DB Trigger 阻擋修改刪除） |
+| 1 | `GET /api/v1/admin/applications` | Admin API | Bearer JWT（`admin_api` + `admin`／`super_admin`） | 篩選待審核（`PendingReview`）、營運中（`Active`）、退件或停用之全平台應用清單 |
+| 2 | `GET /api/v1/admin/applications/{applicationId}` | Admin API | Bearer JWT（`admin_api` + `admin`／`super_admin`） | 檢視應用詳情、OAuth Client 設定與歷史審核紀錄 |
+| 3 | `PUT /api/v1/admin/applications/{applicationId}/status` | Admin API | Bearer JWT（`admin_api` + `admin`／`super_admin`） | **核准 (`Active`)** 寄核准信並寫 `application.approve`；**退件 (`Rejected`)** 必填 `reason` 寄退件信並寫 `application.reject`；**緊急斷路 (`Suspended`)** 以 `SELECT ... FOR UPDATE` 單交易整批作廢所有 API Key、OpenIddict Authorizations 與 Tokens；**復原 (`Active`)** 不復原舊憑證 |
+| 4 | `GET /api/v1/admin/audit-logs` | Admin API | Bearer JWT（`admin_api` + `admin`／`super_admin`） | 查詢含操作者 ID、動作、前後狀態、原因、作廢統計與真實 IP 之不可篡改稽核日誌（DB Trigger 阻擋修改刪除） |
 
 ---
 
@@ -171,14 +171,18 @@
 
 ---
 
-#### 場景 10｜管理員指派與撤銷
+#### 場景 10｜管理員指派與撤銷、超級管理員升降
+
+以下端點僅限啟用中且已啟用二階段驗證的 `super_admin`。
 
 | 步驟 | HTTP Method & Path | 所屬服務 | 認證方式 | 關鍵規則與安全重點 |
 |---|---|---|---|---|
-| 1 | `GET /api/v1/admin/administrators` | Identity API | Bearer JWT（`admin_api` + `admin` + `sid`） | 管理員清單；角色以資料庫現值為準 |
+| 1 | `GET /api/v1/admin/administrators` | Identity API | Bearer JWT（`admin_api` + `super_admin` + `sid`） | 管理員清單；角色以資料庫現值為準 |
 | 2 | `GET /api/v1/admin/administrators/candidates?email=` | Identity API | 同上 | 完整 Email 比對（不分大小寫） |
 | 3 | `POST /api/v1/admin/administrators` | Identity API | 同上 | 重新輸入密碼；只能指派 `Active` 會員；寫 `admin.grant`、寄通知信 |
-| 4 | `POST /api/v1/admin/administrators/revocations` | Identity API | 同上 | 不能撤銷自己；撤銷後對象的 Token 立即失效；寫 `admin.revoke`、寄通知信 |
+| 4 | `POST /api/v1/admin/administrators/revocations` | Identity API | 同上 | 不能撤銷自己；超級管理員須先降級；撤銷後對象的 Token 立即失效；寫 `admin.revoke`、寄通知信 |
+| 5 | `POST /api/v1/admin/administrators/super-admins` | Identity API | 同上 | 只能升級啟用中的 `admin`；寫 `super_admin.grant`、寄通知信 |
+| 6 | `POST /api/v1/admin/administrators/super-admins/revocations` | Identity API | 同上 | 不能降級自己；降為 `admin`；寫 `super_admin.revoke`、寄通知信 |
 
 ---
 
@@ -190,7 +194,7 @@
 |---|---|
 | **`400 Bad Request`** | 欄位格式錯誤、OTP 錯滿 5 次（`sms-otp-max-attempts`）、OTP 逾期（`sms-otp-expired`）、Consent Ticket 過期或重複消費、管理員試圖設為 `PendingReview` |
 | **`401 Unauthorized`** | 缺少、逾期或無效之 Cookie / RS256 Bearer JWT / OAuth Client Secret / HMAC 簽章與時間窗逾 `±5m` |
-| **`403 Forbidden`** | 帳號為 `Suspended`（`member-suspended`）或 `Pending` 登入、Bearer Token 試圖呼叫 `FirstPartyCookie` 專屬高敏端點、非 `admin` 呼叫 Admin API、密碼登入已停用（`password-login-disabled`） |
+| **`403 Forbidden`** | 帳號為 `Suspended`（`member-suspended`）或 `Pending` 登入、Bearer Token 試圖呼叫 `FirstPartyCookie` 專屬高敏端點、非 `admin`／`super_admin` 呼叫 Admin API、超級管理員未啟用二階段驗證（`two-factor-required`）、密碼登入已停用（`password-login-disabled`） |
 | **`404 Not Found`** | 應用、Secret、API Key 或會員紀錄不存在（或非本人所有） |
 | **`409 Conflict`** | 重複註冊已啟用會員、Write-Once `birthday` 重寫衝突、`PendingReview` 期間編輯應用、`Rejected` 遭管理員直接切換或未待審切換同狀態 |
 | **`410 Gone`** | Email 驗證權杖（24h）或密碼重設權杖（15m）已逾效期 |

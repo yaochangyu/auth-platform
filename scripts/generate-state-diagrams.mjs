@@ -605,38 +605,44 @@ function genSm10() {
 }
 
 // =========================================================================
-// SM-11: 平台角色（管理員指派與撤銷 #111）
+// SM-11: 平台角色（管理員與超級管理員 #111、#123）
 // =========================================================================
 function genSm11() {
   const id = 'sm11';
   const zones = [
-    drawNoteBar(28, 204, 864, 34, '每次角色異動：刷新 SecurityStamp、撤銷全部 Session；不能撤銷自己，併發時至少保留一位啟用中的管理員'),
+    drawNoteBar(28, 244, 864, 34, '每次角色異動：刷新 SecurityStamp、撤銷全部 Session；不能撤銷或降級自己，至少保留一位啟用中的超級管理員'),
   ].join('\n  ');
 
   const arrows = [
-    `<path d="M 54,112 H 184" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
-    `<path d="M 360,96 H 620" fill="none" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#${id}-arrow-accent)"/>`,
-    `<path d="M 620,128 H 360" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
+    `<path d="M 40,112 H 80" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
+    `<path d="M 224,96 H 388" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
+    `<path d="M 388,128 H 224" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
+    `<path d="M 532,96 H 696" fill="none" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#${id}-arrow-accent)"/>`,
+    `<path d="M 696,128 H 532" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
+    `<path d="M 152,140 V 196 H 768 V 140" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
   ].join('\n  ');
 
   const labels = [
-    arrowLabel(119, 102, '註冊'),
-    arrowLabel(490, 72, '指派 admin.grant / 首次啟動 admin.bootstrap', true),
-    arrowLabel(490, 156, '撤銷 admin.revoke'),
+    arrowLabel(306, 72, '指派 admin.grant'),
+    arrowLabel(306, 156, '撤銷 admin.revoke'),
+    arrowLabel(614, 72, '升級 / 升版遷移', true),
+    arrowLabel(614, 156, '降級 super_admin.revoke'),
+    arrowLabel(460, 220, '首次啟動 admin.bootstrap'),
   ].join('\n  ');
 
   const nodes = [
-    drawStartDot(48, 112),
-    drawNode(184, 84, 176, 56, 'member', 'members.role'),
-    drawNode(620, 84, 176, 56, 'admin', '可使用管理後台', { accent: true }),
+    drawStartDot(34, 112),
+    drawNode(80, 84, 144, 56, 'member', 'members.role'),
+    drawNode(388, 84, 144, 56, 'admin', '審核與稽核'),
+    drawNode(696, 84, 144, 56, 'super_admin', '強制 2FA', { accent: true }),
   ].join('\n  ');
 
   return svgWrap(
     id,
     920,
-    258,
+    298,
     '平台角色狀態機',
-    '會員角色在 member 與 admin 之間切換：管理員指派或撤銷，第一位管理員由啟動權杖建立',
+    '會員角色依 member、admin、super_admin 逐級升降，第一位超級管理員由啟動權杖建立',
     [zones, arrows, labels, nodes].join('\n  ')
   );
 }
