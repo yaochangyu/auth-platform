@@ -50,6 +50,7 @@
 - **認證與會話生命週期**：
   - 使用 HttpOnly, Secure, SameSite, Domain: `.1111.com.tw` 之 Cookie Authentication。
   - 透過 `members` 表的 `security_stamp` 機制實現即時會話失效：密碼異動或重設時刷新戳記，中介層比對不符立即踢出。
+  - 第三方 Token 綁定授權當下的 Session（ADR 0018）：登出、單一裝置登出、同瀏覽器切換帳號或 Session 過期後，換票與 UserInfo 立即被拒；第三方換票算 Session 活動，`offline_access` 最長到登入後 30 天。
 - **發信可靠性與 Outbox Pattern**：
   - 產生驗證權杖與領域通知事件時，在同一個 PostgreSQL ACID 交易中寫入 `outbox_messages` 表。
   - 由非同步背景 Worker (`EmailDispatchWorker`) 讀取未發訊息並執行指數退避重試派發。

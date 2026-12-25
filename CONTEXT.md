@@ -16,7 +16,7 @@ _避免使用_: UnverifiedUser (未驗證使用者), InactiveAccount (未啟用�
 會員紀錄在系統中的生命週期階段（`Pending` 待驗證、`Active` 已啟用、`Suspended` 停權）。
 _避免使用_: AccountState (帳號狀態), UserStatus (使用者狀態)
 
-以下標 #119 的詞彙為已定案、尚未實作的設計（ADR-0017、ADR-0018）。
+以下標 #119 的詞彙為已定案、尚未實作的設計（ADR-0017）。
 
 **Member Suspension (會員停權，#119)**:
 管理員對員工或一般會員的處分：擋下所有登入、撤銷 Session 與授權，並對其啟用中的應用專案觸發緊急斷路。復權不會自動恢復應用專案。不能直接停權管理員。
@@ -63,7 +63,7 @@ _避免使用_: BearerToken (持有者權杖), JWT, AccessToken (存取權杖)
 _避免使用_: Salt (鹽值), TokenVersion (權杖版本)
 
 **Session (登入會話)**:
-伺服器端記錄的一次有效登入，網頁以 Cookie 帶 SessionId、第一方行動端以 `sid` claim 對應；可被單獨撤銷，滑動 14 天、絕對上限 30 天。#119 起第三方 Token 也綁定 Session：登出、切換帳號或 Session 過期即失效，第三方換票算活動；同一瀏覽器同時只登入一個帳號。
+伺服器端記錄的一次有效登入，網頁以 Cookie 帶 SessionId、授權出去的 Token 以 `sid` claim 對應；可被單獨撤銷，滑動 14 天、絕對上限 30 天。第三方 Token 也綁定 Session（ADR-0018）：登出、切換帳號或 Session 過期即失效，第三方換票算活動；同一瀏覽器同時只登入一個帳號。
 _避免使用_: Device (裝置，僅指其顯示資訊)
 
 **LoginAttempt (登入紀錄)**:

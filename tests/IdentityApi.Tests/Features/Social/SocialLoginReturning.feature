@@ -42,6 +42,13 @@ Feature: 社群登入：回訪登入與登入安全
     And 回應應發行 Session Cookie
     And 資料庫不應有 Email 為 "after-change@example.com" 的會員
 
+  Scenario: 同一瀏覽器以社群登入另一個帳號，撤銷前一個 Session
+    Given 會員甲已在瀏覽器 X 以密碼登入
+    And 假提供者的使用者為 sub "g-2020"、email "switch-social@example.com"、email 已驗證、name "社群切換會員"
+    When 瀏覽器 X 以 "google" 社群登入並在提供者端同意
+    Then 回應應發行 Session Cookie
+    And 會員甲在瀏覽器 X 的 Session 應已撤銷
+
   Scenario Outline: 密碼退避或停用中的會員仍可用社群登入
     Given 假提供者的使用者為 sub "<sub>"、email "<email>"、email 已驗證、name "受限會員"
     And 瀏覽器已以 "google" 社群登入並在提供者端同意

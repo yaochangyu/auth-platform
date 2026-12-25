@@ -1,9 +1,9 @@
 Feature: Bearer Token 綁定登入 Session
   身為在行動 App 登入的會員
   我希望在網頁的裝置清單撤銷該裝置後，App 持有的 Access Token 立即失效
-  以便遺失手機時可以單獨登出該裝置，且第三方應用程式的授權不受影響
+  以便遺失手機時可以單獨登出該裝置，第三方應用程式的 Token 也依同一規則失效
 
-  # 第一方 Access Token 帶有 sid（auth-server 簽發時沿用登入的 Session 識別碼）；第三方 Token 沒有 sid。
+  # 會員授權的 Access Token（第一方與第三方，ADR 0018）帶有 sid。沒有 sid 的只剩升版前簽發、尚未到期的 Token。
   # Bearer 驗證與 Cookie 驗證一樣每次請求查詢 Session，並以相同的節流間隔更新最後活動時間。
 
   Background:
@@ -59,7 +59,7 @@ Feature: Bearer Token 綁定登入 Session
     When 客戶端攜帶該 Token 呼叫取得個人檔案 API
     Then 回應狀態碼應為 401
 
-  Scenario: 不帶 sid 的 Token（第三方）不受該會員任何 Session 撤銷影響
+  Scenario: 升版前簽發、不帶 sid 的 Access Token 到期前不受該會員任何 Session 撤銷影響
     Given 資料庫中存在一名已啟用之會員
     And 該會員有一個有效的行動端 Session
     And 該行動端 Session 已被撤銷

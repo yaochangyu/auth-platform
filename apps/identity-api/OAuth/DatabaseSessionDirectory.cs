@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace IdentityApi.OAuth;
 
-// 只讀、不更新最後活動時間（那是會員中心 Cookie 驗證的責任）；有效條件與 SessionPolicy 同一份。
+// 只讀、不更新最後活動時間（UserInfo 用；換票與 Cookie 走 SessionStore.CheckAsync）；有效條件與 SessionPolicy 同一份。
 public class DatabaseSessionDirectory(IdentityApiDbContext dbContext, TimeProvider timeProvider) : ISessionDirectory
 {
     public async Task<bool> IsActiveAsync(Guid sessionId, Guid memberId, CancellationToken ct = default)

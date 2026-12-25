@@ -42,6 +42,13 @@ async function onSubmit(request: OAuthClientRequest) {
       申請單審核中，OAuth 2.1 設定已鎖定唯讀；核准上線（Active）後才可發行 Client Secret。
     </div>
 
+    <div class="space-y-1 rounded-lg border border-border px-4 py-3 text-sm text-muted-foreground">
+      <p class="font-medium text-foreground">整合注意事項</p>
+      <p>Token 綁定使用者授權當下的登入：使用者登出、切換帳號或登入過期（閒置 14 天，最長 30 天）後即失效。</p>
+      <p>換票回 <code>invalid_grant</code> 時，請結束你應用程式自己的登入 Session，並重新導向授權。</p>
+      <p>行動 App 建議以獨立（ephemeral）瀏覽器工作階段登入，避免使用者在手機瀏覽器切換帳號時一併被登出。</p>
+    </div>
+
     <p v-if="isLoading && !client" class="text-sm text-muted-foreground">載入中...</p>
     <p v-if="error && !error.errors" class="text-sm text-destructive">{{ error.title }}</p>
 

@@ -1,6 +1,6 @@
 # 0018. 第三方 Token 綁定會員 Session
 
-- **狀態 (Status)**: 已接受 (accepted, #119，2026-12-25)；部分取代 [ADR-0012](./0012-two-factor-and-server-side-sessions.md) §4。尚未實作
+- **狀態 (Status)**: 已接受 (accepted, #119，2026-12-25)；部分取代 [ADR-0012](./0012-two-factor-and-server-side-sessions.md) §4。已實作（#122）
 - **日期 (Date)**: 2026-12-24
 
 ## 背景脈絡 (Context)
@@ -30,6 +30,7 @@ ADR-0012 只讓第一方 Token 帶 `sid`；第三方 Token 與 Session 無關，
 - 第三方自己的登入 Session 不受本平台控制；平台沒有 end-session 或 back-channel logout。
 - 升版時既有第三方使用者需重新登入。
 - 接受的限制：Cookie 過期（瀏覽器 14 天沒活動）但 Session 因第三方換票仍有效時，切換帳號撤不到舊 Session，舊身分的第三方 Token 最長留到 30 天上限。
+- 接受的限制：同一會員在同一瀏覽器重複登入不撤銷舊 Session，之後登出或切換帳號只撤銷目前這個；舊 Session 授權的 Token 最長留到其 30 天上限（#135 減少重複登入的發生）。
 
 ## 替代方案
 

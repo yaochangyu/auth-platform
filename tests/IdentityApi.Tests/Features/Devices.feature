@@ -149,7 +149,7 @@ Feature: 登入中的裝置與單機登出
     Then 回應的裝置清單依序應為 "裝置 A、裝置 B"
     And 回應中「裝置 A」的最後活動時間應為目前時間
 
-  Scenario: 登出行動端裝置後，其 Bearer Token 立即失效，不帶 sid 的第三方 Token 不受影響
+  Scenario: 登出行動端裝置後，其 Bearer Token 立即失效，升版前簽發、不帶 sid 的第三方 Token 到期前不受影響
     Given 已存在一名狀態為 "Active" 的會員，Email 為 "dev-mobile@example.com"，密碼為 "P@ssw0rd2026!"
     And 會員 "dev-mobile@example.com" 在「裝置 A」以密碼 "P@ssw0rd2026!" 登入，IP 為 "203.0.113.94"，瀏覽器為 "Windows Chrome"
     And 會員 "dev-mobile@example.com" 另有一個行動端 Session「裝置 M」，並持有綁定該 Session 的 Bearer Token

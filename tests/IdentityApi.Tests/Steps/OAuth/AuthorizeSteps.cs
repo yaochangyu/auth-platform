@@ -1,7 +1,11 @@
+using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
+using IdentityApi.Contracts;
+using IdentityApi.Entities;
 using IdentityApi.Tests.Support;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.WebUtilities;
@@ -58,6 +62,28 @@ public class AuthorizeSteps(AuthServerTestBase testBase)
 
     public string? Cookie => this._cookie;
 
+    // 讓其他步驟類別以指定瀏覽器的 Cookie 發起授權請求。
+    public void UseCookie(string cookie) => this._cookie = cookie;
+
+    // 走真實的登入 API：Cookie 帶有簽發時間，Session 由產品程式建立。
+    [Given("該會員重新登入")]
+    public async Task Given重新登入()
+    {
+        const string password = "P@ssw0rd2026!";
+        using var scope = testBase.Factory.Services.CreateScope();
+        var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher<Member>>();
+        await this.ExecuteAsync("update members set password_hash = @hash where id = @id",
+            ("hash", hasher.HashPassword(null!, password)), ("id", this._memberId));
+        var response = await testBase.Client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest(MemberEmailOf(this._memberId), password, null));
+        Assert.Equal(200, (int)response.StatusCode);
+        this._cookie = response.Headers.GetValues("Set-Cookie").First().Split(';')[0];
+        this._usingOtherDevice = false;
+        var options = testBase.Factory.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
+            .Get(CookieAuthenticationDefaults.AuthenticationScheme);
+        var ticket = options.TicketDataFormat.Unprotect(this._cookie[(options.Cookie.Name!.Length + 1)..])!;
+        this._sessionId = Guid.Parse(ticket.Principal.FindFirstValue("session_id")!);
+    }
+
     public Uri? Location => this._location;
     private string _redirectUri = string.Empty;
     private string _body = string.Empty;
@@ -79,6 +105,9 @@ public class AuthorizeSteps(AuthServerTestBase testBase)
 
         return cookie;
     }
+
+    // 同一會員的另一台裝置，不改變「目前 Session」。
+    public async Task<string> CreateSessionCookieWithoutSwitchingAsync() => (await this.CreateSessionCookieWithIdAsync(this._memberId)).Cookie;
 
     private async Task<(string Cookie, Guid SessionId)> CreateSessionCookieWithIdAsync(Guid memberId)
     {

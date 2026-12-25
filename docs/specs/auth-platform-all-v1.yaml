@@ -204,7 +204,7 @@ info:
 
     - **適用角色**：長期維持登入狀態之網站後端（BFF）或行動裝置 App
 
-    - **前置條件**：持有先前由 `/connect/token` 簽發且尚未過期（30 天滑動效期）之 Refresh Token
+    - **前置條件**：持有先前由 `/connect/token` 簽發且尚未過期（30 天滑動效期，且授權當下的會員 Session 仍有效：未登出、閒置未滿 14 天、建立未滿 30 天）之 Refresh Token
 
     - **API 呼叫流程**：
 
@@ -861,6 +861,15 @@ paths:
 
         - Session Cookie 為持久 Cookie：滑動有效期 14 天（有活動即延長），自建立起絕對上限 30 天；兩者期限一致。
 
+        - **同一瀏覽器只保留一個登入**：本端點（含第二因子、到期改密碼、社群登入、社群註冊完成（`external/complete/verify`）等所有會簽入的流程）建立新 Session
+        時，若請求帶著**另一個會員**的有效 Session Cookie，撤銷舊 Session，舊身分的第一方與第三方 Token
+        隨之失效。只在新登入完全成功時執行（密碼錯誤、停在第二因子或改密碼步驟時舊登入不動）；同一會員重新登入不撤銷。
+
+        - **邊界限制**：Session Cookie 維持 14 天。瀏覽器超過 14 天沒有活動、Cookie 已過期，但第三方持續換票使 Session 仍有效時，在該瀏覽器登入另一帳號撤不到舊
+        Session，舊身分的第三方 Token 最長留到 30 天上限；本人可在裝置清單登出該 Session，或登出所有裝置。
+
+        - **接受的限制**：同一會員在同一瀏覽器重複登入不撤銷舊 Session，之後登出或切換帳號只撤銷目前這個；舊 Session 授權的 Token 最長留到其 30 天上限（#135 減少重複登入的發生）。
+
         - **失敗退避（帳號＋來源 IP）**：第 4 次失敗後須等 5 秒、第 5 次 30 秒、第 6 次起每次 5 分鐘。造成等待的那次仍回 `401`，另帶 `Retry-After` 與
         `retryAfterSeconds`。等待中一律回 `429`（`…/errors/login-backoff`），密碼正確也不受理、不計次、不延長。登入成功（2FA 需完成第二步）或閒置 24 小時歸零。
 
@@ -1001,6 +1010,7 @@ paths:
       summary: 會員登出 (Logout)
       description: |
         當前瀏覽器會話登出：撤銷伺服器端對應的 Session 並清除該裝置之 Session Cookie，不影響其他裝置的有效會話。
+        由該 Session 授權出去的第三方 Token 一併失效（ADR 0018）。
         登出後，即使攜帶舊的 Session Cookie，後續請求也會被拒絕（401）。
         與密碼重設或變更時觸發的全域會話註銷（更新安全戳記 Security Stamp）作明確區隔。
       operationId: logoutMember
@@ -2256,7 +2266,7 @@ paths:
         - '[Member] Devices'
       summary: 登出指定裝置 (Revoke Session)
       description: |
-        撤銷指定的 Session，該裝置（Cookie 或行動端 Bearer Token）下一次請求立即被拒（401）。
+        撤銷指定的 Session，該裝置（Cookie 或行動端 Bearer Token）下一次請求立即被拒（401）。由該 Session 授權出去的第三方 Token 一併失效。
 
         - 不可登出目前這台（回 400，請改用登出 API）。
         - 該 Session 不存在、屬於其他會員、或已撤銷／過期，一律回 404（不洩漏他人 Session 是否存在）。
@@ -3626,7 +3636,9 @@ paths:
         `redirect_uri?error=interaction_required&error_uri=https://auth.1111.com.tw/errors/password-expired`。社群登入建立的
         Session 不受影響；已發出的 Token 與換票不受影響。
 
-        5. **超級管理員強制二階段驗證（#123）**：`super_admin` 未啟用任何第二因子時不發授權碼，302 導向 member-web `/two-factor`（提交同意亦同）；`prompt=none`
+        5. 授權碼帶有本次 Session 的 `sid`（所有 Client），該 Session 失效後授權碼不能兌換。
+
+        6. **超級管理員強制二階段驗證（#123）**：`super_admin` 未啟用任何第二因子時不發授權碼，302 導向 member-web `/two-factor`（提交同意亦同）；`prompt=none`
         時導回
         `redirect_uri?error=interaction_required&error_uri=https://auth.1111.com.tw/errors/two-factor-required`。密碼到期（第 4
         點）優先。
@@ -3739,10 +3751,14 @@ paths:
         client_id` 的 Access Token；禁止要求 `openid` 或 `offline_access`。
 
 
-        **Session 綁定（第一方 Client，ADR 0012）**：免同意的第一方 Client（網頁、行動 App）簽發的 Access Token 帶有 `sid` claim，值為授權時 Session
-        Cookie 內的 Session 識別碼；Authorization Code 與 Refresh Token 內部保存同一個 `sid`（ID Token 不含）。換票與續約時會檢查該 Session：已被撤銷、閒置逾
-        14 天、或建立已滿 30 天者一律回傳 `invalid_grant`，因此 Session 的絕對上限 30 天優先於 Refresh Token 效期。第三方 Client 的 Token 不帶
-        `sid`，不受會員單機登出或登出所有裝置影響（登出所有裝置另行撤銷第三方 Token）。授權端點不建立 Session，Session 由會員中心登入流程建立。
+        **Session 綁定（所有會員授權的 Token，ADR 0012、0018）**：第一方與第三方 Client 簽發的 Access Token 都帶有 `sid` claim，值為授權時 Session Cookie
+        內的 Session 識別碼；Authorization Code 與 Refresh Token 內部保存同一個 `sid`（ID Token 不含）。換票與續約時會檢查該
+        Session：已被撤銷（登出、單一裝置登出、同瀏覽器切換帳號、登出所有裝置等）、閒置逾 14 天、或建立已滿 30 天者一律回傳 `invalid_grant`，因此 `offline_access` 最長維持到登入後
+        30 天。續約成功視為 Session 活動，最後活動時間超過 5 分鐘才更新。沒有 `sid` 的 Refresh Token（升版前簽發）一律回傳 `invalid_grant`，須重新授權。同意紀錄不因 Session
+        失效而刪除。`client_credentials` 沒有會員，不受影響。授權端點不建立 Session，Session 由會員中心登入流程建立。
+
+        `sid` 不代表第一方，不因此取得任何額外權限。只離線驗證 JWT 的資源伺服器最長要到 Access Token 到期（15 分鐘，加 `ClockSkew`）才失效；第三方自己建立的登入 Session
+        不受本平台控制，換票失敗時應結束該 Session。
 
 
         **超級管理員強制二階段驗證（#123）**：會員為 `super_admin`、未啟用任何第二因子且範疇含 `admin_api` 時，授權碼兌換與 Refresh Token 續約一律回
@@ -3786,7 +3802,9 @@ paths:
       tags:
         - '[Auth Server] OIDC UserInfo'
       summary: 取得已認證會員資訊 (GET)
-      description: '依 Access Token 內已核准之 Scopes（`openid` 必填，外加 `email`、`profile`）最小揭露會員身分欄位；回應附帶 `Cache-Control: no-store`。'
+      description: >-
+        依 Access Token 內已核准之 Scopes（`openid` 必填，外加 `email`、`profile`）最小揭露會員身分欄位；回應附帶 `Cache-Control: no-store`。Access
+        Token 帶 `sid` 時檢查該 Session，已撤銷或過期回 `401`（`invalid_token`）。
       operationId: getUserInfo
       security:
         - Auth_BearerAuth: []
@@ -3803,7 +3821,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Auth_UserInfoResponse'
         '401':
-          description: Access Token 缺少、無效、過期或對應會員不存在（含 `WWW-Authenticate`）
+          description: Access Token 缺少、無效、過期、綁定的 Session 已撤銷或過期，或對應會員不存在（含 `WWW-Authenticate`）
           content:
             application/json:
               schema:
@@ -6783,8 +6801,9 @@ components:
         由授權伺服器簽發之 RS256 JWT Access Token，包含 `sub` 與受保護之 `scope`。
 
 
-        第一方 Client（網頁、行動 App）的 Token 另帶 `sid`（登入 Session 識別碼）：identity-api 每次請求都查詢該 Session，已撤銷、閒置逾 14 天、建立已滿 30 天、不屬於
-        `sub` 會員、或查無資料者回應 401，並與 Cookie 驗證一樣節流更新最後活動時間。第三方 Token 不帶 `sid`，不受影響。
+        會員授權的 Token（第一方與第三方 Client）另帶 `sid`（登入 Session 識別碼）：identity-api 每次請求都查詢該 Session，已撤銷、閒置逾 14 天、建立已滿 30 天、不屬於
+        `sub` 會員、或查無資料者回應 401，並與 Cookie 驗證一樣節流更新最後活動時間。第三方 Token 同樣受此限制（ADR 0018），其呼叫也視為 Session 活動；`sid`
+        不代表第一方，不因此取得額外權限。
     Auth_SessionCookie:
       type: apiKey
       in: cookie

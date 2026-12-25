@@ -197,7 +197,7 @@ builder.Services.AddAuthentication(options =>
     options.Cookie.HttpOnly = true;
     options.Cookie.SecurePolicy = requireHttps ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
     options.Cookie.SameSite = SameSiteMode.Lax;
-    // ADR-0012：期限由伺服器端 Session 判定；Cookie 只在 Session 有活動（節流後）時才重發，到期時間一律為最後活動 + 14 天。
+    // ADR-0012：期限由伺服器端 Session 判定；Cookie 在有活動且距上次簽發滿節流間隔時重發，到期時間一律為最後活動 + 14 天。
     options.ExpireTimeSpan = SessionPolicy.IdleTimeout;
     options.SlidingExpiration = false;
     options.Events.OnRedirectToLogin = async context =>
@@ -277,7 +277,10 @@ builder.Services.AddAuthentication(options =>
             context.RejectPrincipal();
             await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
         }
-        else if (sessionCheck == SessionCheck.Touched)
+        // 另看 Cookie 自己的簽發時間：第三方換票或呼叫 API 可能剛更新過 Session，網頁請求就只得到 Active。
+        else if (sessionCheck == SessionCheck.Touched
+                 || (context.Properties.IssuedUtc is { } issuedAt
+                     && SessionPolicy.ShouldTouch(issuedAt, context.HttpContext.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow())))
         {
             context.ShouldRenew = true;
         }
@@ -298,7 +301,7 @@ builder.Services.AddAuthentication(options =>
     }
     options.Events = new JwtBearerEvents
     {
-        // ADR-0012：第一方 Token 帶 sid，每次請求查詢 Session（與 Cookie 同一套規則與節流）；沒有 sid 的第三方 Token 不檢查。
+        // ADR-0012、0018：會員授權的 Token 帶 sid，每次請求查詢 Session（與 Cookie 同一套規則與節流）；沒有 sid 的升版前 Token 放行到到期。
         // sid 存在但格式不正確、查無資料、屬於其他會員或已失效，一律 fail-closed。
         OnTokenValidated = async context =>
         {

@@ -11,7 +11,7 @@ using static OpenIddict.Abstractions.OpenIddictConstants;
 
 namespace IdentityApi.OAuth.Controllers;
 
-public class TokenController(IMemberDirectory members, ISessionDirectory sessions, TwoFactorGuard twoFactorGuard) : Controller
+public class TokenController(IMemberDirectory members, SessionStore sessions, TwoFactorGuard twoFactorGuard) : Controller
 {
     // Code / Refresh Token 的驗證（PKCE、Client 認證、單次使用、輪替與重複使用偵測）皆由 OpenIddict 在到達此處前完成，
     // 這裡只需把已驗證票據內的身分原樣簽發成新的 Token。
@@ -51,9 +51,10 @@ public class TokenController(IMemberDirectory members, ISessionDirectory session
                 OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
         }
 
-        // 第一方 Token 綁定的 Session 已撤銷或過期（含建立滿 30 天的絕對上限）同樣失效；沒有 sid 的第三方與舊 Token 不檢查。
-        if (principal.GetClaim(SessionClaims.TokenSessionClaim) is { } sid
-            && (!Guid.TryParse(sid, out var sessionId) || !await sessions.IsActiveAsync(sessionId, memberId, this.HttpContext.RequestAborted)))
+        // Token 綁定的 Session 已撤銷或過期（含建立滿 30 天的絕對上限）即失效；升版前沒有 sid 的 Token 一律拒絕（ADR 0018）。
+        // 換票視為 Session 活動（節流與 Cookie 相同），否則只用第三方 App 的會員 14 天就被登出。
+        if (!Guid.TryParse(principal.GetClaim(SessionClaims.TokenSessionClaim), out var sessionId)
+            || await sessions.CheckAsync(sessionId, memberId, this.HttpContext.RequestAborted) == SessionCheck.Invalid)
         {
             return this.Forbid(
                 new AuthenticationProperties(new Dictionary<string, string?>
@@ -77,10 +78,7 @@ public class TokenController(IMemberDirectory members, ISessionDirectory session
         }
 
         // 續約時重設 destination，確保新的 Access Token 仍帶 sid。
-        if (principal.GetClaim(SessionClaims.TokenSessionClaim) is not null)
-        {
-            principal.Claims.First(claim => claim.Type == SessionClaims.TokenSessionClaim).SetDestinations(Destinations.AccessToken);
-        }
+        principal.Claims.First(claim => claim.Type == SessionClaims.TokenSessionClaim).SetDestinations(Destinations.AccessToken);
 
         // 管理後台的 Token 附上會員「當下」的平台角色（不沿用授權當時的值，降級的管理員換票時立即失去 admin）。
         // 未授予 admin_api 範疇的 Token 一律不帶角色，第三方看不到會員是否為管理員。

@@ -312,16 +312,16 @@ stateDiagram-v2
 
 ---
 
-## 九、登入會話生命週期（Session，規劃中）
+## 九、登入會話生命週期（Session）
 
-> **狀態：規劃設計，尚未實作**。依據 ADR 0012 與 `docs/specs/member-security-and-devices-spec.md`。
+> 依據 ADR 0012、ADR 0018 與 `docs/specs/member-security-and-devices-spec.md`。
 
-<!-- diagram: sm-09-session-lifecycle | 登入會話 Session 狀態機（規劃中） -->
+<!-- diagram: sm-09-session-lifecycle | 登入會話 Session 狀態機 -->
 ```mermaid
 stateDiagram-v2
   [*] --> Active: 登入成功（含第二因子）建立 Session
-  Active --> Active: 有活動，節流更新 LastSeenAt
-  Active --> Revoked: 單機登出 / 登出所有裝置 / 改密碼 / 重設密碼
+  Active --> Active: 有活動或換票，節流更新 LastSeenAt
+  Active --> Revoked: 單機登出 / 切換帳號 / 登出所有裝置 / 改密碼 / 重設密碼
   Active --> Expired: 閒置 14 天或滿 30 天
 ```
 
@@ -329,9 +329,10 @@ stateDiagram-v2
 
 | 起點狀態 | 觸發事件 | 前置條件 | 目標狀態 | 副作用 |
 |---|---|---|---|---|
-| `[*]` | 登入成功；第一方 App 換 token | 已通過密碼與（若啟用）第二因子；密碼到期者須先改密碼（社群登入除外，Session 記錄 `auth_method`） | `Active` | 寫入 Session 與 LoginAttempt；網頁 Cookie 帶 SessionId，行動端 token 帶 `sid` |
-| `Active` | 任何已驗證請求 | 距上次更新超過節流間隔 | `Active` | 更新 `LastSeenAt` 並延長滑動期限（不超過絕對上限） |
+| `[*]` | 登入成功；第一方 App 換 token | 已通過密碼與（若啟用）第二因子；密碼到期者須先改密碼（社群登入除外，Session 記錄 `auth_method`） | `Active` | 寫入 Session 與 LoginAttempt；網頁 Cookie 帶 SessionId；第一方與第三方 Token 帶 `sid` |
+| `Active` | 任何已驗證請求、Refresh Token 換票 | 距上次更新超過節流間隔 | `Active` | 更新 `LastSeenAt` 並延長滑動期限（不超過絕對上限） |
 | `Active` | 單機登出 | 會員本人於第一方 Cookie 操作 | `Revoked` | 寫入撤銷時間；該 Session 下一次請求立即被拒 |
+| `Active` | 同一瀏覽器登入另一個帳號 | 新登入完全成功，且請求帶著另一位會員的有效 Session Cookie | `Revoked` | 撤銷舊 Session，其授權的第一方與第三方 Token 一併失效 |
 | `Active` | 登出所有裝置 | 重新輸入密碼；保留目前這台 | `Revoked` | 撤銷其他 Session、撤銷第三方 OAuth token、清除信任裝置 |
 | `Active` | 改密碼 | 保留目前這台 | `Revoked` | 輪替 Security Stamp，撤銷其他 Session |
 | `Active` | 重設密碼 | — | `Revoked` | 輪替 Security Stamp，撤銷全部 Session（含目前這台與行動端） |

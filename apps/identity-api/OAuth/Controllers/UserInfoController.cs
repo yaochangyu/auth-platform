@@ -8,7 +8,7 @@ using static OpenIddict.Abstractions.OpenIddictConstants;
 
 namespace IdentityApi.OAuth.Controllers;
 
-public class UserInfoController(IMemberDirectory members) : Controller
+public class UserInfoController(IMemberDirectory members, ISessionDirectory sessions) : Controller
 {
     // Access Token 的簽章、過期與 Bearer 標頭解析由 OpenIddict Validation 處理，失敗時回 401 與 WWW-Authenticate。
     [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme)]
@@ -30,6 +30,15 @@ public class UserInfoController(IMemberDirectory members) : Controller
         {
             return this.Challenge(
                 Properties(Errors.InvalidToken, "Access Token 對應的會員不存在。"),
+                OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme);
+        }
+
+        // 綁定的 Session 失效即拒絕（ADR 0018）；查詢 UserInfo 不算活動。沒有 sid 的升版前 Access Token 放行到到期。
+        if (this.User.GetClaim(SessionClaims.TokenSessionClaim) is { } sid
+            && (!Guid.TryParse(sid, out var sessionId) || !await sessions.IsActiveAsync(sessionId, memberId, this.HttpContext.RequestAborted)))
+        {
+            return this.Challenge(
+                Properties(Errors.InvalidToken, "登入的裝置已被登出。"),
                 OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme);
         }
 
