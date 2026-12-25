@@ -100,10 +100,16 @@ test.describe('admin-web 建立員工帳號與作廢佔用 Email', () => {
       await staffCtx.close()
     }
 
-    // 稽核紀錄頁可依 member.ldap_create 篩選
-    await admin.gotoAuditLogs({ action: 'member.ldap_create' })
+    // 稽核紀錄頁可依 member.ldap_create 下拉篩選，且結果每筆皆為該動作
+    await admin.gotoAuditLogs()
     await expect(page.getByRole('heading', { name: '稽核紀錄' })).toBeVisible()
-    expect((await admin.getLogItems()).length).toBeGreaterThan(0)
+    await admin.searchLogs('member.ldap_create')
+    await expect(page.locator('main ul > li').first()).toBeVisible()
+    const createLogs = await admin.getLogItems()
+    expect(createLogs.length).toBeGreaterThan(0)
+    for (const text of createLogs) {
+      expect(text).toContain('member.ldap_create')
+    }
   })
 
   test('公司 Email 被未驗證一般帳號佔用時，衝突對話框可作廢其 Email 並完成建立；已驗證者不可作廢', async ({ page, browser, mailpit }) => {
@@ -151,9 +157,15 @@ test.describe('admin-web 建立員工帳號與作廢佔用 Email', () => {
 
     await expect(page.getByTestId('employee-temporary-password')).toBeVisible()
 
-    // 稽核紀錄頁可依 member.email_void 篩選
-    await admin.gotoAuditLogs({ action: 'member.email_void' })
+    // 稽核紀錄頁可依 member.email_void 下拉篩選，且結果每筆皆為該動作
+    await admin.gotoAuditLogs()
     await expect(page.getByRole('heading', { name: '稽核紀錄' })).toBeVisible()
-    expect((await admin.getLogItems()).length).toBeGreaterThan(0)
+    await admin.searchLogs('member.email_void')
+    await expect(page.locator('main ul > li').first()).toBeVisible()
+    const voidLogs = await admin.getLogItems()
+    expect(voidLogs.length).toBeGreaterThan(0)
+    for (const text of voidLogs) {
+      expect(text).toContain('member.email_void')
+    }
   })
 })

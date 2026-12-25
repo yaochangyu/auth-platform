@@ -43,15 +43,23 @@ Feature: super_admin 建立員工帳號與作廢佔用的 Email
     And OpenLDAP 不應存在 mail 為 "staff1@1111.com.tw" 的條目
     And 稽核紀錄不應有 "member.ldap_create"
 
-  Scenario Outline: 註冊、變更 Email 與建立員工帳號皆拒收 @void.invalid 網域
-    When <操作> 使用保留網域 Email "someone@void.invalid"
+  Scenario Outline: 註冊、變更 Email、社群補填與建立員工帳號皆拒收 @void.invalid 網域（不分大小寫）
+    When <操作> 使用保留網域 Email "<保留Email>"
     Then 回應狀態碼應為 400
+    And 驗證錯誤應包含欄位 "<欄位>"
 
     Examples:
-      | 操作         |
-      | 訪客註冊     |
-      | 已登入改信箱 |
-      | 建立員工帳號 |
+      | 操作         | 保留Email            | 欄位     |
+      | 訪客註冊     | someone@void.invalid | email    |
+      | 訪客註冊     | someone@VOID.INVALID | email    |
+      | 已登入改信箱 | someone@void.invalid | newEmail |
+      | 社群補填     | someone@void.invalid | email    |
+      | 建立員工帳號 | someone@void.invalid | email    |
+
+  Scenario: 社群提供者直接回傳 @void.invalid 時不應直接建立帳號，應導向補填 Email 流程
+    When 假 Google 提供者回傳保留網域 Email "idp@void.invalid" 進行登入
+    Then 資料庫不應存在 Email 為 "idp@void.invalid" 的會員
+    And 應導向社群補填 Email 流程
 
   # ---- 成功建立員工帳號 ----
 
@@ -60,21 +68,25 @@ Feature: super_admin 建立員工帳號與作廢佔用的 Email
     Then 回應狀態碼應為 201
     And 回應標頭應包含 Cache-Control "no-store"
     And 回應的員工資料應為 Active、role "employee" 且含非空臨時密碼
-    And 資料庫中 "new.staff@1111.com.tw" 應為 Active、role "employee"、auth_source "ldap"、EmailVerifiedAt 為空且已記錄 LdapEntryUuid
+    And 資料庫中 "new.staff@1111.com.tw" 應為 Active、role "employee"、auth_source "ldap"、EmailVerifiedAt 為空、已記錄 LdapEntryUuid 且 PasswordChangedAt 不為空
     And OpenLDAP 中 "new.staff@1111.com.tw" 條目的 entryUUID 應與資料庫一致且 pwdReset 為 TRUE
     And 應有 1 筆 "member.ldap_create" 稽核紀錄，操作者為 "root@1111.com.tw"、對象為 "new.staff@1111.com.tw"，details 含 authSource "ldap" 且不含密碼
-    And 寄信佇列不應存在任何包含臨時密碼的信件
+    And 寄信佇列與應用程式日誌皆不應包含臨時密碼與目前密碼
     When 以 "new.staff@1111.com.tw" 與回傳的臨時密碼呼叫登入 API
     Then 回應狀態碼應為 403
     And 錯誤類型應為 "https://auth.1111.com.tw/errors/password-expired"
 
   # ---- Email 唯一與佔用者處理（§5.5、§5.12） ----
 
-  Scenario: 與既有員工帳號不分大小寫重複時回傳 409，不可作廢
+  Scenario: 與既有員工帳號不分大小寫重複時回傳 409（不附佔用者欄位），且不可作廢
     Given 已存在一名 Active 的 LDAP 員工 "dup.staff@1111.com.tw"，LDAP 密碼為 "Ld@pPass2026!"
     When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 建立員工 "DUP.STAFF@1111.COM.TW"，顯示名稱 "重複員工"
     Then 回應狀態碼應為 409
     And 錯誤類型應為 "https://auth.1111.com.tw/errors/email-in-use"
+    And 409 回應不應包含佔用者欄位
+    When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 建立員工 "DUP.STAFF@1111.COM.TW"，顯示名稱 "重複員工" 並指定作廢該員工
+    Then 回應狀態碼應為 409
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/cannot-void-email"
     And 稽核紀錄不應有 "member.ldap_create"
 
   Scenario: 公司 Email 被已驗證的一般帳號佔用時回傳 409 佔用者資訊，且不可指定作廢
@@ -104,8 +116,22 @@ Feature: super_admin 建立員工帳號與作廢佔用的 Email
       | admin       |
       | super_admin |
 
+  Scenario: 指定作廢對象與本次申請 Email 不符或無衝突時回傳 409 cannot-void-email，且不影響任何帳號
+    Given 資料庫存在 Pending 未驗證一般帳號 "other.pending@1111.com.tw"，密碼為 "P@ssw0rd2026!" 並持有驗證權杖
+    And 資料庫存在 Pending 未驗證一般帳號 "target.pending@1111.com.tw"，密碼為 "P@ssw0rd2026!" 並持有驗證權杖
+    When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 建立員工 "target.pending@1111.com.tw"，顯示名稱 "新員工" 並指定作廢 "other.pending@1111.com.tw"
+    Then 回應狀態碼應為 409
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/cannot-void-email"
+    And 會員 "other.pending@1111.com.tw" 的 Email 應仍為 "other.pending@1111.com.tw"
+    When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 建立員工 "free.email@1111.com.tw"，顯示名稱 "新員工" 並指定作廢 "other.pending@1111.com.tw"
+    Then 回應狀態碼應為 409
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/cannot-void-email"
+    And 會員 "other.pending@1111.com.tw" 的 Email 應仍為 "other.pending@1111.com.tw"
+    And OpenLDAP 不應存在 mail 為 "free.email@1111.com.tw" 的條目
+
   Scenario: 公司 Email 被 Pending 未驗證一般帳號佔用時，可於同一交易作廢其 Email 並建立員工（不停權）
     Given 資料庫存在 Pending 未驗證一般帳號 "pending.user@1111.com.tw"，密碼為 "P@ssw0rd2026!" 並持有驗證權杖
+    And 該佔用者另有未用的 Email 驗證碼與信任裝置
     When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 建立員工 "pending.user@1111.com.tw"，顯示名稱 "新員工"
     Then 回應狀態碼應為 409
     And 錯誤類型應為 "https://auth.1111.com.tw/errors/email-in-use"
@@ -113,9 +139,9 @@ Feature: super_admin 建立員工帳號與作廢佔用的 Email
     When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 建立員工 "pending.user@1111.com.tw"，顯示名稱 "新員工" 並指定作廢該佔用者
     Then 回應狀態碼應為 201
     And 該佔用者的 Email 應變為 "<id>@void.invalid" 且狀態仍為 "Pending"
-    And 該佔用者的 SecurityStamp 應已刷新且未用驗證權杖應已作廢
-    And 持該佔用者舊驗證權杖呼叫驗證 Email API 應失敗
-    And 應有 1 筆 "member.email_void" 稽核紀錄，對象為該佔用者且 details 含原 Email "pending.user@1111.com.tw"
+    And 該佔用者的 SecurityStamp 應已刷新且未用驗證權杖、Email 驗證碼與信任裝置皆已作廢
+    And 持該佔用者舊驗證權杖呼叫驗證 Email API 應失敗（410 verification-token-expired）
+    And 應有 1 筆 "member.email_void" 稽核紀錄，操作者為 "root@1111.com.tw"、對象為該佔用者且 details 含原 Email "pending.user@1111.com.tw" 與 reason "employee_create"
     And 應有 1 筆 "member.ldap_create" 稽核紀錄，操作者為 "root@1111.com.tw"、對象為 "pending.user@1111.com.tw"，details 含 authSource "ldap" 且不含密碼
     And 寄信佇列不應存在寄給 "pending.user@1111.com.tw" 的作廢通知信
 
@@ -125,10 +151,10 @@ Feature: super_admin 建立員工帳號與作廢佔用的 Email
     When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 建立員工 "social.unverified@1111.com.tw"，顯示名稱 "新員工" 並指定作廢該佔用者
     Then 回應狀態碼應為 201
     And 該佔用者的 Email 應變為 "<id>@void.invalid" 且狀態仍為 "Active"
-    And 該佔用者原有的 Session 與第三方 Token 應已撤銷
-    And 該佔用者仍保留 Google 社群綁定
+    And 該佔用者原有的 Session 與第三方授權／Token 應已撤銷
+    And 該佔用者仍可使用 Google 社群登入原帳號，且 profile 顯示 "<id>@void.invalid" 與未驗證
 
-  Scenario: 作廢與驗證併發時，若佔用者已完成驗證則回傳 409 且不建立員工
+  Scenario: 佔用者已先完成驗證時，作廢並建立回傳 409 且不建立員工
     Given 資料庫存在 Pending 未驗證一般帳號 "race.user@1111.com.tw"，密碼為 "P@ssw0rd2026!" 並持有驗證權杖
     And 管理員已取得該佔用者的 memberId 準備作廢
     When 該佔用者搶先完成 Email 驗證
@@ -139,6 +165,13 @@ Feature: super_admin 建立員工帳號與作廢佔用的 Email
     And OpenLDAP 不應存在 mail 為 "race.user@1111.com.tw" 的條目
     And 稽核紀錄不應有 "member.email_void"
     And 稽核紀錄不應有 "member.ldap_create"
+
+  Scenario: 驗證等待期間 Email 被作廢，等待結束後驗證失敗且帳號維持 Pending
+    Given 資料庫存在 Pending 未驗證一般帳號 "lock.race@1111.com.tw"，密碼為 "P@ssw0rd2026!" 並持有驗證權杖
+    When 測試交易鎖定該佔用者資料列並送出 Email 驗證請求等待鎖釋放
+    And 測試交易將該佔用者作廢為 "<id>@void.invalid" 並標記權杖已使用後提交
+    Then 等待中的 Email 驗證請求應失敗
+    And 該佔用者的狀態應仍為 "Pending" 且 EmailVerifiedAt 為空
 
   Scenario: EmailDispatchWorker 遇到收件者為 @void.invalid 時不實際寄信並標記完成
     Given 寄信佇列有一封寄給 "00000000-0000-0000-0000-000000000001@void.invalid" 的測試信件
@@ -166,3 +199,26 @@ Feature: super_admin 建立員工帳號與作廢佔用的 Email
     And 錯誤類型應為 "https://auth.1111.com.tw/errors/audit-not-ready"
     And 資料庫不應存在 Email 為 "audit.down@1111.com.tw" 的會員
     And OpenLDAP 不應存在 mail 為 "audit.down@1111.com.tw" 的條目
+
+  Scenario: LDAP 新增成功但寫入 member.ldap_create 稽核失敗時補償刪除 LDAP 條目並回滾作廢
+    Given 資料庫存在 Pending 未驗證一般帳號 "comp.audit@1111.com.tw"，密碼為 "P@ssw0rd2026!" 並持有驗證權杖
+    And 資料庫設定在寫入 "member.ldap_create" 稽核時失敗
+    When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 建立員工 "comp.audit@1111.com.tw"，顯示名稱 "新員工" 並指定作廢該佔用者
+    Then 回應狀態碼應為 503
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/audit-not-ready"
+    And OpenLDAP 不應存在 mail 為 "comp.audit@1111.com.tw" 的條目
+    And 資料庫不應存在 role 為 "employee" 且 Email 為 "comp.audit@1111.com.tw" 的會員
+    And 該佔用者的 Email 應仍為 "comp.audit@1111.com.tw" 且 SecurityStamp 未變
+    And 稽核紀錄不應有 "member.email_void"
+    And 稽核紀錄不應有 "member.ldap_create"
+
+  Scenario: LDAP 新增成功但資料庫提交失敗時補償刪除 LDAP 條目，且錯誤回應不含臨時密碼
+    Given 資料庫存在 Pending 未驗證一般帳號 "comp.commit@1111.com.tw"，密碼為 "P@ssw0rd2026!" 並持有驗證權杖
+    And 資料庫設定在提交新增 LDAP 員工時失敗
+    When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 建立員工 "comp.commit@1111.com.tw"，顯示名稱 "新員工" 並指定作廢該佔用者
+    Then 回應狀態碼應為 5xx 且內容不含臨時密碼
+    And OpenLDAP 不應存在 mail 為 "comp.commit@1111.com.tw" 的條目
+    And 資料庫不應存在 role 為 "employee" 且 Email 為 "comp.commit@1111.com.tw" 的會員
+    And 該佔用者的 Email 應仍為 "comp.commit@1111.com.tw" 且 SecurityStamp 未變
+    And 稽核紀錄不應有 "member.email_void"
+    And 稽核紀錄不應有 "member.ldap_create"
