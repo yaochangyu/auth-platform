@@ -71,11 +71,20 @@ Feature: 會員停權、復權與連帶緊急斷路
 
   # ---- 搜尋會員 ----
 
-  Scenario: 管理員以完整 Email 不分大小寫搜尋會員，且只回傳規格定義的七個欄位
+  Scenario: 管理員以完整 Email 不分大小寫搜尋會員，且只回傳規格定義的八個欄位
     When 管理員 "amy@1111.com.tw" 以 Email "BOB@1111.COM.TW" 搜尋會員
     Then 回應狀態碼應為 200
     And 會員搜尋結果應恰有 1 筆 "bob@1111.com.tw"，狀態為 "Active" 且 role 為 "member"
-    And 會員搜尋結果每筆只含規格定義的七個欄位
+    And 會員搜尋結果第 1 筆的 authSource 應為 "database"
+    And 會員搜尋結果每筆只含規格定義的八個欄位
+
+  Scenario: 搜尋 LDAP 來源的管理員回傳 authSource 為 "ldap" 且 role 為 "admin"
+    Given 初始設定資料庫有一位 LDAP 來源管理員 "ldap.admin@1111.com.tw"
+    When 管理員 "root@1111.com.tw" 以 Email "ldap.admin@1111.com.tw" 搜尋會員
+    Then 回應狀態碼應為 200
+    And 會員搜尋結果應恰有 1 筆 "ldap.admin@1111.com.tw"，狀態為 "Active" 且 role 為 "admin"
+    And 會員搜尋結果第 1 筆的 authSource 應為 "ldap"
+    And 會員搜尋結果每筆只含規格定義的八個欄位
 
   Scenario: 搜尋部分 Email 或不存在的 Email 回傳空清單
     When 管理員 "amy@1111.com.tw" 以 Email "ob@1111.com.tw" 搜尋會員

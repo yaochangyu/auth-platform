@@ -66,6 +66,10 @@ public class MemberSuspensionSteps(PostgreSqlTestBase testBase, FirstAdminSetupS
     public Task Given員工會員(string email, string password) =>
         setup.SeedAsync(email, password, MemberStatus.Active, MemberRoles.Employee);
 
+    [Given("初始設定資料庫有一位 LDAP 來源管理員 \"([^\"]*)\"")]
+    public Task GivenLdap管理員(string email) =>
+        setup.SeedAsync(email, null, MemberStatus.Active, MemberRoles.Admin, AuthSources.Ldap);
+
     [Given("測試伺服器已啟用 Google 社群登入")]
     public async Task Given啟用Google社群登入()
     {
@@ -422,11 +426,18 @@ public class MemberSuspensionSteps(PostgreSqlTestBase testBase, FirstAdminSetupS
     [Then("會員搜尋結果應為空")]
     public Task Then搜尋結果為空() => this.Then搜尋結果筆數(0);
 
-    [Then("會員搜尋結果每筆只含規格定義的七個欄位")]
-    public async Task Then搜尋結果七個欄位()
+    [Then("會員搜尋結果第 1 筆的 authSource 應為 \"([^\"]*)\"")]
+    public async Task Then搜尋結果AuthSource(string expected)
     {
         var body = JsonSerializer.Deserialize<JsonElement>(await testBase.LastResponse!.Content.ReadAsStringAsync());
-        string[] expected = ["memberId", "email", "displayName", "status", "role", "isAdministrator", "createdAt"];
+        Assert.Equal(expected, body.GetProperty("items")[0].GetProperty("authSource").GetString());
+    }
+
+    [Then("會員搜尋結果每筆只含規格定義的八個欄位")]
+    public async Task Then搜尋結果八個欄位()
+    {
+        var body = JsonSerializer.Deserialize<JsonElement>(await testBase.LastResponse!.Content.ReadAsStringAsync());
+        string[] expected = ["memberId", "email", "displayName", "status", "role", "authSource", "isAdministrator", "createdAt"];
         foreach (var item in body.GetProperty("items").EnumerateArray())
         {
             var actual = item.EnumerateObject().Select(p => p.Name).OrderBy(n => n).ToArray();
