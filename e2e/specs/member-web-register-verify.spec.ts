@@ -2,6 +2,8 @@ import { test, expect } from '../support/test-fixtures'
 import { MemberPage } from '../pages/member-page'
 import { PASSWORD, newEmail, newPhone, login } from '../support/member-flow'
 
+const BASE = 'http://member.1111.com.tw:8080'
+
 test('先驗證 Email 再設密碼（含選填手機號碼）全鏈路', async ({ page, mailpit }) => {
   const member = new MemberPage(page)
   const email = newEmail()
@@ -18,12 +20,12 @@ test('先驗證 Email 再設密碼（含選填手機號碼）全鏈路', async (
   await page.locator('#email').fill(email)
   await member.submitRegister()
 
-  // 送出後不應洩漏帳號狀態（不可出現 Pending）
-  await expect(page.getByText(/已寄出驗證信|請前往信箱/)).toBeVisible()
-  await expect(page.getByText('會員狀態：Pending')).toBeHidden()
+  // 送出後不應洩漏帳號狀態（不可出現任何「會員狀態」）
+  await expect(page.getByText('請到信箱收信，依信中說明完成下一步。')).toBeVisible()
+  await expect(page.getByText(/會員狀態/)).toBeHidden()
 
   const token = await mailpit.waitForToken(email, '請驗證您的會員信箱')
-  await member.gotoVerifyEmail(token)
+  await page.goto(`${BASE}/register/complete?token=${token}`)
 
   // 驗證信連結頁應顯示設定密碼、暱稱與選填手機號碼欄位
   await expect(page.locator('#displayName')).toBeVisible()
@@ -35,7 +37,7 @@ test('先驗證 Email 再設密碼（含選填手機號碼）全鏈路', async (
   await page.locator('#password').fill(PASSWORD)
   await page.locator('#confirmPassword').fill(PASSWORD)
   await page.locator('#phoneNumber').fill(phone)
-  await page.getByRole('button', { name: /完成註冊|設定密碼/ }).click()
+  await page.getByRole('button', { name: '完成註冊' }).click()
 
   await expect(page.getByText('會員狀態：Active')).toBeVisible()
 
@@ -45,6 +47,10 @@ test('先驗證 Email 再設密碼（含選填手機號碼）全鏈路', async (
     displayName: '先驗證會員',
     status: 'Active',
   })
+
+  const profile = await member.api('GET', '/api/v1/member/profile')
+  expect(profile.status).toBe(200)
+  expect(profile.body.phoneNumber).toBe(phone)
 })
 
 test('設定密碼步驟填寫錯誤格式手機號碼時顯示驗證錯誤', async ({ page, mailpit }) => {
@@ -55,19 +61,19 @@ test('設定密碼步驟填寫錯誤格式手機號碼時顯示驗證錯誤', as
   await expect(page.locator('#email')).toBeVisible()
   await page.locator('#email').fill(email)
   await member.submitRegister()
-  await expect(page.getByText(/已寄出驗證信|請前往信箱/)).toBeVisible()
+  await expect(page.getByText('請到信箱收信，依信中說明完成下一步。')).toBeVisible()
 
   const token = await mailpit.waitForToken(email, '請驗證您的會員信箱')
-  await member.gotoVerifyEmail(token)
+  await page.goto(`${BASE}/register/complete?token=${token}`)
 
   await expect(page.locator('#phoneNumber')).toBeVisible()
   await page.locator('#displayName').fill('格式錯誤會員')
   await page.locator('#password').fill(PASSWORD)
   await page.locator('#confirmPassword').fill(PASSWORD)
   await page.locator('#phoneNumber').fill('12345')
-  await page.getByRole('button', { name: /完成註冊|設定密碼/ }).click()
+  await page.getByRole('button', { name: '完成註冊' }).click()
 
-  await expect(page.getByText(/手機號碼|格式/)).toBeVisible()
+  await expect(page.getByText('手機號碼格式無效')).toBeVisible()
 })
 
 test('登入失敗訊息一律加註「剛註冊請先收驗證信」', async ({ page }) => {
@@ -80,5 +86,5 @@ test('登入失敗訊息一律加註「剛註冊請先收驗證信」', async ({
     member.submitLogin(),
   ])
 
-  await expect(page.getByText(/剛註冊請先收驗證信/)).toBeVisible()
+  await expect(page.getByText('Email 或密碼不正確。剛註冊請先收驗證信')).toBeVisible()
 })

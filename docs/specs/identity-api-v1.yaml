@@ -93,8 +93,10 @@ paths:
         提交 Email 發起會員註冊流程（先驗證 Email 再設密碼，防範帳號探測與預先佔位設密碼）。
         - 僅接收 `email`，不建立帶密碼的會員紀錄（於驗證後 `POST /api/v1/auth/register/complete` 設定密碼並建立 `Active` 會員）。
         - 系統建立單次有效驗證權杖（24 小時效期）並透過 Outbox 寄送驗證信；若重送則作廢先前未使用的註冊驗證權杖。
-        - **防探測固定回應**：不論該 Email（不分大小寫）是否已註冊（未註冊、存量 Pending、Active、Suspended 或 LDAP 員工帳號），一律回傳相同的 `200 OK` 與固定訊息（**不回傳 `memberId`、`email`、`status`**，也不回 `409`）。
-        - **同 Email 60 秒冷卻與最短耗時**：同一 Email（不分大小寫）於 60 秒內重複請求不重寄驗證信，且所有分支皆補足固定最短耗時（500ms），避免時間側信道或冷卻差異探測帳號。
+        - **防探測固定回應與通知信**：不論該 Email（不分大小寫）是否已註冊，一律回傳相同的 `200 OK` 與固定訊息「請到信箱收信，依信中說明完成下一步。」（**不回傳 `memberId`、`email`、`status`**，也不回 `409`）。
+          - 未註冊或存量 `Pending` 會員：寄送註冊驗證信（`請驗證您的會員信箱`），連結為 `/register/complete?token=…`；此時不更動存量 `Pending` 會員資料。
+          - 既有帳號（`Active`、`Suspended` 或 `LDAP` 員工）：寄送「您已有帳號」通知信（含登入與忘記密碼連結，不含 token、不提帳號狀態）。
+        - **同 Email 60 秒冷卻與最短耗時**：同一 Email（不分大小寫）於 60 秒內重複請求不重寄驗證信或通知信，且所有分支皆補足固定最短耗時（500ms），避免時間側信道或冷卻差異探測帳號。
       operationId: registerMember
       security: []
       requestBody:
@@ -137,8 +139,9 @@ paths:
       description: |
         攜帶信箱驗證信中的單次有效權杖，設定密碼、暱稱與選填手機號碼以建立並啟用（`Active`）會員帳號。
         - 權杖驗證通過後寫入 `Active` 會員（`EmailVerifiedAt` 與 `PasswordChangedAt` 同時寫入）並標記權杖為已使用。
+        - **存量 Pending 會員更新規則**：若該 Email（不分大小寫）對應到存量 `Pending` 會員，更新原會員並保留 `memberId`：覆寫密碼、暱稱、手機（未填手機則清空）、`Email` 改為本次申請寫法、狀態改為 `Active`、寫入 `EmailVerifiedAt` 與 `PasswordChangedAt`、刷新 `SecurityStamp`、作廢該會員所有未使用的權杖並清除登入退避與停用；不比對也不寫入密碼歷史。
         - **選填手機號碼**：沿用 `mobile-phone-sms-otp-spec.md` 驗證規則（台灣 09xx 10 碼）。若該號碼已被其他會員驗證綁定，靜默不填（不回 `409`）；未驗證手機不獨占且不可用於登入。
-        - 若該 Email（不分大小寫）在驗證完成前已被其他管道註冊為既有會員或 LDAP 員工，回傳 `409`（`…/errors/email-already-active`）。
+        - 若該 Email（不分大小寫）在驗證完成前已被其他管道註冊為**非 Pending** 的既有會員或 LDAP 員工，回傳 `409`（`…/errors/email-already-active`）。
       operationId: completeRegistration
       security: []
       requestBody:
@@ -374,8 +377,8 @@ paths:
       summary: 驗證啟用 Email (Verify Email)
       description: |
         攜帶單次有效的驗證權杖 (Verification Token) 完成信箱驗證：
-        - **一般註冊會員**（`EmailVerification`）：驗證通過後，會員狀態由待驗證 (Pending) 轉換為已啟用 (Active) 並寫入 `EmailVerifiedAt`。
-        - **LDAP 員工帳號**（`EmployeeEmailVerification`）：僅寫入 `EmailVerifiedAt`，會員狀態維持 `Active`；若員工已完成 Email 驗證，再次驗證仍回 `409`。
+        - **僅服務 LDAP 員工帳號**（`EmployeeEmailVerification`）：寫入 `EmailVerifiedAt`，會員狀態維持 `Active`；若員工已完成 Email 驗證，再次驗證仍回 `409`。
+        - 升版前寄出的一般會員註冊驗證權杖（`EmailVerification`）一律視為失效，回傳 `410`（`…/errors/verification-token-expired`），會員狀態維持不變。新註冊會員請使用 `POST /api/v1/auth/register/complete`。
       operationId: verifyEmail
       security: []
       requestBody:
@@ -497,7 +500,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ValidationProblemDetails'
         '401':
-          description: 認證憑據錯誤（Email 或密碼不正確，包含尚未驗證的 Pending 會員；標題加註「剛註冊請先收驗證信」）
+          description: 認證憑據錯誤（僅套用於 `invalid-credentials`，包含帳密錯誤、帳號不存在與尚未驗證的 Pending 會員；標題統一為「Email 或密碼不正確。剛註冊請先收驗證信」，退避 `429`、停用 `403`、停權 `403` 不變）
           headers:
             Retry-After:
               schema:
@@ -3370,7 +3373,7 @@ components:
       properties:
         message:
           type: string
-          example: "若此信箱尚未註冊，系統已寄出驗證信，請前往信箱點擊連結完成註冊。"
+          example: "請到信箱收信，依信中說明完成下一步。"
 
     CompleteRegistrationRequest:
       type: object
