@@ -5,7 +5,8 @@ import { MemberPage } from '../pages/member-page'
 import { DeveloperPage } from '../pages/developer-page'
 import { AdminPage } from '../pages/admin-page'
 import { newEmail, registerAndActivate, login, seedAdmin } from '../support/member-flow'
-import { promoteToAdmin, setApplicationStatus } from '../support/db-helper'
+import { promoteToAdmin, setApplicationStatus, backdatePasswordChangedAt } from '../support/db-helper'
+import { seedLdapEmployee } from '../support/ldap-helper'
 
 /** 註冊啟用會員（可選升級為管理員）並登入 */
 async function signIn(page: Page, mailpit: MailpitClient, admin: boolean) {
@@ -173,5 +174,39 @@ test('稽核「動作」可篩選 application.approve 與 application.reject', a
   expect((await admin.getLogItems())[0]).toContain('application.reject')
 
   await admin.searchLogs('application.reject', idApprove)
+  await expect(page.getByText('沒有符合條件的稽核紀錄。')).toBeVisible()
+})
+
+test('稽核「動作」可篩選 ldap.drift', async ({ page, browser, mailpit }) => {
+  const staffEmail = newEmail()
+  const staffPassword = 'LdapDrift@2026!'
+  const { memberId: staffMemberId } = seedLdapEmployee({ email: staffEmail, password: staffPassword, emailVerified: true })
+  backdatePasswordChangedAt(staffEmail, 10)
+
+  // 員工登入觸發 pwdChangedTime 鏡像同步，寫入 ldap.drift 稽核紀錄
+  const staffCtx = await browser.newContext()
+  const staffPage = await staffCtx.newPage()
+  try {
+    const staffMember = new MemberPage(staffPage)
+    await staffMember.gotoLogin()
+    await staffMember.fillLoginForm(staffEmail, staffPassword)
+    await staffMember.submitLogin()
+    await expect(staffPage).toHaveURL(/\/member$/)
+  } finally {
+    await staffCtx.close()
+  }
+
+  await signIn(page, mailpit, true)
+  const admin = new AdminPage(page)
+  await admin.gotoAuditLogs()
+
+  await expect(page.locator('#action option[value="ldap.drift"]')).toBeAttached()
+  await admin.searchLogs('ldap.drift', staffMemberId)
+  await expect(page.locator('main ul > li')).toHaveCount(1)
+  const items = await admin.getLogItems()
+  expect(items[0]).toContain('ldap.drift')
+  expect(items[0]).toContain(staffMemberId)
+
+  await admin.searchLogs('member.ldap_create', staffMemberId)
   await expect(page.getByText('沒有符合條件的稽核紀錄。')).toBeVisible()
 })
