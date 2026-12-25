@@ -222,3 +222,23 @@ Feature: 註冊防探測與先驗證 Email 再設密碼
       | r117-401-active@1111.com.tw    | WrongPass@2026!  |
       | r117-401-nobody@1111.com.tw    | P@ssw0rd2026!    |
       | r117-401-pending@1111.com.tw   | P@ssw0rd2026!    |
+
+  # 規格：issue #159（LDAP 且 Pending 的會員走註冊端點不核發註冊權杖，完成註冊亦不得寫入本機密碼）
+  Scenario: LDAP 且 Pending 的會員呼叫申請註冊 API 時不核發註冊權杖，改寄已有帳號通知信且維持 Pending 與無本機密碼（#159）
+    Given 系統已存在一筆狀態為 Pending 的 LDAP 員工會員，Email 為 "r159-ldap-pending@1111.com.tw"
+    When 使用者僅以 Email "R159-LDAP-PENDING@1111.com.tw" 呼叫申請註冊 API
+    Then 回應狀態碼應為 200
+    And 該次回應耗時應至少 500 毫秒
+    And 申請註冊回應應僅含固定訊息且不包含 memberId、email 與 status
+    And 資料庫中應有 0 封寄給 "r159-ldap-pending@1111.com.tw" 的註冊驗證信
+    And 資料庫中應有 1 封寄給 "r159-ldap-pending@1111.com.tw" 的已有帳號通知信
+    And 資料庫中不應存在 Email 為 "r159-ldap-pending@1111.com.tw" 的註冊驗證權杖
+    And 資料庫中 Email 為 "r159-ldap-pending@1111.com.tw" 的 LDAP 員工會員狀態應為 "Pending" 且無本機密碼
+
+  Scenario: 申請註冊後、完成前該 Email 成為 Pending 的 LDAP 員工時，完成註冊回 409 且不寫入本機密碼（#159）
+    Given 使用者僅以 Email "r159-ldap-pending-race@1111.com.tw" 呼叫申請註冊 API
+    And 系統已存在一筆狀態為 Pending 的 LDAP 員工會員，Email 為 "r159-ldap-pending-race@1111.com.tw"
+    When 使用者以最新一封註冊驗證信的權杖、密碼 "Attacker@2026!"、暱稱 "搶先者" 呼叫完成註冊 API
+    Then 回應狀態碼應為 409
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/email-already-active"
+    And 資料庫中 Email 為 "r159-ldap-pending-race@1111.com.tw" 的 LDAP 員工會員狀態應為 "Pending" 且無本機密碼
