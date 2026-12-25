@@ -1,15 +1,16 @@
 import { test, expect } from '../support/test-fixtures'
 import { MemberPage } from '../pages/member-page'
+import { setVerifiedPhone } from '../support/db-helper'
 import { MAILPIT_URL } from '../support/mailpit-client'
 import { poll } from '../support/poll'
 import { PASSWORD, newEmail, newPhone, registerAndActivate, login } from '../support/member-flow'
 
-async function waitForMailSubject(to: string, subjectKeyword: string) {
+async function waitForMailSubject(to: string, exactSubject: string) {
   return poll(async () => {
     const res = await fetch(`${MAILPIT_URL}/search?query=${encodeURIComponent(`to:${to}`)}`)
     const { messages } = (await res.json()) as { messages?: { Subject: string }[] }
-    return messages?.find((m) => m.Subject.includes(subjectKeyword))?.Subject
-  }, `${to} 主旨含「${subjectKeyword}」的信件`)
+    return messages?.find((m) => m.Subject === exactSubject)?.Subject
+  }, `${to} 主旨為「${exactSubject}」的信件`)
 }
 
 async function enableEmailOtpViaUi(member: MemberPage, mailpit: { waitForCode: (to: string, subject?: string) => Promise<string> }, email: string) {
@@ -23,7 +24,7 @@ async function enableEmailOtpViaUi(member: MemberPage, mailpit: { waitForCode: (
   const recoverySection = member.page.locator('section', { hasText: '請立即抄下復原碼' })
   await expect(recoverySection).toBeVisible()
   const codes = await recoverySection.locator('ul li').allInnerTexts()
-  expect(codes.length).toBeGreaterThanOrEqual(8)
+  expect(codes.length).toBe(10)
   return codes
 }
 
@@ -47,7 +48,10 @@ test.describe('AC1: 裝置頁登出所有裝置', () => {
       await page.getByRole('button', { name: /登出所有裝置/ }).click()
       const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog')).or(page.locator('form', { hasText: '登出所有裝置' }))
       await dialog.getByLabel(/目前密碼|密碼/).fill(PASSWORD)
-      await dialog.getByRole('button', { name: /確定登出|登出所有裝置|確認/ }).click()
+      await Promise.all([
+        page.waitForResponse((r) => r.url().includes('/api/v1/member/sessions/logout-all') && r.status() === 200),
+        dialog.getByRole('button', { name: /確定登出|登出所有裝置|確認/ }).click(),
+      ])
 
       await expect(page.locator('ul > li')).toHaveCount(1)
       await expect(page.locator('ul > li')).toContainText('目前這台')
@@ -62,8 +66,8 @@ test.describe('AC1: 裝置頁登出所有裝置', () => {
       await expect(otherPage).toHaveURL(/\/login/)
 
       // 寄出登出所有裝置通知信
-      const subject = await waitForMailSubject(email, '登出')
-      expect(subject).toBeTruthy()
+      const subject = await waitForMailSubject(email, '您已登出所有其他裝置')
+      expect(subject).toBe('您已登出所有其他裝置')
     } finally {
       await otherContext.close()
     }
@@ -88,13 +92,18 @@ test.describe('AC1: 裝置頁登出所有裝置', () => {
       await page.getByRole('button', { name: /登出所有裝置/ }).click()
       const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog')).or(page.locator('form', { hasText: '登出所有裝置' }))
       await dialog.getByLabel(/目前密碼|密碼/).fill('Wrong-Passw0rd!')
-      await dialog.getByRole('button', { name: /確定登出|登出所有裝置|確認/ }).click()
+      const [res] = await Promise.all([
+        page.waitForResponse((r) => r.url().includes('/api/v1/member/sessions/logout-all')),
+        dialog.getByRole('button', { name: /確定登出|登出所有裝置|確認/ }).click(),
+      ])
+      expect(res.status()).toBe(401)
+      await expect(page.getByRole('alert')).toContainText('目前密碼不正確')
 
-      await expect(page.getByRole('alert')).toBeVisible()
+      await page.reload()
       await expect(page.locator('ul > li')).toHaveCount(2)
 
       await otherMember.gotoProfile()
-      await expect(otherPage).toHaveURL(/\/member$/)
+      expect((await otherMember.getProfileData()).email).toBe(email)
     } finally {
       await otherContext.close()
     }
@@ -121,9 +130,11 @@ test.describe('AC2: 變更手機號碼（含驗證碼流程）', () => {
     const otp1 = await smspit.waitForOtp(phone1)
     await phoneForm.getByLabel(/簡訊驗證碼|驗證碼/).fill(otp1)
     await phoneForm.getByLabel(/目前密碼/).fill(PASSWORD)
-    await phoneForm.getByRole('button', { name: /變更手機|綁定手機|確認變更|儲存/ }).click()
-
-    await expect(phoneForm.getByText(/已更新|已綁定|成功/)).toBeVisible()
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/api/v1/member/phone') && r.status() === 200),
+      phoneForm.getByRole('button', { name: /變更手機|綁定手機|確認變更|儲存/ }).click(),
+    ])
+    await expect(phoneForm.getByText('手機號碼已更新。')).toBeVisible()
 
     // 登出改用 phone1 登入
     await member.gotoProfile()
@@ -134,23 +145,25 @@ test.describe('AC2: 變更手機號碼（含驗證碼流程）', () => {
 
     // 變更為 phone2
     await member.gotoAccountEdit()
-    await expect(phoneForm).toContainText(phone1)
     await phoneForm.getByLabel(/新手機號碼|手機號碼/).fill(phone2)
     await phoneForm.getByRole('button', { name: /寄出.*驗證碼|寄送驗證碼|發送驗證碼/ }).click()
 
     const otp2 = await smspit.waitForOtp(phone2)
     await phoneForm.getByLabel(/簡訊驗證碼|驗證碼/).fill(otp2)
     await phoneForm.getByLabel(/目前密碼/).fill(PASSWORD)
-    await phoneForm.getByRole('button', { name: /變更手機|綁定手機|確認變更|儲存/ }).click()
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/api/v1/member/phone') && r.status() === 200),
+      phoneForm.getByRole('button', { name: /變更手機|綁定手機|確認變更|儲存/ }).click(),
+    ])
+    await expect(phoneForm.getByText('手機號碼已更新。')).toBeVisible()
 
-    await expect(phoneForm.getByText(/已更新|成功/)).toBeVisible()
-
-    // 登出改用 phone2 登入成功，舊手機 phone1 失敗
+    // 登出改用 phone2 登入成功，舊手機 phone1 登入回 401
     await member.gotoProfile()
     await member.clickLogout()
     await expect(page).toHaveURL(/\/login$/)
     await member.fillLoginForm(phone1, PASSWORD)
-    await Promise.all([page.waitForResponse('**/api/v1/auth/login'), member.submitLogin()])
+    const [oldLoginRes] = await Promise.all([page.waitForResponse('**/api/v1/auth/login'), member.submitLogin()])
+    expect(oldLoginRes.status()).toBe(401)
     await expect(page).toHaveURL(/\/login$/)
 
     await login(member, phone2)
@@ -175,33 +188,38 @@ test.describe('AC2: 變更手機號碼（含驗證碼流程）', () => {
     // 錯誤簡訊驗證碼
     await phoneForm.getByLabel(/簡訊驗證碼|驗證碼/).fill('000000')
     await phoneForm.getByLabel(/目前密碼/).fill(PASSWORD)
-    await phoneForm.getByRole('button', { name: /變更手機|綁定手機|確認變更|儲存/ }).click()
-    await expect(phoneForm.getByRole('alert')).toBeVisible()
+    const [badOtpRes] = await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/api/v1/member/phone')),
+      phoneForm.getByRole('button', { name: /變更手機|綁定手機|確認變更|儲存/ }).click(),
+    ])
+    expect(badOtpRes.status()).toBe(400)
+    await expect(phoneForm.getByRole('alert')).toContainText('驗證碼錯誤')
 
     // 錯誤目前密碼
     await phoneForm.getByLabel(/簡訊驗證碼|驗證碼/).fill(otp)
     await phoneForm.getByLabel(/目前密碼/).fill('Wrong-Passw0rd!')
-    await phoneForm.getByRole('button', { name: /變更手機|綁定手機|確認變更|儲存/ }).click()
-    await expect(phoneForm.getByRole('alert')).toBeVisible()
+    const [badPwdRes] = await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/api/v1/member/phone')),
+      phoneForm.getByRole('button', { name: /變更手機|綁定手機|確認變更|儲存/ }).click(),
+    ])
+    expect(badPwdRes.status()).toBe(401)
+    await expect(phoneForm.getByRole('alert')).toContainText('目前密碼不正確')
 
-    // 確認手機未綁定成功
+    // 確認手機未綁定成功（登入回 401）
     await member.gotoProfile()
     await member.clickLogout()
     await member.fillLoginForm(phone, PASSWORD)
-    await Promise.all([page.waitForResponse('**/api/v1/auth/login'), member.submitLogin()])
+    const [loginRes] = await Promise.all([page.waitForResponse('**/api/v1/auth/login'), member.submitLogin()])
+    expect(loginRes.status()).toBe(401)
     await expect(page).toHaveURL(/\/login$/)
   })
 
-  test('變更為已被其他會員綁定的手機號碼時顯示錯誤', async ({ page, mailpit, smspit }) => {
+  test('變更為已被其他會員綁定的手機號碼時顯示錯誤（409）', async ({ page, mailpit, smspit }) => {
     const memberA = new MemberPage(page)
     const emailA = newEmail()
     const sharedPhone = newPhone()
     await registerAndActivate(memberA, mailpit, emailA)
-    await login(memberA, emailA)
-    expect((await memberA.api('POST', '/api/v1/auth/send-sms-otp', { phoneNumber: sharedPhone })).status).toBe(200)
-    const otpA = await smspit.waitForOtp(sharedPhone)
-    expect((await memberA.api('PUT', '/api/v1/member/phone', { phoneNumber: sharedPhone, code: otpA, currentPassword: PASSWORD })).status).toBe(200)
-    await memberA.clickLogout()
+    setVerifiedPhone(emailA, sharedPhone)
 
     const memberB = new MemberPage(page)
     const emailB = newEmail()
@@ -218,9 +236,12 @@ test.describe('AC2: 變更手機號碼（含驗證碼流程）', () => {
 
     await phoneForm.getByLabel(/簡訊驗證碼|驗證碼/).fill(otpB)
     await phoneForm.getByLabel(/目前密碼/).fill(PASSWORD)
-    await phoneForm.getByRole('button', { name: /變更手機|綁定手機|確認變更|儲存/ }).click()
-
-    await expect(phoneForm.getByRole('alert')).toBeVisible()
+    const [res] = await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/api/v1/member/phone')),
+      phoneForm.getByRole('button', { name: /變更手機|綁定手機|確認變更|儲存/ }).click(),
+    ])
+    expect(res.status()).toBe(409)
+    await expect(phoneForm.getByRole('alert')).toContainText('此手機號碼已被其他會員帳號綁定')
   })
 })
 
@@ -233,21 +254,32 @@ test.describe('AC3: 二階段驗證頁使用復原碼', () => {
 
     const initialCodes = await enableEmailOtpViaUi(member, mailpit, email)
 
-    await page.getByLabel('復原碼').check()
+    await page.getByRole('radio', { name: '復原碼' }).check()
     await page.locator('#password').fill(PASSWORD)
     await page.getByPlaceholder(/復原碼/).fill(initialCodes[0])
-    await page.getByRole('button', { name: '重新產生復原碼' }).click()
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/api/v1/member/two-factor/recovery-codes') && r.status() === 200),
+      page.getByRole('button', { name: '重新產生復原碼' }).click(),
+    ])
 
     const recoverySection = page.locator('section', { hasText: '請立即抄下復原碼' })
     await expect(recoverySection).toBeVisible()
+    await expect(recoverySection.locator('ul li')).not.toHaveText(initialCodes)
     const newCodes = await recoverySection.locator('ul li').allInnerTexts()
-    expect(newCodes.length).toBe(initialCodes.length)
-    expect(newCodes).not.toEqual(initialCodes)
+    expect(newCodes.length).toBe(10)
+    expect(newCodes.every((c) => !initialCodes.includes(c))).toBe(true)
     await expect(page.getByText(/尚有 10 組可用的復原碼/)).toBeVisible()
 
     // 舊復原碼應已作廢
+    await page.locator('#password').fill(PASSWORD)
     await page.getByPlaceholder(/復原碼/).fill(initialCodes[1])
-    await page.getByRole('button', { name: '重新產生復原碼' }).click()
+    const [oldCodeRes] = await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/api/v1/member/two-factor/recovery-codes')),
+      page.getByRole('button', { name: '重新產生復原碼' }).click(),
+    ])
+    expect(oldCodeRes.status()).toBe(400)
+    const problem = (await oldCodeRes.json()) as { type?: string }
+    expect(problem.type).toContain('invalid-two-factor-code')
     await expect(page.getByRole('alert')).toBeVisible()
   })
 
@@ -259,13 +291,17 @@ test.describe('AC3: 二階段驗證頁使用復原碼', () => {
 
     const initialCodes = await enableEmailOtpViaUi(member, mailpit, email)
 
-    await page.getByLabel('復原碼').check()
+    await page.getByRole('radio', { name: '復原碼' }).check()
     await page.locator('#password').fill(PASSWORD)
     await page.getByPlaceholder(/復原碼/).fill(initialCodes[0])
-    await page.getByRole('button', { name: '解除 Email 驗證碼' }).click()
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/api/v1/member/two-factor/email-otp/disable') && r.status() === 204),
+      page.getByRole('button', { name: '解除 Email 驗證碼' }).click(),
+    ])
 
     await expect(page.getByRole('button', { name: '寄出驗證碼到我的信箱' })).toBeVisible()
     await expect(page.getByText(/已啟用（/)).toBeHidden()
+    await expect(page.locator('section', { hasText: '請立即抄下復原碼' })).toBeHidden()
 
     await member.gotoProfile()
     await member.clickLogout()
@@ -283,24 +319,40 @@ test.describe('AC3: 二階段驗證頁使用復原碼', () => {
     const initialCodes = await enableEmailOtpViaUi(member, mailpit, email)
 
     // 無效復原碼
-    await page.getByLabel('復原碼').check()
+    await page.getByRole('radio', { name: '復原碼' }).check()
     await page.locator('#password').fill(PASSWORD)
     await page.getByPlaceholder(/復原碼/).fill('INVALID-CODE')
-    await page.getByRole('button', { name: '解除 Email 驗證碼' }).click()
+    const [badCodeRes] = await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/api/v1/member/two-factor/email-otp/disable')),
+      page.getByRole('button', { name: '解除 Email 驗證碼' }).click(),
+    ])
+    expect(badCodeRes.status()).toBe(400)
+    expect(((await badCodeRes.json()) as { type?: string }).type).toContain('invalid-two-factor-code')
     await expect(page.getByRole('alert')).toBeVisible()
+
+    await page.reload()
+    await expect(page.getByText(/已啟用（/)).toBeVisible()
     await expect(page.getByText(/尚有 10 組可用的復原碼/)).toBeVisible()
 
     // 錯誤密碼（不應消耗復原碼）
+    await page.getByRole('radio', { name: '復原碼' }).check()
     await page.locator('#password').fill('Wrong-Passw0rd!')
     await page.getByPlaceholder(/復原碼/).fill(initialCodes[0])
-    await page.getByRole('button', { name: '解除 Email 驗證碼' }).click()
+    const [badPwdRes] = await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/api/v1/member/two-factor/email-otp/disable')),
+      page.getByRole('button', { name: '解除 Email 驗證碼' }).click(),
+    ])
+    expect(badPwdRes.status()).toBe(401)
     await expect(page.getByRole('alert')).toBeVisible()
+
+    await page.reload()
+    await expect(page.getByText(/已啟用（/)).toBeVisible()
     await expect(page.getByText(/尚有 10 組可用的復原碼/)).toBeVisible()
   })
 })
 
 test.describe('AC4: 登入紀錄頁顯示登入方式（Story 23）', () => {
-  test('每筆紀錄顯示登入方式（含密碼登入、密碼錯誤失敗與二階段驗證登入）', async ({ page, mailpit }) => {
+  test('每筆紀錄顯示登入方式（含密碼登入、密碼錯誤失敗、敏感操作重新輸入密碼與二階段驗證登入）', async ({ page, mailpit }) => {
     const member = new MemberPage(page)
     const email = newEmail()
     await registerAndActivate(member, mailpit, email)
@@ -308,10 +360,15 @@ test.describe('AC4: 登入紀錄頁顯示登入方式（Story 23）', () => {
     // 1. 密碼錯誤失敗一次 + 密碼登入成功
     await member.gotoLogin()
     await member.fillLoginForm(email, 'Wrong-Passw0rd!')
-    await Promise.all([page.waitForResponse('**/api/v1/auth/login'), member.submitLogin()])
+    const [failRes] = await Promise.all([page.waitForResponse('**/api/v1/auth/login'), member.submitLogin()])
+    expect(failRes.status()).toBe(401)
     await login(member, email)
 
-    // 2. 啟用 2FA 後登出，再以二階段驗證登入
+    // 2. 敏感操作重新輸入密碼失敗（reentry）
+    const reentryRes = await member.api('POST', '/api/v1/member/sessions/logout-all', { currentPassword: 'Wrong-Passw0rd!' })
+    expect(reentryRes.status).toBe(401)
+
+    // 3. 啟用 2FA 後登出，再以二階段驗證登入
     const recoveryCodes = await enableEmailOtpViaUi(member, mailpit, email)
     await member.gotoProfile()
     await member.clickLogout()
@@ -327,10 +384,10 @@ test.describe('AC4: 登入紀錄頁顯示登入方式（Story 23）', () => {
     await member.gotoLoginHistory()
     await expect(page.getByRole('heading', { name: '登入紀錄' })).toBeVisible()
     const items = page.locator('ul > li')
-    await expect(items).toHaveCount(3)
+    await expect(items).toHaveCount(4)
 
-    await expect(items.filter({ hasText: '登入失敗' })).toContainText(/登入方式：/)
-    await expect(items.filter({ hasText: /登入方式：.*(密碼|password)/i })).toHaveCount(2)
-    await expect(items.filter({ hasText: /登入方式：.*(二階段驗證|2FA|two-factor)/i })).toHaveCount(1)
+    await expect(items.getByText('登入方式：密碼', { exact: true })).toHaveCount(2)
+    await expect(items.getByText('登入方式：二階段驗證', { exact: true })).toHaveCount(1)
+    await expect(items.getByText('登入方式：敏感操作重新輸入密碼', { exact: true })).toHaveCount(1)
   })
 })
