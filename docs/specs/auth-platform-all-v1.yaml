@@ -5818,6 +5818,13 @@ components:
           example: 王大明
         status:
           $ref: '#/components/schemas/Member_MemberStatus'
+        authSource:
+          type: string
+          enum:
+            - database
+            - ldap
+          description: 密碼來源（database 或 ldap）
+          example: database
         emailVerifiedAt:
           type: string
           format: date-time
