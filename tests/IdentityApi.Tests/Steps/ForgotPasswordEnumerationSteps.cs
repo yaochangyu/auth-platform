@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
@@ -22,6 +23,7 @@ public class ForgotPasswordEnumerationSteps(PostgreSqlTestBase testBase)
     private readonly List<Snapshot> _memberResponses = [];
     private readonly List<Snapshot> _unknownResponses = [];
     private List<HttpStatusCode> _concurrentStatuses = [];
+    private readonly List<(HttpStatusCode Status, TimeSpan Elapsed)> _batchForgotResults = [];
     private (HttpStatusCode Forgot, HttpStatusCode Second) _lockRaceStatuses;
     private string? _lockRaceEmail;
 
@@ -284,4 +286,34 @@ public class ForgotPasswordEnumerationSteps(PostgreSqlTestBase testBase)
     }
 
     private record Snapshot(HttpStatusCode Status, string Body, string Headers);
+
+    [When("^以不同來源 IP 連續呼叫忘記密碼 API (\\d+) 次$")]
+    public async Task WhenBatchForgotPasswordAsync(int count)
+    {
+        this._batchForgotResults.Clear();
+        for (var i = 0; i < count; i++)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, Path)
+            {
+                Content = JsonContent.Create(new { email = $"r162-forgot-{i}@1111.com.tw" }),
+            };
+            req.Headers.Add("X-Forwarded-For", $"10.163.{i / 250 + 1}.{i % 250 + 1}");
+            var startedAt = Stopwatch.GetTimestamp();
+            using var res = await testBase.Client.SendAsync(req);
+            this._batchForgotResults.Add((res.StatusCode, Stopwatch.GetElapsedTime(startedAt)));
+        }
+    }
+
+    [Then("^這 (\\d+) 次忘記密碼回應狀態碼應皆為 (\\d+)，且每一次耗時應至少 (\\d+) 毫秒$")]
+    public void ThenBatchForgotPasswordTiming(int expectedCount, int expectedStatus, int minMs)
+    {
+        Assert.Equal(expectedCount, this._batchForgotResults.Count);
+        Assert.All(this._batchForgotResults, r =>
+        {
+            Assert.Equal((HttpStatusCode)expectedStatus, r.Status);
+            Assert.True(
+                r.Elapsed >= TimeSpan.FromMilliseconds(minMs),
+                $"忘記密碼回應耗時 {r.Elapsed.TotalMilliseconds:F2}ms < {minMs}ms");
+        });
+    }
 }

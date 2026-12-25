@@ -239,3 +239,9 @@ Feature: 忘記密碼與重設密碼流程
     And 已為 "pending-lock-complete@1111.com.tw" 產生有效的註冊驗證權杖 "lock-complete-tok"
     When 鎖住 "pending-lock-complete@1111.com.tw" 會員列後依序送出忘記密碼與完成註冊（權杖 "lock-complete-tok"）並放鎖
     Then 忘記密碼應回應 200 且完成註冊應回應 410
+
+  # 規格：issue #162（Task.Delay 加上 5ms 餘裕，避免提早結束導致耗時低於 500ms）
+  Scenario: 暖機後連續申請忘記密碼，每一次回應耗時都應至少 500 毫秒（#162）
+    Given 使用者以 Email "r162-forgot-warmup@1111.com.tw" 呼叫忘記密碼 API
+    When 以不同來源 IP 連續呼叫忘記密碼 API 20 次
+    Then 這 20 次忘記密碼回應狀態碼應皆為 200，且每一次耗時應至少 500 毫秒
