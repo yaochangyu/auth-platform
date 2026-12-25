@@ -26,6 +26,7 @@ public class ApiKeySteps(DeveloperApiTestBase testBase) : IAsyncDisposable
     private NpgsqlTransaction? _lockTx;
     private int _lockBackendPid;
     private Task<HttpResponseMessage>? _pendingCreate;
+    private bool _rowLockDenied;
 
     [When("開發者 \"([^\"]*)\" 為專案 \"([^\"]*)\" 建立 API Key，名稱 \"([^\"]*)\"、環境 \"([^\"]*)\"、範疇 \"([^\"]*)\"、到期 \"([^\"]*)\"")]
     public async Task When建立(string developer, string project, string name, string environment, string scopes, string expiry)
@@ -137,15 +138,7 @@ public class ApiKeySteps(DeveloperApiTestBase testBase) : IAsyncDisposable
     [Given("測試連線先鎖住專案 \"([^\"]*)\" 並改為停用（尚未提交）")]
     public async Task Given鎖住專案並改為停用未提交(string project)
     {
-        this._lockConn = new NpgsqlConnection(TestRunHooks.ConnectionString);
-        await this._lockConn.OpenAsync();
-
-        await using (var pidCmd = new NpgsqlCommand("select pg_backend_pid()", this._lockConn))
-        {
-            this._lockBackendPid = (int)(await pidCmd.ExecuteScalarAsync())!;
-        }
-
-        this._lockTx = await this._lockConn.BeginTransactionAsync();
+        await this.OpenLockTransactionAsync();
 
         var appId = testBase.ApplicationIds[project];
         await using var cmd = new NpgsqlCommand(
@@ -180,35 +173,8 @@ public class ApiKeySteps(DeveloperApiTestBase testBase) : IAsyncDisposable
         await using var probeConn = new NpgsqlConnection(TestRunHooks.ConnectionString);
         await probeConn.OpenAsync();
 
-        var lockWaited = false;
-        var deadline = DateTime.UtcNow.AddSeconds(5);
-        while (DateTime.UtcNow < deadline)
-        {
-            await using var cmd = new NpgsqlCommand(
-                "select exists(select 1 from pg_locks where not granted and relation = 'developer_applications'::regclass and @lockPid = any(pg_blocking_pids(pid)))",
-                probeConn);
-            cmd.Parameters.AddWithValue("lockPid", this._lockBackendPid);
-            if ((bool)(await cmd.ExecuteScalarAsync())!)
-            {
-                lockWaited = true;
-                break;
-            }
-
-            if (this._pendingCreate!.IsCompleted)
-            {
-                break;
-            }
-
-            await Task.Delay(25);
-        }
-
-        await this._lockTx!.CommitAsync();
-        await this._lockTx.DisposeAsync();
-        this._lockTx = null;
-
-        var response = await this._pendingCreate!;
-        testBase.LastResponse = response;
-        testBase.SetLastBody(await response.Content.ReadAsStringAsync());
+        var lockWaited = await this.WaitUntilBlockedAsync(probeConn);
+        await this.CommitAndCapturePendingCreateAsync();
 
         Assert.True(lockWaited, "建立 API Key 請求未等待應用列鎖即完成。");
     }
@@ -221,6 +187,78 @@ public class ApiKeySteps(DeveloperApiTestBase testBase) : IAsyncDisposable
         var id = testBase.ApplicationIds[project];
         var count = await dbContext.ApiKeys.AsNoTracking().CountAsync(key => key.ApplicationId == id);
         Assert.Equal(expectedCount, count);
+    }
+
+    [Given("測試連線先擋住 API Key 寫入")]
+    public async Task Given擋住寫入()
+    {
+        await this.OpenLockTransactionAsync();
+        await using var cmd = new NpgsqlCommand("lock table developer_api_keys in share mode", this._lockConn, this._lockTx);
+        await cmd.ExecuteNonQueryAsync();
+    }
+
+    [When("等到建立 API Key 請求卡在寫入時，嘗試鎖定專案 \"([^\"]*)\" 後放行寫入")]
+    public async Task When嘗試鎖定(string project)
+    {
+        await using var probe = new NpgsqlConnection(TestRunHooks.ConnectionString);
+        await probe.OpenAsync();
+
+        var waited = await this.WaitUntilBlockedAsync(probe);
+        try
+        {
+            await using var cmd = new NpgsqlCommand("select 1 from developer_applications where id = @id for update nowait", probe);
+            cmd.Parameters.AddWithValue("id", testBase.ApplicationIds[project]);
+            await cmd.ExecuteScalarAsync();
+        }
+        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.LockNotAvailable)
+        {
+            this._rowLockDenied = true;
+        }
+
+        await this.CommitAndCapturePendingCreateAsync();
+        Assert.True(waited, "建立請求未卡在寫入");
+    }
+
+    [Then("停用當時應無法取得應用列鎖")]
+    public void Then無法取得鎖() => Assert.True(this._rowLockDenied, "建立期間應用列未被鎖住");
+
+    private async Task OpenLockTransactionAsync()
+    {
+        this._lockConn = new NpgsqlConnection(TestRunHooks.ConnectionString);
+        await this._lockConn.OpenAsync();
+        this._lockBackendPid = this._lockConn.ProcessID;
+        this._lockTx = await this._lockConn.BeginTransactionAsync();
+    }
+
+    private async Task<bool> WaitUntilBlockedAsync(NpgsqlConnection probe)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (DateTime.UtcNow < deadline && !this._pendingCreate!.IsCompleted)
+        {
+            await using var cmd = new NpgsqlCommand(
+                "select exists(select 1 from pg_stat_activity where @lockPid = any(pg_blocking_pids(pid)))",
+                probe);
+            cmd.Parameters.AddWithValue("lockPid", this._lockBackendPid);
+            if ((bool)(await cmd.ExecuteScalarAsync())!)
+            {
+                return true;
+            }
+
+            await Task.Delay(25);
+        }
+
+        return false;
+    }
+
+    private async Task CommitAndCapturePendingCreateAsync()
+    {
+        await this._lockTx!.CommitAsync();
+        await this._lockTx.DisposeAsync();
+        this._lockTx = null;
+
+        var response = await this._pendingCreate!;
+        testBase.LastResponse = response;
+        testBase.SetLastBody(await response.Content.ReadAsStringAsync());
     }
 
     public async ValueTask DisposeAsync()
