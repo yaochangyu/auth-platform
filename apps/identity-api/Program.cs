@@ -441,6 +441,7 @@ builder.Services.AddSingleton<IGeoIpLookup>(provider => new MaxMindGeoIpLookup(
     builder.Configuration["GeoIp:DatabasePath"], provider.GetRequiredService<ILogger<MaxMindGeoIpLookup>>()));
 builder.Services.AddScoped<IListConnectedAppsHandler, ListConnectedAppsHandler>();
 builder.Services.AddScoped<IRevokeConnectedAppHandler, RevokeConnectedAppHandler>();
+builder.Services.AddSingleton<SmsOtpLockGate>();
 builder.Services.AddScoped<SendSmsOtpHandler>();
 builder.Services.AddScoped<VerifyPhoneHandler>();
 builder.Services.AddScoped<IPasswordHasher<Member>, PasswordHasher<Member>>();

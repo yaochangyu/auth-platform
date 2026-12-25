@@ -1241,6 +1241,10 @@ paths:
 
         - **全域每日上限**：全站 24 小時內發送總量超過 `Sms:GlobalDailyLimit`（預設 5000）時，一律回 **503**（`…/errors/sms-capacity-exceeded`）並帶
         `Retry-After`，同時寫入警告日誌，用來擋殭屍網路等分散來源的簡訊費用暴衝；已發出的驗證碼與其他功能不受影響。
+
+        - **系統忙碌保護**：為避免高併發或資料庫鎖競爭耗盡連線池，每個實例限制同時等鎖上限（`Sms:MaxConcurrentLockWaiters`，預設
+        10）並設定進閘門與等鎖逾時（`Sms:LockWaitTimeoutSeconds`，預設各 2 秒）；逾時一律回 **503**（`…/errors/sms-busy`）並帶 `Retry-After:
+        5`，不寫入簡訊紀錄、不扣額度。
       operationId: sendSmsOtp
       security: []
       requestBody:
@@ -1275,7 +1279,10 @@ paths:
               schema:
                 $ref: '#/components/schemas/Member_ProblemDetails'
         '503':
-          description: 全站每日簡訊發送量已達上限（`…/errors/sms-capacity-exceeded`），請稍後再試
+          description: |
+            暫時無法發送簡訊，依 `type` 區分原因：
+            - `…/errors/sms-capacity-exceeded`：全站每日簡訊發送量已達上限
+            - `…/errors/sms-busy`：系統忙碌或等鎖逾時（帶 `Retry-After: 5`），不扣額度
           headers:
             Retry-After:
               schema:

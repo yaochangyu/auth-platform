@@ -473,6 +473,15 @@ public class AuthController(
                 statusCode: StatusCodes.Status503ServiceUnavailable);
         }
 
+        if (result.Outcome == SendSmsOtpOutcome.Busy)
+        {
+            this.Response.Headers.RetryAfter = result.RetryAfterSeconds.ToString();
+            return this.Problem(
+                type: "https://auth.1111.com.tw/errors/sms-busy",
+                title: "系統忙碌中，請稍後再試",
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+
         if (result.Outcome == SendSmsOtpOutcome.Failed)
         {
             return this.Problem(
