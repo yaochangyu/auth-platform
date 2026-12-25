@@ -2325,19 +2325,19 @@ paths:
               schema: { $ref: '#/components/schemas/Administrator' }
         '400':
           description: 欄位驗證失敗、目前密碼錯誤（errors/invalid-current-password），或操作者尚未設定密碼（errors/password-not-set）
-          content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/ProblemDetails' }
-        '401':
-          description: 未帶、無效或過期的 Access Token，或 sid 指向的 Session 已失效（只帶 Cookie 也回 401）
           headers:
             Retry-After:
               schema:
                 type: integer
-              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
+              description: 僅在本次失敗造成退避等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/BackoffProblemDetails' }
+        '401':
+          description: 未帶、無效或過期的 Access Token，或 sid 指向的 Session 已失效（只帶 Cookie 也回 401）
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
         '403':
           description: 缺少 admin_api 範疇、role 不是 super_admin、沒有 sid、sub 不是會員識別碼，或該會員目前不是啟用中且已啟用二階段驗證的超級管理員；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
           content:
@@ -2427,19 +2427,19 @@ paths:
           description: 撤銷成功
         '400':
           description: 欄位驗證失敗、目前密碼錯誤（errors/invalid-current-password），或操作者尚未設定密碼（errors/password-not-set）
-          content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/ProblemDetails' }
-        '401':
-          description: 未帶、無效或過期的 Access Token，或 sid 指向的 Session 已失效（只帶 Cookie 也回 401）
           headers:
             Retry-After:
               schema:
                 type: integer
-              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
+              description: 僅在本次失敗造成退避等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/BackoffProblemDetails' }
+        '401':
+          description: 未帶、無效或過期的 Access Token，或 sid 指向的 Session 已失效（只帶 Cookie 也回 401）
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
         '403':
           description: 缺少 admin_api 範疇、role 不是 super_admin、沒有 sid、sub 不是會員識別碼，或該會員目前不是啟用中且已啟用二階段驗證的超級管理員；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
           content:
@@ -2490,19 +2490,19 @@ paths:
               schema: { $ref: '#/components/schemas/Administrator' }
         '400':
           description: 欄位驗證失敗、目前密碼錯誤（errors/invalid-current-password），或操作者尚未設定密碼（errors/password-not-set）
-          content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/ProblemDetails' }
-        '401':
-          description: 未帶、無效或過期的 Access Token，或 sid 指向的 Session 已失效（只帶 Cookie 也回 401）
           headers:
             Retry-After:
               schema:
                 type: integer
-              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
+              description: 僅在本次失敗造成退避等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/BackoffProblemDetails' }
+        '401':
+          description: 未帶、無效或過期的 Access Token，或 sid 指向的 Session 已失效（只帶 Cookie 也回 401）
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
         '403':
           description: 缺少 admin_api 範疇、role 不是 super_admin、沒有 sid、sub 不是會員識別碼，或該會員目前不是啟用中且已啟用二階段驗證的超級管理員；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
           content:
@@ -2550,19 +2550,19 @@ paths:
           description: 降級成功
         '400':
           description: 欄位驗證失敗、目前密碼錯誤（errors/invalid-current-password），或操作者尚未設定密碼（errors/password-not-set）
-          content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/ProblemDetails' }
-        '401':
-          description: 未帶、無效或過期的 Access Token，或 sid 指向的 Session 已失效（只帶 Cookie 也回 401）
           headers:
             Retry-After:
               schema:
                 type: integer
-              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
+              description: 僅在本次失敗造成退避等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/BackoffProblemDetails' }
+        '401':
+          description: 未帶、無效或過期的 Access Token，或 sid 指向的 Session 已失效（只帶 Cookie 也回 401）
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
         '403':
           description: 缺少 admin_api 範疇、role 不是 super_admin、沒有 sid、sub 不是會員識別碼，或該會員目前不是啟用中且已啟用二階段驗證的超級管理員；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
           content:
@@ -2638,7 +2638,7 @@ paths:
       description: |
         `admin` 或 `super_admin` 可停權 `Active` 狀態的非管理員（`member`、`employee`）；`admin` 與 `super_admin` 不可直接停權（回 409，須先撤銷或降級）。`Pending` 帳號不可停權（避免「停用再啟用」跳過 Email 驗證）。
         操作者須重新輸入目前密碼（與登入共用退避、帳號累計與限流）。所有角色異動與停用皆在 `pg_advisory_xact_lock(hashtext('administrator-roles'))` 鎖內重查操作者權限，並依「會員列 → 應用列」順序鎖定。
-        成功時在同一交易：狀態改為 `Suspended`、刷新 `SecurityStamp`、撤銷全部 Session／授權／Token／信任裝置／未用權杖、對名下 `Active` 開發者應用執行連帶緊急斷路（`PendingReview` 與 `Rejected` 不動）、寫入 `member.disable` 與各應用 `application.suspend` 稽核紀錄、經 Transactional Outbox 寄停權通知信（列出被斷路的應用名稱）。任一步失敗整個回滾；失敗的操作不寫稽核、不寄信。
+        成功時在同一交易：狀態改為 `Suspended`、刷新 `SecurityStamp`、撤銷全部 Session／授權／Token／信任裝置／未用權杖、對名下 `Active` 開發者應用執行連帶緊急斷路（`PendingReview` 與 `Rejected` 不動）、寫入 `member.disable` 與各應用 `application.suspend` 稽核紀錄、經 Transactional Outbox 寄停權通知信（告知帳號已停權、聯絡管道與被斷路的應用名稱，**不含停權原因、操作者 Email 與任何密碼**）。任一步失敗整個回滾；失敗的操作不寫稽核、不寄信。
       operationId: suspendMember
       security:
         - OAuth2BearerAuth: [admin_api]
@@ -2655,19 +2655,19 @@ paths:
               schema: { $ref: '#/components/schemas/MemberSuspensionResponse' }
         '400':
           description: 欄位驗證失敗、目前密碼錯誤（errors/invalid-current-password），或操作者尚未設定密碼（errors/password-not-set）
-          content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/ProblemDetails' }
-        '401':
-          description: 未帶、無效或過期的 Access Token，或 sid 指向的 Session 已失效（只帶 Cookie 也回 401）
           headers:
             Retry-After:
               schema:
                 type: integer
-              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
+              description: 僅在本次失敗造成退避等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/BackoffProblemDetails' }
+        '401':
+          description: 未帶、無效或過期的 Access Token，或 sid 指向的 Session 已失效（只帶 Cookie 也回 401）
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
         '403':
           description: 缺少 admin_api 範疇、role 不是 admin 或 super_admin、沒有 sid、sub 不是會員識別碼、該會員目前不是啟用中的管理員（super_admin 須已啟用二階段驗證）；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
           content:
@@ -2701,7 +2701,7 @@ paths:
       summary: 復權會員
       description: |
         `admin` 或 `super_admin` 可將 `Suspended` 狀態的會員恢復為 `Active`。操作者須重新輸入目前密碼（與登入共用退避、帳號累計與限流）。
-        成功時在同一交易：狀態改為 `Active`、寫入 `member.enable` 稽核紀錄、經 Transactional Outbox 寄復權通知信。
+        成功時在同一交易：狀態改為 `Active`、寫入 `member.enable` 稽核紀錄、經 Transactional Outbox 寄復權通知信（**不含操作者 Email 與任何密碼**）。
         **不自動恢復**停權期間被斷路或原本即為 `Suspended` 的開發者應用；回應列出該會員目前仍為 `Suspended` 的應用，提示管理者逐一取消停用。任一步失敗整個回滾；失敗的操作不寫稽核、不寄信。
       operationId: reinstateMember
       security:
@@ -2719,19 +2719,19 @@ paths:
               schema: { $ref: '#/components/schemas/MemberReinstatementResponse' }
         '400':
           description: 欄位驗證失敗、目前密碼錯誤（errors/invalid-current-password），或操作者尚未設定密碼（errors/password-not-set）
-          content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/ProblemDetails' }
-        '401':
-          description: 未帶、無效或過期的 Access Token，或 sid 指向的 Session 已失效（只帶 Cookie 也回 401）
           headers:
             Retry-After:
               schema:
                 type: integer
-              description: 僅在本次失敗造成等待時出現（秒），與內容的 retryAfterSeconds 相同
+              description: 僅在本次失敗造成退避等待時出現（秒），與內容的 retryAfterSeconds 相同
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/BackoffProblemDetails' }
+        '401':
+          description: 未帶、無效或過期的 Access Token，或 sid 指向的 Session 已失效（只帶 Cookie 也回 401）
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
         '403':
           description: 缺少 admin_api 範疇、role 不是 admin 或 super_admin、沒有 sid、sub 不是會員識別碼、該會員目前不是啟用中的管理員（super_admin 須已啟用二階段驗證）；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
           content:
@@ -2743,7 +2743,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '409':
-          description: 對象狀態不是 Suspended（errors/member-not-suspended）
+          description: 對象是管理員須先撤銷或降級（errors/cannot-reinstate-administrator），或對象狀態不是 Suspended（errors/member-not-suspended）
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -2830,7 +2830,7 @@ components:
           type: string
           minLength: 1
           maxLength: 500
-          description: 停權原因，寫入稽核紀錄與通知信
+          description: 停權原因，寫入稽核紀錄
     MemberReinstatementRequest:
       type: object
       required: [memberId, currentPassword]
@@ -2851,9 +2851,8 @@ components:
         clientId: { type: string }
     MemberCircuitBreakerSummary:
       type: object
-      required: [suspendedApplications, revokedApiKeys, revokedAuthorizations, revokedTokens]
+      required: [revokedApiKeys, revokedAuthorizations, revokedTokens]
       properties:
-        suspendedApplications: { type: integer }
         revokedApiKeys: { type: integer }
         revokedAuthorizations: { type: integer }
         revokedTokens: { type: integer }

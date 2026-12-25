@@ -42,8 +42,18 @@ public class AdminApplicationsController(
             .Where(app => app.ClientId != null && clientIds.Contains(app.ClientId))
             .ToDictionaryAsync(app => app.ClientId!, app => app.ClientType, cancellationToken);
 
+        var ownerIds = items.Select(item => item.OwnerMemberId).Distinct().ToArray();
+        var ownerStatusMap = ownerIds.Length == 0
+            ? new Dictionary<Guid, int>()
+            : await dbContext.Database
+                .SqlQuery<OwnerStatusRow>($"select id as \"Id\", status as \"Status\" from members where id = any({ownerIds})")
+                .ToDictionaryAsync(row => row.Id, row => row.Status, cancellationToken);
+
         return this.Ok(new AdminApplicationListResponse(
-            [.. items.Select(item => AdminApplicationResponse.From(item, ToClientType(clientTypeMap.GetValueOrDefault(item.ClientId))))],
+            [.. items.Select(item => AdminApplicationResponse.From(
+                item,
+                ToMemberStatus(ownerStatusMap.TryGetValue(item.OwnerMemberId, out var ownerStatus) ? ownerStatus : null),
+                ToClientType(clientTypeMap.GetValueOrDefault(item.ClientId))))],
             total,
             page,
             pageSize));
@@ -78,13 +88,27 @@ public class AdminApplicationsController(
             ];
         }
 
+        var ownerStatus = await dbContext.Database
+            .SqlQuery<int?>($"select status as \"Value\" from members where id = {application.OwnerMemberId}")
+            .SingleOrDefaultAsync(cancellationToken);
+
         return this.Ok(AdminApplicationResponse.From(
             application,
+            ToMemberStatus(ownerStatus),
             clientType,
             redirectUris,
             postLogoutRedirectUris,
             scopes));
     }
+
+    private static string ToMemberStatus(int? status) => status switch
+    {
+        0 => "Pending",
+        1 => "Active",
+        _ => "Suspended",
+    };
+
+    private sealed record OwnerStatusRow(Guid Id, int Status);
 
     private static OAuthClientType? ToClientType(string? type) => type switch
     {
@@ -115,6 +139,10 @@ public class AdminApplicationsController(
             StatusChangeOutcome.NotFound => this.NotFoundProblem(),
             StatusChangeOutcome.Unchanged => this.ConflictProblem($"應用程式已經是 {request.Status} 狀態。"),
             StatusChangeOutcome.InvalidTransition => this.ConflictProblem(execution.ErrorMessage ?? "目前狀態不允許此轉換。"),
+            StatusChangeOutcome.OwnerSuspended => this.Problem(
+                type: "https://auth.1111.com.tw/errors/owner-suspended",
+                title: execution.ErrorMessage ?? "擁有者已停權，無法核准或取消停用。",
+                statusCode: StatusCodes.Status409Conflict),
             _ => this.Ok(execution.Result),
         };
     }

@@ -20,17 +20,20 @@ Feature: 停權中會員的應用專案審核限制
 
   Scenario Outline: 擁有者停權期間不可核准或取消停用應用專案
     Given 平台上有應用專案 "A1"，擁有者 "Alice"（狀態為 "Suspended"），狀態 "<初始狀態>"
+    And 專案 "A1" 已建立對應狀態的 OAuth Client
     When 管理員 "Root" 將專案 "A1" 的狀態改為 "Active"，原因 "嘗試恢復"
     Then 回應狀態碼應為 409
     And 錯誤類型應為 "https://auth.1111.com.tw/errors/owner-suspended"
-    And 專案 "A1" 的狀態應仍為 "<初始狀態>"
-    And 稽核紀錄應有 0 筆
+    And 專案 "A1" 的狀態仍為 "<初始狀態>"
+    And 專案 "A1" 的 OAuth Client 應仍維持 "<Client標記>"
+    When 管理員 "Root" 查詢專案 "A1" 的稽核紀錄
+    Then 稽核紀錄應有 0 筆
     And 不應寄出任何審核通知信
 
     Examples:
-      | 初始狀態      |
-      | PendingReview |
-      | Suspended     |
+      | 初始狀態      | Client標記 |
+      | PendingReview | 待審核     |
+      | Suspended     | 停用       |
 
   Scenario Outline: 擁有者停權期間仍可退件或停用應用專案
     Given 平台上有應用專案 "A1"，擁有者 "Alice"（狀態為 "Suspended"），狀態 "<初始狀態>"
@@ -49,3 +52,14 @@ Feature: 停權中會員的應用專案審核限制
     When 管理員 "Root" 將專案 "A1" 的狀態改為 "Active"，原因 "擁有者已復權，確認安全後恢復"
     Then 回應狀態碼應為 200
     And 回應的專案狀態應為 "Active"
+
+  # A2：admin-api 先鎖會員列 (FOR SHARE) 再鎖應用列 (FOR UPDATE)，與停權同一順序避免互鎖與漏斷路。
+  Scenario: 核准與停權並行時，等待擁有者鎖後讀到已停權應回傳 409
+    Given 平台上有應用專案 "A1"，擁有者 "Alice"（狀態為 "Active"），狀態 "PendingReview"
+    And 專案 "A1" 已建立對應狀態的 OAuth Client
+    And 測試連線先鎖住擁有者 "Alice" 並改為 "Suspended"（尚未提交）
+    When 管理員 "Root" 非同步送出將專案 "A1" 的狀態改為 "Active"，原因 "核准"
+    And 等到核准請求進入等待擁有者鎖後提交測試交易
+    Then 回應狀態碼應為 409
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/owner-suspended"
+    And 專案 "A1" 的狀態仍為 "PendingReview"

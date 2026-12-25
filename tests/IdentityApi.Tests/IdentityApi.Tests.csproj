@@ -29,6 +29,8 @@
     <ProjectReference Include="..\LdapProbe\LdapProbe.csproj" />
     <!-- audit_logs 用 admin-api 的真正 migration 建立；入口類別同名 Program，以 extern alias 區分。 -->
     <ProjectReference Include="..\..\apps\admin-api\AdminApi.csproj" Aliases="admin" />
+    <!-- developer_applications / developer_api_keys 用 developer-api 的真正 migration 建立（#124）。 -->
+    <ProjectReference Include="..\..\apps\developer-api\DeveloperApi.csproj" Aliases="developer" />
   </ItemGroup>
 
 </Project>

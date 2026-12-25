@@ -245,7 +245,7 @@ LDAP 與 PostgreSQL 沒有共同交易。密碼異動一律：
 | `Suspended`（已被管理員斷路） | 不動 | |
 | `PendingReview`、`Rejected` | 不動 | 沒有可用的金鑰與 Token。若改為 `Suspended`，之後「取消停用」會直接變 `Active`，繞過審核 |
 
-- 停權中會員的應用**不可核准或取消停用**：admin-api 在鎖定應用資料列後檢查擁有者狀態，回 `409`。
+- 停權中會員的應用**不可核准或取消停用**：admin-api 先依應用取得 `owner_member_id`，以 `FOR SHARE` 鎖定會員列後，再 `FOR UPDATE` 鎖定應用列（與停權同一順序：會員列 → 應用列）並檢查擁有者狀態，回 `409`。
 - 已發出的 developer-api Access Token 最長 15 分鐘仍有效；停權前鎖定並斷路，期間建立的新應用仍是 `PendingReview`，且無法被核准。
 
 **復權**：比照緊急斷路現況。

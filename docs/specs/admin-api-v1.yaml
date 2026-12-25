@@ -229,7 +229,7 @@ components:
   schemas:
     ApplicationStatus:
       type: string
-      enum: [Active, PendingReview, Suspended]
+      enum: [Active, PendingReview, Suspended, Rejected]
 
     AdminApplicationResponse:
       type: object

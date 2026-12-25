@@ -388,6 +388,7 @@ builder.Services.AddAuthorization(options =>
         }));
 
     options.AddPolicy(AdministratorAccess.Policy, AdministratorAccess.Configure);
+    options.AddPolicy(AdministratorAccess.MemberManagementPolicy, AdministratorAccess.ConfigureMemberManagement);
 
     options.AddPolicy("FirstPartyOnly", policy => policy
         .RequireAuthenticatedUser()
@@ -483,6 +484,9 @@ builder.Services.AddScoped<IValidator<CreateFirstAdminRequest>, CreateFirstAdmin
 builder.Services.AddScoped<ISmsOtpService, SmsOtpService>();
 builder.Services.AddScoped<AdministratorHandler>();
 builder.Services.AddScoped<IValidator<AdministratorChangeRequest>, AdministratorChangeRequestValidator>();
+builder.Services.AddScoped<MemberSuspensionHandler>();
+builder.Services.AddScoped<IValidator<MemberSuspensionRequest>, MemberSuspensionRequestValidator>();
+builder.Services.AddScoped<IValidator<MemberReinstatementRequest>, MemberReinstatementRequestValidator>();
 builder.Services.AddOAuthServer(builder.Configuration, requireHttps);
 builder.Services.AddSocialLogin(builder.Configuration, requireHttps);
 
