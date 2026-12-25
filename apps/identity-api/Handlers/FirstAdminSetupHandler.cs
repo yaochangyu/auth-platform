@@ -49,7 +49,8 @@ public class FirstAdminSetupHandler(
         // 權杖驗證通過前不得讀寫任何會員資料。
         if (!setupToken.Matches(request.Token))
         {
-            return new(FirstAdminOutcome.TokenInvalid);
+            // 確認需要設定之後，另一請求可能已完成建立並作廢權杖：此時是設定已關閉，不是權杖錯誤（#167）。
+            return new(setupToken.Value is null ? FirstAdminOutcome.Closed : FirstAdminOutcome.TokenInvalid);
         }
 
         // audit_logs 由 admin-api 的 migration 建立；尚未建立時不建立任何資料。

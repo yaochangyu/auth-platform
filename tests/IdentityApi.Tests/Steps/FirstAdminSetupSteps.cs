@@ -1,6 +1,7 @@
 extern alias admin;
 extern alias developer;
 
+using System.Data.Common;
 using System.Net.Http.Json;
 using System.Text.Json;
 using admin::AdminApi.Infrastructure;
@@ -11,6 +12,7 @@ using IdentityApi.OAuth;
 using IdentityApi.Tests.Support;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Reqnroll;
@@ -32,6 +34,7 @@ public class FirstAdminSetupSteps(PostgreSqlTestBase testBase)
     private string _token = string.Empty;
     private string _previousToken = string.Empty;
     internal string? _clientIp;
+    private readonly SuperAdminQueryGate _gate = new();
 
     internal string ConnectionString => this._database!;
 
@@ -64,6 +67,13 @@ public class FirstAdminSetupSteps(PostgreSqlTestBase testBase)
     {
         await this.CreateDatabaseAsync(withAuditLogs: true);
         await this.StartServerAsync(factory => factory.Settings["RateLimiting:PermitLimit"] = "100");
+    }
+
+    [Given("全新資料庫上啟動的測試伺服器，可暫停超級管理員查詢")]
+    public async Task Given可暫停超級管理員查詢()
+    {
+        await this.CreateDatabaseAsync(withAuditLogs: true);
+        await this.StartServerAsync(factory => factory.DbInterceptors.Add(this._gate));
     }
 
     [Given("全新資料庫上啟動的測試伺服器，但沒有稽核資料表")]
@@ -176,6 +186,25 @@ public class FirstAdminSetupSteps(PostgreSqlTestBase testBase)
         var responses = await Task.WhenAll(Enumerable.Range(0, count).Select(index => testBase.Client.SendAsync(
             this.SetupRequest(this._token, kind == "相同" ? "same@1111.com.tw" : $"c{index}@1111.com.tw", StrongPassword, StrongPassword, "管理員"))));
         this._statuses.AddRange(responses.Select(response => (int)response.StatusCode));
+    }
+
+    [When("^以(啟動權杖|錯誤權杖)、密碼 \"([^\"]*)\" 建立第一位管理員 \"([^\"]*)\" 的請求停在確認需要初始設定之後，期間另一請求以同一 Email 完成建立$")]
+    public async Task When落敗請求停住(string token, string password, string email)
+    {
+        this._gate.Arm();
+        var losing = this.PostAsync(token == "啟動權杖" ? this._token : "wrong-token", email, password);
+        try
+        {
+            Assert.Same(this._gate.Held, await Task.WhenAny(this._gate.Held, losing).WaitAsync(TimeSpan.FromSeconds(30)));
+            var winning = await testBase.Client.SendAsync(this.SetupRequest(this._token, email, StrongPassword, StrongPassword, "管理員"));
+            Assert.Equal(201, (int)winning.StatusCode);
+        }
+        finally
+        {
+            this._gate.Release();
+        }
+
+        await losing;
     }
 
     [When("^連續以錯誤權杖送出 (\\d+) 次建立請求$")]
@@ -488,6 +517,31 @@ public class FirstAdminSetupSteps(PostgreSqlTestBase testBase)
             var request = new HttpRequestMessage(HttpMethod.Get, path);
             request.Headers.Add("Cookie", cookie);
             Assert.Equal(status, (int)(await testBase.Client.SendAsync(request)).StatusCode);
+        }
+    }
+
+    // 一次性閘門：Arm 之後第一個「是否已有超級管理員」查詢在取得結果後停住，直到 Release。
+    private sealed class SuperAdminQueryGate : DbCommandInterceptor
+    {
+        private readonly TaskCompletionSource _held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _armed;
+
+        public Task Held => this._held.Task;
+
+        public void Arm() => this._armed = 1;
+
+        public void Release() => this._release.TrySetResult();
+
+        public override async ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("'super_admin'", StringComparison.Ordinal) && Interlocked.CompareExchange(ref this._armed, 0, 1) == 1)
+            {
+                this._held.SetResult();
+                await this._release.Task.WaitAsync(TimeSpan.FromSeconds(60), cancellationToken);
+            }
+
+            return result;
         }
     }
 }
