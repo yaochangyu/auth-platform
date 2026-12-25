@@ -1,6 +1,7 @@
 import { test, expect } from '../support/test-fixtures'
 import { MemberPage } from '../pages/member-page'
-import { newEmail } from '../support/member-flow'
+import { PASSWORD, newEmail, registerAndActivate, login } from '../support/member-flow'
+import { backdatePasswordChangedAt } from '../support/db-helper'
 import {
   seedLdapEmployee,
   backdateLdapEmployeePassword,
@@ -16,6 +17,7 @@ test('登入頁固定顯示員工超過 180 天未變更密碼的忘記密碼提
   await member.gotoLogin()
   await expect(page.getByRole('button', { name: '登入' })).toBeVisible()
 
+  // 提示為純文字，不與下方「忘記密碼？」連結重複
   await expect(page.getByText('員工超過 180 天未變更密碼者，請使用『忘記密碼』')).toBeVisible()
   await page.getByRole('link', { name: /忘記密碼/ }).click()
   await expect(page).toHaveURL(/\/forgot-password$/)
@@ -42,14 +44,14 @@ test('首次登入或重設後（pwdReset=TRUE）的員工須提供目前密碼�
   await page.locator('#expired-new').fill(NEW_PASSWORD_1)
   await page.locator('#expired-confirm').fill(NEW_PASSWORD_1)
   await page.getByRole('button', { name: '變更密碼並登入' }).click()
-  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(page.getByRole('alert')).toContainText('目前密碼不正確')
 
   // 2) 沿用目前密碼應被 LDAP 拒絕
   await currentInput.fill(TEMP_PASSWORD)
   await page.locator('#expired-new').fill(TEMP_PASSWORD)
   await page.locator('#expired-confirm').fill(TEMP_PASSWORD)
   await page.getByRole('button', { name: '變更密碼並登入' }).click()
-  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(page.getByText('不可與目前或最近 3 次用過的密碼相同')).toBeVisible()
 
   // 3) 輸入正確臨時密碼與合規新密碼後成功登入並進入會員中心
   await currentInput.fill(TEMP_PASSWORD)
@@ -86,7 +88,13 @@ test('密碼距離到期前 14 天內的員工登入時看到到期提醒，點�
   await page.locator('#confirmPassword').fill(NEW_PASSWORD_2)
   await page.getByRole('button', { name: '更新密碼' }).click()
 
-  await expect(page).toHaveURL(/\/member/)
+  await expect(page).toHaveURL(/\/member$/)
+  await member.clickLogout()
+  await expect(page).toHaveURL(/\/login/)
+
+  await member.fillLoginForm(email, NEW_PASSWORD_2)
+  await member.submitLogin()
+  await expect(page).toHaveURL(/\/member$/)
 })
 
 test('既有 Session 密碼已到期（>180 天）的 LDAP 員工進入 /password-expired 改為寄送重設信，不顯示改密碼表單', async ({ page, mailpit }) => {
@@ -113,10 +121,19 @@ test('既有 Session 密碼已到期（>180 天）的 LDAP 員工進入 /passwor
 
   await sendBtn.click()
   const token = await mailpit.waitForToken(email, '重設您的密碼')
-  expect(token.length).toBeGreaterThan(10)
+  await page.goto(`http://member.1111.com.tw:8080/reset-password?token=${encodeURIComponent(token)}`)
+  await page.locator('#newPassword').fill(NEW_PASSWORD_2)
+  await page.locator('#confirmPassword').fill(NEW_PASSWORD_2)
+  await page.getByRole('button', { name: '重設密碼' }).click()
+  await expect(page.getByRole('link', { name: '前往登入' })).toBeVisible()
+
+  await member.gotoLogin()
+  await member.fillLoginForm(email, NEW_PASSWORD_2)
+  await member.submitLogin()
+  await expect(page).toHaveURL(/\/member$/)
 })
 
-test('未驗證 Email 的到期員工可自助重設密碼並視為已驗證；未到期員工申請忘記密碼不探測且不發權杖', async ({ page, mailpit }) => {
+test('未驗證 Email 的到期員工可自助重設密碼並視為已驗證；未到期員工申請忘記密碼回應相同', async ({ page, mailpit }) => {
   const member = new MemberPage(page)
   const expiredEmail = newEmail()
   const activeEmail = newEmail()
@@ -154,5 +171,46 @@ test('未驗證 Email 的到期員工可自助重設密碼並視為已驗證；�
   await member.gotoLogin()
   await member.fillLoginForm(expiredEmail, NEW_PASSWORD_2)
   await member.submitLogin()
+  await expect(page).toHaveURL(/\/member$/)
+})
+
+test('一般資料庫會員密碼已到期時登入強制變更不顯示「目前密碼」欄位，變更後可進入會員中心（回歸保護）', async ({ page, mailpit }) => {
+  const member = new MemberPage(page)
+  const email = newEmail()
+  await registerAndActivate(member, mailpit, email)
+  backdatePasswordChangedAt(email, 181)
+
+  await member.gotoLogin()
+  await member.fillLoginForm(email, PASSWORD)
+  await member.submitLogin()
+
+  await expect(page).toHaveURL(/\/password-expired$/)
+  await expect(page.getByRole('heading', { name: '密碼已到期' })).toBeVisible()
+  await page.waitForLoadState('networkidle')
+  await expect(page.getByLabel('目前密碼')).toBeHidden()
+
+  await page.locator('#expired-new').fill(NEW_PASSWORD_1)
+  await page.locator('#expired-confirm').fill(NEW_PASSWORD_1)
+  await page.getByRole('button', { name: '變更密碼並登入' }).click()
+  await expect(page).toHaveURL(/\/member$/)
+})
+
+test('一般資料庫會員登入後密碼才到期，進入 /password-expired 仍顯示改密碼表單而非「寄送重設信」（回歸保護）', async ({ page, mailpit }) => {
+  const member = new MemberPage(page)
+  const email = newEmail()
+  await registerAndActivate(member, mailpit, email)
+  await login(member, email)
+  backdatePasswordChangedAt(email, 181)
+
+  await page.goto('http://member.1111.com.tw:8080/password-expired')
+  await expect(page.getByRole('heading', { name: '密碼已到期' })).toBeVisible()
+  await page.waitForLoadState('networkidle')
+  await expect(page.getByRole('button', { name: '寄送重設信' })).toBeHidden()
+  await expect(page.getByLabel('目前密碼')).toBeVisible()
+
+  await page.getByLabel('目前密碼').fill(PASSWORD)
+  await page.locator('#newPassword').fill(NEW_PASSWORD_1)
+  await page.locator('#confirmPassword').fill(NEW_PASSWORD_1)
+  await page.getByRole('button', { name: '更新密碼' }).click()
   await expect(page).toHaveURL(/\/member$/)
 })

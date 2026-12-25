@@ -3559,6 +3559,7 @@ components:
         - email
         - displayName
         - status
+        - authSource
         - createdAt
       properties:
         id:
