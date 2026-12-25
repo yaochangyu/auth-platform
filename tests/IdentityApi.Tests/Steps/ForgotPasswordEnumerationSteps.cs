@@ -194,17 +194,23 @@ public class ForgotPasswordEnumerationSteps(PostgreSqlTestBase testBase)
 
     [When("^鎖住 \"([^\"]*)\" 會員列後依序送出忘記密碼與申請註冊並放鎖$")]
     public Task When鎖住會員列併發忘記與註冊(string email) =>
-        this.RunLockedRaceAsync(email, () => testBase.Client.PostAsJsonAsync("/api/v1/auth/register", new { email }));
+        this.RunLockedRaceAsync(
+            email,
+            "SELECT 1 FROM members WHERE lower(email) = lower(@email) FOR UPDATE",
+            () => testBase.Client.PostAsJsonAsync("/api/v1/auth/register", new { email }));
 
-    [When("^鎖住 \"([^\"]*)\" 會員列後依序送出忘記密碼與完成註冊（權杖 \"([^\"]*)\"）並放鎖$")]
-    public Task When鎖住會員列併發忘記與完成註冊(string email, string rawToken) =>
-        this.RunLockedRaceAsync(email, () => testBase.Client.PostAsJsonAsync("/api/v1/auth/register/complete", new
-        {
-            verificationToken = rawToken,
-            password = "N3wPending@2026!",
-            confirmPassword = "N3wPending@2026!",
-            displayName = "併發完成",
-        }));
+    [When("^鎖住 \"([^\"]*)\" 註冊權杖列後依序送出忘記密碼與完成註冊（權杖 \"([^\"]*)\"）並放鎖$")]
+    public Task When鎖住註冊權杖併發忘記與完成註冊(string email, string rawToken) =>
+        this.RunLockedRaceAsync(
+            email,
+            "SELECT 1 FROM registration_tokens WHERE lower(email) = lower(@email) AND used_at IS NULL FOR UPDATE",
+            () => testBase.Client.PostAsJsonAsync("/api/v1/auth/register/complete", new
+            {
+                verificationToken = rawToken,
+                password = "N3wPending@2026!",
+                confirmPassword = "N3wPending@2026!",
+                displayName = "併發完成",
+            }));
 
     [Then("^兩筆併發請求應皆回應 200 且註冊驗證信共 1 封$")]
     public async Task Then併發忘記與註冊皆200()
@@ -221,7 +227,7 @@ public class ForgotPasswordEnumerationSteps(PostgreSqlTestBase testBase)
         Assert.Equal(HttpStatusCode.Gone, this._lockRaceStatuses.Second);
     }
 
-    private async Task RunLockedRaceAsync(string email, Func<Task<HttpResponseMessage>> sendSecond)
+    private async Task RunLockedRaceAsync(string email, string lockSql, Func<Task<HttpResponseMessage>> sendSecond)
     {
         this._lockRaceEmail = email;
         string connectionString;
@@ -233,35 +239,67 @@ public class ForgotPasswordEnumerationSteps(PostgreSqlTestBase testBase)
         await using var lockConn = new NpgsqlConnection(connectionString);
         await lockConn.OpenAsync();
         await using var lockTx = await lockConn.BeginTransactionAsync();
-        await using (var lockCmd = new NpgsqlCommand("SELECT 1 FROM members WHERE lower(email) = lower(@email) FOR UPDATE", lockConn, lockTx))
+        await using (var lockCmd = new NpgsqlCommand(lockSql, lockConn, lockTx))
         {
             lockCmd.Parameters.AddWithValue("email", email);
-            await lockCmd.ExecuteScalarAsync();
+            Assert.NotNull(await lockCmd.ExecuteScalarAsync());
         }
 
+        await using var pollConn = new NpgsqlConnection(connectionString);
+        await pollConn.OpenAsync();
+
+        var lockPid = lockConn.ProcessID;
         var forgotTask = testBase.Client.PostAsJsonAsync(Path, new { email });
-
-        // 等 forgot 取得冷卻後卡在會員列鎖上，固定兩請求的鎖競爭時序
-        await using (var waitCmd = new NpgsqlCommand("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()", lockConn, lockTx))
-        {
-            for (var i = 0; i < 60; i++)
-            {
-                if (Convert.ToInt64(await waitCmd.ExecuteScalarAsync()) > 0)
-                {
-                    break;
-                }
-
-                await Task.Delay(50);
-            }
-        }
+        var forgotPid = await WaitForBlockedPidAsync(pollConn, lockPid, forgotTask, "forgotTask 未進入資料庫列鎖等待");
 
         var secondTask = sendSecond();
-        await Task.Delay(150);
+        await WaitForBlockedPidAsync(pollConn, forgotPid, secondTask, "secondTask 未進入資料庫列鎖等待");
+
         await lockTx.CommitAsync();
 
         using var forgotRes = await forgotTask;
         using var secondRes = await secondTask;
         this._lockRaceStatuses = (forgotRes.StatusCode, secondRes.StatusCode);
+    }
+
+    private static async Task<int> WaitForBlockedPidAsync(
+        NpgsqlConnection pollConn,
+        int blockerPid,
+        Task<HttpResponseMessage> pendingTask,
+        string failMessage)
+    {
+        // PostgreSQL 在同一交易內會快取 pg_stat_activity 快照，必須在交易外（autocommit）輪詢才會看到最新鎖狀態。
+        await using var waitCmd = new NpgsqlCommand(
+            """
+            SELECT pid FROM pg_stat_activity
+            WHERE datname = current_database()
+              AND @blockerPid = ANY(pg_blocking_pids(pid))
+            LIMIT 1
+            """,
+            pollConn);
+        waitCmd.Parameters.AddWithValue("blockerPid", blockerPid);
+
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (pendingTask.IsCompleted)
+            {
+                var res = await pendingTask;
+                var body = await res.Content.ReadAsStringAsync();
+                Assert.Fail($"{failMessage}（請求已提前結束：{(int)res.StatusCode} {res.StatusCode} {body}）");
+            }
+
+            var blockedPid = await waitCmd.ExecuteScalarAsync();
+            if (blockedPid is not null and not DBNull)
+            {
+                return Convert.ToInt32(blockedPid);
+            }
+
+            await Task.Delay(25);
+        }
+
+        Assert.Fail($"{failMessage}（blockerPid={blockerPid}）");
+        return 0;
     }
 
     private async Task<Snapshot> SnapshotAsync(string email)
