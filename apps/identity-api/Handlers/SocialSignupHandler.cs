@@ -75,19 +75,21 @@ public class SocialSignupHandler(IdentityApiDbContext dbContext, TimeProvider ti
         }
 
         var now = timeProvider.GetUtcNow();
-
-        // 同一個目標 Email 一分鐘內最多寄一封，不論是哪一張票證：避免拿多張票證對別人的信箱狂寄信。
         var loweredEmail = email!.ToLowerInvariant();
-        var recentToSameEmail = await dbContext.SocialSignupTickets.AsNoTracking()
-            .Where(candidate => candidate.Id != ticket.Id && candidate.Email != null && candidate.Email.ToLower() == loweredEmail && candidate.CodeSentAt > now - ResendInterval)
-            .MaxAsync(candidate => candidate.CodeSentAt, cancellationToken);
-        if (recentToSameEmail is not null)
-        {
-            return new SocialSignupResult(SocialSignupOutcome.RateLimited, Math.Clamp((int)Math.Ceiling((recentToSameEmail.Value + ResendInterval - now).TotalSeconds), 1, (int)ResendInterval.TotalSeconds));
-        }
-
+        var cooldownKey = ForgotPasswordHandler.HashEmail("social-signup:" + loweredEmail);
         var code = RandomNumberGenerator.GetInt32(1_000_000).ToString("D6");
+
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+
+        // 鎖順序：補填冷卻 → 票證列 → 會員列 → registration_tokens；單一敘述原子判定，被拒時不提交且不動票證。
+        if (!await RegisterMemberHandler.TryAcquireRegistrationCooldownAsync(dbContext, cooldownKey, now, cancellationToken))
+        {
+            var requestedAt = await dbContext.RegistrationCooldowns.AsNoTracking()
+                .Where(cooldown => cooldown.EmailHash == cooldownKey)
+                .Select(cooldown => (DateTimeOffset?)cooldown.RequestedAt)
+                .SingleOrDefaultAsync(cancellationToken);
+            return new SocialSignupResult(SocialSignupOutcome.RateLimited, RetryAfterSeconds(requestedAt, now));
+        }
 
         var existingMember = await dbContext.Members.AsNoTracking()
             .SingleOrDefaultAsync(member => member.Email.ToLower() == loweredEmail, cancellationToken);
@@ -107,8 +109,7 @@ public class SocialSignupHandler(IdentityApiDbContext dbContext, TimeProvider ti
         if (updated == 0)
         {
             var sentAt = await dbContext.SocialSignupTickets.AsNoTracking().Where(candidate => candidate.Id == ticket.Id).Select(candidate => candidate.CodeSentAt).SingleAsync(cancellationToken);
-            var retryAfter = sentAt is null ? (int)ResendInterval.TotalSeconds : Math.Clamp((int)Math.Ceiling((sentAt.Value + ResendInterval - now).TotalSeconds), 1, (int)ResendInterval.TotalSeconds);
-            return new SocialSignupResult(SocialSignupOutcome.RateLimited, retryAfter);
+            return new SocialSignupResult(SocialSignupOutcome.RateLimited, RetryAfterSeconds(sentAt, now));
         }
 
         if (existingMember is not null)
@@ -257,6 +258,11 @@ public class SocialSignupHandler(IdentityApiDbContext dbContext, TimeProvider ti
         return await dbContext.SocialSignupTickets.AsNoTracking()
             .SingleOrDefaultAsync(ticket => ticket.Id == id && ticket.NonceHash == nonceHash && ticket.UsedAt == null && ticket.ExpiresAt > now, cancellationToken);
     }
+
+    private static int RetryAfterSeconds(DateTimeOffset? sentAt, DateTimeOffset now) =>
+        sentAt is null
+            ? (int)ResendInterval.TotalSeconds
+            : Math.Clamp((int)Math.Ceiling((sentAt.Value + ResendInterval - now).TotalSeconds), 1, (int)ResendInterval.TotalSeconds);
 
     private static string NonceHashOf(string nonce) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("nonce:" + nonce)));

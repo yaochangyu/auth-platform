@@ -401,7 +401,7 @@ stateDiagram-v2
 | `Linked` | 會員解除綁定 | 輸入目前密碼正確（無密碼回 400） | `Unlinked` | 寫入 `unlinked_at`；該社群帳號立即不能登入 |
 | `Unlinked` | 社群登入 | — | `Unlinked` | 回 `link-required`，不建立會員、不自動綁定 |
 | `Unlinked` | 已登入會員綁定同一社群帳號 | 登入會員與發起者相同 | `Linked` | 重新啟用或轉移擁有者 |
-| `Issued` | 補填 Email | 瀏覽器帶綁定 Cookie；Email 格式合法且社群帳號未綁定（不論 Email 是否已被使用） | `CodeSent` | 未註冊寄 6 碼驗證碼；已註冊寄「您已有帳號」通知信（`Pending` 寄註冊驗證信），不設驗證碼（同樣寫入冷卻與收件人） |
+| `Issued` | 補填 Email | 瀏覽器帶綁定 Cookie；Email 格式合法且社群帳號未綁定（不論 Email 是否已被使用） | `CodeSent` | 未註冊寄 6 碼驗證碼；已註冊寄「您已有帳號」通知信（`Pending` 寄註冊驗證信），不設驗證碼（同樣寫入冷卻與收件人；補填的目標 Email 冷卻記於 `registration_cooldowns`，key 與註冊分開） |
 | `CodeSent` | 驗證碼正確 | 未過期、未用過 | `Used` | 建立會員（Email 已驗證）、發 Session |
 | `CodeSent` | 驗證碼連錯 5 次 | — | `Expired` | 票證作廢 |
 
