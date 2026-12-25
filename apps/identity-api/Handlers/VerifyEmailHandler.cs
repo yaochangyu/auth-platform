@@ -11,7 +11,8 @@ public class VerifyEmailHandler(IMemberRepository memberRepository, TimeProvider
     {
         var tokenHash = VerificationTokenHasher.Hash(request.VerificationToken);
         var token = await memberRepository.FindVerificationTokenByHashAsync(tokenHash, cancellationToken);
-        if (token is null)
+        // A2：嚴格限制只接受 EmailVerification 或 EmployeeEmailVerification，避免拿 changeToken 等其他權杖冒充。
+        if (token is null || token.Purpose is not (VerificationTokenPurpose.EmailVerification or VerificationTokenPurpose.EmployeeEmailVerification))
         {
             return new VerifyEmailResult(VerifyEmailOutcome.TokenNotFound, null);
         }
@@ -23,6 +24,27 @@ public class VerifyEmailHandler(IMemberRepository memberRepository, TimeProvider
         }
 
         var member = token.Member!;
+        if (token.Purpose == VerificationTokenPurpose.EmployeeEmailVerification)
+        {
+            if (member.AuthSource != AuthSources.Ldap)
+            {
+                return new VerifyEmailResult(VerifyEmailOutcome.TokenNotFound, null);
+            }
+
+            if (member.EmailVerifiedAt is not null)
+            {
+                return new VerifyEmailResult(VerifyEmailOutcome.MemberNotPending, null);
+            }
+
+            token.UsedAt = now;
+            member.EmailVerifiedAt = now;
+            await memberRepository.SaveChangesAsync(cancellationToken);
+
+            return new VerifyEmailResult(
+                VerifyEmailOutcome.Verified,
+                new VerifyEmailResponse(member.Id, member.Email, member.Status, "員工信箱驗證成功。"));
+        }
+
         if (member.Status != MemberStatus.Pending)
         {
             return new VerifyEmailResult(VerifyEmailOutcome.MemberNotPending, null);

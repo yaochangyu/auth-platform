@@ -11,13 +11,10 @@ public class MemberRepository(IdentityApiDbContext dbContext) : IMemberRepositor
         return dbContext.Members.SingleOrDefaultAsync(member => member.Email == email, cancellationToken);
     }
 
-    public async Task<Member?> FindByEmailIgnoreCaseAsync(string email, CancellationToken cancellationToken)
+    public Task<Member?> FindByEmailIgnoreCaseAsync(string email, CancellationToken cancellationToken)
     {
-        // EF 轉成 lower(email)，有對應的運算式索引。
-        var matches = await dbContext.Members
-            .Where(member => member.Email.ToLower() == email.ToLower())
-            .ToListAsync(cancellationToken);
-        return matches.FirstOrDefault(member => member.Email == email) ?? (matches.Count == 1 ? matches[0] : null);
+        // #125：lower(email) 已為唯一索引，直接單筆查詢。
+        return dbContext.Members.SingleOrDefaultAsync(member => member.Email.ToLower() == email.ToLower(), cancellationToken);
     }
 
     public Task<Member?> FindByPhoneAsync(string phoneNumber, CancellationToken cancellationToken)

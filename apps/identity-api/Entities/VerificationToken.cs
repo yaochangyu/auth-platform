@@ -22,5 +22,8 @@ public class VerificationToken
     // #113：TwoFactorChallenge 由社群登入發出時為 true，第二步建立的 Session 才能歸類為社群。
     public bool ViaSocial { get; set; }
 
+    // #125：TwoFactorChallenge 由 LDAP pwdReset=TRUE 帳號發出時為 true，第二步不連 LDAP 也能觸發強制改密碼。
+    public bool PasswordResetRequired { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 }

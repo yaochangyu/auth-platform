@@ -31,8 +31,14 @@ public class LoginGuard(IdentityApiDbContext dbContext, TimeProvider timeProvide
     public const string RetryAfterItem = "login-backoff-retry-after";
     public const string DisabledSubject = "密碼登入已停用通知";
 
-    public async Task<bool> PasswordAsync(LoginSubject subject, string method, Func<bool> verify, bool resetOnSuccess, CancellationToken cancellationToken) =>
-        await this.AttemptAsync(subject, false, method, LoginFailureReasons.InvalidPassword, null, () => Task.FromResult(verify()), resetOnSuccess, cancellationToken) == true;
+    public Task<bool> PasswordAsync(LoginSubject subject, string method, Func<bool> verify, bool resetOnSuccess, CancellationToken cancellationToken) =>
+        this.PasswordAsync(subject, method, () => Task.FromResult(verify()), resetOnSuccess, cancellationToken);
+
+    public async Task<bool> PasswordAsync(LoginSubject subject, string method, Func<Task<bool>> verify, bool resetOnSuccess, CancellationToken cancellationToken) =>
+        await this.AttemptAsync(subject, false, method, LoginFailureReasons.InvalidPassword, null, verify, resetOnSuccess, cancellationToken) == true;
+
+    public Task<bool?> PasswordWithCheckAsync(LoginSubject subject, string method, Func<Task<bool>> stillValid, Func<Task<bool>> verify, bool resetOnSuccess, CancellationToken cancellationToken) =>
+        this.AttemptAsync(subject, false, method, LoginFailureReasons.InvalidPassword, stillValid, verify, resetOnSuccess, cancellationToken);
 
     // verify 內的寫入（消耗 TOTP 步進／驗證碼／復原碼）與計數在同一個交易。回傳 null 代表取得列鎖後 stillValid 已不成立。
     public Task<bool?> SecondFactorAsync(Guid memberId, string? recordMethod, Func<Task<bool>>? stillValid, Func<Task<bool>> verify, CancellationToken cancellationToken) =>
@@ -189,13 +195,19 @@ public class LoginGuard(IdentityApiDbContext dbContext, TimeProvider timeProvide
                 .ExecuteUpdateAsync(setters => setters.SetProperty(token => token.UsedAt, now), cancellationToken);
             if (disabledNow)
             {
-                var email = await dbContext.Members.Where(member => member.Id == memberId).Select(member => member.Email).SingleAsync(cancellationToken);
+                var info = await dbContext.Members
+                    .Where(member => member.Id == memberId)
+                    .Select(member => new { member.Email, member.AuthSource })
+                    .SingleAsync(cancellationToken);
+                var recoveryInstruction = info.AuthSource == AuthSources.Ldap
+                    ? "請洽管理員重設密碼後恢復。"
+                    : "請使用「忘記密碼」重設密碼後恢復。";
                 dbContext.OutboxMessages.Add(new OutboxMessage
                 {
                     Id = Guid.NewGuid(),
-                    ToEmail = email,
+                    ToEmail = info.Email,
                     Subject = DisabledSubject,
-                    Body = $"您的帳號累計 {LoginBackoffPolicy.DisableThreshold} 次驗證失敗，密碼登入已停用。請使用「忘記密碼」重設密碼後恢復。"
+                    Body = $"您的帳號累計 {LoginBackoffPolicy.DisableThreshold} 次驗證失敗，密碼登入已停用。{recoveryInstruction}"
                         + "若這些嘗試不是您本人操作，代表有人正在猜測您的密碼，重設時請使用沒有在其他網站用過的密碼。",
                     CreatedAt = now,
                 });

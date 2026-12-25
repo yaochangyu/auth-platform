@@ -12,6 +12,7 @@ public static class AuditActions
     public const string PasswordChange = "member.password_change";
     public const string PasswordReset = "member.password_reset";
     public const string PasswordSet = "member.password_set";
+    public const string LdapDrift = "ldap.drift";
 }
 
 // ADR-0016：密碼事件寫入 admin-api 建立的 audit_logs（永久保存、不可改刪）。內容不含 Email、密碼、雜湊、驗證碼、權杖。
@@ -59,6 +60,20 @@ public class SecurityAudit(
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             logger.LogError(exception, "登入失敗的稽核紀錄寫入失敗（會員 {MemberId}）", memberId);
+        }
+    }
+
+    // 獨立交易寫入稽核（如 ldap.drift），確保主交易回復或登入被拒時仍確實留存（C3）。
+    public async Task WriteIndependentAsync(Guid memberId, string action, object details, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var scope = scopeFactory.CreateScope();
+            await this.WriteAsync(scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>(), memberId, action, details, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            logger.LogError(exception, "獨立稽核紀錄寫入失敗（會員 {MemberId}，動作 {Action}）", memberId, action);
         }
     }
 }

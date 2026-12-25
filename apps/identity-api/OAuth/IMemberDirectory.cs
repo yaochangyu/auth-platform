@@ -6,7 +6,8 @@ public record MemberSnapshot(
     string Email,
     string DisplayName,
     bool EmailVerified,
-    DateTimeOffset UpdatedAt)
+    DateTimeOffset UpdatedAt,
+    string AccountType = "general")
 {
     // Security Stamp 只存在 Session Cookie 與 Authorization Code / Refresh Token 內，不放任何 JWT。
     public const string SecurityStampClaim = "security_stamp";

@@ -3,6 +3,7 @@ using System.Security.Claims;
 using FluentValidation;
 using IdentityApi.Contracts;
 using IdentityApi.Domain;
+using IdentityApi.Entities;
 using IdentityApi.Handlers;
 using IdentityApi.Security;
 using Microsoft.AspNetCore.Authentication;
@@ -478,6 +479,10 @@ public class MemberController(
                         type: "https://auth.1111.com.tw/errors/email-unchanged",
                         title: "新 Email 與目前 Email 相同",
                         statusCode: StatusCodes.Status400BadRequest),
+                    RequestEmailChangeOutcome.EmployeeAccountNotAllowed => this.Problem(
+                        type: "https://auth.1111.com.tw/errors/employee-account-not-allowed",
+                        title: "員工帳號不可自行變更 Email，請洽管理員",
+                        statusCode: StatusCodes.Status403Forbidden),
                     RequestEmailChangeOutcome.EmailInUse => this.Problem(
                         type: "https://auth.1111.com.tw/errors/email-already-in-use",
                         title: "此 Email 已被其他會員使用",
@@ -485,6 +490,79 @@ public class MemberController(
                     _ => throw new InvalidOperationException($"未知的結果: {outcome}"),
                 };
         }
+    }
+
+    [HttpPost("email/verification")]
+    [Authorize(Policy = "FirstPartyOnly")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+    public async Task<IActionResult> SendEmployeeEmailVerification(
+        [FromServices] IMemberRepository memberRepository,
+        [FromServices] TimeProvider timeProvider,
+        [FromServices] IConfiguration configuration,
+        CancellationToken cancellationToken)
+    {
+        var member = await memberRepository.FindByIdAsync(this.CurrentMemberId(), cancellationToken);
+        if (member is null)
+        {
+            return this.MemberNotFoundProblem();
+        }
+
+        if (member.AuthSource != AuthSources.Ldap)
+        {
+            return this.Problem(
+                type: "https://auth.1111.com.tw/errors/employee-account-required",
+                title: "此端點僅限員工帳號使用",
+                statusCode: StatusCodes.Status403Forbidden);
+        }
+
+        if (member.EmailVerifiedAt is not null)
+        {
+            return this.Problem(
+                type: "https://auth.1111.com.tw/errors/email-already-verified",
+                title: "員工信箱已完成驗證",
+                statusCode: StatusCodes.Status409Conflict);
+        }
+
+        var now = timeProvider.GetUtcNow();
+        var latest = await memberRepository.FindLatestVerificationTokenAsync(member.Id, VerificationTokenPurpose.EmployeeEmailVerification, cancellationToken);
+        if (latest is not null && now - latest.CreatedAt < TimeSpan.FromSeconds(60))
+        {
+            var retryAfter = Math.Max(1, (int)Math.Ceiling((TimeSpan.FromSeconds(60) - (now - latest.CreatedAt)).TotalSeconds));
+            this.Response.Headers.RetryAfter = retryAfter.ToString();
+            return this.Problem(
+                type: "https://auth.1111.com.tw/errors/too-many-requests",
+                title: "驗證信寄送過於頻繁，請稍後再試",
+                statusCode: StatusCodes.Status429TooManyRequests);
+        }
+
+        await memberRepository.InvalidateAsync(member.Id, VerificationTokenPurpose.EmployeeEmailVerification, now, cancellationToken);
+        var rawToken = VerificationTokenGenerator.Generate();
+        memberRepository.AddVerificationToken(new VerificationToken
+        {
+            Id = Guid.NewGuid(),
+            MemberId = member.Id,
+            TokenHash = VerificationTokenHasher.Hash(rawToken),
+            Purpose = VerificationTokenPurpose.EmployeeEmailVerification,
+            ExpiresAt = now + TimeSpan.FromHours(24),
+            CreatedAt = now,
+        });
+
+        var publicBaseUrl = (configuration["Auth:PublicBaseUrl"] ?? "https://auth.1111.com.tw").TrimEnd('/');
+        memberRepository.AddOutboxMessage(new OutboxMessage
+        {
+            Id = Guid.NewGuid(),
+            ToEmail = member.Email,
+            Subject = "請驗證您的員工信箱",
+            Body = $"請點擊連結驗證您的公司信箱（24 小時內有效）：{publicBaseUrl}/verify-email?token={rawToken}",
+            CreatedAt = now,
+        });
+        await memberRepository.SaveChangesAsync(cancellationToken);
+
+        return this.NoContent();
     }
 
     [HttpPost("sessions/logout-all")]

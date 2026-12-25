@@ -5,11 +5,14 @@ using IdentityApi.Contracts;
 using IdentityApi.Entities;
 using IdentityApi.Handlers;
 using IdentityApi.Infrastructure.Persistence;
+using IdentityApi.Tests.Steps.LdapLogin;
 using IdentityApi.Tests.Steps.OAuth;
 using IdentityApi.Tests.Support;
+using IdentityApi.Tests.Support.OpenLdap;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Npgsql;
 using Reqnroll;
 
@@ -154,6 +157,54 @@ public class SingleBrowserSteps(AuthServerTestBase testBase, AuthorizeSteps auth
 
     [Then("Session Cookie 的到期時間應為登入後 (\\d+) 天")]
     public void ThenCookie到期(int days) => SessionCookieAssert.ExpiresIn(testBase, days);
+
+    [Given("另有一名 Active 的 LDAP 員工在目錄中密碼為 {string}")]
+    public async Task Given另有一名Ldap員工(string password)
+    {
+        var ldapServer = await LdapServer.Shared;
+        var pwdFile = Path.GetTempFileName();
+        await File.WriteAllTextAsync(pwdFile, ldapServer.ServicePassword);
+
+        var opts = testBase.Factory.Services.GetRequiredService<IOptionsMonitor<IdentityApi.Directories.LdapOptions>>().CurrentValue;
+        opts.Url = $"ldaps://127.0.0.1:{ldapServer.Port}";
+        opts.BaseDn = LdapServer.Base;
+        opts.ServiceDn = LdapServer.ServiceDn;
+        opts.ServicePasswordFile = pwdFile;
+        opts.TrustedCertificatesDirectory = ldapServer.CaDirectory;
+        opts.TimeoutSeconds = 2;
+
+        var email = $"switch-ldap-{Guid.NewGuid():N}@1111.com.tw";
+        var memberId = Guid.NewGuid();
+        var dn = $"uid={memberId:D},{LdapServer.People}";
+        var ldif = $"dn: {dn}\nobjectClass: inetOrgPerson\nuid: {memberId:D}\ncn: {email}\nsn: Employee\nmail: {email}\nuserPassword: {password}\n";
+        await Cli.RunAsync("docker", ["exec", "-i", ldapServer.Id, "ldapadd", "-Q", "-Y", "EXTERNAL", "-H", "ldapi:///"], ldif);
+        var uuid = Guid.Parse((await ldapServer.AdminReadAsync(dn, "entryUUID")).Single());
+
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var member = new Member
+        {
+            Id = memberId,
+            Email = email,
+            DisplayName = "LDAP Switch",
+            AuthSource = AuthSources.Ldap,
+            LdapEntryUuid = uuid,
+            Status = MemberStatus.Active,
+            Role = MemberRoles.Employee,
+            SecurityStamp = Guid.NewGuid().ToString("N"),
+            EmailVerifiedAt = DateTimeOffset.UtcNow,
+            PasswordChangedAt = DateTimeOffset.UtcNow,
+            CreatedAt = DateTimeOffset.UtcNow,
+        };
+        db.Members.Add(member);
+        await db.SaveChangesAsync();
+        this._members["ldap"] = member;
+        scenarioContext["switchLdapPassword"] = password;
+    }
+
+    [When("該 LDAP 員工在瀏覽器 X 以 LDAP 密碼登入")]
+    public Task WhenLdap員工在瀏覽器X登入() =>
+        this.LoginAsync("ldap", "X", scenarioContext.Get<string>("switchLdapPassword"));
 
     private async Task<Member> MemberAsync(string name)
     {

@@ -16,13 +16,19 @@ Feature: LDAP 員工密碼到期自助重設流程
     And 系統應為該員工寫入一筆尚未使用的重設密碼驗證權杖
     And 系統應為該員工派發重設密碼驗證信
 
-  Scenario: 未到期員工申請忘記密碼時回應一致，但不發權杖只寄洽管理員通知
-    Given 已存在一名 Active 的 LDAP 員工 "active-emp@1111.com.tw"，資料庫鏡像 password_changed_at 為 10 天前
-    When 分別以 "active-emp@1111.com.tw" 與未註冊的 "unknown-emp@1111.com.tw" 呼叫忘記密碼 API
+  Scenario Outline: 非可自助重設狀態（未到期或已停權）的員工申請忘記密碼時回應一致，且不發權杖
+    Given 已存在一名 <狀態描述> 的 LDAP 員工 "<員工 Email>"，資料庫鏡像 password_changed_at 為 <天數> 天前
+    When 分別以 "<員工 Email>" 與未註冊的 "<未註冊 Email>" 呼叫忘記密碼 API
     Then 兩者回應狀態碼皆應為 200 且回應內容完全相同
-    And 系統不應為 "active-emp@1111.com.tw" 寫入重設密碼驗證權杖
-    And 系統應寄給 "active-emp@1111.com.tw" 內容為「請洽管理員重設」的通知信
+    And 系統不應為 "<員工 Email>" 寫入重設密碼驗證權杖
+    And 系統應寄給 "<員工 Email>" 內容為「請洽管理員重設」的通知信
 
+    Examples:
+      | 狀態描述  | 員工 Email                | 未註冊 Email               | 天數 |
+      | Active    | active-emp@1111.com.tw    | unknown-emp-1@1111.com.tw  | 10   |
+      | Suspended | suspended-emp@1111.com.tw | unknown-emp-2@1111.com.tw  | 181  |
+
+  @isolated
   Scenario: OpenLDAP 故障時申請忘記密碼不連 LDAP、不回 503，回應與正常時一致
     Given 已存在一名 Active 的 LDAP 員工 "forgot-down@1111.com.tw"，資料庫鏡像 password_changed_at 為 181 天前
     When OpenLDAP 服務停止（無法連線）
@@ -30,26 +36,48 @@ Feature: LDAP 員工密碼到期自助重設流程
     Then 回應狀態碼應為 200
     And 回應內容與正常帳號申請時完全相同
 
-  Scenario: 到期員工持重設權杖重設密碼成功，清除退避並標記 Email 已驗證
-    Given 已存在一名 Active 且 Email 未驗證的 LDAP 員工 "reset-ok@1111.com.tw"，LDAP 密碼於 181 天前設定且 pwdReset 非 TRUE
+  Scenario: 到期員工持重設權杖重設密碼成功，不自動登入、清除退避並標記 Email 已驗證
+    Given 已存在一名 Active 且 Email 未驗證的 LDAP 員工 "reset-ok@1111.com.tw"，LDAP 密碼為 "OldLd@p2026!" 且回填 pwdChangedTime 為 181 天前（pwdReset 非 TRUE）
     And 該員工已有登入失敗停用與舊 Session
     And 該員工已透過忘記密碼取得重設權杖 "emp-reset-token"
     When 使用者攜帶 "emp-reset-token" 與新密碼 "ResetLd@p2026!" 呼叫重設密碼 API
     Then 回應狀態碼應為 200
+    And 回應不應發給 Session Cookie
     And LDAP 中該員工的 pwdReset 應非 TRUE
     And 該員工資料庫的 EmailVerifiedAt 應已寫入，且密碼登入停用與退避已解除
     And 該員工的舊 Session 應已失效
+    And 該員工以舊密碼 "OldLd@p2026!" 登入應回應 401
     And 該員工以新密碼 "ResetLd@p2026!" 登入應回應 200
 
-  Scenario: 申請權杖後若已被管理員重設（pwdReset=TRUE）或未到期，自助重設視同權杖無效
-    Given 已存在一名 Active 的 LDAP 員工 "reset-conflict@1111.com.tw"，LDAP 密碼於 181 天前設定
-    And 該員工已透過忘記密碼取得重設權杖 "stale-emp-token"
-    When 管理員已重設該員工的 LDAP 密碼使 pwdReset 為 TRUE
-    And 使用者攜帶 "stale-emp-token" 與新密碼 "ResetLd@p2026!" 呼叫重設密碼 API
-    Then 回應狀態碼應為 410
+  Scenario: 員工自助重設密碼沿用舊密碼時回 400 password-reused 且權杖未核銷
+    Given 已存在一名 Active 的 LDAP 員工 "reset-reuse@1111.com.tw"，LDAP 密碼為 "OldLd@p2026!" 且回填 pwdChangedTime 為 181 天前
+    And 該員工已透過忘記密碼取得重設權杖 "reuse-emp-token"
+    When 使用者攜帶 "reuse-emp-token" 與舊密碼 "OldLd@p2026!" 呼叫重設密碼 API
+    Then 回應狀態碼應為 400
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/password-reused"
+    When 使用者攜帶 "reuse-emp-token" 與新密碼 "NewReset@2026!" 呼叫重設密碼 API
+    Then 回應狀態碼應為 200
 
+  Scenario Outline: 自助重設條件不符（已被重設、未到期、停用或漂移）時視同權杖無效回 410，且 LDAP 密碼未變
+    Given 已存在一名 Active 的 LDAP 員工 "<員工 Email>"，LDAP 密碼為 "OldLd@p2026!" 且回填 pwdChangedTime 為 181 天前
+    And 該員工已透過忘記密碼取得重設權杖 "<權杖>"
+    When 執行變更："<狀況>"
+    And 使用者攜帶 "<權杖>" 與新密碼 "ResetLd@p2026!" 呼叫重設密碼 API
+    Then 回應狀態碼應為 410
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/verification-token-expired"
+    And LDAP 中該員工的密碼應仍維持變更前的值
+
+    Examples:
+      | 員工 Email                  | 權杖          | 狀況                           |
+      | stale-reset@1111.com.tw     | tok-reset     | 管理員已重設使 pwdReset 為 TRUE |
+      | stale-fresh@1111.com.tw     | tok-fresh     | 該員工已於平台外改過密碼而未到期 |
+      | stale-ldap-susp@1111.com.tw | tok-ldap-susp | LDAP 已寫入 pwdEndTime         |
+      | stale-db-susp@1111.com.tw   | tok-db-susp   | 資料庫狀態改為 Suspended       |
+      | stale-drift@1111.com.tw     | tok-drift     | 資料庫 ldap_entry_uuid 不符    |
+
+  @isolated
   Scenario: OpenLDAP 故障時持重設權杖重設密碼回 503 且權杖不核銷
-    Given 已存在一名 Active 的 LDAP 員工 "reset-503@1111.com.tw"，LDAP 密碼於 181 天前設定
+    Given 已存在一名 Active 的 LDAP 員工 "reset-503@1111.com.tw"，LDAP 密碼為 "OldLd@p2026!" 且回填 pwdChangedTime 為 181 天前
     And 該員工已透過忘記密碼取得重設權杖 "keep-emp-token"
     When OpenLDAP 服務停止（無法連線）
     And 使用者攜帶 "keep-emp-token" 與新密碼 "ResetLd@p2026!" 呼叫重設密碼 API

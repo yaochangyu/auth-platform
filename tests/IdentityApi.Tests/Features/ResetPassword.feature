@@ -82,19 +82,6 @@ Feature: 忘記密碼與重設密碼流程
     When 使用者以 Email "enum-mixed@1111.com.tw" 呼叫忘記密碼 API
     Then 回應狀態碼應為 429
 
-  Scenario: 僅大小寫不同的兩個會員，完全相符者優先，都不相符時不寄信
-    Given 系統已存在一筆已啟用的會員，Email 為 "Enum-Twin@1111.com.tw"
-    And 系統已存在一筆已啟用的會員，Email 為 "enum-twin@1111.com.tw"
-    When 使用者以 Email "ENUM-TWIN@1111.com.tw" 呼叫忘記密碼 API
-    Then 回應狀態碼應為 200
-    And 系統寄給 "enum-twin@1111.com.tw" 的重設密碼信應為 0 封
-    And 系統寄給 "Enum-Twin@1111.com.tw" 的重設密碼信應為 0 封
-    When 時間經過 61 秒
-    And 使用者以 Email "Enum-Twin@1111.com.tw" 呼叫忘記密碼 API
-    Then 回應狀態碼應為 200
-    And 系統寄給 "Enum-Twin@1111.com.tw" 的重設密碼信應為 1 封
-    And 系統寄給 "enum-twin@1111.com.tw" 的重設密碼信應為 0 封
-
   Scenario: 未註冊的 Email 冷卻期滿後可再次申請，被拒絕的請求不延長冷卻
     When 使用者以 Email "enum-expire@1111.com.tw" 呼叫忘記密碼 API
     And 時間經過 30 秒

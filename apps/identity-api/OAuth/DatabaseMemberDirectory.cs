@@ -1,3 +1,4 @@
+using IdentityApi.Entities;
 using IdentityApi.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -12,7 +13,7 @@ public class DatabaseMemberDirectory(IdentityApiDbContext dbContext) : IMemberDi
         var row = await dbContext.Members
             .AsNoTracking()
             .Where(member => member.Id == memberId)
-            .Select(member => new { member.SecurityStamp, member.Role, member.Email, member.DisplayName, member.EmailVerifiedAt, member.CreatedAt, member.UpdatedAt })
+            .Select(member => new { member.SecurityStamp, member.Role, member.AuthSource, member.Email, member.DisplayName, member.EmailVerifiedAt, member.CreatedAt, member.UpdatedAt })
             .SingleOrDefaultAsync(ct);
         if (row is null)
         {
@@ -20,6 +21,7 @@ public class DatabaseMemberDirectory(IdentityApiDbContext dbContext) : IMemberDi
         }
 
         var updatedAt = new[] { row.CreatedAt, row.EmailVerifiedAt ?? row.CreatedAt, row.UpdatedAt ?? row.CreatedAt }.Max();
-        return new MemberSnapshot(row.SecurityStamp, row.Role, row.Email, row.DisplayName, row.EmailVerifiedAt is not null, updatedAt);
+        var accountType = row.AuthSource == AuthSources.Ldap ? "employee" : "general";
+        return new MemberSnapshot(row.SecurityStamp, row.Role, row.Email, row.DisplayName, row.EmailVerifiedAt is not null, updatedAt, accountType);
     }
 }

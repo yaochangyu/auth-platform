@@ -26,6 +26,7 @@ Feature: OIDC 員工帳號 Claims（account_type 與 email_verified）
       | 帳號類型描述     | 期望值   |
       | 一般資料庫會員   | general  |
       | LDAP 內部員工    | employee |
+      | LDAP 來源的管理員 | employee |
 
   Scenario Outline: 員工 Email 驗證前後，UserInfo 與 ID Token 的 email_verified 反映實際狀態
     Given 已存在一名 <驗證狀態> 的 LDAP 員工帳號，已登入且持有有效的主網域 Session Cookie

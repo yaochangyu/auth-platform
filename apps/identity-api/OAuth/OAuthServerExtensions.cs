@@ -55,6 +55,7 @@ public static class OAuthServerExtensions
                     .AllowClientCredentialsFlow()
                     .RequireProofKeyForCodeExchange()
                     .RegisterScopes(Scopes.OpenId, Scopes.Profile, Scopes.Email, Scopes.OfflineAccess, AuthScopes.DeveloperApi, AuthScopes.AdminApi)
+                    .RegisterClaims(Claims.Subject, Claims.Email, Claims.EmailVerified, Claims.Nickname, Claims.UpdatedAt, "account_type")
                     .SetAuthorizationCodeLifetime(TimeSpan.FromMinutes(1))
                     .SetAccessTokenLifetime(TimeSpan.FromMinutes(15))
                     .SetRefreshTokenLifetime(TimeSpan.FromDays(30))

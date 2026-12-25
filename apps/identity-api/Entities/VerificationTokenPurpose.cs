@@ -8,4 +8,5 @@ public enum VerificationTokenPurpose
     TwoFactorChallenge,
     SetPassword,
     ExpiredPasswordChange,
+    EmployeeEmailVerification,
 }

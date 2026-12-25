@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using IdentityApi.Contracts;
+using IdentityApi.Domain;
 using IdentityApi.Entities;
 using IdentityApi.Infrastructure.Persistence;
 using IdentityApi.Repositories;
@@ -44,6 +45,23 @@ public class ForgotPasswordHandler(
         if (member is null)
         {
             // 隱私防護：查無會員時不寫權杖、不寄信，只保留冷卻紀錄
+            await transaction.CommitAsync(cancellationToken);
+            return ForgotPasswordOutcome.Accepted;
+        }
+
+        // #125 §5.6：LDAP 員工帳號不連 LDAP，以資料庫鏡像判斷；僅 Active 且已到期時寄重設權杖，其餘寄「請洽管理員重設」。
+        if (member.AuthSource == AuthSources.Ldap
+            && (member.Status != MemberStatus.Active || !PasswordPolicy.IsExpired(PasswordPolicy.ExpiresAt(member), now)))
+        {
+            memberRepository.AddOutboxMessage(new OutboxMessage
+            {
+                Id = Guid.NewGuid(),
+                ToEmail = member.Email,
+                Subject = "重設您的密碼",
+                Body = "員工帳號非密碼到期狀態不開放自助重設密碼，請洽管理員重設。",
+                CreatedAt = now,
+            });
+            await memberRepository.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return ForgotPasswordOutcome.Accepted;
         }

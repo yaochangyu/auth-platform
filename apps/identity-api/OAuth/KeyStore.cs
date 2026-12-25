@@ -18,7 +18,7 @@ public static class KeyStore
         }
         else
         {
-            Directory.CreateDirectory(directory);
+            System.IO.Directory.CreateDirectory(directory);
             WriteAtomic(path, System.Text.Encoding.ASCII.GetBytes(rsa.ExportPkcs8PrivateKeyPem()));
         }
 
@@ -34,7 +34,7 @@ public static class KeyStore
 
         if (!File.Exists(path))
         {
-            Directory.CreateDirectory(directory);
+            System.IO.Directory.CreateDirectory(directory);
             WriteAtomic(path, RandomNumberGenerator.GetBytes(32));
         }
 

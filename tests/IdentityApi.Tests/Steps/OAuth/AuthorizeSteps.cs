@@ -44,7 +44,7 @@ public class AuthorizeSteps(AuthServerTestBase testBase)
         ["admin-web"] = "https://admin.1111.com.tw/oauth/callback",
     };
 
-    private readonly Guid _memberId = Guid.NewGuid();
+    private Guid _memberId = Guid.NewGuid();
     private Guid _sessionId;
 
     private Guid _otherDeviceSessionId;
@@ -59,6 +59,8 @@ public class AuthorizeSteps(AuthServerTestBase testBase)
     private Uri? _location;
 
     public Guid MemberId => this._memberId;
+
+    public void SetMemberId(Guid memberId) => this._memberId = memberId;
 
     public string? Cookie => this._cookie;
 

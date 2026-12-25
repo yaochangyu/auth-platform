@@ -18,7 +18,7 @@ public enum LoginTwoFactorOutcome
     PasswordExpired,
 }
 
-public record LoginTwoFactorResult(LoginTwoFactorOutcome Outcome, Member? Member = null, LoginResponse? Response = null, int? RetryAfterSeconds = null, string? TrustedDeviceToken = null, string? ChangeToken = null, bool ViaSocial = false);
+public record LoginTwoFactorResult(LoginTwoFactorOutcome Outcome, Member? Member = null, LoginResponse? Response = null, int? RetryAfterSeconds = null, string? TrustedDeviceToken = null, string? ChangeToken = null, bool ViaSocial = false, string? Trigger = null);
 
 // ADR-0012：登入第二步。票證有效才比對第二因子；退避與帳號累計與密碼登入共用（LoginGuard）。
 public class LoginTwoFactorHandler(
@@ -102,13 +102,18 @@ public class LoginTwoFactorHandler(
         }
 
         var expiresAt = PasswordPolicy.ExpiresAt(member);
-        if (!token.ViaSocial && PasswordPolicy.IsExpired(expiresAt, now))
+        if (!token.ViaSocial && (token.PasswordResetRequired || PasswordPolicy.IsExpired(expiresAt, now)))
         {
             // 第二因子已通過才回到期；不建立 Session 與信任裝置。
             await memberRepository.SaveChangesAsync(cancellationToken);
             await loginAttemptRecorder.RecordAsync(member.Id, LoginFailureReasons.PasswordExpired, null, cancellationToken, MethodName);
             var changeToken = await expiredPassword.IssueAsync(member, token.Payload, cancellationToken);
-            return new(LoginTwoFactorOutcome.PasswordExpired, member, new LoginResponse(member.Id, member.Email, member.DisplayName, member.Status, token.Payload), ChangeToken: changeToken);
+            return new(
+                LoginTwoFactorOutcome.PasswordExpired,
+                member,
+                new LoginResponse(member.Id, member.Email, member.DisplayName, member.Status, token.Payload),
+                ChangeToken: changeToken,
+                Trigger: token.PasswordResetRequired ? "reset" : null);
         }
 
         string? trustedDeviceToken = null;

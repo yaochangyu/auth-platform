@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using IdentityApi.Contracts;
+using IdentityApi.Directories;
 using IdentityApi.Entities;
 using IdentityApi.Infrastructure.Persistence;
 using IdentityApi.Repositories;
@@ -7,14 +9,30 @@ using Microsoft.EntityFrameworkCore;
 
 namespace IdentityApi.Handlers;
 
+public enum ExpiredPasswordChangeOutcome
+{
+    Success,
+    InvalidToken,
+    MissingCurrentPassword,
+    InvalidCurrentPassword,
+}
+
+public sealed record ExpiredPasswordChangeResult(
+    ExpiredPasswordChangeOutcome Outcome,
+    LoginResponse? Response = null);
+
 // #113：到期密碼通過登入驗證後，只能用短效、單次的票證設定新密碼。
 public class ExpiredPasswordHandler(
     IdentityApiDbContext dbContext,
     IMemberRepository memberRepository,
+    ICredentialVerifier credentialVerifier,
+    LoginGuard loginGuard,
     PasswordChanger passwordChanger,
+    SecurityAudit audit,
     TimeProvider timeProvider)
 {
     public static readonly TimeSpan TokenLifetime = TimeSpan.FromMinutes(10);
+    private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> MemberGates = new();
 
     // Payload＝「簽發當下的 Security Stamp|returnUrl」：戳記一變（重設、改密碼、管理員異動）票證即失效。
     public async Task<string> IssueAsync(Member member, string? returnUrl, CancellationToken cancellationToken)
@@ -36,14 +54,17 @@ public class ExpiredPasswordHandler(
         return rawToken;
     }
 
-    // 回傳 null 代表票證無效。
-    public async Task<LoginResponse?> ChangeAsync(string changeToken, string newPassword, CancellationToken cancellationToken)
+    public async Task<ExpiredPasswordChangeResult> ChangeAsync(
+        string changeToken,
+        string? currentPassword,
+        string newPassword,
+        CancellationToken cancellationToken)
     {
         var token = await memberRepository.FindVerificationTokenByHashAsync(VerificationTokenHasher.Hash(changeToken), cancellationToken);
         if (token is null || token.Purpose != VerificationTokenPurpose.ExpiredPasswordChange || token.UsedAt is not null
             || token.ExpiresAt <= timeProvider.GetUtcNow())
         {
-            return null;
+            return new(ExpiredPasswordChangeOutcome.InvalidToken);
         }
 
         var member = token.Member!;
@@ -52,20 +73,90 @@ public class ExpiredPasswordHandler(
         if (member.Status != MemberStatus.Active || parts[0] != member.SecurityStamp
             || await dbContext.LoginThrottles.AnyAsync(row => row.AccountKey == key && row.DisabledAt != null, cancellationToken))
         {
-            return null;
+            return new(ExpiredPasswordChangeOutcome.InvalidToken);
         }
 
+        if (member.AuthSource == AuthSources.Ldap)
+        {
+            if (string.IsNullOrEmpty(currentPassword))
+            {
+                return new(ExpiredPasswordChangeOutcome.MissingCurrentPassword);
+            }
+
+            var gate = MemberGates.GetOrAdd(member.Id, _ => new SemaphoreSlim(1, 1));
+            await gate.WaitAsync(cancellationToken);
+            try
+            {
+                // A9：必須在帳號列鎖內先重查票證是否已被並行請求消耗，再比對密碼，避免第二個請求誤計密碼錯誤次數。
+                var verified = await loginGuard.PasswordWithCheckAsync(
+                    LoginSubject.Member(member.Id),
+                    PasswordReentryGuard.ReentryMethod,
+                    () => dbContext.VerificationTokens.AnyAsync(candidate => candidate.Id == token.Id && candidate.UsedAt == null, cancellationToken),
+                    async () =>
+                    {
+                        var result = await credentialVerifier.VerifyAsync(member, currentPassword, cancellationToken);
+                        if (result.DriftDetected)
+                        {
+                            await audit.WriteIndependentAsync(
+                                member.Id,
+                                AuditActions.LdapDrift,
+                                new { reason = "entry_uuid_mismatch", authSource = member.AuthSource },
+                                cancellationToken);
+                            return false;
+                        }
+
+                        return result.Succeeded;
+                    },
+                    resetOnSuccess: true,
+                    cancellationToken);
+
+                if (verified is null)
+                {
+                    return new(ExpiredPasswordChangeOutcome.InvalidToken);
+                }
+
+                if (verified == false)
+                {
+                    return new(ExpiredPasswordChangeOutcome.InvalidCurrentPassword);
+                }
+
+                return await this.ApplyAndBuildResponseAsync(member, currentPassword, newPassword, token, parts, cancellationToken);
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }
+
+        return await this.ApplyAndBuildResponseAsync(member, null, newPassword, token, parts, cancellationToken);
+    }
+
+    private async Task<ExpiredPasswordChangeResult> ApplyAndBuildResponseAsync(
+        Member member,
+        string? currentPassword,
+        string newPassword,
+        VerificationToken token,
+        string[] parts,
+        CancellationToken cancellationToken)
+    {
         try
         {
             await passwordChanger.ApplyAsync(
-                member, newPassword, exceptSessionId: null, consume: token, AuditActions.PasswordChange, new { trigger = "expired" }, cancellationToken);
+                member,
+                currentPassword,
+                newPassword,
+                exceptSessionId: null,
+                consume: token,
+                AuditActions.PasswordChange,
+                new { trigger = "expired", authSource = member.AuthSource },
+                cancellationToken);
         }
         catch (PasswordTokenConsumedException)
         {
-            return null;
+            return new(ExpiredPasswordChangeOutcome.InvalidToken);
         }
 
         var returnUrl = parts.Length > 1 && parts[1].Length > 0 ? parts[1] : null;
-        return new LoginResponse(member.Id, member.Email, member.DisplayName, member.Status, returnUrl);
+        return new(ExpiredPasswordChangeOutcome.Success, new LoginResponse(member.Id, member.Email, member.DisplayName, member.Status, returnUrl));
     }
 }

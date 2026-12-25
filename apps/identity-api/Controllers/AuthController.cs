@@ -65,7 +65,7 @@ public class AuthController(
         {
             return this.Problem(
                 type: "https://auth.1111.com.tw/errors/email-already-active",
-                title: "此 Email 已完成驗證並處於已啟用 (Active) 狀態，無法重複註冊",
+                title: "此 Email 已被使用，無法重複註冊",
                 statusCode: StatusCodes.Status409Conflict);
         }
 
@@ -191,7 +191,7 @@ public class AuthController(
 
         if (result.Outcome == LoginOutcome.PasswordExpired)
         {
-            return this.PasswordExpiredProblem(result.ChangeToken!, result.Response!.ReturnUrl);
+            return this.PasswordExpiredProblem(result.ChangeToken!, result.Response!.ReturnUrl, result.Trigger);
         }
 
         if (result.Outcome == LoginOutcome.TwoFactorRequired)
@@ -275,7 +275,7 @@ public class AuthController(
                     title: "驗證碼或復原碼不正確",
                     statusCode: StatusCodes.Status400BadRequest);
             case LoginTwoFactorOutcome.PasswordExpired:
-                return this.PasswordExpiredProblem(result.ChangeToken!, result.Response!.ReturnUrl);
+                return this.PasswordExpiredProblem(result.ChangeToken!, result.Response!.ReturnUrl, result.Trigger);
         }
 
         var sessionId = await sessionStore.CreateAsync(result.Member!.Id, result.ViaSocial ? SessionAuthMethods.Social : SessionAuthMethods.Password, cancellationToken);
@@ -388,8 +388,29 @@ public class AuthController(
             return this.ToValidationProblem(validationResult, "請求參數驗證失敗");
         }
 
-        var response = await expiredPasswordHandler.ChangeAsync(request.ChangeToken, request.NewPassword, cancellationToken);
-        if (response is null)
+        var result = await expiredPasswordHandler.ChangeAsync(request.ChangeToken, request.CurrentPassword, request.NewPassword, cancellationToken);
+        if (result.Outcome == ExpiredPasswordChangeOutcome.MissingCurrentPassword)
+        {
+            return this.ValidationProblem(new ValidationProblemDetails(new Dictionary<string, string[]>
+            {
+                ["currentPassword"] = ["請輸入目前密碼。"],
+            })
+            {
+                Type = "https://auth.1111.com.tw/errors/validation-error",
+                Title = "請求參數驗證失敗",
+                Status = StatusCodes.Status400BadRequest,
+            });
+        }
+
+        if (result.Outcome == ExpiredPasswordChangeOutcome.InvalidCurrentPassword)
+        {
+            return this.Problem(
+                type: "https://auth.1111.com.tw/errors/invalid-credentials",
+                title: "目前密碼不正確",
+                statusCode: StatusCodes.Status401Unauthorized);
+        }
+
+        if (result.Outcome != ExpiredPasswordChangeOutcome.Success || result.Response is null)
         {
             return this.Problem(
                 type: "https://auth.1111.com.tw/errors/password-change-token-invalid",
@@ -397,6 +418,7 @@ public class AuthController(
                 statusCode: StatusCodes.Status401Unauthorized);
         }
 
+        var response = result.Response;
         var member = await memberRepository.FindByIdAsync(response.MemberId, cancellationToken);
         var sessionId = await sessionStore.CreateAsync(member!.Id, SessionAuthMethods.Password, cancellationToken);
         await SessionCookie.SignInAsync(this.HttpContext, MemberClaimsFactory.Build(member, CookieAuthenticationDefaults.AuthenticationScheme, sessionId));
@@ -404,12 +426,17 @@ public class AuthController(
         return this.Ok(response);
     }
 
-    private ObjectResult PasswordExpiredProblem(string changeToken, string? returnUrl)
+    private ObjectResult PasswordExpiredProblem(string changeToken, string? returnUrl, string? trigger = null)
     {
         var problem = this.Problem(type: PasswordExpiryGuard.ErrorType, title: PasswordExpiryGuard.ErrorTitle, statusCode: StatusCodes.Status403Forbidden);
         var details = (ProblemDetails)problem.Value!;
         details.Extensions["changeToken"] = changeToken;
         details.Extensions["returnUrl"] = returnUrl;
+        if (trigger is not null)
+        {
+            details.Extensions["details"] = new { trigger };
+        }
+
         return problem;
     }
 

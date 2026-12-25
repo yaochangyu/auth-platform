@@ -408,6 +408,7 @@ public class FirstAdminSetupSteps(PostgreSqlTestBase testBase)
     internal async Task SeedAsync(string email, string? password, MemberStatus status, string role)
     {
         var now = DateTimeOffset.UtcNow.AddDays(-1);
+        var isLdap = role == MemberRoles.Employee;
         var member = new Member
         {
             Id = Guid.NewGuid(),
@@ -415,11 +416,13 @@ public class FirstAdminSetupSteps(PostgreSqlTestBase testBase)
             DisplayName = "原本的名稱",
             Status = status,
             Role = role,
+            AuthSource = isLdap ? AuthSources.Ldap : AuthSources.Database,
+            LdapEntryUuid = isLdap ? Guid.NewGuid() : null,
             EmailVerifiedAt = status == MemberStatus.Pending ? null : now,
             SecurityStamp = Guid.NewGuid().ToString("N"),
             CreatedAt = now,
         };
-        member.PasswordHash = password is null ? null : new PasswordHasher<Member>().HashPassword(member, password);
+        member.PasswordHash = isLdap || password is null ? null : new PasswordHasher<Member>().HashPassword(member, password);
 
         await using var db = this.Db();
         db.Members.Add(member);

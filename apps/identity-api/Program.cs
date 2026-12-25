@@ -112,6 +112,10 @@ builder.Services.AddRateLimiter(options =>
     });
 });
 
+builder.Services.Configure<IdentityApi.Directories.LdapOptions>(builder.Configuration.GetSection(IdentityApi.Directories.LdapOptions.SectionName));
+builder.Services.AddSingleton<IdentityApi.Directories.OpenLdapDirectoryService>();
+builder.Services.AddSingleton<IdentityApi.Directories.IDirectoryAccounts>(sp => sp.GetRequiredService<IdentityApi.Directories.OpenLdapDirectoryService>());
+builder.Services.AddScoped<IdentityApi.Directories.ICredentialVerifier, IdentityApi.Directories.CompositeCredentialVerifier>();
 builder.Services.AddScoped<IdentityApi.Security.LoginGuard>();
 builder.Services.AddScoped<IdentityApi.Security.PasswordReentryGuard>();
 builder.Services.AddScoped<IdentityApi.Security.SecurityAudit>();
@@ -403,7 +407,7 @@ builder.Services.AddDbContext<IdentityApiDbContext>(options =>
                       ?? builder.Configuration.GetConnectionString("MemberApiDb"))
         .UseSnakeCaseNamingConvention());
 
-builder.Services.AddMemberHealthChecks();
+builder.Services.AddMemberHealthChecks(builder.Configuration);
 builder.Services.AddScoped<IMemberRepository, MemberRepository>();
 builder.Services.AddScoped<IConnectedAppRepository, ConnectedAppRepository>();
 builder.Services.AddScoped<RegisterMemberHandler>();

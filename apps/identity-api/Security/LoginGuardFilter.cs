@@ -1,3 +1,4 @@
+using IdentityApi.Directories;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 
@@ -23,6 +24,12 @@ public class LoginGuardFilter : IExceptionFilter, IAlwaysRunResultFilter
                 Title = "密碼登入已停用，請使用忘記密碼重設",
                 Status = StatusCodes.Status403Forbidden,
             },
+            PasswordExpiredReentryException => new ProblemDetails
+            {
+                Type = PasswordExpiryGuard.ErrorType,
+                Title = PasswordExpiryGuard.ErrorTitle,
+                Status = StatusCodes.Status403Forbidden,
+            },
             LoginBackoffException => new ProblemDetails
             {
                 Type = "https://auth.1111.com.tw/errors/login-backoff",
@@ -30,6 +37,14 @@ public class LoginGuardFilter : IExceptionFilter, IAlwaysRunResultFilter
                 Status = StatusCodes.Status429TooManyRequests,
             },
             PasswordReusedException => Reused(),
+            DirectoryPasswordPolicyException policy when policy.IsReused => Reused(),
+            DirectoryPasswordPolicyException => WeakDirectoryPassword(),
+            DirectoryUnavailableException => new ProblemDetails
+            {
+                Type = "https://auth.1111.com.tw/errors/directory-unavailable",
+                Title = "目錄服務暫時無法使用，請稍後再試",
+                Status = StatusCodes.Status503ServiceUnavailable,
+            },
             AuditUnavailableException => new ProblemDetails
             {
                 Type = "https://auth.1111.com.tw/errors/audit-not-ready",
@@ -51,6 +66,16 @@ public class LoginGuardFilter : IExceptionFilter, IAlwaysRunResultFilter
         context.Result = new ObjectResult(problem) { StatusCode = problem.Status, ContentTypes = { "application/problem+json" } };
         context.ExceptionHandled = true;
     }
+
+    private static ValidationProblemDetails WeakDirectoryPassword() => new(new Dictionary<string, string[]>
+    {
+        ["newPassword"] = ["新密碼不符合密碼強度政策。"],
+    })
+    {
+        Type = "https://auth.1111.com.tw/errors/validation-error",
+        Title = "新密碼不符合密碼強度政策",
+        Status = StatusCodes.Status400BadRequest,
+    };
 
     private static ValidationProblemDetails Reused() => new(new Dictionary<string, string[]>
     {
