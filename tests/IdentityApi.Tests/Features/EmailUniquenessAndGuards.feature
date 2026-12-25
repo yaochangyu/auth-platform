@@ -84,11 +84,13 @@ Feature: Email 全域唯一、資料庫遷移檢查、舊流程防護、員工 E
       | google    | Email 未驗證 |
       | microsoft | Email 已驗證 |
 
-  Scenario: 社群登入補填 Email 時填寫員工 Email 回 409
+  Scenario: 社群登入補填 Email 時填寫員工 Email 回 202 並寄出已有帳號通知信，不洩漏帳號存在
     Given 已存在一名 Active 的 LDAP 員工 "sso-complete@1111.com.tw"
     And 使用者以未提供 Email 的社群帳號登入並取得補填票證
     When 使用者以該票證與 Email "SSO-Complete@1111.com.tw" 呼叫 POST /api/v1/auth/external/complete
-    Then 回應狀態碼應為 409
+    Then 回應狀態碼應為 202
+    And 不應寄出任何驗證碼信到 "sso-complete@1111.com.tw"
+    And 資料庫中應有 1 封寄給 "sso-complete@1111.com.tw" 的已有帳號通知信
 
   Scenario: 員工帳號在會員中心發起綁定社群帳號被拒回 403，且查詢社群清單顯示 hasPassword 為 true
     Given 已存在一名 Active 的 LDAP 員工 "emp-link@1111.com.tw"

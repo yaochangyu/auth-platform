@@ -386,7 +386,7 @@ stateDiagram-v2
 ```mermaid
 stateDiagram-v2
   [*] --> Issued: 拿不到可用 Email，發 15 分鐘票證與瀏覽器 Cookie
-  Issued --> CodeSent: 補填 Email 並寄驗證碼（每票證、每 Email 每分鐘 1 次）
+  Issued --> CodeSent: 補填 Email（未註冊寄驗證碼；已註冊寄通知信，不設驗證碼）
   CodeSent --> CodeSent: 驗證碼錯誤，未滿 5 次
   CodeSent --> Used: 驗證碼正確，建立會員並登入
   CodeSent --> Expired: 錯 5 次作廢，或票證逾時
@@ -401,7 +401,7 @@ stateDiagram-v2
 | `Linked` | 會員解除綁定 | 輸入目前密碼正確（無密碼回 400） | `Unlinked` | 寫入 `unlinked_at`；該社群帳號立即不能登入 |
 | `Unlinked` | 社群登入 | — | `Unlinked` | 回 `link-required`，不建立會員、不自動綁定 |
 | `Unlinked` | 已登入會員綁定同一社群帳號 | 登入會員與發起者相同 | `Linked` | 重新啟用或轉移擁有者 |
-| `Issued` | 補填 Email | 瀏覽器帶綁定 Cookie；Email 未被使用 | `CodeSent` | 寄 6 碼驗證碼 |
+| `Issued` | 補填 Email | 瀏覽器帶綁定 Cookie；Email 格式合法且社群帳號未綁定（不論 Email 是否已被使用） | `CodeSent` | 未註冊寄 6 碼驗證碼；已註冊寄「您已有帳號」通知信（`Pending` 寄註冊驗證信），不設驗證碼（同樣寫入冷卻與收件人） |
 | `CodeSent` | 驗證碼正確 | 未過期、未用過 | `Used` | 建立會員（Email 已驗證）、發 Session |
 | `CodeSent` | 驗證碼連錯 5 次 | — | `Expired` | 票證作廢 |
 

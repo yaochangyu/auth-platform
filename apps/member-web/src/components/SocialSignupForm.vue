@@ -22,6 +22,7 @@ function onSubmit() {
       <Input id="social-email" v-model="form.email" type="email" required :disabled="codeSent" />
     </div>
     <div v-if="codeSent" class="space-y-2">
+      <p class="text-sm text-muted-foreground">請到信箱收信，依信中說明完成下一步。</p>
       <Label for="social-code">信箱收到的 6 碼驗證碼</Label>
       <Input id="social-code" v-model="form.code" inputmode="numeric" maxlength="6" required />
     </div>
