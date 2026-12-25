@@ -27,6 +27,8 @@ public class EmailDispatchWorkerResilienceSteps(PostgreSqlTestBase testBase)
     private ServiceProvider? _workerServices;
     private EmailDispatchWorker? _worker;
     private BlockingEmailSender? _blockingSender;
+    private CountingEmailSender? _countingSender;
+    private FakeTimeProvider? _fakeTimeProvider;
     private RecordingLogger<EmailDispatchWorker>? _recordingLogger;
 
     [AfterScenario("email-dispatch-resilience")]
@@ -246,6 +248,52 @@ public class EmailDispatchWorkerResilienceSteps(PostgreSqlTestBase testBase)
         Assert.Null(message.ProcessedAt);
     }
 
+    [Given("獨立資料庫有一筆待派發的 Outbox 信件給 \"([^\"]*)\"，且模擬寄出後寫回持續失敗")]
+    public async Task Given獨立資料庫與模擬寄出後寫回持續失敗(string email)
+    {
+        await this.SetupIsolatedDatabaseWithOutboxAsync(email, withOAuthMigrations: false);
+
+        this._countingSender = new CountingEmailSender();
+        this._fakeTimeProvider = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        this._recordingLogger = new RecordingLogger<EmailDispatchWorker>();
+        var writebackFailureInterceptor = new OutboxWritebackFailureInterceptor();
+
+        this._workerServices = new ServiceCollection()
+            .AddDbContext<IdentityApiDbContext>(options =>
+                options.UseNpgsql(this._connectionString!)
+                    .UseSnakeCaseNamingConvention()
+                    .AddInterceptors(writebackFailureInterceptor))
+            .AddSingleton<IEmailSender>(this._countingSender)
+            .BuildServiceProvider();
+
+        this._worker = new EmailDispatchWorker(
+            this._workerServices.GetRequiredService<IServiceScopeFactory>(),
+            this._fakeTimeProvider,
+            this._recordingLogger);
+    }
+
+    [When("EmailDispatchWorker 連續輪詢 (\\d+) 個 5 秒週期")]
+    public async Task WhenWorker連續輪詢多個週期(int cycles)
+    {
+        await this._worker!.StartAsync(CancellationToken.None);
+
+        for (var i = 0; i < cycles; i++)
+        {
+            await Task.Delay(100);
+            this._fakeTimeProvider!.Advance(TimeSpan.FromSeconds(5));
+        }
+
+        await Task.Delay(100);
+        await this._worker.StopAsync(CancellationToken.None);
+    }
+
+    [Then("寄給 \"([^\"]*)\" 的實際寄信次數不應超過 (\\d+) 次")]
+    public void Then實際寄信次數不應超過(string email, int maxExpectedCount)
+    {
+        var count = this._countingSender!.CountFor(email);
+        Assert.True(count <= maxExpectedCount, $"預期寄給 {email} 的次數不超過 {maxExpectedCount} 次，實際卻寄了 {count} 次");
+    }
+
     private static bool HasRetryWarning(ConcurrentQueue<(EventId Id, string Message, LogLevel Level)> logs) =>
         logs.Any(log => log.Level == LogLevel.Warning && log.Message.Contains("下個週期重試", StringComparison.Ordinal));
 
@@ -302,5 +350,54 @@ public class EmailDispatchWorkerResilienceSteps(PostgreSqlTestBase testBase)
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
             this.Entries.Enqueue((logLevel, formatter(state, exception)));
+    }
+
+    private sealed class CountingEmailSender : IEmailSender
+    {
+        private readonly ConcurrentDictionary<string, int> _counts = new(StringComparer.OrdinalIgnoreCase);
+
+        public int CountFor(string email) => this._counts.GetValueOrDefault(email);
+
+        public Task SendAsync(string toEmail, string subject, string htmlBody, CancellationToken cancellationToken = default)
+        {
+            this._counts.AddOrUpdate(toEmail, 1, (_, existing) => existing + 1);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class OutboxWritebackFailureInterceptor : DbCommandInterceptor
+    {
+        private static bool IsProcessedAtUpdate(DbCommand command) =>
+            command.CommandText.Contains("UPDATE", StringComparison.OrdinalIgnoreCase)
+            && command.CommandText.Contains("outbox_messages", StringComparison.OrdinalIgnoreCase)
+            && command.CommandText.Contains("processed_at", StringComparison.OrdinalIgnoreCase);
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (IsProcessedAtUpdate(command))
+            {
+                throw new PostgresException("simulated writeback failure", "FATAL", "FATAL", "53300");
+            }
+
+            return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (IsProcessedAtUpdate(command))
+            {
+                throw new PostgresException("simulated writeback failure", "FATAL", "FATAL", "53300");
+            }
+
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
     }
 }
