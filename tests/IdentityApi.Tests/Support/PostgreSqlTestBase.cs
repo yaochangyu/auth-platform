@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.AspNetCore.Mvc.Testing;
 
 namespace IdentityApi.Tests.Support;
@@ -39,7 +40,9 @@ public class PostgreSqlTestBase
 
     public async Task<HttpResponseMessage> SendAndRecordAsync(HttpRequestMessage request, HttpClient? client = null)
     {
+        var startedAt = Stopwatch.GetTimestamp();
         var response = await (client ?? this.Client).SendAsync(request);
+        this.LastElapsed = Stopwatch.GetElapsedTime(startedAt);
         await this.RecordAsync(response);
         return response;
     }

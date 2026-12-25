@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -150,7 +151,9 @@ public class LoginSteps(PostgreSqlTestBase testBase, ScenarioContext scenarioCon
     private async Task PostLoginAsync(string email, string password, string? returnUrl)
     {
         var request = new LoginRequest(email, password, returnUrl);
+        var startedAt = Stopwatch.GetTimestamp();
         this._response = await testBase.Client.PostAsJsonAsync("/api/v1/auth/login", request);
+        testBase.LastElapsed = Stopwatch.GetElapsedTime(startedAt);
         testBase.LastResponse = this._response;
 
         if (this._response.StatusCode == HttpStatusCode.OK)

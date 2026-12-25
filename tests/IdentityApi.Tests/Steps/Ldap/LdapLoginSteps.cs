@@ -26,24 +26,43 @@ public sealed class LdapLoginSteps(
     ScenarioContext scenarioContext)
 {
     private const string AuditLogsTable = "audit_logs";
+    private string? _isolatedDbName;
+    private string? _isolatedConnectionString;
+    private int _proxyCountBefore;
 
     [Given("初始化整合測試伺服器與自建 OpenLDAP")]
     public async Task Given初始化整合測試伺服器與自建OpenLdap()
     {
         var isolated = scenarioContext.ScenarioInfo.Tags.Contains("isolated")
             || scenarioContext.ScenarioInfo.CombinedTags.Contains("isolated");
+        var isolatedDb = scenarioContext.ScenarioInfo.Tags.Contains("isolated-db")
+            || scenarioContext.ScenarioInfo.CombinedTags.Contains("isolated-db");
         await ldap.EnsureServerAsync(isolated);
-        await testBase.StartAsync(factory =>
+        if (isolatedDb)
         {
-            factory.SocialProviders.Add("google");
-            factory.SocialProviders.Add("microsoft");
-            ldap.ApplyLdapSettings(factory);
-        });
+            this._isolatedDbName = $"ldap_login_{Guid.NewGuid():N}";
+            this._isolatedConnectionString = await TestRunHooks.CreateIsolatedDatabaseAsync(this._isolatedDbName);
+        }
+
+        await testBase.StartAsync(
+            factory =>
+            {
+                factory.SocialProviders.Add("google");
+                factory.SocialProviders.Add("microsoft");
+                ldap.ApplyLdapSettings(factory);
+            },
+            this._isolatedConnectionString);
     }
 
     [AfterScenario]
     public async Task CleanupAsync()
     {
+        if (this._isolatedDbName is not null)
+        {
+            await testBase.StopAsync();
+            await TestRunHooks.DropIsolatedDatabaseAsync(this._isolatedDbName, this._isolatedConnectionString!);
+        }
+
         await ldap.DisposeAsync();
     }
 
@@ -539,6 +558,7 @@ public sealed class LdapLoginSteps(
     [When("該員工不帶密碼呼叫 DELETE \\/api\\/v1\\/member\\/social-identities\\/{word}")]
     public Task When不帶密碼解除社群綁定(string provider)
     {
+        this._proxyCountBefore = ldap.Proxy?.ConnectionCount ?? 0;
         var req = new HttpRequestMessage(HttpMethod.Delete, $"/api/v1/member/social-identities/{provider}")
         {
             Content = new StringContent("{}", Encoding.UTF8, "application/json"),
@@ -894,7 +914,11 @@ public sealed class LdapLoginSteps(
         ldap.Proxy = new HangingTcpProxy(ldap.Server.Port);
         ldap.Proxy.Start(hangSecondAfterBind: true);
         await testBase.StopAsync();
-        await testBase.StartAsync(factory => ldap.ApplyLdapSettings(factory, overrideUrl: $"ldaps://127.0.0.1:{ldap.Proxy.Port}"));
+        await testBase.StartAsync(factory =>
+        {
+            ldap.ApplyLdapSettings(factory, overrideUrl: $"ldaps://127.0.0.1:{ldap.Proxy.Port}");
+            factory.Settings["Ldap:TimeoutSeconds"] = "2";
+        });
     }
 
     [When("TCP 代理恢復正常轉送並再次以 Email {string} 密碼 {string} 呼叫登入 API")]
@@ -907,7 +931,8 @@ public sealed class LdapLoginSteps(
     [Then("應用程式應在設定期限內返回")]
     public void Then在設定期限內返回()
     {
-        Assert.True(testBase.LastElapsed < TimeSpan.FromSeconds(5));
+        Assert.True(ldap.Proxy!.HasHung);
+        Assert.InRange(testBase.LastElapsed, TimeSpan.FromSeconds(1.8), TimeSpan.FromSeconds(5));
     }
 
     [Then("先前逾時的 LDAP 連線應已完成關閉")]
@@ -1033,7 +1058,7 @@ public sealed class LdapLoginSteps(
     {
         // T1：透過掛載的連線計數代理驗證空白密碼未建立任何連往 OpenLDAP 的連線。
         Assert.NotNull(ldap.Proxy);
-        Assert.Equal(0, ldap.Proxy!.ConnectionCount);
+        Assert.Equal(this._proxyCountBefore, ldap.Proxy!.ConnectionCount);
     }
 
     [Then("回應應帶有 challengeToken 且不發給 Session Cookie")]
@@ -1323,7 +1348,10 @@ public sealed class LdapLoginSteps(
     {
         ldap.Proxy = new HangingTcpProxy(ldap.Server.Port);
         ldap.Proxy.Start(hangSecondAfterBind: false);
-        ldap.ApplyLdapSettings(testBase.Factory, overrideUrl: $"ldaps://127.0.0.1:{ldap.Proxy.Port}");
+        this._proxyCountBefore = 0;
+        var proxyUrl = $"ldaps://127.0.0.1:{ldap.Proxy.Port}";
+        ldap.ApplyLdapSettings(testBase.Factory, overrideUrl: proxyUrl);
+        testBase.Factory.Services.GetRequiredService<IOptionsMonitor<IdentityApi.Directories.LdapOptions>>().CurrentValue.Url = proxyUrl;
     }
 
     [When("送出 LDAP 改密碼為 {string} 後立即取消請求的 CancellationToken")]
@@ -1393,15 +1421,28 @@ public sealed class LdapLoginSteps(
         // 使用會在第 2 條連線（讀回 SearchRequest）停止轉送的代理模擬讀回逾時
         ldap.Proxy = new HangingTcpProxy(ldap.Server.Port);
         ldap.Proxy.Start(hangSecondAfterBind: true);
-        ldap.ApplyLdapSettings(testBase.Factory, overrideUrl: $"ldaps://127.0.0.1:{ldap.Proxy.Port}");
+        var opts = testBase.Factory.Services.GetRequiredService<IOptionsMonitor<IdentityApi.Directories.LdapOptions>>().CurrentValue;
+        var originalUrl = opts.Url;
+        var originalTimeout = opts.TimeoutSeconds;
+        opts.Url = $"ldaps://127.0.0.1:{ldap.Proxy.Port}";
+        opts.TimeoutSeconds = 2;
 
-        var (memberId, _, oldPwd) = ldap.Employees[ldap.LastEmployeeEmail!];
-        using var scope = testBase.Factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
-        var changer = scope.ServiceProvider.GetRequiredService<PasswordChanger>();
-        var member = await db.Members.SingleAsync(m => m.Id == memberId);
-        await changer.ApplyAsync(member, oldPwd, newPassword, exceptSessionId: null, consume: null, AuditActions.PasswordChange, new { trigger = "voluntary" }, CancellationToken.None);
-        ldap.Proxy.Resume();
+        try
+        {
+            var (memberId, _, oldPwd) = ldap.Employees[ldap.LastEmployeeEmail!];
+            using var scope = testBase.Factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+            var changer = scope.ServiceProvider.GetRequiredService<PasswordChanger>();
+            var member = await db.Members.SingleAsync(m => m.Id == memberId);
+            await changer.ApplyAsync(member, oldPwd, newPassword, exceptSessionId: null, consume: null, AuditActions.PasswordChange, new { trigger = "voluntary" }, CancellationToken.None);
+            Assert.True(ldap.Proxy.HasHung);
+        }
+        finally
+        {
+            opts.Url = originalUrl;
+            opts.TimeoutSeconds = originalTimeout;
+            ldap.Proxy.Resume();
+        }
     }
 
     [Then("該員工資料庫的 password_changed_at 應已寫入且稽核紀錄已提交")]
