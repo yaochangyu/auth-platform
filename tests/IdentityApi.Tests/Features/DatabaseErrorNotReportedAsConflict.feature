@@ -1,0 +1,62 @@
+Feature: 資料庫錯誤不得誤報為衝突（#170）
+  身為會員
+  我希望資料庫發生與重複資料無關的錯誤時，系統照實回報失敗
+  以便不會被「已被使用」「已啟用」「請稍後再試」之類的訊息誤導
+
+  # 以 EF Core 攔截器讓指定資料表的寫入丟出 SQLSTATE 42501（權限不足），非唯一索引衝突。
+  # 不可用暫時性錯誤碼（53xxx、40001 等）：EF 會包成 InvalidOperationException，不會進到 catch (DbUpdateException)。
+
+  Scenario: 寄 Email 驗證碼時寫入失敗，不得回報寄送太頻繁
+    Given 初始化可模擬資料庫錯誤的測試伺服器
+    And 系統有一名狀態為 "Active" 的會員 "dberr-send@example.com"，密碼為 "P@ssw0rd2026!"
+    And 會員 "dberr-send@example.com" 已以密碼 "P@ssw0rd2026!" 登入並持有 Session Cookie
+    And 之後執行 "INSERT INTO email_otps" 時資料庫回報權限不足
+    When 會員 "dberr-send@example.com" 以密碼 "P@ssw0rd2026!" 寄出 "啟用" 用的 Email 驗證碼
+    Then 模擬的資料庫錯誤應已發生
+    And 回應狀態碼應為 500
+    And "dberr-send@example.com" 應收到 0 封主旨為 "二階段驗證碼" 的信
+
+  Scenario: 啟用 Email 驗證碼時寫入失敗，不得回報已啟用
+    Given 初始化可模擬資料庫錯誤的測試伺服器
+    And 系統有一名狀態為 "Active" 的會員 "dberr-enable@example.com"，密碼為 "P@ssw0rd2026!"
+    And 會員 "dberr-enable@example.com" 已以密碼 "P@ssw0rd2026!" 登入並持有 Session Cookie
+    And 會員 "dberr-enable@example.com" 以密碼 "P@ssw0rd2026!" 寄出 "啟用" 用的 Email 驗證碼
+    And 之後執行 "INSERT INTO email_otp_factors" 時資料庫回報權限不足
+    When 會員 "dberr-enable@example.com" 輸入最近寄到的 Email 驗證碼綁定
+    Then 模擬的資料庫錯誤應已發生
+    And 回應狀態碼應為 500
+    And 會員 "dberr-enable@example.com" 的二階段驗證狀態應為 Authenticator "未綁定"、Email 驗證碼 "未綁定"、只綁 Email 驗證碼 "否"、剩餘 0 組復原碼
+
+  Scenario: 確認 Email 變更時寫入失敗，不得回報 Email 已被使用
+    Given 初始化可模擬資料庫錯誤的測試伺服器
+    And 系統有一名狀態為 "Active" 的會員 "dberr-change@example.com"，密碼為 "P@ssw0rd2026!"
+    And 會員 "dberr-change@example.com" 已以密碼 "P@ssw0rd2026!" 登入並持有 Session Cookie
+    And 會員 "dberr-change@example.com" 以密碼 "P@ssw0rd2026!" 申請將 Email 變更為 "dberr-changed@example.com"
+    And 之後執行 "UPDATE members" 時資料庫回報權限不足
+    When 使用者以寄到 "dberr-changed@example.com" 的確認信中的權杖確認 Email 變更
+    Then 模擬的資料庫錯誤應已發生
+    And 回應狀態碼應為 500
+    And 會員 "dberr-change@example.com" 目前的登入 Email 仍為 "dberr-change@example.com"
+
+  Scenario: 社群補填註冊時寫入失敗，不得回報 Email 已被使用
+    Given 初始化可模擬資料庫錯誤的測試伺服器，並啟用社群登入提供者 "google"
+    And 假提供者的使用者為 sub "g-1700"，沒有 email，name "寫入失敗"
+    And 瀏覽器已以 "google" 社群登入，returnUrl 為 "https://member.1111.com.tw/profile"，並在提供者端同意
+    When 使用者以補填票證送出 Email "dberr-signup@example.com"
+    Then 回應狀態碼應為 202
+    Given 之後執行 "INSERT INTO members" 時資料庫回報權限不足
+    When 使用者以補填票證與最近寄到的驗證碼完成註冊，Email 為 "dberr-signup@example.com"
+    Then 模擬的資料庫錯誤應已發生
+    And 回應狀態碼應為 500
+    And 資料庫不應有 Email 為 "dberr-signup@example.com" 的會員
+
+  Scenario: 綁定社群帳號時寫入失敗，不得回報已被綁定
+    Given 初始化可模擬資料庫錯誤的測試伺服器，並啟用社群登入提供者 "google"
+    And 已存在一名 Email 已驗證 的 Active 會員，Email 為 "dberr-link@example.com"，密碼為 "P@ssw0rd2026!"
+    And 該會員以密碼 "P@ssw0rd2026!" 登入並記下 Session 為 "甲"
+    And 假提供者的使用者為 sub "g-1701"、email "dberr-link-g@example.com"、email 已驗證、name "寫入失敗"
+    And 之後執行 "INSERT INTO external_identities" 時資料庫回報權限不足
+    When 以 Session "甲" 發起綁定 "google"，returnUrl 為 "https://member.1111.com.tw/security"，並在提供者端同意
+    Then 模擬的資料庫錯誤應已發生
+    And 應回報系統錯誤：狀態碼 500，或導向帶有 code 為 "failed"
+    And 提供者使用者代號為 "g-1701" 的社群身分應有 0 筆
