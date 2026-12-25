@@ -118,6 +118,52 @@ public partial class SocialLoginSteps
     public Task When以舊碼完成註冊(string email) => this.VerifyAsync(this.NewBrowser(), this._ticket!, email, this._oldCode!);
 
     private int[] _parallelStatuses = [];
+    private readonly List<(HttpStatusCode Status, TimeSpan? RetryAfter)> _concurrentSendResults = [];
+
+    [When("^以 (\\d+) 張不同補填票證同時送出混合大小寫的 Email \"([^\"]*)\" 與 \"([^\"]*)\"$")]
+    public async Task When以多張票證同時送出混合大小寫Email(int count, string emailA, string emailB)
+    {
+        this._concurrentSendResults.Clear();
+        var subnet = Random.Shared.Next(1, 250);
+        var pairs = new List<(Browser Browser, string Ticket)>(count);
+        for (var i = 0; i < count; i++)
+        {
+            var browser = new Browser($"10.158.{subnet}.{10 + i}", this._main.UserAgent);
+            this.Idp.User = new FakeUser($"g-race-{Guid.NewGuid():N}"[..18], null, false, $"並行補填{i}");
+            await this.LoginAsync(browser, "google", ProfileReturnUrl);
+            var ticket = QueryHelpers.ParseQuery(testBase.LastResponse!.Headers.Location!.Query)["ticket"].ToString();
+            pairs.Add((browser, ticket));
+        }
+
+        var results = await Task.WhenAll(pairs.Select(async (pair, i) =>
+        {
+            var email = i % 2 == 0 ? emailA : emailB;
+            var request = new HttpRequestMessage(HttpMethod.Post, SendPath)
+            {
+                Content = JsonContent.Create(new { ticket = pair.Ticket, email }),
+            };
+            var response = await pair.Browser.SendAsync(this.Client, request);
+            return (response.StatusCode, response.Headers.RetryAfter?.Delta);
+        }));
+        this._concurrentSendResults.AddRange(results);
+    }
+
+    [Then("^該 (\\d+) 次並行補填應恰有 1 次回應 202，其餘回應 429 且 Retry-After 大於 0 秒$")]
+    public void Then並行補填結果(int expectedCount)
+    {
+        Assert.Equal(expectedCount, this._concurrentSendResults.Count);
+        Assert.Equal(1, this._concurrentSendResults.Count(r => r.Status == HttpStatusCode.Accepted));
+        var limited = this._concurrentSendResults.Where(r => r.Status != HttpStatusCode.Accepted).ToList();
+        Assert.Equal(expectedCount - 1, limited.Count);
+        Assert.All(limited, r =>
+        {
+            Assert.Equal(HttpStatusCode.TooManyRequests, r.Status);
+            Assert.True(r.RetryAfter > TimeSpan.Zero);
+        });
+    }
+
+    [Then("^應寄出 (\\d+) 封驗證碼信到 \"([^\"]*)\"$")]
+    public async Task Then寄出指定封數(int expected, string email) => Assert.Equal(expected, await this.MailCountAsync(email));
 
     [When("^使用者以補填票證與最近寄到的驗證碼同時送出 (\\d+) 次完成註冊，Email 為 \"([^\"]*)\"$")]
     public async Task When同時完成註冊(int times, string email)
