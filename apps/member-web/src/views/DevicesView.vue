@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { onMounted, ref } from 'vue'
+import ProblemNotice from '@/components/ProblemNotice.vue'
+import SetPasswordHint from '@/components/SetPasswordHint.vue'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -12,10 +14,33 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { useDevices } from '@/composables/useDevices'
 import { deviceText, locationText } from '@/composables/useLoginHistory'
 
-const { isLoading, isRevoking, error, devices, fetchDevices, revokeDevice } = useDevices()
+const {
+  isLoading,
+  isRevoking,
+  error,
+  logoutAllError,
+  logoutAllMessage,
+  devices,
+  fetchDevices,
+  revokeDevice,
+  logoutAllDevices,
+} = useDevices()
+
+const logoutAllOpen = ref(false)
+const logoutAllPassword = ref('')
+const waiting = ref(false)
+
+async function onLogoutAll() {
+  if (await logoutAllDevices(logoutAllPassword.value)) {
+    logoutAllOpen.value = false
+    logoutAllPassword.value = ''
+  }
+}
 
 onMounted(fetchDevices)
 </script>
@@ -68,6 +93,39 @@ onMounted(fetchDevices)
           </AlertDialog>
         </li>
       </ul>
+
+      <section class="space-y-3 border-t pt-6">
+        <h2 class="text-lg font-semibold text-card-foreground">登出所有裝置</h2>
+        <p class="text-sm text-muted-foreground">
+          將會登出除目前這台以外的所有裝置，並撤銷已授權的第三方應用程式。
+        </p>
+        <SetPasswordHint />
+        <p v-if="logoutAllMessage" class="text-sm text-muted-foreground">{{ logoutAllMessage }}</p>
+        <AlertDialog v-model:open="logoutAllOpen">
+          <AlertDialogTrigger as-child>
+            <Button variant="destructive" :disabled="isRevoking">登出所有裝置</Button>
+          </AlertDialogTrigger>
+          <AlertDialogContent>
+            <form class="space-y-4" @submit.prevent="onLogoutAll">
+              <AlertDialogHeader>
+                <AlertDialogTitle>確定要登出所有其他裝置？</AlertDialogTitle>
+                <AlertDialogDescription>
+                  請輸入目前密碼以確認操作；目前這台裝置會維持登入。
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <div class="space-y-2">
+                <Label for="logoutAllPassword">目前密碼</Label>
+                <Input id="logoutAllPassword" v-model="logoutAllPassword" type="password" required />
+              </div>
+              <ProblemNotice v-model:waiting="waiting" :error="logoutAllError" />
+              <AlertDialogFooter>
+                <AlertDialogCancel type="button">取消</AlertDialogCancel>
+                <Button type="submit" variant="destructive" :disabled="isRevoking || waiting">確定登出</Button>
+              </AlertDialogFooter>
+            </form>
+          </AlertDialogContent>
+        </AlertDialog>
+      </section>
     </div>
   </main>
 </template>

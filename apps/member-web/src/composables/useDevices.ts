@@ -7,6 +7,8 @@ export function useDevices() {
   const isLoading = ref(false)
   const isRevoking = ref(false)
   const error = ref<ProblemDetails | null>(null)
+  const logoutAllError = ref<ProblemDetails | null>(null)
+  const logoutAllMessage = ref<string | null>(null)
   const devices = ref<SessionDto[]>([])
 
   async function fetchDevices() {
@@ -48,5 +50,32 @@ export function useDevices() {
     }
   }
 
-  return { isLoading, isRevoking, error, devices, fetchDevices, revokeDevice }
+  async function logoutAllDevices(currentPassword: string) {
+    isRevoking.value = true
+    logoutAllError.value = null
+    logoutAllMessage.value = null
+
+    try {
+      const response = await fetch(`${API_BASE}/api/v1/member/sessions/logout-all`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword }),
+      })
+      const data = await response.json()
+
+      if (response.ok) {
+        devices.value = devices.value.filter((device) => device.isCurrent)
+        logoutAllMessage.value = (data as { message: string }).message
+      } else {
+        logoutAllError.value = data as ProblemDetails
+      }
+
+      return response.ok
+    } finally {
+      isRevoking.value = false
+    }
+  }
+
+  return { isLoading, isRevoking, error, logoutAllError, logoutAllMessage, devices, fetchDevices, revokeDevice, logoutAllDevices }
 }

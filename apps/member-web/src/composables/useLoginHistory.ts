@@ -19,6 +19,19 @@ const DEVICE_TYPES: Record<string, string> = {
   tablet: '平板',
 }
 
+const LOGIN_METHODS: Record<string, string> = {
+  password: '密碼',
+  'two-factor': '二階段驗證',
+  'trusted-device': '信任裝置',
+  reentry: '敏感操作重新輸入密碼',
+  google: 'Google',
+  microsoft: 'Microsoft',
+}
+
+export function loginMethodText(method: string) {
+  return LOGIN_METHODS[method] ?? method
+}
+
 export function failureReasonText(reason?: string | null) {
   return reason ? (FAILURE_REASONS[reason] ?? reason) : ''
 }
