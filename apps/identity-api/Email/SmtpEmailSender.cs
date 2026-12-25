@@ -45,7 +45,7 @@ public class SmtpEmailSender(
             logger.LogInformation("成功透過 SMTP ({Host}:{Port}) 發送信件至 {ToEmail}：{Subject}",
                 _options.Host, _options.Port, toEmail, subject);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             logger.LogError(ex, "透過 SMTP ({Host}:{Port}) 發送信件至 {ToEmail} 失敗：{ErrorMessage}",
                 _options.Host, _options.Port, toEmail, ex.Message);

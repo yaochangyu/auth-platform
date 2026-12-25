@@ -94,14 +94,15 @@ public sealed class SmtpEmailSenderSteps : IDisposable
             try
             {
                 var client = await this._listener.AcceptTcpClientAsync(this._serverCts.Token);
-                this._accepted.TrySetResult();
                 if (closeImmediately)
                 {
+                    this._accepted.TrySetResult();
                     client.Close();
                 }
                 else
                 {
                     this._acceptedClient = client;
+                    this._accepted.TrySetResult();
                 }
             }
             catch (OperationCanceledException)
