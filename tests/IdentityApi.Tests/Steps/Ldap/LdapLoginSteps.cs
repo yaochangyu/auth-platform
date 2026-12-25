@@ -1337,17 +1337,36 @@ public sealed class LdapLoginSteps(
         var member = await db.Members.SingleAsync(m => m.Id == memberId);
 
         // 送出 LDAP 寫入當下立即取消請求端 CancellationToken（D2 應以 CancellationToken.None 完成 LDAP 寫入與 DB 提交）
-        var innerDir = scope.ServiceProvider.GetRequiredService<IdentityApi.Directories.IDirectoryAccounts>();
-        var changer = new PasswordChanger(
-            db,
-            scope.ServiceProvider.GetRequiredService<IdentityApi.Repositories.IMemberRepository>(),
-            scope.ServiceProvider.GetRequiredService<IdentityApi.Repositories.IConnectedAppRepository>(),
-            scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Identity.IPasswordHasher<Member>>(),
-            new CancellingDirectoryAccounts(innerDir, cts),
-            scope.ServiceProvider.GetRequiredService<SessionStore>(),
-            scope.ServiceProvider.GetRequiredService<SecurityAudit>(),
-            scope.ServiceProvider.GetRequiredService<TimeProvider>());
+        var changer = CreateCancellingChanger(scope.ServiceProvider, cts);
         await changer.ApplyAsync(member, oldPwd, newPassword, exceptSessionId: null, consume: null, AuditActions.PasswordChange, new { trigger = "voluntary" }, cts.Token);
+    }
+
+    private static PasswordChanger CreateCancellingChanger(IServiceProvider services, CancellationTokenSource cts) =>
+        ActivatorUtilities.CreateInstance<PasswordChanger>(
+            services,
+            new CancellingDirectoryAccounts(services.GetRequiredService<IdentityApi.Directories.IDirectoryAccounts>(), cts));
+
+    // #168：不經 AuthController，避免後續查詢重用連線池連線、觸發 session 重置而掩蓋未解鎖（假綠）。
+    [When("直接以 changeToken、currentPassword {string} 與新密碼 {string} 呼叫到期密碼變更處理器")]
+    public async Task When直接呼叫到期密碼處理器(string currentPassword, string newPassword)
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var handler = scope.ServiceProvider.GetRequiredService<ExpiredPasswordHandler>();
+        var result = await handler.ChangeAsync(ldap.ChangeToken!, currentPassword, newPassword, CancellationToken.None);
+        Assert.Equal(ExpiredPasswordChangeOutcome.Success, result.Outcome);
+    }
+
+    [When("直接以 changeToken、currentPassword {string} 與新密碼 {string} 呼叫到期密碼變更處理器並於寫入 LDAP 時取消請求")]
+    public async Task When直接呼叫到期密碼處理器並取消(string currentPassword, string newPassword)
+    {
+        using var cts = new CancellationTokenSource();
+        using var scope = testBase.Factory.Services.CreateScope();
+        var handler = ActivatorUtilities.CreateInstance<ExpiredPasswordHandler>(
+            scope.ServiceProvider,
+            CreateCancellingChanger(scope.ServiceProvider, cts));
+        var result = await handler.ChangeAsync(ldap.ChangeToken!, currentPassword, newPassword, cts.Token);
+        Assert.True(cts.IsCancellationRequested);
+        Assert.Equal(ExpiredPasswordChangeOutcome.Success, result.Outcome);
     }
 
     private sealed class CancellingDirectoryAccounts(

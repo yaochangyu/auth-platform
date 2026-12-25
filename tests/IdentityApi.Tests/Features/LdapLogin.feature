@@ -14,7 +14,6 @@ Feature: LDAP 員工帳號登入、改密碼與故障行為
     Given 已存在一名 Active 的 LDAP 員工 "staff-ok@1111.com.tw"，LDAP 密碼為 "Ld@pPass2026!" 且資料庫鏡像為 null
     When 使用者以 Email "staff-ok@1111.com.tw" 密碼 "Ld@pPass2026!" 呼叫登入 API
     Then 回應狀態碼應為 200
-    And 該會員的到期密碼 advisory lock 應已釋放
     And 回應應發給 Session Cookie
     And 該會員資料庫的 password_changed_at 應已同步為 LDAP 的 pwdChangedTime
 
@@ -67,7 +66,6 @@ Feature: LDAP 員工帳號登入、改密碼與故障行為
     And 回應應帶有 challengeToken 且不發給 Session Cookie
     When 使用者以 challengeToken 與正確 TOTP 驗證碼完成二階段登入
     Then 回應狀態碼應為 200
-    And 該會員的到期密碼 advisory lock 應已釋放
     And 回應應發給 Session Cookie
 
   Scenario: 首次登入或重設後（pwdReset=TRUE）須先強制變更密碼
@@ -140,6 +138,19 @@ Feature: LDAP 員工帳號登入、改密碼與故障行為
     Then 應恰好 1 次回應 200，其餘 4 次回應 401 且錯誤類型皆為 "https://auth.1111.com.tw/errors/password-change-token-invalid"
     And 該會員的失敗次數應為 0 次
     And 僅成功的那組新密碼能登入成功
+    And 該會員的到期密碼 advisory lock 應已釋放
+
+  Scenario: 直接呼叫到期密碼變更成功後 advisory lock 已釋放
+    Given 已存在一名 Active 的 LDAP 員工 "staff-lock-ok@1111.com.tw"，臨時密碼為 "Temp@Ldap2026!" 且 pwdReset 為 TRUE
+    And 該會員以臨時密碼登入並取得 changeToken
+    When 直接以 changeToken、currentPassword "Temp@Ldap2026!" 與新密碼 "NewLd@p2026!" 呼叫到期密碼變更處理器
+    Then 該會員的到期密碼 advisory lock 應已釋放
+
+  Scenario: 到期密碼變更中途取消請求後 advisory lock 仍已釋放
+    Given 已存在一名 Active 的 LDAP 員工 "staff-lock-cancel@1111.com.tw"，臨時密碼為 "Temp@Ldap2026!" 且 pwdReset 為 TRUE
+    And 該會員以臨時密碼登入並取得 changeToken
+    When 直接以 changeToken、currentPassword "Temp@Ldap2026!" 與新密碼 "NewLd@p2026!" 呼叫到期密碼變更處理器並於寫入 LDAP 時取消請求
+    Then 該會員的到期密碼 advisory lock 應已釋放
 
   Scenario: 員工密碼到期（> 180 天、寬限 0）時登入回一般 401 不透露已到期；到期前 14 天內回傳到期時間
     Given 已存在一名 Active 的 LDAP 員工 "staff-warn@1111.com.tw"，LDAP 密碼為 "Ld@pPass2026!" 且回填 pwdChangedTime 為 170 天前
