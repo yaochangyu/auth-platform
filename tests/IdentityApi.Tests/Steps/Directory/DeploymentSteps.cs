@@ -347,7 +347,20 @@ public partial class DeploymentSteps(IReqnrollOutputHelper output)
     {
         foreach (var stack in this._stacks)
         {
-            await stack.ComposeAsync("down", "-v", "--rmi", "local", "--remove-orphans");
+            try
+            {
+                await stack.ComposeAsync("down", "-v", "--rmi", "local", "--remove-orphans");
+            }
+            finally
+            {
+                foreach (var name in PortVariables)
+                {
+                    if (stack.Environment.TryGetValue(name, out var raw) && int.TryParse(raw, out var port))
+                    {
+                        Cli.ReleasePort(port);
+                    }
+                }
+            }
         }
     }
 
