@@ -373,6 +373,10 @@ namespace IdentityApi.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<int>("AttemptCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempt_count");
+
                     b.Property<string>("Body")
                         .IsRequired()
                         .HasColumnType("text")

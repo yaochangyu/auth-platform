@@ -8,6 +8,13 @@ public sealed record DirectoryPasswordState(
     bool PasswordResetRequired,
     DateTimeOffset? EndTime);
 
+public sealed record DirectoryEntrySnapshot(
+    Guid MemberId,
+    Guid EntryUuid,
+    string? Mail,
+    DateTimeOffset? PasswordChangedAt,
+    DateTimeOffset? EndTime);
+
 public sealed record CredentialVerificationResult(
     bool Succeeded,
     DirectoryPasswordState? State = null,
@@ -41,6 +48,14 @@ public interface IDirectoryAccounts
         CancellationToken cancellationToken);
 
     Task DeleteEntryAsync(Guid memberId, CancellationToken cancellationToken);
+
+    Task SetEndTimeAsync(Guid memberId, bool suspended, CancellationToken cancellationToken);
+
+    Task UpdateMailAsync(Guid memberId, string email, CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<DirectoryEntrySnapshot>> ListAllEntriesAsync(CancellationToken cancellationToken);
+
+    Task<DirectoryEntrySnapshot?> TryReadEntryAsync(Guid memberId, CancellationToken cancellationToken);
 
     Task CheckHealthAsync(CancellationToken cancellationToken);
 }

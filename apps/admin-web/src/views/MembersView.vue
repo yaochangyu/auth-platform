@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import ChangeEmployeeEmailDialog from '@/components/ChangeEmployeeEmailDialog.vue'
 import CreateEmployeeDialog from '@/components/CreateEmployeeDialog.vue'
 import ErrorNotice from '@/components/ErrorNotice.vue'
 import PasswordConfirmButton from '@/components/PasswordConfirmButton.vue'
@@ -9,10 +10,22 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { useAdminMembers } from '@/composables/useAdminMembers'
 import { useAuthStore } from '@/stores/auth'
-import type { Administrator, CreateEmployeeResponse } from '@/types/admin'
+import type { Administrator, ChangeEmployeeEmailResponse, CreateEmployeeResponse } from '@/types/admin'
 
 const auth = useAuthStore()
-const { isLoading, isSaving, error, members, search, suspend, reinstate, createEmployee, clearError } = useAdminMembers()
+const {
+  isLoading,
+  isSaving,
+  error,
+  members,
+  search,
+  suspend,
+  reinstate,
+  createEmployee,
+  resetEmployeePassword,
+  changeEmployeeEmail,
+  clearError,
+} = useAdminMembers()
 const email = ref('')
 const reason = ref('')
 const waiting = ref(false)
@@ -46,7 +59,8 @@ async function onSuspend(member: Administrator, password: string) {
   const cb = result.circuitBreaker
   const summary = `已停權 ${result.member.email}，已作廢 ${cb.revokedApiKeys} 把 API Key、${cb.revokedAuthorizations} 筆授權、${cb.revokedTokens} 個 Token`
   const apps = result.suspendedApplications.map((a) => a.name).join('、')
-  message.value = apps ? `${summary}，連帶停用應用：${apps}。` : `${summary}。`
+  const syncNote = result.directorySynced === false ? ' 目錄尚未同步，將由定期比對補寫。' : ''
+  message.value = (apps ? `${summary}，連帶停用應用：${apps}。` : `${summary}。`) + syncNote
 }
 
 async function onReinstate(member: Administrator, password: string) {
@@ -64,6 +78,23 @@ async function onReinstate(member: Administrator, password: string) {
 function onEmployeeCreated(result: CreateEmployeeResponse) {
   createdEmployee.value = result
   message.value = `已建立員工帳號 ${result.member.email}。`
+}
+
+async function onResetEmployeePassword(member: Administrator, password: string) {
+  message.value = ''
+  createdEmployee.value = null
+  const result = await resetEmployeePassword(member.memberId, password)
+  if (!result) return
+
+  replaceMember(result.member)
+  createdEmployee.value = result
+  message.value = `已重設員工 ${result.member.email} 的密碼。`
+}
+
+function onEmployeeEmailChanged(result: ChangeEmployeeEmailResponse) {
+  replaceMember(result.member)
+  const syncNote = result.directorySynced ? '' : ' 目錄尚未同步，將由定期比對補寫。'
+  message.value = `已將員工 Email 修改為 ${result.member.email}。${syncNote}`
 }
 </script>
 
@@ -110,37 +141,60 @@ function onEmployeeCreated(result: CreateEmployeeResponse) {
           <p class="text-xs text-muted-foreground">{{ member.email }}・{{ statusText[member.status] }}</p>
         </div>
 
-        <p v-if="member.isAdministrator" class="text-xs text-muted-foreground">管理員須先至管理員頁撤銷或降級後才能停權／復權</p>
-        <p v-else-if="member.status === 'Pending'" class="text-xs text-muted-foreground">待驗證會員不可停權</p>
-        <PasswordConfirmButton
-          v-else-if="member.status === 'Active'"
-          label="停權"
-          :title="`確定要停權「${member.email}」？`"
-          description="停權後將撤銷該帳號所有登入 Session 與授權，並連帶停用其啟用中的應用程式。此動作會記錄在稽核紀錄並寄出通知信。"
-          :disabled="isSaving || waiting"
-          :confirm-disabled="!reason.trim()"
-          @open="reason = ''"
-          @confirm="onSuspend(member, $event)"
-        >
-          <div class="space-y-1">
-            <Label :for="`suspend-reason-${member.memberId}`">停權原因（必填）</Label>
-            <Textarea :id="`suspend-reason-${member.memberId}`" v-model="reason" maxlength="500" />
-          </div>
-        </PasswordConfirmButton>
-        <PasswordConfirmButton
-          v-else
-          label="復權"
-          :title="`確定要復權「${member.email}」？`"
-          description="復權後該帳號可重新登入，但先前被連帶停用的應用程式不會自動恢復。"
-          :disabled="isSaving || waiting"
-          @open="reason = ''"
-          @confirm="onReinstate(member, $event)"
-        >
-          <div class="space-y-1">
-            <Label :for="`reinstate-reason-${member.memberId}`">復權原因（選填）</Label>
-            <Textarea :id="`reinstate-reason-${member.memberId}`" v-model="reason" maxlength="500" />
-          </div>
-        </PasswordConfirmButton>
+        <div class="flex flex-wrap items-center gap-2">
+          <template v-if="auth.isSuperAdmin && member.role === 'employee'">
+            <PasswordConfirmButton
+              label="重設密碼"
+              :title="`確定要重設「${member.email}」的密碼？`"
+              description="將產生一次性臨時密碼並強制員工於下次登入時變更，同時撤銷所有登入 Session 與權杖。"
+              :disabled="isSaving || waiting"
+              @confirm="onResetEmployeePassword(member, $event)"
+            />
+            <ChangeEmployeeEmailDialog
+              v-model:waiting="waiting"
+              :member-id="member.memberId"
+              :current-email="member.email"
+              :is-saving="isSaving"
+              :error="error"
+              :disabled="isSaving || waiting"
+              :change-email="changeEmployeeEmail"
+              @clear-error="clearError"
+              @changed="onEmployeeEmailChanged"
+            />
+          </template>
+
+          <p v-if="member.isAdministrator" class="text-xs text-muted-foreground">管理員須先至管理員頁撤銷或降級後才能停權／復權</p>
+          <p v-else-if="member.status === 'Pending'" class="text-xs text-muted-foreground">待驗證會員不可停權</p>
+          <PasswordConfirmButton
+            v-else-if="member.status === 'Active'"
+            label="停權"
+            :title="`確定要停權「${member.email}」？`"
+            description="停權後將撤銷該帳號所有登入 Session 與授權，並連帶停用其啟用中的應用程式。此動作會記錄在稽核紀錄並寄出通知信。"
+            :disabled="isSaving || waiting"
+            :confirm-disabled="!reason.trim()"
+            @open="reason = ''"
+            @confirm="onSuspend(member, $event)"
+          >
+            <div class="space-y-1">
+              <Label :for="`suspend-reason-${member.memberId}`">停權原因（必填）</Label>
+              <Textarea :id="`suspend-reason-${member.memberId}`" v-model="reason" maxlength="500" />
+            </div>
+          </PasswordConfirmButton>
+          <PasswordConfirmButton
+            v-else
+            label="復權"
+            :title="`確定要復權「${member.email}」？`"
+            description="復權後該帳號可重新登入，但先前被連帶停用的應用程式不會自動恢復。"
+            :disabled="isSaving || waiting"
+            @open="reason = ''"
+            @confirm="onReinstate(member, $event)"
+          >
+            <div class="space-y-1">
+              <Label :for="`reinstate-reason-${member.memberId}`">復權原因（選填）</Label>
+              <Textarea :id="`reinstate-reason-${member.memberId}`" v-model="reason" maxlength="500" />
+            </div>
+          </PasswordConfirmButton>
+        </div>
       </li>
     </ul>
   </main>

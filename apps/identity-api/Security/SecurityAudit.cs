@@ -14,6 +14,8 @@ public static class AuditActions
     public const string PasswordSet = "member.password_set";
     public const string LdapDrift = "ldap.drift";
     public const string LdapCreate = "member.ldap_create";
+    public const string LdapPasswordReset = "member.ldap_password_reset";
+    public const string EmailChange = "member.email_change";
     public const string EmailVoid = "member.email_void";
 }
 

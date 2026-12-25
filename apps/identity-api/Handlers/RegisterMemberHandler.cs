@@ -43,7 +43,7 @@ public class RegisterMemberHandler(
 
         var publicBaseUrl = (configuration?["Auth:PublicBaseUrl"] ?? "https://auth.1111.com.tw").TrimEnd('/');
 
-        if (existingMember is null || existingMember.Status == MemberStatus.Pending)
+        if (existingMember is null || (existingMember.Status == MemberStatus.Pending && existingMember.AuthSource != AuthSources.Ldap))
         {
             await IssueRegistrationVerificationAsync(dbContext, request.Email, publicBaseUrl, now, cancellationToken);
         }

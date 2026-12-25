@@ -34,7 +34,7 @@ public class EmailDispatchWorker(IServiceScopeFactory scopeFactory, TimeProvider
 
         var now = timeProvider.GetUtcNow();
         var pendingMessages = await dbContext.OutboxMessages
-            .Where(message => message.ProcessedAt == null && message.RetryCount < message.MaxRetries)
+            .Where(message => message.ProcessedAt == null && message.RetryCount < message.MaxRetries && message.AttemptCount < message.MaxRetries)
             .ToListAsync(cancellationToken);
 
         foreach (var message in pendingMessages)
@@ -43,37 +43,50 @@ public class EmailDispatchWorker(IServiceScopeFactory scopeFactory, TimeProvider
             {
                 message.ProcessedAt = now;
                 message.ErrorMessage = null;
+                await dbContext.SaveChangesAsync(cancellationToken);
                 continue;
             }
 
-            if (message.LastAttemptAt is not null && message.LastAttemptAt + Backoff(message.RetryCount) > now)
+            if (message.LastAttemptAt is not null && message.LastAttemptAt + Backoff(Math.Max(message.RetryCount, message.AttemptCount)) > now)
             {
                 continue;
             }
 
+            // 寄信前先持久化嘗試次數與時間，避免寄出後寫回持續失敗時每 5 秒重寄
             message.LastAttemptAt = now;
+            message.AttemptCount++;
+            await dbContext.SaveChangesAsync(cancellationToken);
+
             try
             {
                 await emailSender.SendAsync(message.ToEmail, message.Subject, message.Body, cancellationToken);
                 message.ProcessedAt = now;
                 message.ErrorMessage = null;
             }
-            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // 停機取消不消耗寄送額度，退回 AttemptCount 並保留 LastAttemptAt
+                if (message.AttemptCount > 0)
+                {
+                    message.AttemptCount--;
+                }
+
+                await dbContext.SaveChangesAsync(CancellationToken.None);
+                throw;
+            }
+            catch (Exception ex)
             {
                 message.RetryCount++;
                 message.ErrorMessage = ex.Message;
                 logger.LogWarning(ex, "派發信件至 {ToEmail} 失敗，第 {RetryCount} 次重試", message.ToEmail, message.RetryCount);
             }
-        }
 
-        if (pendingMessages.Count > 0)
-        {
-            await dbContext.SaveChangesAsync(cancellationToken);
+            await dbContext.SaveChangesAsync(CancellationToken.None);
         }
     }
 
-    private static TimeSpan Backoff(int retryCount)
+    private static TimeSpan Backoff(int attempts)
     {
-        return TimeSpan.FromSeconds(Math.Pow(2, retryCount));
+        return TimeSpan.FromSeconds(Math.Pow(2, attempts));
     }
 }
