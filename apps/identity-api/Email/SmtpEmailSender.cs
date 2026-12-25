@@ -41,7 +41,20 @@ public class SmtpEmailSender(
             }
 
             await client.SendAsync(message, cancellationToken);
-            await client.DisconnectAsync(true, cancellationToken);
+
+            try
+            {
+                await client.DisconnectAsync(true, cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // 寄信已成功送出，停機取消僅略過禮貌性斷線，不視為寄信失敗亦不記誤報警告
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "透過 SMTP ({Host}:{Port}) 寄信成功後斷線失敗（不影響寄信結果）：{ErrorMessage}",
+                    _options.Host, _options.Port, ex.Message);
+            }
 
             logger.LogInformation("成功透過 SMTP ({Host}:{Port}) 發送信件至 {ToEmail}：{Subject}",
                 _options.Host, _options.Port, toEmail, subject);
