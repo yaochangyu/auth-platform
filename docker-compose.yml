@@ -9,6 +9,9 @@
 # 動態配發的容器限定在 .128 以上，不會占用固定 IP。同一台機器跑第二套（如 e2e），或網段與既有網路衝突時，
 # 以 AUTH_NET_PREFIX 換一段（只填前三段，例如 10.201.113）。
 
+# 主機埠號：MEMBER_PORT、AUTH_PORT、DEVELOPER_PORT、ADMIN_PORT、MAILPIT_PORT、MAILPIT_SMTP_PORT、SMSPIT_PORT
+# （未設定即為下列預設值；同一台機器跑多個 worktree 時連同 AUTH_NET_PREFIX 一起換）。容器內埠號固定。
+
 # 資料庫帳密僅供本機/驗收使用，不要用於正式環境。
 x-shared-db: &shared-db
   Host=postgres;Database=member_api;Username=member_api;Password=member_api
@@ -31,14 +34,32 @@ services:
   mailpit:
     image: axllent/mailpit:latest
     ports:
-      - "1025:1025"
-      - "8025:8025"
+      - "${MAILPIT_SMTP_PORT:-1025}:1025"
+      - "${MAILPIT_PORT:-8025}:8025"
 
   smspit:
     build:
       context: tools/smspit
     ports:
-      - "8026:8026"
+      - "${SMSPIT_PORT:-8026}:8026"
+
+  # 員工帳號的密碼存放處（#120）。只在內部網路，不對主機開 port；identity-api 不以它為啟動條件（LDAP 掛掉時仍要能啟動）。
+  openldap:
+    build:
+      context: tools/openldap
+    environment:
+      # 未設定時首次啟動自動產生到 ldap-client volume。
+      LDAP_SERVICE_PASSWORD: ${LDAP_SERVICE_PASSWORD:-}
+    volumes:
+      - ldap-config:/etc/ldap/slapd.d
+      - ldap-data:/var/lib/ldap
+      - ldap-pki:/var/lib/ldap-pki
+      - ldap-client:/ldap-client
+    healthcheck:
+      test: ["CMD", "ldapsearch", "-Q", "-Y", "EXTERNAL", "-H", "ldapi:///", "-b", "dc=auth,dc=1111,dc=com.tw", "-s", "base"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   identity-api:
     build:
@@ -47,17 +68,18 @@ services:
     environment:
       ASPNETCORE_URLS: http://+:8080;http://+:8091
       ConnectionStrings__MemberApiDb: *shared-db
-      # 授權伺服器已併入會員中心（ADR 0013）；對外的 issuer，容器之間也以這個網域（見下方 aliases）取得 Discovery 與 JWKS，Token 內的 iss 才會一致。
-      Auth__Issuer: http://auth.1111.com.tw:8091
-      Auth__MemberLoginUrl: http://member.1111.com.tw:8080/login
-      Auth__MemberConsentUrl: http://member.1111.com.tw:8080/oauth/consent
-      Auth__MemberPasswordExpiredUrl: http://member.1111.com.tw:8080/password-expired
-      Auth__MemberTwoFactorUrl: http://member.1111.com.tw:8080/two-factor
+      # 授權伺服器已併入會員中心（ADR 0013）；這是對外的 issuer（Token 內的 iss）。developer-api、admin-api 驗證 iss 用它，
+      # 取 Discovery 與 JWKS 則走 Auth__InternalAuthority（容器內固定 8091，AUTH_PORT 改變也連得到）。
+      Auth__Issuer: http://auth.1111.com.tw:${AUTH_PORT:-8091}
+      Auth__MemberLoginUrl: http://member.1111.com.tw:${MEMBER_PORT:-8080}/login
+      Auth__MemberConsentUrl: http://member.1111.com.tw:${MEMBER_PORT:-8080}/oauth/consent
+      Auth__MemberPasswordExpiredUrl: http://member.1111.com.tw:${MEMBER_PORT:-8080}/password-expired
+      Auth__MemberTwoFactorUrl: http://member.1111.com.tw:${MEMBER_PORT:-8080}/two-factor
       Auth__KeyDirectory: /keys/auth
       # 種子 Client 在容器環境使用 http 與非標準埠號的回呼網址。
-      Auth__SeedRedirectUris__member-web-spa__0: http://member.1111.com.tw:8080/oauth/callback
-      Auth__SeedRedirectUris__developer-web__0: http://developer.1111.com.tw:8092/oauth/callback
-      Auth__SeedRedirectUris__admin-web__0: http://admin.1111.com.tw:8093/oauth/callback
+      Auth__SeedRedirectUris__member-web-spa__0: http://member.1111.com.tw:${MEMBER_PORT:-8080}/oauth/callback
+      Auth__SeedRedirectUris__developer-web__0: http://developer.1111.com.tw:${DEVELOPER_PORT:-8092}/oauth/callback
+      Auth__SeedRedirectUris__admin-web__0: http://admin.1111.com.tw:${ADMIN_PORT:-8093}/oauth/callback
       Auth__CookieDomain: ".1111.com.tw"
       # 限流與登入退避的客戶端 IP：只信任三個前端 nginx 的固定位址。不可改成整個網段：直連 8091 的來源（含 Docker 閘道）就能偽造 IP。
       Auth__TrustedProxies__0: ${AUTH_NET_PREFIX:-10.201.112}.11 # member-web
@@ -71,15 +93,19 @@ services:
       Smtp__Port: "1025"
       Sms__Provider: "Mitake"
       MitakeSms__EndpointUrl: "http://smspit:8026/api/mtk/SmSend"
+      # libldap 在行程啟動時讀取：信任的 CA，以及連線／TLS 階段的逾時秒數（LdapConnection.Timeout 管不到）。
+      LDAPTLS_CACERT: /ldap-client/ca.crt
+      LDAPNETWORK_TIMEOUT: "3"
     volumes:
       - dp-keys:/keys/dp
       - auth-keys:/keys/auth
+      - ldap-client:/ldap-client:ro
     networks:
       default:
         aliases:
           - auth.1111.com.tw
     ports:
-      - "8091:8091"
+      - "${AUTH_PORT:-8091}:8091"
     depends_on:
       postgres:
         condition: service_healthy
@@ -100,7 +126,7 @@ services:
       identity-api:
         condition: service_healthy
     ports:
-      - "8080:80"
+      - "${MEMBER_PORT:-8080}:80"
     networks:
       default:
         ipv4_address: ${AUTH_NET_PREFIX:-10.201.112}.11
@@ -111,7 +137,9 @@ services:
       dockerfile: apps/developer-api/Dockerfile
     environment:
       ConnectionStrings__DeveloperApiDb: *shared-db
-      Auth__Authority: http://auth.1111.com.tw:8091
+      Auth__Authority: http://auth.1111.com.tw:${AUTH_PORT:-8091}
+      # AUTH_PORT 改變時容器內仍是 8091，取 Discovery／JWKS 改走內部位址。
+      Auth__InternalAuthority: http://identity-api:8091
       Auth__RequireHttps: "false"
       # API Secret 以 Data Protection 加密保存，金鑰環必須持久化，否則重建容器後所有 API Key 都無法驗證。
       Auth__DataProtectionKeyDirectory: /keys/dp
@@ -130,12 +158,12 @@ services:
     build:
       context: apps/developer-web
       args:
-        VITE_AUTH_SERVER_URL: http://auth.1111.com.tw:8091
+        VITE_AUTH_SERVER_URL: http://auth.1111.com.tw:${AUTH_PORT:-8091}
     depends_on:
       developer-api:
         condition: service_healthy
     ports:
-      - "8092:80"
+      - "${DEVELOPER_PORT:-8092}:80"
     networks:
       default:
         ipv4_address: ${AUTH_NET_PREFIX:-10.201.112}.12
@@ -146,7 +174,9 @@ services:
       dockerfile: apps/admin-api/Dockerfile
     environment:
       ConnectionStrings__AdminApiDb: *shared-db
-      Auth__Authority: http://auth.1111.com.tw:8091
+      Auth__Authority: http://auth.1111.com.tw:${AUTH_PORT:-8091}
+      # AUTH_PORT 改變時容器內仍是 8091，取 Discovery／JWKS 改走內部位址。
+      Auth__InternalAuthority: http://identity-api:8091
       Auth__RequireHttps: "false"
       # 稽核紀錄的客戶端 IP：只信任 admin-web 的 nginx。
       Auth__TrustedProxies__0: ${AUTH_NET_PREFIX:-10.201.112}.13
@@ -164,12 +194,12 @@ services:
     build:
       context: apps/admin-web
       args:
-        VITE_AUTH_SERVER_URL: http://auth.1111.com.tw:8091
+        VITE_AUTH_SERVER_URL: http://auth.1111.com.tw:${AUTH_PORT:-8091}
     depends_on:
       admin-api:
         condition: service_healthy
     ports:
-      - "8093:80"
+      - "${ADMIN_PORT:-8093}:80"
     networks:
       default:
         ipv4_address: ${AUTH_NET_PREFIX:-10.201.112}.13
@@ -185,3 +215,7 @@ volumes:
   postgres-data:
   dp-keys:
   auth-keys:
+  ldap-config:
+  ldap-data:
+  ldap-pki:
+  ldap-client:

@@ -19,6 +19,11 @@
 - 相關文件：[`docs/specs/social-login-spec.md`](docs/specs/social-login-spec.md)、[`docs/adr/0014-social-login-identity-and-linking.md`](docs/adr/0014-social-login-identity-and-linking.md)。
 - 已決定並完成：暫時鎖定（Lockout）期間發起綁定回 423，與社群登入一致。
 
+### OpenLDAP 員工帳號（#119）
+
+- #120 部署與 .NET on Linux 驗證：實作與審查修正已完成，位於分支 `yaochangyu/120-openldap-poc`（尚未併回 `main`、未推送、工單未關閉）。identity-api 尚未連接 LDAP。
+- 後續單 #122～#128；#125 接手前先讀 [`docs/specs/openldap-integration.md`](docs/specs/openldap-integration.md) 的 §4.1、§8 與 §14 結果（`LDAP_OPT_RESTART`、整個 LDAP 操作自設期限、`Ldap__ServicePasswordFile`）。
+
 ## 更新規則
 
 完成一個階段的工作後，更新本節與 `docs/social-login-progress.md`，並一起提交。不要把進度只存在 AGENT 的個人記憶。

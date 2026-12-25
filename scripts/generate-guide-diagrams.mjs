@@ -243,7 +243,7 @@ function buildSequenceDiagram({ id, title, desc, actors, steps, width = 920 }) {
 function build01Topology() {
   const id = 'd01';
   const W = 920;
-  const H = 588;
+  const H = 664;
   const zones = [];
   const arrows = [];
   const labels = [];
@@ -269,11 +269,13 @@ function build01Topology() {
   nodes.push(drawNode(684, 308, 180, 56, 'admin-api', '.NET 10 + Breaker'));
 
   // Layer 4 (Infra Zone): y: 444..564 (留 y=388..440 共 52px 乾淨走廊)
-  zones.push(drawZone(36, 444, 848, 120, '共享資料庫、持久化金鑰與通知閘道'));
+  zones.push(drawZone(36, 444, 848, 196, '共享資料庫、持久化金鑰、通知閘道與員工目錄'));
   nodes.push(drawNode(56, 484, 188, 56, 'Mailpit / SMSpit', 'SMTP :1025 | HTTP :8026', { dashed: true }));
   nodes.push(drawNode(276, 484, 176, 56, 'dp-keys 共享金鑰環', 'DataProtection Vol', { accent: true }));
   nodes.push(drawNode(484, 484, 176, 56, 'auth-keys 私鑰', 'RS256 Signing PEM'));
   nodes.push(drawNode(692, 484, 172, 56, 'postgres :5432', 'PostgreSQL 16 + Trigger'));
+
+  nodes.push(drawNode(56, 564, 188, 56, 'openldap 員工目錄', 'LDAPS :636（尚未連接）', { dashed: true }));
 
   const conn = (d, opts = {}) => {
     const stroke = opts.accent ? 'var(--svg-accent)' : 'var(--svg-stroke)';

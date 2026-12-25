@@ -15,39 +15,39 @@ services:
   identity-api:
     environment:
       Auth__CookieDomain: ""
-      Auth__PublicBaseUrl: http://localhost:8080
-      Auth__Issuer: http://localhost:8091
-      Auth__MemberLoginUrl: http://localhost:8080/login
-      Auth__MemberConsentUrl: http://localhost:8080/oauth/consent
-      Auth__MemberPasswordExpiredUrl: http://localhost:8080/password-expired
-      Auth__MemberTwoFactorUrl: http://localhost:8080/two-factor
-      Auth__SeedRedirectUris__member-web-spa__0: http://localhost:8080/oauth/callback
-      Auth__SeedRedirectUris__developer-web__0: http://localhost:8092/oauth/callback
-      Auth__SeedRedirectUris__admin-web__0: http://localhost:8093/oauth/callback
-      Auth__SeedRedirectUris__demo-hub__0: http://127.0.0.1:8094/auth/developer/callback
+      Auth__PublicBaseUrl: http://localhost:${MEMBER_PORT:-8080}
+      Auth__Issuer: http://localhost:${AUTH_PORT:-8091}
+      Auth__MemberLoginUrl: http://localhost:${MEMBER_PORT:-8080}/login
+      Auth__MemberConsentUrl: http://localhost:${MEMBER_PORT:-8080}/oauth/consent
+      Auth__MemberPasswordExpiredUrl: http://localhost:${MEMBER_PORT:-8080}/password-expired
+      Auth__MemberTwoFactorUrl: http://localhost:${MEMBER_PORT:-8080}/two-factor
+      Auth__SeedRedirectUris__member-web-spa__0: http://localhost:${MEMBER_PORT:-8080}/oauth/callback
+      Auth__SeedRedirectUris__developer-web__0: http://localhost:${DEVELOPER_PORT:-8092}/oauth/callback
+      Auth__SeedRedirectUris__admin-web__0: http://localhost:${ADMIN_PORT:-8093}/oauth/callback
+      Auth__SeedRedirectUris__demo-hub__0: http://127.0.0.1:${DEMO_HUB_PORT:-8094}/auth/developer/callback
       Auth__DemoShopSecret: *demo-shop-secret
-      Auth__SeedRedirectUris__demo-shop-a__0: http://127.0.0.1:8094/sites/shop-a/callback
+      Auth__SeedRedirectUris__demo-shop-a__0: http://127.0.0.1:${DEMO_HUB_PORT:-8094}/sites/shop-a/callback
       Auth__DemoForumSecret: *demo-forum-secret
-      Auth__SeedRedirectUris__demo-forum-b__0: http://127.0.0.1:8094/sites/forum-b/callback
+      Auth__SeedRedirectUris__demo-forum-b__0: http://127.0.0.1:${DEMO_HUB_PORT:-8094}/sites/forum-b/callback
 
   developer-api:
     environment:
-      Auth__Authority: http://localhost:8091
+      Auth__Authority: http://localhost:${AUTH_PORT:-8091}
       Auth__InternalAuthority: http://identity-api:8091
 
   developer-web:
     build:
       args:
-        VITE_AUTH_SERVER_URL: http://localhost:8091
+        VITE_AUTH_SERVER_URL: http://localhost:${AUTH_PORT:-8091}
 
   admin-api:
     environment:
-      Auth__Authority: http://localhost:8091
+      Auth__Authority: http://localhost:${AUTH_PORT:-8091}
       Auth__InternalAuthority: http://identity-api:8091
       Email__Provider: "Smtp"
       Smtp__Host: "mailpit"
       Smtp__Port: "1025"
-      Admin__DeveloperWebPublicBaseUrl: "http://localhost:8092"
+      Admin__DeveloperWebPublicBaseUrl: "http://localhost:${DEVELOPER_PORT:-8092}"
     depends_on:
       developer-api:
         condition: service_healthy
@@ -57,7 +57,7 @@ services:
   admin-web:
     build:
       args:
-        VITE_AUTH_SERVER_URL: http://localhost:8091
+        VITE_AUTH_SERVER_URL: http://localhost:${AUTH_PORT:-8091}
 
   demo-hub:
     build:
@@ -66,17 +66,17 @@ services:
     environment:
       ConnectionStrings__DemoHubDb: *shared-db
       Auth__DataProtectionKeyDirectory: /keys/dp
-      DemoHub__PublicBaseUrl: http://127.0.0.1:8094
-      DemoHub__AuthPublicBaseUrl: http://localhost:8091
+      DemoHub__PublicBaseUrl: http://127.0.0.1:${DEMO_HUB_PORT:-8094}
+      DemoHub__AuthPublicBaseUrl: http://localhost:${AUTH_PORT:-8091}
       DemoHub__AuthInternalBaseUrl: http://identity-api:8091
-      DemoHub__MemberWebPublicBaseUrl: http://localhost:8080
-      DemoHub__DeveloperWebPublicBaseUrl: http://localhost:8092
-      DemoHub__AdminWebPublicBaseUrl: http://localhost:8093
+      DemoHub__MemberWebPublicBaseUrl: http://localhost:${MEMBER_PORT:-8080}
+      DemoHub__DeveloperWebPublicBaseUrl: http://localhost:${DEVELOPER_PORT:-8092}
+      DemoHub__AdminWebPublicBaseUrl: http://localhost:${ADMIN_PORT:-8093}
       DemoHub__DeveloperApiBaseUrl: http://developer-api:8080
       DemoHub__MailpitBaseUrl: http://mailpit:8025
       DemoHub__SmspitBaseUrl: http://smspit:8026
-      DemoHub__MailpitPublicUrl: http://localhost:8025
-      DemoHub__SmspitPublicUrl: http://localhost:8026
+      DemoHub__MailpitPublicUrl: http://localhost:${MAILPIT_PORT:-8025}
+      DemoHub__SmspitPublicUrl: http://localhost:${SMSPIT_PORT:-8026}
       DemoHub__DevHubClientId: demo-hub
       DemoHub__SeedShopSecret: *demo-shop-secret
       DemoHub__SeedForumSecret: *demo-forum-secret
@@ -94,7 +94,7 @@ services:
       smspit:
         condition: service_started
     ports:
-      - "8094:8080"
+      - "${DEMO_HUB_PORT:-8094}:8080"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
       interval: 5s
