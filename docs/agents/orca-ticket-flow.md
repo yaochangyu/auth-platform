@@ -58,9 +58,9 @@ orca-ide terminal read --terminal <handle> --screen </dev/null
 |---|---|---|
 | 1 | `step1.md` | `先讀 CLAUDE.md 與 gh issue view 125 --comments，為 #125 撰寫 BDD 測試案例：後端用 .feature，前端行為用 e2e/ 的 Playwright；API 有變更時先更新 OpenAPI 規格。不寫產品程式。實跑確認每個新案例都因功能未實作而紅燈，不是編譯、環境或步驟錯誤；斷言「不顯示」前先等頁面載入完成，避免假綠。隔離環境：<第 5 節的 export 內容>。` |
 | 2 | `step2.md` | `先讀 CLAUDE.md、gh issue view 125 --comments 與 .scratch/step1.md，唯讀審查 #125 的 BDD 案例：對照驗收條件、規格、ADR，找漏測、假綠、假紅與無法落地的步驟。每個問題直接裁定怎麼改；屬於 CLAUDE.md「決策」中須問使用者的，另列並附選項。` |
-| 3 | `step3.md` | `/implement-spec 只做 #125，不做其他單。以目前分支為整合分支，不另開整合分支、不開 PR；子代理的 worktree 完成後併回本分支並清除。略過內建的 code-review（第 7 步）。撰寫程式碼必須使用 /ponytail。先讀 CLAUDE.md、gh issue view 125 --comments、.scratch/step1.md 與 .scratch/step2.md。完成後跑完整測試。隔離環境（含子代理共用，不可同時起兩套，用完清掉）：<第 5 節的 export 內容>。` |
+| 3 | `step3.md` | `/implement-spec 只做 #125，不做其他單。以目前分支為整合分支，不另開整合分支、不開 PR；子代理的 worktree 完成後併回本分支並清除。略過內建的 code-review（第 7 步）。撰寫程式碼必須使用 /ponytail。先讀 CLAUDE.md、gh issue view 125 --comments、.scratch/step1.md 與 .scratch/step2.md。完成後跑完整測試（dotnet test AuthPlatform.slnx 含 E2E.Tests，以及 npm run test:e2e）。隔離環境（含子代理共用，不可同時起兩套，用完清掉）：<第 5 節的 export 內容>。` |
 | 4 | `step4.md` | `/code-review 固定點為 main，規格為 gh issue view 125 --comments 與其連結的規格文件。只審查，不改程式。把發現分成「明確缺陷」與「涉及決策」；技術作法直接裁定，屬於 CLAUDE.md「決策」中須問使用者的附選項。` |
-| 修正 | `fix1.md`、`fix2.md`… | `讀 .scratch/<來源回報檔>，修正其中的 <項目>，使用 /ponytail，跑完整測試。` |
+| 修正 | `fix1.md`、`fix2.md`… | `讀 .scratch/<來源回報檔>，修正其中的 <項目>，使用 /ponytail，跑完整測試（dotnet test AuthPlatform.slnx 含 E2E.Tests，以及 npm run test:e2e）。隔離環境：<第 5 節的 export 內容>。` |
 | 仲裁 | `arbitrate1.md`… | `先讀 CLAUDE.md 與 <相關檔案>，針對 <問題> 裁定作法並說明理由，不改檔案。屬於 CLAUDE.md「決策」中須問使用者的，改列選項與建議。` |
 
 步驟 2 有要改的案例時，把 `step2.md` 送回步驟 1 的 tab 修正並重新確認紅燈（用「修正」樣板，但只改測試、不寫產品程式），再進步驟 3。
@@ -75,7 +75,7 @@ timeout 3600 bash -c 'until [ -s "$1" ]; do sleep 15; done' _ <worktree>/.scratc
 
 逾時（結束碼 124）時用 `terminal read --screen` **讀畫面判斷**是還在執行、等待輸入，還是額度用完；不要用 `quota` 之類的關鍵字比對，程式碼與訊息裡也會出現。額度用完就依 `CLAUDE.md` 問使用者要等待或換模型。
 
-讀回報時對照 `git log main..HEAD` 與測試輸出；沒寫實際指令與結果的，退回補跑。
+讀回報時對照 `git log main..HEAD` 與測試輸出；沒寫實際指令與結果的，退回補跑。步驟 3、修正與第 6 節合併後重跑的回報，還須逐一列出 `IdentityApi.Tests`、`DeveloperApi.Tests`、`AdminApi.Tests`、`E2E.Tests` 與 `npm run test:e2e` 的結果，缺一即退回補跑（步驟 1 依步驟 2 意見只改測試時除外）。
 
 ## 5. 隔離環境
 
