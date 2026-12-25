@@ -354,10 +354,15 @@ public sealed class OpenLdapDirectoryService(
                     var list = new List<DirectoryEntrySnapshot>(response.Entries.Count);
                     foreach (SearchResultEntry entry in response.Entries)
                     {
-                        if (TryParseSnapshot(entry) is { } snapshot)
+                        var rdnUid = ExtractRdnUid(entry.DistinguishedName);
+                        if (!Guid.TryParse(rdnUid, out var memberId))
                         {
-                            list.Add(snapshot);
+                            // Q6：uid 非 GUID 時記警告並略過，不中止整輪。
+                            logger.LogWarning("OpenLDAP 條目 DN={Dn} 的 RDN 不是有效 GUID，略過不處理。", entry.DistinguishedName);
+                            continue;
                         }
+
+                        list.Add(ParseSnapshot(entry, memberId));
                     }
 
                     return (IReadOnlyList<DirectoryEntrySnapshot>)list;
@@ -396,7 +401,7 @@ public sealed class OpenLdapDirectoryService(
                         "pwdChangedTime",
                         "pwdEndTime");
                     var response = (SearchResponse)connection.SendRequest(request);
-                    return response.Entries.Count > 0 ? TryParseSnapshot(response.Entries[0]) : null;
+                    return response.Entries.Count > 0 ? ParseSnapshot(response.Entries[0], memberId) : null;
                 },
                 cancellationToken);
         }
@@ -422,19 +427,29 @@ public sealed class OpenLdapDirectoryService(
                 throw new DirectoryUnavailableException("OpenLDAP 條目查詢失敗。", probeEx);
             }
         }
+        catch (DirectoryUnavailableException)
+        {
+            throw;
+        }
         catch (Exception ex) when (IsDirectoryTransportFailure(ex) || ex is LdapException or DirectoryOperationException)
         {
             throw new DirectoryUnavailableException("無法讀取 OpenLDAP 條目。", ex);
         }
     }
 
-    private static DirectoryEntrySnapshot? TryParseSnapshot(SearchResultEntry entry)
+    private static string? ExtractRdnUid(string distinguishedName)
     {
-        var uidStr = GetSingleAttribute(entry, "uid");
+        var comma = distinguishedName.IndexOf(',');
+        var rdn = comma >= 0 ? distinguishedName[..comma] : distinguishedName;
+        return rdn.StartsWith("uid=", StringComparison.OrdinalIgnoreCase) ? rdn[4..].Trim() : null;
+    }
+
+    private static DirectoryEntrySnapshot ParseSnapshot(SearchResultEntry entry, Guid memberId)
+    {
         var uuidStr = GetSingleAttribute(entry, "entryUUID");
-        if (!Guid.TryParse(uidStr, out var memberId) || !Guid.TryParse(uuidStr, out var entryUuid))
+        if (!Guid.TryParse(uuidStr, out var entryUuid))
         {
-            return null;
+            throw new DirectoryUnavailableException($"OpenLDAP 條目 {entry.DistinguishedName} 缺少有效的 entryUUID。");
         }
 
         return new DirectoryEntrySnapshot(

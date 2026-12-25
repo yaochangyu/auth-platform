@@ -2563,7 +2563,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '503':
-          description: 稽核資料表尚未建立（errors/audit-not-ready）、操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），或對象為 LDAP 員工且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
+          description: 稽核資料表尚未建立（errors/audit-not-ready），或操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -2665,7 +2665,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '503':
-          description: 稽核資料表尚未建立（errors/audit-not-ready）、操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），或對象為 LDAP 員工且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
+          description: 稽核資料表尚未建立（errors/audit-not-ready），或操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -2728,7 +2728,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '503':
-          description: 稽核資料表尚未建立（errors/audit-not-ready）、操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），或對象為 LDAP 員工且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
+          description: 稽核資料表尚未建立（errors/audit-not-ready），或操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -2788,7 +2788,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '503':
-          description: 稽核資料表尚未建立（errors/audit-not-ready）、操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），或對象為 LDAP 員工且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
+          description: 稽核資料表尚未建立（errors/audit-not-ready），或操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -2894,7 +2894,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '503':
-          description: 稽核資料表尚未建立（errors/audit-not-ready）、操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），或對象為 LDAP 員工且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
+          description: 稽核資料表尚未建立（errors/audit-not-ready），或操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -3099,7 +3099,7 @@ paths:
         僅限啟用中且已啟用二階段驗證的 `super_admin` 呼叫，並須重新輸入目前密碼（`PasswordReentryGuard`）。對象須為 `auth_source = ldap`。
         Email 不分大小寫全域唯一（含 `@void.invalid` 拒收）；與原 Email 不分大小寫相同時回 `400 …/errors/email-unchanged`。
         撞到未驗證 `database` `member` 時可於重試帶入 `releaseUnverifiedMemberId` 作廢佔用者 Email：於同一資料庫交易內鎖定佔用者列並重查條件，將其 Email 改為 `<members.id>@void.invalid`、作廢未用權杖與 Email 驗證碼、輪替 `SecurityStamp`、撤銷 Session／第三方 Token／信任裝置，並寫入 `member.email_void` 稽核（`details` 含原 Email、`authSource: "database"` 與 `reason: "employee_email_change"`，**不停權、不刪除、不寄通知信**）。
-        資料庫先生效：更新 `members.email`、清除 `EmailVerifiedAt`、作廢未用權杖、輪替 `SecurityStamp`、撤銷全部 Session／授權／Token／信任裝置、寫入 `member.email_change` 稽核並通知新舊信箱。隨後更新 OpenLDAP `mail`，失敗時不回滾資料庫，於回應標示 `directorySynced: false` 由定期比對補寫。
+        資料庫先生效：更新 `members.email`、清除 `EmailVerifiedAt`、作廢未用權杖、輪替 `SecurityStamp`、撤銷全部 Session／Token／信任裝置、寫入 `member.email_change` 稽核並通知新舊信箱。隨後更新 OpenLDAP `mail`，失敗時不回滾資料庫，於回應標示 `directorySynced: false` 由定期比對補寫。
       operationId: changeEmployeeEmail
       security:
         - OAuth2BearerAuth: [admin_api]

@@ -57,7 +57,7 @@ public sealed class LdapReconciliationWorker(
             var acquired = (bool)(await lockCmd.ExecuteScalarAsync(cancellationToken) ?? false);
             if (!acquired)
             {
-                logger.LogInformation("定期比對完成");
+                logger.LogInformation("定期比對略過：已有其他實例執行中");
                 return;
             }
         }
@@ -71,8 +71,7 @@ public sealed class LdapReconciliationWorker(
             }
             catch (DirectoryUnavailableException ex)
             {
-                logger.LogWarning(ex, "OpenLDAP 無法連線，略過本輪定期比對");
-                logger.LogInformation("定期比對完成");
+                logger.LogWarning(ex, "定期比對中止：OpenLDAP 無法使用");
                 return;
             }
 
@@ -80,6 +79,7 @@ public sealed class LdapReconciliationWorker(
             var ldapMembers = await dbContext.Members
                 .AsNoTracking()
                 .Where(m => m.AuthSource == AuthSources.Ldap)
+                .OrderBy(m => m.Id)
                 .ToListAsync(cancellationToken);
             var dbIds = ldapMembers.Select(m => m.Id).ToHashSet();
 
@@ -96,13 +96,21 @@ public sealed class LdapReconciliationWorker(
                     continue;
                 }
 
-                await this.ReconcileMemberAsync(
-                    candidate.Id,
-                    dbContext,
-                    directoryAccounts,
-                    connectedApps,
-                    sessionStore,
-                    cancellationToken);
+                try
+                {
+                    await this.ReconcileMemberAsync(candidate.Id, cancellationToken);
+                }
+                catch (DirectoryUnavailableException ex)
+                {
+                    // I1/P2：重讀失敗或屬性缺漏整輪放棄，不逐一持鎖等待逾時。
+                    logger.LogWarning(ex, "定期比對中止：OpenLDAP 無法使用");
+                    return;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // P2：單一員工處置失敗不影響後續員工。
+                    logger.LogWarning(ex, "定期比對處置員工失敗（MemberId={MemberId}），將於下輪重試", candidate.Id);
+                }
             }
         }
         finally
@@ -141,14 +149,14 @@ public sealed class LdapReconciliationWorker(
         return !string.Equals(entry.Mail, member.Email, StringComparison.OrdinalIgnoreCase);
     }
 
-    private async Task ReconcileMemberAsync(
-        Guid memberId,
-        IdentityApiDbContext dbContext,
-        IDirectoryAccounts directoryAccounts,
-        IConnectedAppRepository connectedApps,
-        SessionStore sessionStore,
-        CancellationToken cancellationToken)
+    private async Task ReconcileMemberAsync(Guid memberId, CancellationToken cancellationToken)
     {
+        using var scope = scopeFactory.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var directoryAccounts = scope.ServiceProvider.GetRequiredService<IDirectoryAccounts>();
+        var connectedApps = scope.ServiceProvider.GetRequiredService<IConnectedAppRepository>();
+        var sessionStore = scope.ServiceProvider.GetRequiredService<SessionStore>();
+
         // I2：處置前鎖會員列並重讀資料庫與 OpenLDAP，避免與停權／復權／改 Email 併發交錯。
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         await dbContext.Database.ExecuteSqlAsync($"select 1 from members where id = {memberId} for update", cancellationToken);
@@ -164,15 +172,16 @@ public sealed class LdapReconciliationWorker(
         {
             fresh = await directoryAccounts.TryReadEntryAsync(member.Id, cancellationToken);
         }
-        catch (DirectoryUnavailableException ex)
+        catch (DirectoryUnavailableException)
         {
-            logger.LogWarning(ex, "定期比對重讀 OpenLDAP 條目失敗（MemberId={MemberId}），放棄處置", member.Id);
-            await transaction.RollbackAsync(cancellationToken);
-            return;
+            await transaction.RollbackAsync(CancellationToken.None);
+            throw;
         }
 
         var now = timeProvider.GetUtcNow();
         string? driftReason = null;
+        var needEndTimeSync = false;
+        var needMailSync = false;
 
         if (fresh is null)
         {
@@ -198,15 +207,8 @@ public sealed class LdapReconciliationWorker(
                 driftReason ??= "unexpected_pwd_end_time";
             }
 
-            if (member.Status == MemberStatus.Suspended && fresh.EndTime is null)
-            {
-                await directoryAccounts.SetEndTimeAsync(member.Id, suspended: true, cancellationToken);
-            }
-
-            if (!string.Equals(fresh.Mail, member.Email, StringComparison.OrdinalIgnoreCase))
-            {
-                await directoryAccounts.UpdateMailAsync(member.Id, member.Email, cancellationToken);
-            }
+            needEndTimeSync = member.Status == MemberStatus.Suspended && fresh.EndTime is null;
+            needMailSync = !string.Equals(fresh.Mail, member.Email, StringComparison.OrdinalIgnoreCase);
         }
 
         if (driftReason is not null)
@@ -216,7 +218,7 @@ public sealed class LdapReconciliationWorker(
             await sessionStore.StageRevokeForMemberAsync(member.Id, exceptSessionId: null, cancellationToken);
             await connectedApps.RevokeAllTokensAsync(member.Id, cancellationToken);
 
-            var wroteAudit = await this.TryWriteDriftAuditAsync(dbContext, member.Id, driftReason, now, cancellationToken);
+            var wroteAudit = await WriteDriftAuditAsync(dbContext, member.Id, driftReason, now, cancellationToken);
             if (wroteAudit || hasActiveSession)
             {
                 member.SecurityStamp = Guid.NewGuid().ToString("N");
@@ -225,50 +227,68 @@ public sealed class LdapReconciliationWorker(
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
+
+        // P2：寫入 LDAP 失敗不可連帶回復同一人的撤銷與稽核；仍在鎖內執行（I2）。
+        if (needEndTimeSync)
+        {
+            try
+            {
+                await directoryAccounts.SetEndTimeAsync(member.Id, suspended: true, cancellationToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(ex, "定期比對補寫 OpenLDAP pwdEndTime 失敗（MemberId={MemberId}），下輪重試", member.Id);
+            }
+        }
+
+        if (needMailSync)
+        {
+            try
+            {
+                await directoryAccounts.UpdateMailAsync(member.Id, member.Email, cancellationToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(ex, "定期比對覆寫 OpenLDAP mail 失敗（MemberId={MemberId}），下輪重試", member.Id);
+            }
+        }
+
         await transaction.CommitAsync(cancellationToken);
     }
 
-    private async Task<bool> TryWriteDriftAuditAsync(
+    private static async Task<bool> WriteDriftAuditAsync(
         IdentityApiDbContext dbContext,
         Guid memberId,
         string reason,
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        try
-        {
-            var targetId = memberId.ToString("D");
-            var cutoff = now.AddHours(-24);
-            var exists = await dbContext.Database
-                .SqlQuery<bool>(
-                    $"""
-                     select exists(
-                         select 1 from audit_logs
-                         where action = {AuditActions.LdapDrift}
-                           and target_id = {targetId}
-                           and details_json->>'reason' = {reason}
-                           and occurred_at >= {cutoff}
-                     ) as "Value"
-                     """)
-                .SingleAsync(cancellationToken);
-            if (exists)
-            {
-                return false;
-            }
-
-            var json = JsonSerializer.Serialize(new { reason, authSource = AuthSources.Ldap });
-            await dbContext.Database.ExecuteSqlAsync(
+        var targetId = memberId.ToString("D");
+        var cutoff = now.AddHours(-24);
+        var exists = await dbContext.Database
+            .SqlQuery<bool>(
                 $"""
-                 insert into audit_logs (occurred_at, actor_member_id, client_ip, action, target_type, target_id, details_json)
-                 values ({now}, {Guid.Empty}, 'system', {AuditActions.LdapDrift}, 'member', {targetId}, cast({json} as jsonb))
-                 """,
-                cancellationToken);
-            return true;
-        }
-        catch (DbException ex)
+                 select exists(
+                     select 1 from audit_logs
+                     where action = {AuditActions.LdapDrift}
+                       and target_id = {targetId}
+                       and details_json->>'reason' = {reason}
+                       and occurred_at >= {cutoff}
+                 ) as "Value"
+                 """)
+            .SingleAsync(cancellationToken);
+        if (exists)
         {
-            logger.LogWarning(ex, "定期比對寫入 ldap.drift 稽核失敗（MemberId={MemberId}）", memberId);
             return false;
         }
+
+        var json = JsonSerializer.Serialize(new { reason, authSource = AuthSources.Ldap });
+        await dbContext.Database.ExecuteSqlAsync(
+            $"""
+             insert into audit_logs (occurred_at, actor_member_id, client_ip, action, target_type, target_id, details_json)
+             values ({now}, {Guid.Empty}, 'system', {AuditActions.LdapDrift}, 'member', {targetId}, cast({json} as jsonb))
+             """,
+            cancellationToken);
+        return true;
     }
 }

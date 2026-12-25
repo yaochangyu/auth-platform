@@ -7,6 +7,7 @@ using IdentityApi.Infrastructure.Persistence;
 using IdentityApi.Repositories;
 using IdentityApi.Security;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace IdentityApi.Handlers;
 
@@ -81,10 +82,9 @@ public sealed class EmployeeManagementHandler(
         target.SecurityStamp = Guid.NewGuid().ToString("N");
         target.UpdatedAt = now;
 
-        await RevokeAllAccessAndTokensAsync(target.Id, now, CancellationToken.None);
-
-        // I7：清登入停用與退避必須在同一交易內，LDAP 失敗時才能一起回復。
+        // Q4 + I7：先清 login_throttles 再撤銷權杖，與登入第二步鎖順序一致；清退避須在同一交易內。
         await loginGuard.ClearAsync(target.Id, CancellationToken.None);
+        await RevokeAllAccessAndTokensAsync(target.Id, now, CancellationToken.None);
 
         dbContext.OutboxMessages.Add(new OutboxMessage
         {
@@ -114,7 +114,7 @@ public sealed class EmployeeManagementHandler(
 
         // I7：開始寫入 LDAP 後改用 CancellationToken.None，避免用戶端斷線留下半套。
         var changedAt = await directoryAccounts.SetPasswordAsync(target, temporaryPassword, mustChange: true, CancellationToken.None);
-        target.PasswordChangedAt = changedAt ?? now;
+        target.PasswordChangedAt = changedAt ?? timeProvider.GetUtcNow();
         await dbContext.SaveChangesAsync(CancellationToken.None);
 
         await transaction.CommitAsync(CancellationToken.None);
@@ -225,25 +225,36 @@ public sealed class EmployeeManagementHandler(
             CreatedAt = now,
         });
 
-        await dbContext.SaveChangesAsync(CancellationToken.None);
-
         try
         {
-            // I8：member.email_change 的 details 只記 authSource，不記新舊 Email。
-            await securityAudit.WriteTargetAsync(
-                dbContext,
-                actorId,
-                target.Id.ToString(),
-                AuditActions.EmailChange,
-                new { authSource = AuthSources.Ldap },
-                CancellationToken.None);
-        }
-        catch (DbException)
-        {
-            return new(EmployeeManagementOutcome.AuditNotReady);
-        }
+            await dbContext.SaveChangesAsync(CancellationToken.None);
 
-        await transaction.CommitAsync(CancellationToken.None);
+            try
+            {
+                // I8：member.email_change 的 details 只記 authSource，不記新舊 Email。
+                await securityAudit.WriteTargetAsync(
+                    dbContext,
+                    actorId,
+                    target.Id.ToString(),
+                    AuditActions.EmailChange,
+                    new { authSource = AuthSources.Ldap },
+                    CancellationToken.None);
+            }
+            catch (DbException)
+            {
+                return new(EmployeeManagementOutcome.AuditNotReady);
+            }
+
+            await transaction.CommitAsync(CancellationToken.None);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            return new(EmployeeManagementOutcome.EmailInUse);
+        }
+        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UniqueViolation)
+        {
+            return new(EmployeeManagementOutcome.EmailInUse);
+        }
 
         // I3：提交後重鎖列確認 Email 仍為本次目標值，再寫入 OpenLDAP；失敗由定期比對補寫。
         var directorySynced = await this.SyncMailToLdapAsync(target.Id, newEmail);

@@ -36,11 +36,14 @@ public sealed class LdapDriftReconciliationSteps(
     private readonly string _databaseName = $"ldap_drift_{Guid.NewGuid():N}";
     private string? _connectionString;
     private readonly Dictionary<string, (Guid Id, string Stamp, Guid SessionId, DateTimeOffset? MirrorChangedAt)> _employees = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<Guid, (string ClientId, string RefreshToken)> _refreshTokens = new();
     private readonly List<(Guid Id, string Stamp, Guid SessionId)> _controls = [];
     private Guid? _adminId;
     private string? _orphanUid;
     private string? _orphanDn;
     private int _completedLogCount;
+    private int _skippedLogCount;
+    private int _abortedLogCount;
     private NpgsqlConnection? _advisoryLockConn;
 
     [Given("隔離環境啟動的測試伺服器、OpenLDAP 與假時鐘")]
@@ -175,6 +178,25 @@ public sealed class LdapDriftReconciliationSteps(
     public Task GivenSuspendedWithoutEndTime(string email, string password) =>
         this.SeedEmployeeAsync(email, password, MemberStatus.Suspended);
 
+    [Given("定期比對測試已存在 Suspended LDAP 員工並已設 pwdEndTime：{string}，LDAP 密碼為 {string}")]
+    public async Task GivenSuspendedWithEndTime(string email, string password)
+    {
+        await this.SeedEmployeeAsync(email, password, MemberStatus.Suspended);
+        var dn = $"uid={this._employees[email].Id:D},{LdapServer.People}";
+        await ldap.Server.AdminModifyAsync($"dn: {dn}\nchangetype: modify\nreplace: pwdEndTime\npwdEndTime: 20000101000000Z\n");
+    }
+
+    [Given("該員工在平台持有有效登入 Session 且資料庫 Email 被直接改為非 ASCII 的 {string}")]
+    public async Task GivenEmployeeWithNonAsciiEmailInDb(string nonAsciiEmail)
+    {
+        var email = this._employees.Keys.Last();
+        await this.AddSessionAsync(email, withRefreshToken: false);
+        var id = this._employees[email].Id;
+        await using var scope = testBase.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        await db.Database.ExecuteSqlAsync($"update members set email = {nonAsciiEmail} where id = {id}");
+    }
+
     private async Task SeedEmployeeAsync(string email, string password, MemberStatus status)
     {
         var (memberId, changedAt) = await ldap.CreateEmployeeAsync(testBase, email, password, status: status);
@@ -202,7 +224,8 @@ public sealed class LdapDriftReconciliationSteps(
         this._employees[email] = (info.Id, info.Stamp, sid, info.MirrorChangedAt);
         if (withRefreshToken)
         {
-            await LdapEmployeeManagementSteps.SeedThirdPartyRefreshTokenAsync(scope.ServiceProvider, info.Id);
+            var rt = await LdapEmployeeManagementSteps.SeedThirdPartyRefreshTokenAsync(testBase.Factory, scope.ServiceProvider, email, "Ld@pPass2026!", info.Id);
+            this._refreshTokens[info.Id] = rt;
         }
     }
 
@@ -225,6 +248,21 @@ public sealed class LdapDriftReconciliationSteps(
             ["exec", "-i", ldap.Server.Id, "ldapadd", "-Q", "-Y", "EXTERNAL", "-H", "ldapi:///"],
             $"dn: {dn}\nobjectClass: inetOrgPerson\nuid: {this._orphanUid}\ncn: {email}\nsn: Orphan\nmail: {email}\nuserPassword: Orphan@2026!\n");
     }
+
+    [Given("平台外於 OpenLDAP 存在 uid 為 {string} 的條目")]
+    public Task GivenNonGuidEntry(string uid)
+    {
+        var dn = $"uid={uid},{LdapServer.People}";
+        return Cli.RunAsync(
+            "docker",
+            ["exec", "-i", ldap.Server.Id, "ldapadd", "-Q", "-Y", "EXTERNAL", "-H", "ldapi:///"],
+            $"dn: {dn}\nobjectClass: inetOrgPerson\nuid: {uid}\ncn: NonGuid\nsn: NonGuid\nmail: nonguid@1111.com.tw\nuserPassword: NonGuid@2026!\n");
+    }
+
+    [When("OpenLDAP ACL 禁止服務帳號讀取 entryUUID")]
+    public Task WhenDenyEntryUuidAcl() =>
+        ldap.Server.AdminModifyAsync(
+            $"dn: olcDatabase={{1}}mdb,cn=config\nchangetype: modify\nadd: olcAccess\nolcAccess: {{1}}to attrs=entryUUID by dn.exact=\"{LdapServer.ServiceDn}\" none\n");
 
     [Given("另一條資料庫連線已持有定期比對 advisory lock")]
     public async Task GivenAdvisoryLockHeld()
@@ -324,25 +362,35 @@ public sealed class LdapDriftReconciliationSteps(
     }
 
     [When("推進定期比對假時鐘 {int} 分鐘並等待完成")]
-    public async Task WhenAdvanceClockAndWait(int minutes)
+    public async Task WhenAdvanceClockAndWait(int minutes) =>
+        this._completedLogCount = await this.AdvanceAndWaitLogAsync(minutes, "定期比對完成", this._completedLogCount);
+
+    [When("推進定期比對假時鐘 {int} 分鐘並等待略過")]
+    public async Task WhenAdvanceClockAndWaitSkip(int minutes) =>
+        this._skippedLogCount = await this.AdvanceAndWaitLogAsync(minutes, "定期比對略過：", this._skippedLogCount);
+
+    [When("推進定期比對假時鐘 {int} 分鐘並等待中止")]
+    public async Task WhenAdvanceClockAndWaitAbort(int minutes) =>
+        this._abortedLogCount = await this.AdvanceAndWaitLogAsync(minutes, "定期比對中止：", this._abortedLogCount);
+
+    private async Task<int> AdvanceAndWaitLogAsync(int minutes, string marker, int currentCount)
     {
-        var expectedCount = this._completedLogCount + 1;
+        var expectedCount = currentCount + 1;
         testBase.TimeProvider.Advance(TimeSpan.FromMinutes(minutes));
 
-        // 步驟 2 M2：輪詢 Factory.Logs 直到「定期比對完成」日誌出現（上限 30 秒，逾時即失敗）
         var deadline = DateTimeOffset.UtcNow.AddSeconds(30);
         while (DateTimeOffset.UtcNow < deadline)
         {
-            var count = testBase.Factory.Logs.Count(entry => entry.Message.Contains("定期比對完成", StringComparison.Ordinal));
+            var count = testBase.Factory.Logs.Count(entry => entry.Message.Contains(marker, StringComparison.Ordinal));
             if (count >= expectedCount)
             {
-                this._completedLogCount = count;
-                return;
+                return count;
             }
             await Task.Delay(100);
         }
 
-        Assert.Fail($"等候定期比對背景工作「定期比對完成」日誌逾時（預期 >= {expectedCount} 筆，實際 {this._completedLogCount} 筆）");
+        Assert.Fail($"等候定期比對背景工作「{marker}」日誌逾時（預期 >= {expectedCount} 筆，實際 {currentCount} 筆）");
+        return currentCount;
     }
 
     [Then("定期比對後 {string} 的舊 Session 與第三方 Refresh Token 應已失效且 SecurityStamp 已輪替")]
@@ -364,6 +412,16 @@ public sealed class LdapDriftReconciliationSteps(
             Assert.Equal(Statuses.Revoked, await tokens.GetStatusAsync(tok));
         }
         Assert.True(count > 0);
+        if (this._refreshTokens.TryGetValue(info.Id, out var rt))
+        {
+            var resp = await testBase.Client.PostAsync("/connect/token", new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["grant_type"] = "refresh_token",
+                ["client_id"] = rt.ClientId,
+                ["refresh_token"] = rt.RefreshToken,
+            }));
+            Assert.Equal(System.Net.HttpStatusCode.BadRequest, resp.StatusCode);
+        }
     }
 
     [Then("定期比對後 {string} 的舊 Session 應已失效且 SecurityStamp 已輪替")]
@@ -483,7 +541,8 @@ public sealed class LdapDriftReconciliationSteps(
     public async Task ThenEntryNotRecreated(string email)
     {
         var dn = $"uid={this._employees[email].Id:D},{LdapServer.People}";
-        await Assert.ThrowsAnyAsync<Exception>(() => ldap.Server.AdminReadAsync(dn, "entryUUID"));
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => ldap.Server.AdminReadAsync(dn, "entryUUID"));
+        Assert.Contains("No such object (32)", ex.Message);
     }
 
     [Then("定期比對後該重建條目的 mail 仍應為 {string} 且無 pwdEndTime")]
@@ -557,5 +616,13 @@ public sealed class LdapDriftReconciliationSteps(
             entry => entry.Level == LogLevel.Warning && entry.Message.Contains(this._orphanUid!, StringComparison.OrdinalIgnoreCase));
         await using var admDb = this.CreateAdminDbContext();
         Assert.False(await admDb.AuditLogs.AsNoTracking().AnyAsync(l => l.Action == action));
+    }
+
+    [Then("定期比對後應有包含 {string} 的警告日誌")]
+    public void ThenWarningLoggedContaining(string text)
+    {
+        Assert.Contains(
+            testBase.Factory.Logs,
+            entry => entry.Level == LogLevel.Warning && entry.Message.Contains(text, StringComparison.OrdinalIgnoreCase));
     }
 }

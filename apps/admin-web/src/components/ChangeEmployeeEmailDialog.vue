@@ -89,8 +89,8 @@ async function submit(releaseUnverifiedMemberId?: string) {
         <Input :id="`new-email-${memberId}`" v-model="newEmail" type="email" required />
       </div>
       <div class="space-y-1">
-        <Label for="currentPassword">目前密碼（重新驗證）</Label>
-        <Input id="currentPassword" v-model="currentPassword" type="password" required />
+        <Label :for="`current-password-${memberId}`">目前密碼（重新驗證）</Label>
+        <Input :id="`current-password-${memberId}`" v-model="currentPassword" type="password" required />
       </div>
 
       <p v-if="occupier && !canVoidOccupier" class="rounded border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive" role="alert">

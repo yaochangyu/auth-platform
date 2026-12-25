@@ -7,6 +7,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using admin::AdminApi.Infrastructure;
 using developer::DeveloperApi.Infrastructure;
@@ -19,6 +20,8 @@ using IdentityApi.Tests.Support;
 using IdentityApi.Tests.Support.OpenLdap;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
@@ -47,6 +50,7 @@ public sealed class LdapEmployeeManagementSteps(
     private readonly Dictionary<string, string> _employeeStampsBefore = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Guid> _employeeSessionIds = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, DateTimeOffset?> _employeeChangedAtBefore = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<Guid, (string ClientId, string RefreshToken)> _refreshTokens = new();
     private Guid? _lastTargetEmployeeId;
     private Guid? _occupierId;
     private string? _temporaryPassword;
@@ -252,47 +256,66 @@ public sealed class LdapEmployeeManagementSteps(
             ExpiresAt = now.AddMinutes(15),
             CreatedAt = now,
         });
+        if (withRefreshToken)
+        {
+            var rt = await SeedThirdPartyRefreshTokenAsync(testBase.Factory, scope.ServiceProvider, email, this._users[email].Password, memberId);
+            this._refreshTokens[memberId] = rt;
+        }
+
         if (withBackoff)
         {
+            var accountKey = $"m:{memberId:N}";
             db.LoginBackoffs.Add(new LoginBackoff
             {
-                AccountKey = $"m:{memberId:N}",
+                AccountKey = accountKey,
                 Ip = "127.0.0.1",
                 FailedCount = 5,
                 LastFailureAt = now,
                 RetryAt = now.AddMinutes(5),
             });
-            db.LoginThrottles.Add(new LoginThrottle
-            {
-                AccountKey = $"m:{memberId:N}",
-                FailedCount = 100,
-                LastFailureAt = now,
-                DisabledAt = now,
-            });
+            await db.Database.ExecuteSqlAsync(
+                $"""
+                 insert into login_throttles (account_key, failed_count, second_factor_failures, last_failure_at, disabled_at)
+                 values ({accountKey}, 100, 0, {now}, {now})
+                 on conflict (account_key) do update set failed_count = 100, last_failure_at = {now}, disabled_at = {now}
+                 """);
         }
         await db.SaveChangesAsync();
-
-        if (withRefreshToken)
-        {
-            await SeedThirdPartyRefreshTokenAsync(scope.ServiceProvider, memberId);
-        }
     }
 
-    internal static async Task SeedThirdPartyRefreshTokenAsync(IServiceProvider sp, Guid memberId)
+    internal static async Task<(string ClientId, string RefreshToken)> SeedThirdPartyRefreshTokenAsync(
+        IdentityApiWebApplicationFactory factory,
+        IServiceProvider sp,
+        string email,
+        string password,
+        Guid memberId)
     {
         var apps = sp.GetRequiredService<IOpenIddictApplicationManager>();
         var clientId = $"rp-{Guid.NewGuid():N}";
+        var redirectUri = "https://rp.example.com/cb";
         var app = await apps.CreateAsync(new OpenIddictApplicationDescriptor
         {
             ClientId = clientId,
+            ClientType = ClientTypes.Public,
             DisplayName = "Third Party RP",
-            RedirectUris = { new Uri("https://rp.example.com/cb") },
-            Permissions = { Permissions.Endpoints.Authorization, Permissions.Endpoints.Token, Permissions.GrantTypes.AuthorizationCode, Permissions.GrantTypes.RefreshToken },
+            RedirectUris = { new Uri(redirectUri) },
+            Permissions =
+            {
+                Permissions.Endpoints.Authorization,
+                Permissions.Endpoints.Token,
+                Permissions.GrantTypes.AuthorizationCode,
+                Permissions.GrantTypes.RefreshToken,
+                Permissions.ResponseTypes.Code,
+                Permissions.Scopes.Profile,
+                Permissions.Scopes.Email,
+                Permissions.Prefixes.Scope + "offline_access",
+            },
+            Requirements = { Requirements.Features.ProofKeyForCodeExchange },
         });
         var appId = (await apps.GetIdAsync(app))!;
 
         var authorizations = sp.GetRequiredService<IOpenIddictAuthorizationManager>();
-        var auth = await authorizations.CreateAsync(new OpenIddictAuthorizationDescriptor
+        await authorizations.CreateAsync(new OpenIddictAuthorizationDescriptor
         {
             ApplicationId = appId,
             Subject = memberId.ToString(),
@@ -300,20 +323,60 @@ public sealed class LdapEmployeeManagementSteps(
             Type = AuthorizationTypes.Permanent,
             Scopes = { "openid", "offline_access" },
         });
-        var authId = (await authorizations.GetIdAsync(auth))!;
 
-        var tokens = sp.GetRequiredService<IOpenIddictTokenManager>();
-        await tokens.CreateAsync(new OpenIddictTokenDescriptor
+        var verifier = "verifier-1234567890123456789012345678901234567890123";
+        var challenge = WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
+        var noRedirectClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, BaseAddress = new Uri("https://auth.1111.com.tw"), HandleCookies = true });
+        var loginResp = await noRedirectClient.PostAsJsonAsync("/api/v1/auth/login", new { email, password });
+        loginResp.EnsureSuccessStatusCode();
+
+        var authUrl = $"/connect/authorize?client_id={clientId}&redirect_uri={Uri.EscapeDataString(redirectUri)}&response_type=code&scope=openid%20offline_access&state=st1&code_challenge={challenge}&code_challenge_method=S256";
+        var authResp = await noRedirectClient.GetAsync(authUrl);
+        Assert.Equal(HttpStatusCode.Found, authResp.StatusCode);
+        var query = QueryHelpers.ParseQuery(authResp.Headers.Location!.Query);
+        if (query.TryGetValue("consent_id", out var consentId))
         {
-            ApplicationId = appId,
-            AuthorizationId = authId,
-            Subject = memberId.ToString(),
-            Status = Statuses.Valid,
-            Type = TokenTypeHints.RefreshToken,
-            Payload = $"rt-{Guid.NewGuid():N}",
-            CreationDate = DateTimeOffset.UtcNow,
-            ExpirationDate = DateTimeOffset.UtcNow.AddDays(14),
-        });
+            var approveResp = await noRedirectClient.PostAsync(
+                $"/api/v1/oauth/consent/{consentId}",
+                new FormUrlEncodedContent([new("decision", "approve"), new("scope", "openid"), new("scope", "offline_access")]));
+            Assert.Equal(HttpStatusCode.Found, approveResp.StatusCode);
+            authResp = await noRedirectClient.GetAsync(approveResp.Headers.Location!.ToString());
+            Assert.Equal(HttpStatusCode.Found, authResp.StatusCode);
+            query = QueryHelpers.ParseQuery(authResp.Headers.Location!.Query);
+        }
+
+        Assert.True(query.TryGetValue("code", out var codeValues), $"預期授權碼，實際導向 {authResp.Headers.Location}");
+        var code = codeValues.ToString();
+
+        var tokenResp = await noRedirectClient.PostAsync("/connect/token", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["grant_type"] = "authorization_code",
+            ["client_id"] = clientId,
+            ["code"] = code,
+            ["redirect_uri"] = redirectUri,
+            ["code_verifier"] = verifier,
+        }));
+        tokenResp.EnsureSuccessStatusCode();
+        using var doc = JsonDocument.Parse(await tokenResp.Content.ReadAsStringAsync());
+        return (clientId, doc.RootElement.GetProperty("refresh_token").GetString()!);
+    }
+
+    private static async Task<string> IssueAuthCookieAsync(IServiceProvider sp, Guid memberId, Guid sessionId)
+    {
+        var db = sp.GetRequiredService<IdentityApiDbContext>();
+        var member = await db.Members.AsNoTracking().SingleAsync(m => m.Id == memberId);
+        var scheme = Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationDefaults.AuthenticationScheme;
+        var protector = sp.GetRequiredService<IDataProtectionProvider>().CreateProtector("Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationMiddleware", scheme, "v2");
+        var claims = new List<System.Security.Claims.Claim>
+        {
+            new("sub", member.Id.ToString()),
+            new("AspNet.Identity.SecurityStamp", member.SecurityStamp),
+            new("sid", sessionId.ToString("N")),
+        };
+        var principal = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(claims, scheme));
+        var ticket = new Microsoft.AspNetCore.Authentication.AuthenticationTicket(principal, scheme);
+        var protectedTicket = new Microsoft.AspNetCore.Authentication.TicketDataFormat(protector).Protect(ticket);
+        return $".AspNetCore.Cookies={Uri.EscapeDataString(protectedTicket)}";
     }
 
     // ---- When ----
@@ -383,6 +446,10 @@ public sealed class LdapEmployeeManagementSteps(
 
         await this.SendAndCaptureAsync(req);
     }
+
+    [When("隔離環境超級管理員 {string} 以密碼 {string} 建立員工 {string}，顯示名稱 {string}")]
+    public Task When建立員工(string actorEmail, string password, string email, string displayName) =>
+        this.SendAsSuperAdminAsync(actorEmail, "/api/v1/admin/employees", new { email, displayName, currentPassword = password });
 
     [When("超級管理員 {string} 以密碼 {string} 重設員工 {string} 的密碼")]
     [When("超級管理員 {string} 以密碼 {string} 重設會員 {string} 的密碼")]
@@ -559,10 +626,10 @@ public sealed class LdapEmployeeManagementSteps(
         Assert.True(throttle is null || throttle.DisabledAt is null);
         Assert.Empty(await db.LoginBackoffs.AsNoTracking().Where(b => b.AccountKey == $"m:{memberId:N}").ToListAsync());
 
-        await AssertRefreshTokensRevokedAsync(scope.ServiceProvider, memberId);
+        await this.AssertRefreshTokensRevokedAsync(scope.ServiceProvider, memberId);
     }
 
-    private static async Task AssertRefreshTokensRevokedAsync(IServiceProvider sp, Guid memberId)
+    private async Task AssertRefreshTokensRevokedAsync(IServiceProvider sp, Guid memberId)
     {
         var tokens = sp.GetRequiredService<IOpenIddictTokenManager>();
         var count = 0;
@@ -572,6 +639,17 @@ public sealed class LdapEmployeeManagementSteps(
             Assert.Equal(Statuses.Revoked, await tokens.GetStatusAsync(tok));
         }
         Assert.True(count > 0, "預期應有至少一筆第三方 Token 被撤銷");
+
+        if (this._refreshTokens.TryGetValue(memberId, out var rt))
+        {
+            var resp = await testBase.Client.PostAsync("/connect/token", new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["grant_type"] = "refresh_token",
+                ["client_id"] = rt.ClientId,
+                ["refresh_token"] = rt.RefreshToken,
+            }));
+            Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
+        }
     }
 
     [Then("隔離環境 OpenLDAP 中 {string} 的 pwdReset 應為 TRUE")]
@@ -586,11 +664,18 @@ public sealed class LdapEmployeeManagementSteps(
     public Task Then檢查稽核依Email(int count, string action, string actorEmail, string targetEmail, string authSource) =>
         this.AssertAuditLogAsync(count, action, this._users[actorEmail].Id, this._users[targetEmail].Id.ToString("D"), authSource);
 
-    [Then("隔離環境應有 {int} 筆 {string} 稽核紀錄，操作者為 {string}、對象為該員工、authSource 為 {string} 且不含密碼")]
-    public Task Then檢查稽核依最後目標(int count, string action, string actorEmail, string authSource)
+    [Then("隔離環境應有 {int} 筆 {string} 稽核紀錄，操作者為 {string}、對象為該員工、authSource 為 {string} 且不含密碼與新舊 Email {string}、{string}")]
+    public async Task Then檢查改Email稽核不含Email(int count, string action, string actorEmail, string authSource, string oldEmail, string newEmail)
     {
         Assert.NotNull(this._lastTargetEmployeeId);
-        return this.AssertAuditLogAsync(count, action, this._users[actorEmail].Id, this._lastTargetEmployeeId!.Value.ToString("D"), authSource);
+        await this.AssertAuditLogAsync(count, action, this._users[actorEmail].Id, this._lastTargetEmployeeId!.Value.ToString("D"), authSource);
+        await using var db = this.CreateAdminDbContext();
+        var logs = await db.AuditLogs.AsNoTracking().Where(l => l.Action == action && l.TargetId == this._lastTargetEmployeeId!.Value.ToString("D")).ToListAsync();
+        foreach (var log in logs)
+        {
+            Assert.DoesNotContain(oldEmail, log.DetailsJson ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(newEmail, log.DetailsJson ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     [Then("隔離環境應有 {int} 筆 {string} 稽核紀錄，reason 為 {string}")]
@@ -755,7 +840,7 @@ public sealed class LdapEmployeeManagementSteps(
         Assert.All(await db.Sessions.AsNoTracking().Where(s => s.MemberId == memberId).ToListAsync(), s => Assert.NotNull(s.RevokedAt));
         Assert.Empty(await db.TrustedDevices.AsNoTracking().Where(d => d.MemberId == memberId).ToListAsync());
         Assert.All(await db.VerificationTokens.AsNoTracking().Where(t => t.MemberId == memberId).ToListAsync(), t => Assert.NotNull(t.UsedAt));
-        await AssertRefreshTokensRevokedAsync(scope.ServiceProvider, memberId);
+        await this.AssertRefreshTokensRevokedAsync(scope.ServiceProvider, memberId);
     }
 
     [Then("隔離環境 OpenLDAP 中該員工的 mail 應為 {string}")]

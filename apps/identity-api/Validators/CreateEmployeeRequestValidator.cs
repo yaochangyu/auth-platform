@@ -13,6 +13,7 @@ public class CreateEmployeeRequestValidator : AbstractValidator<CreateEmployeeRe
             .EmailAddress()
             .MaximumLength(254)
             .Must(email => email == email.Trim()).WithMessage("Email 前後不可有空白。")
+            .Must(email => email.All(char.IsAscii)).WithMessage("Email 僅支援 ASCII 字元。")
             .Must(email => !ReservedEmailDomains.IsVoidInvalid(email)).WithMessage("此 Email 網域不可使用。");
 
         this.RuleFor(request => request.DisplayName)
@@ -43,6 +44,7 @@ public class ChangeEmployeeEmailRequestValidator : AbstractValidator<ChangeEmplo
             .EmailAddress()
             .MaximumLength(254)
             .Must(email => email == email.Trim()).WithMessage("Email 前後不可有空白。")
+            .Must(email => email.All(char.IsAscii)).WithMessage("Email 僅支援 ASCII 字元。")
             .Must(email => !ReservedEmailDomains.IsVoidInvalid(email)).WithMessage("此 Email 網域不可使用。");
         this.RuleFor(request => request.CurrentPassword).NotEmpty();
     }

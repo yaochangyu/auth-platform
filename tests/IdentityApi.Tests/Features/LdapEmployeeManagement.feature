@@ -161,6 +161,13 @@ Feature: super_admin 重設員工密碼、修改員工 Email 與停權／復權�
 
   # ---- super_admin 修改員工 Email（§5.9） ----
 
+  Scenario: 建立員工與修改員工 Email 皆拒收非 ASCII Email，回 400
+    Given 隔離環境已存在 Active LDAP 員工 "ascii.emp@1111.com.tw"，LDAP 密碼為 "Ld@pPass2026!"
+    When 隔離環境超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 建立員工 "王小明@1111.com.tw"，顯示名稱 "王小明"
+    Then 隔離環境回應狀態碼應為 400
+    When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 將員工 "ascii.emp@1111.com.tw" 的 Email 改為 "王小明@1111.com.tw"
+    Then 隔離環境回應狀態碼應為 400
+
   Scenario: 修改員工 Email 拒收 @void.invalid、只改大小寫回 400 email-unchanged、密碼錯誤回 400、非 LDAP 帳號回 409，皆無副作用
     Given 隔離環境已存在 Active 一般資料庫會員 "db.email@1111.com.tw"，密碼為 "P@ssw0rd2026!"
     And 隔離環境已存在 Active LDAP 員工 "emp.err@1111.com.tw"，LDAP 密碼為 "Ld@pPass2026!"
@@ -188,7 +195,7 @@ Feature: super_admin 重設員工密碼、修改員工 Email 與停權／復權�
     And 隔離環境員工的新 Email "new.mail@1111.com.tw" 應已寫入資料庫且 EmailVerifiedAt 為空
     And 隔離環境該員工的舊 Session、信任裝置、未用權杖與第三方 Refresh Token 應已失效且 SecurityStamp 已輪替
     And 隔離環境 OpenLDAP 中該員工的 mail 應為 "new.mail@1111.com.tw"
-    And 隔離環境應有 1 筆 "member.email_change" 稽核紀錄，操作者為 "root@1111.com.tw"、對象為該員工、authSource 為 "ldap" 且不含密碼
+    And 隔離環境應有 1 筆 "member.email_change" 稽核紀錄，操作者為 "root@1111.com.tw"、對象為該員工、authSource 為 "ldap" 且不含密碼與新舊 Email "old.mail@1111.com.tw"、"new.mail@1111.com.tw"
     And 隔離環境寄信佇列應同時有給 "old.mail@1111.com.tw" 與 "new.mail@1111.com.tw" 的通知信
     When 在隔離環境以 Email "old.mail@1111.com.tw" 與密碼 "Ld@pPass2026!" 呼叫登入 API
     Then 隔離環境回應狀態碼應為 401

@@ -132,7 +132,7 @@ test.describe('admin-web 員工密碼重設、改 Email 與停權同步 OpenLDAP
 
       const dialog = page.getByRole('dialog')
       await dialog.getByLabel('新 Email').fill(targetEmail)
-      await dialog.locator('#currentPassword').fill(PASSWORD)
+      await dialog.getByLabel(/目前密碼/).fill(PASSWORD)
       await dialog.getByRole('button', { name: '確定修改' }).click()
 
       const conflictDialog = page.getByRole('alertdialog')
@@ -229,7 +229,7 @@ test.describe('admin-web 員工密碼重設、改 Email 與停權同步 OpenLDAP
     await row.getByRole('button', { name: '修改 Email' }).click()
     const dialog = page.getByRole('dialog')
     await dialog.getByLabel('新 Email').fill(newStaffEmail)
-    await dialog.locator('#currentPassword').fill(PASSWORD)
+    await dialog.getByLabel(/目前密碼/).fill(PASSWORD)
     await dialog.getByRole('button', { name: '確定修改' }).click()
     await expect(page.getByRole('status')).toContainText('目錄尚未同步')
   })

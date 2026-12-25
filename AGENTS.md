@@ -21,8 +21,8 @@
 
 ### OpenLDAP 員工帳號（#119）
 
-- #120 部署與 .NET on Linux 驗證已完成並併入；#124（停權與連帶斷路）、#125（`identity-api` 連接 OpenLDAP 登入、改密碼、Email 不分大小寫全域唯一、OIDC `account_type`）、#126（LDAP 改密碼、到期與自助重設畫面）與 #141（`member-web` 員工限制、Email 驗證提示與 `two-factor-required` 導向）已完成，後續單為 #127～#128。
-- 後續單 #122～#128；#125 接手前先讀 [`docs/specs/openldap-integration.md`](docs/specs/openldap-integration.md) 的 §4.1、§8 與 §14 結果（`LDAP_OPT_RESTART`、整個 LDAP 操作自設期限、`Ldap__ServicePasswordFile`）。
+- #120 部署與 .NET on Linux 驗證、#124（停權與連帶斷路）、#125（`identity-api` 連接 OpenLDAP 登入、改密碼、Email 不分大小寫全域唯一、OIDC `account_type`）、#126（LDAP 改密碼、到期與自助重設畫面）、#141（`member-web` 員工限制、Email 驗證提示與 `two-factor-required` 導向）、#127（建立員工帳號與作廢佔用 Email）與 #128（LDAP 重設密碼、停權同步、改員工 Email 與定期比對）皆已完成。
+- #125 接手／參考 [`docs/specs/openldap-integration.md`](docs/specs/openldap-integration.md) 的 §4.1、§8 與 §14 結果（`LDAP_OPT_RESTART`、整個 LDAP 操作自設期限、`Ldap__ServicePasswordFile`）。
 
 ## 更新規則
 
