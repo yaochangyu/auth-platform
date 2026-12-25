@@ -171,4 +171,7 @@ test('稽核「動作」可篩選 application.approve 與 application.reject', a
   await admin.searchLogs('application.reject', idReject)
   await expect(page.locator('main ul > li')).toHaveCount(1)
   expect((await admin.getLogItems())[0]).toContain('application.reject')
+
+  await admin.searchLogs('application.reject', idApprove)
+  await expect(page.getByText('沒有符合條件的稽核紀錄。')).toBeVisible()
 })
