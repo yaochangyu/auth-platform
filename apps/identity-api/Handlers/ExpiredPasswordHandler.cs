@@ -29,7 +29,8 @@ public class ExpiredPasswordHandler(
     LoginGuard loginGuard,
     PasswordChanger passwordChanger,
     SecurityAudit audit,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    ILogger<ExpiredPasswordHandler> logger)
 {
     public static readonly TimeSpan TokenLifetime = TimeSpan.FromMinutes(10);
 
@@ -92,6 +93,7 @@ public class ExpiredPasswordHandler(
                 await lockCommand.ExecuteNonQueryAsync(cancellationToken);
             }
 
+            try
             {
                 // A9：必須在鎖內先重查票證是否已被並行請求消耗，再比對密碼，避免第二個請求誤計密碼錯誤次數。
                 var verified = await loginGuard.PasswordWithCheckAsync(
@@ -127,6 +129,24 @@ public class ExpiredPasswordHandler(
                 }
 
                 return await this.ApplyAndBuildResponseAsync(member, currentPassword, newPassword, token, parts, cancellationToken);
+            }
+            finally
+            {
+                // 連線池下次取用時才重置 session，歸還前必須明確解鎖。
+                try
+                {
+                    await using var unlockCommand = lockConnection.CreateCommand();
+                    unlockCommand.CommandText = "select pg_advisory_unlock(hashtext(@lock_key))";
+                    unlockCommand.Parameters.AddWithValue("lock_key", $"expired-pw:{member.Id:D}");
+                    // 請求已取消時仍要解鎖。
+                    await unlockCommand.ExecuteNonQueryAsync(CancellationToken.None);
+                }
+                catch (Exception exception)
+                {
+                    // 不可遮蔽原例外；清除連線池讓仍帶鎖的連線在歸還時直接關閉。
+                    logger.LogWarning(exception, "Failed to release expired password advisory lock for member {MemberId}", member.Id);
+                    NpgsqlConnection.ClearPool(lockConnection);
+                }
             }
         }
 
