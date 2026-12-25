@@ -4565,7 +4565,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
 <td>補填 Email</td>
 <td>瀏覽器帶綁定 Cookie；Email 格式合法且社群帳號未綁定（不論 Email 是否已被使用）</td>
 <td><code>CodeSent</code></td>
-<td>未註冊寄 6 碼驗證碼；已註冊寄「您已有帳號」通知信（<code>Pending</code> 寄註冊驗證信），不設驗證碼（同樣寫入冷卻與收件人）</td>
+<td>未註冊寄 6 碼驗證碼；已註冊寄「您已有帳號」通知信（<code>Pending</code> 寄註冊驗證信），不設驗證碼（補填的目標 Email 冷卻記於 <code>registration_cooldowns</code>，key 與註冊分開）</td>
 </tr>
 <tr>
 <td><code>CodeSent</code></td>
