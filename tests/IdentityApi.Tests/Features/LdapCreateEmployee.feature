@@ -43,7 +43,7 @@ Feature: super_admin 建立員工帳號與作廢佔用的 Email
     And OpenLDAP 不應存在 mail 為 "staff1@1111.com.tw" 的條目
     And 稽核紀錄不應有 "member.ldap_create"
 
-  Scenario Outline: 註冊、變更 Email、社群補填與建立員工帳號皆拒收 @void.invalid 網域（不分大小寫）
+  Scenario Outline: 註冊、變更 Email 與建立員工帳號皆拒收 @void.invalid 網域（不分大小寫）
     When <操作> 使用保留網域 Email "<保留Email>"
     Then 回應狀態碼應為 400
     And 驗證錯誤應包含欄位 "<欄位>"
@@ -53,8 +53,12 @@ Feature: super_admin 建立員工帳號與作廢佔用的 Email
       | 訪客註冊     | someone@void.invalid | email    |
       | 訪客註冊     | someone@VOID.INVALID | email    |
       | 已登入改信箱 | someone@void.invalid | newEmail |
-      | 社群補填     | someone@void.invalid | email    |
       | 建立員工帳號 | someone@void.invalid | email    |
+
+  Scenario: 社群補填拒收 @void.invalid 網域
+    When 社群補填 使用保留網域 Email "someone@void.invalid"
+    Then 回應狀態碼應為 400
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/invalid-email"
 
   Scenario: 社群提供者直接回傳 @void.invalid 時不應直接建立帳號，應導向補填 Email 流程
     When 假 Google 提供者回傳保留網域 Email "idp@void.invalid" 進行登入
@@ -93,7 +97,7 @@ Feature: super_admin 建立員工帳號與作廢佔用的 Email
     Given 資料庫存在已驗證一般帳號 "taken.verified@1111.com.tw"，密碼為 "P@ssw0rd2026!"
     When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 建立員工 "taken.verified@1111.com.tw"，顯示名稱 "新員工"
     Then 回應狀態碼應為 409
-    And 錯誤類型應為 "https://auth.1111.com.tw/errors/email-in-use"
+    And 409 錯誤類型應為 "https://auth.1111.com.tw/errors/email-in-use"
     And 409 回應應包含佔用者 "taken.verified@1111.com.tw" 的 memberId、status "Active"、role "member" 與 emailVerified true
     When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 建立員工 "taken.verified@1111.com.tw"，顯示名稱 "新員工" 並指定作廢該佔用者
     Then 回應狀態碼應為 409
@@ -105,7 +109,7 @@ Feature: super_admin 建立員工帳號與作廢佔用的 Email
     Given 資料庫存在未驗證的 <管理者角色> 帳號 "taken.admin@1111.com.tw"，密碼為 "P@ssw0rd2026!"
     When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 建立員工 "taken.admin@1111.com.tw"，顯示名稱 "新員工"
     Then 回應狀態碼應為 409
-    And 錯誤類型應為 "https://auth.1111.com.tw/errors/email-in-use"
+    And 409 錯誤類型應為 "https://auth.1111.com.tw/errors/email-in-use"
     When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 建立員工 "taken.admin@1111.com.tw"，顯示名稱 "新員工" 並指定作廢該佔用者
     Then 回應狀態碼應為 409
     And 錯誤類型應為 "https://auth.1111.com.tw/errors/cannot-void-email"
@@ -134,7 +138,7 @@ Feature: super_admin 建立員工帳號與作廢佔用的 Email
     And 該佔用者另有未用的 Email 驗證碼與信任裝置
     When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 建立員工 "pending.user@1111.com.tw"，顯示名稱 "新員工"
     Then 回應狀態碼應為 409
-    And 錯誤類型應為 "https://auth.1111.com.tw/errors/email-in-use"
+    And 409 錯誤類型應為 "https://auth.1111.com.tw/errors/email-in-use"
     And 409 回應應包含佔用者 "pending.user@1111.com.tw" 的 memberId、status "Pending"、role "member" 與 emailVerified false
     When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 建立員工 "pending.user@1111.com.tw"，顯示名稱 "新員工" 並指定作廢該佔用者
     Then 回應狀態碼應為 201

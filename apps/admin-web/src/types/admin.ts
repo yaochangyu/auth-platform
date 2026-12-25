@@ -91,3 +91,15 @@ export interface MemberReinstatementResponse {
   member: Administrator
   suspendedApplications: SuspendedApplicationSummary[]
 }
+
+export interface CreateEmployeeResponse {
+  member: Administrator
+  temporaryPassword: string
+}
+
+export interface EmailInUseOccupier {
+  memberId: string
+  status: MemberStatus
+  role: PlatformRole
+  emailVerified: boolean
+}

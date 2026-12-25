@@ -10,7 +10,9 @@ public class RegisterRequestValidator : AbstractValidator<RegisterRequest>
         this.RuleFor(request => request.Email)
             .NotEmpty()
             .EmailAddress()
-            .MaximumLength(254);
+            .MaximumLength(254)
+            .Must(email => !IdentityApi.Domain.ReservedEmailDomains.IsVoidInvalid(email))
+            .WithMessage("此 Email 網域不可使用。");
 
         this.RuleFor(request => request.Password)
             .MustBeStrongPassword();

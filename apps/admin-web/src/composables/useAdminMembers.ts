@@ -1,10 +1,17 @@
 import { ref } from 'vue'
 import { apiRequest, problemOf } from '@/composables/useApi'
-import type { Administrator, MemberReinstatementResponse, MemberSuspensionResponse } from '@/types/admin'
+import type {
+  Administrator,
+  CreateEmployeeResponse,
+  EmailInUseOccupier,
+  MemberReinstatementResponse,
+  MemberSuspensionResponse,
+} from '@/types/admin'
 import type { ProblemDetails } from '@/types/problem'
 
 // 這組端點由 identity-api 提供（同源代理）。
 const BASE = '/api/v1/admin/members'
+const EMPLOYEES_BASE = '/api/v1/admin/employees'
 
 export function useAdminMembers() {
   const isLoading = ref(false)
@@ -56,5 +63,39 @@ export function useAdminMembers() {
       ...(reason?.trim() ? { reason: reason.trim() } : {}),
     })
 
-  return { isLoading, isSaving, error, members, search, suspend, reinstate }
+  async function createEmployee(payload: {
+    email: string
+    displayName: string
+    currentPassword: string
+    releaseUnverifiedMemberId?: string
+  }): Promise<{ created?: CreateEmployeeResponse; occupier?: EmailInUseOccupier }> {
+    error.value = null
+    isSaving.value = true
+    try {
+      const response = await apiRequest(EMPLOYEES_BASE, { method: 'POST', body: JSON.stringify(payload) })
+      if (response.ok) {
+        return { created: (await response.json()) as CreateEmployeeResponse }
+      }
+
+      const problem = await problemOf(response)
+      const ext = problem as unknown as Record<string, unknown>
+      if (response.status === 409 && problem.type?.endsWith('/email-in-use') && typeof ext.memberId === 'string') {
+        const occupier: EmailInUseOccupier = {
+          memberId: ext.memberId,
+          status: ext.status as EmailInUseOccupier['status'],
+          role: ext.role as EmailInUseOccupier['role'],
+          emailVerified: Boolean(ext.emailVerified),
+        }
+        error.value = problem
+        return { occupier }
+      }
+
+      error.value = problem
+      return {}
+    } finally {
+      isSaving.value = false
+    }
+  }
+
+  return { isLoading, isSaving, error, members, search, suspend, reinstate, createEmployee }
 }

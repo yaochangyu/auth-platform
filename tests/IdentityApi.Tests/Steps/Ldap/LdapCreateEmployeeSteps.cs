@@ -704,11 +704,19 @@ public sealed class LdapCreateEmployeeSteps(
     public async Task Then檢查無臨時密碼信件與日誌()
     {
         Assert.False(string.IsNullOrWhiteSpace(this._temporaryPassword));
+        var logsSnapshot = testBase.Factory.Logs.ToList();
+        Assert.DoesNotContain(logsSnapshot, log => log.Message.Contains(this._temporaryPassword!, StringComparison.Ordinal));
+        Assert.DoesNotContain(logsSnapshot, log => log.Message.Contains(Password, StringComparison.Ordinal));
         await using var scope = testBase.Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
         Assert.False(await db.OutboxMessages.AsNoTracking().AnyAsync(m => m.Body.Contains(this._temporaryPassword!) || m.Body.Contains(Password)));
-        Assert.DoesNotContain(testBase.Factory.Logs, log => log.Message.Contains(this._temporaryPassword!, StringComparison.Ordinal));
-        Assert.DoesNotContain(testBase.Factory.Logs, log => log.Message.Contains(Password, StringComparison.Ordinal));
+    }
+
+    [Then("409 錯誤類型應為 {string}")]
+    public void Then檢查409錯誤類型(string expectedType)
+    {
+        using var doc = JsonDocument.Parse(this._lastBody);
+        Assert.Equal(expectedType, doc.RootElement.GetProperty("type").GetString());
     }
 
     [Then("409 回應不應包含佔用者欄位")]
@@ -841,7 +849,7 @@ public sealed class LdapCreateEmployeeSteps(
         using var doc = JsonDocument.Parse(await profileRes.Content.ReadAsStringAsync());
         Assert.Equal(this._occupierId!.Value.ToString(), doc.RootElement.GetProperty("id").GetString());
         Assert.Equal($"{this._occupierId!.Value}@void.invalid", doc.RootElement.GetProperty("email").GetString());
-        Assert.False(doc.RootElement.GetProperty("emailVerified").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, doc.RootElement.GetProperty("emailVerifiedAt").ValueKind);
     }
 
     [Then("等待中的 Email 驗證請求應失敗")]

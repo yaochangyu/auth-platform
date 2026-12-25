@@ -6,7 +6,7 @@ import { AdminPage } from '../pages/admin-page'
 import { PASSWORD, newEmail, registerAndActivate, login, seedAdmin } from '../support/member-flow'
 import { promoteToAdmin } from '../support/db-helper'
 
-test.describe.configure({ timeout: 90_000 })
+test.describe.configure({ mode: 'serial', timeout: 90_000 })
 
 async function enableEmailOtp(member: MemberPage, mailpit: MailpitClient, email: string) {
   await member.gotoTwoFactor()
@@ -143,7 +143,7 @@ test.describe('admin-web 建立員工帳號與作廢佔用 Email', () => {
     await dialog.locator('#currentPassword').fill(PASSWORD)
     await dialog.getByRole('button', { name: '確定建立' }).click()
 
-    await expect(page.getByRole('alert')).toContainText('已驗證')
+    await expect(dialog.getByRole('alert')).toContainText('已驗證')
     await expect(page.getByRole('button', { name: /作廢.*建立/ })).toHaveCount(0)
 
     // 2) 撞到未驗證 Pending 帳號：顯示衝突對話框，確認作廢並建立後成功顯示臨時密碼

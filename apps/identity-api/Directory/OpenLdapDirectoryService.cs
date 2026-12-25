@@ -190,6 +190,83 @@ public sealed class OpenLdapDirectoryService(
         }
     }
 
+    public async Task<(Guid EntryUuid, DateTimeOffset? PasswordChangedAt)> CreateEmployeeAsync(
+        Guid memberId,
+        string email,
+        string temporaryPassword,
+        CancellationToken cancellationToken)
+    {
+        var options = this.RequireConfiguredOptions();
+        var userDn = this.GetUserDn(memberId, options);
+        var servicePassword = ReadServicePassword(options);
+        var deadlineAt = DateTimeOffset.UtcNow + GetTimeout(options);
+
+        try
+        {
+            await this.RunWithDeadlineAsync(
+                options,
+                deadlineAt,
+                connection =>
+                {
+                    connection.Bind(new NetworkCredential(options.ServiceDn, servicePassword));
+                    var request = new AddRequest(
+                        userDn,
+                        new DirectoryAttribute("objectClass", "inetOrgPerson"),
+                        new DirectoryAttribute("uid", memberId.ToString("D")),
+                        new DirectoryAttribute("cn", email),
+                        new DirectoryAttribute("sn", "Employee"),
+                        new DirectoryAttribute("mail", email),
+                        new DirectoryAttribute("userPassword", temporaryPassword),
+                        new DirectoryAttribute("pwdReset", "TRUE"));
+                    connection.SendRequest(request);
+                    return true;
+                },
+                cancellationToken);
+        }
+        catch (DirectoryOperationException ex)
+        {
+            ThrowMappedOperationException(ex);
+        }
+        catch (Exception ex) when (IsDirectoryTransportFailure(ex) || ex is LdapException { ErrorCode: 49 })
+        {
+            throw new DirectoryUnavailableException("OpenLDAP 服務帳號建立員工條目失敗或逾時。", ex);
+        }
+
+        var stub = new Member { Id = memberId, Email = email, DisplayName = email, SecurityStamp = string.Empty };
+        var state = await this.ReadStateCoreAsync(stub, options, deadlineAt, cancellationToken);
+        return (state.EntryUuid, state.PasswordChangedAt);
+    }
+
+    public async Task DeleteEntryAsync(Guid memberId, CancellationToken cancellationToken)
+    {
+        var options = this.RequireConfiguredOptions();
+        var userDn = this.GetUserDn(memberId, options);
+        var servicePassword = ReadServicePassword(options);
+        var deadlineAt = DateTimeOffset.UtcNow + GetTimeout(options);
+
+        try
+        {
+            await this.RunWithDeadlineAsync(
+                options,
+                deadlineAt,
+                connection =>
+                {
+                    connection.Bind(new NetworkCredential(options.ServiceDn, servicePassword));
+                    connection.SendRequest(new DeleteRequest(userDn));
+                    return true;
+                },
+                cancellationToken);
+        }
+        catch (DirectoryOperationException ex) when (ex.Response?.ResultCode == ResultCode.NoSuchObject)
+        {
+            // 條目已不存在視為補償完成。
+        }
+        catch (Exception ex) when (IsDirectoryTransportFailure(ex) || ex is LdapException or DirectoryOperationException)
+        {
+            throw new DirectoryUnavailableException("OpenLDAP 服務帳號刪除條目失敗或逾時。", ex);
+        }
+    }
+
     public Task<DirectoryPasswordState> ReadStateAsync(Member member, CancellationToken cancellationToken)
     {
         var options = this.RequireConfiguredOptions();

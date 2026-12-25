@@ -13,6 +13,8 @@ public static class AuditActions
     public const string PasswordReset = "member.password_reset";
     public const string PasswordSet = "member.password_set";
     public const string LdapDrift = "ldap.drift";
+    public const string LdapCreate = "member.ldap_create";
+    public const string EmailVoid = "member.email_void";
 }
 
 // ADR-0016：密碼事件寫入 admin-api 建立的 audit_logs（永久保存、不可改刪）。內容不含 Email、密碼、雜湊、驗證碼、權杖。
@@ -23,7 +25,10 @@ public class SecurityAudit(
     ILogger<SecurityAudit> logger)
 {
     // 寫在呼叫端的 DbContext（與其交易）上。
-    public async Task WriteAsync(IdentityApiDbContext dbContext, Guid memberId, string action, object details, CancellationToken cancellationToken)
+    public Task WriteAsync(IdentityApiDbContext dbContext, Guid memberId, string action, object details, CancellationToken cancellationToken) =>
+        this.WriteTargetAsync(dbContext, memberId, memberId.ToString(), action, details, cancellationToken);
+
+    public async Task WriteTargetAsync(IdentityApiDbContext dbContext, Guid actorMemberId, string targetId, string action, object details, CancellationToken cancellationToken)
     {
         var address = httpContextAccessor.HttpContext?.Connection.RemoteIpAddress;
         if (address is { IsIPv4MappedToIPv6: true })
@@ -37,7 +42,7 @@ public class SecurityAudit(
         await dbContext.Database.ExecuteSqlAsync(
             $"""
              insert into audit_logs (occurred_at, actor_member_id, client_ip, action, target_type, target_id, details_json)
-             values ({now}, {memberId}, {clientIp}, {action}, 'member', {memberId.ToString()}, cast({json} as jsonb))
+             values ({now}, {actorMemberId}, {clientIp}, {action}, 'member', {targetId}, cast({json} as jsonb))
              """,
             cancellationToken);
     }
