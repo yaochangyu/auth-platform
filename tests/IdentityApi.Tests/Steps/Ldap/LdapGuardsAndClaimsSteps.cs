@@ -112,6 +112,11 @@ public sealed class LdapGuardsAndClaimsSteps(
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT count(*) FROM information_schema.columns WHERE table_name = 'members' AND column_name = 'auth_source'";
         Assert.Equal(0L, Convert.ToInt64(await cmd.ExecuteScalarAsync()));
+
+        // T7：同時驗證既有會員筆數與 Email 資料未被改動。
+        await using var dataCmd = conn.CreateCommand();
+        dataCmd.CommandText = "SELECT count(*) FROM members";
+        Assert.Equal(2L, Convert.ToInt64(await dataCmd.ExecuteScalarAsync()));
     }
 
     [Then("Migration 應成功，既有會員的 auth_source 應為 {string}")]
@@ -244,10 +249,23 @@ public sealed class LdapGuardsAndClaimsSteps(
     }
 
     [Then("回應的結構與一般已啟用帳號衝突時一致")]
-    public void Then衝突結構一致()
+    public async Task Then衝突結構一致()
     {
         Assert.NotNull(testBase.LastProblemDetails);
-        Assert.Equal("https://auth.1111.com.tw/errors/email-already-active", testBase.LastProblemDetails!.Type);
+        var employeeProblem = testBase.LastProblemDetails!;
+        // T7：建立一位已啟用的資料庫會員並觸發同款註冊衝突，逐欄比對 Type、Status、Title 與 Detail。
+        var normalEmail = $"active-dup-{Guid.NewGuid():N}@1111.com.tw";
+        await this.Given一般資料庫會員ByEmail(normalEmail);
+        var res = await this.PostJsonAsync("/api/v1/auth/register", new { email = normalEmail, password = "P@ssw0rd2026!", confirmPassword = "P@ssw0rd2026!", displayName = "TestUser" });
+        Assert.Equal(409, (int)res.StatusCode);
+        var normalProblem = JsonSerializer.Deserialize<Microsoft.AspNetCore.Mvc.ProblemDetails>(
+            await res.Content.ReadAsStringAsync(),
+            new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        Assert.NotNull(normalProblem);
+        Assert.Equal(normalProblem!.Type, employeeProblem.Type);
+        Assert.Equal(normalProblem.Status, employeeProblem.Status);
+        Assert.Equal(normalProblem.Title, employeeProblem.Title);
+        Assert.Equal(normalProblem.Detail, employeeProblem.Detail);
     }
 
     [Then("資料庫中 {string} 應收到新的驗證信，且會員數仍為 {int}")]
@@ -439,15 +457,21 @@ public sealed class LdapGuardsAndClaimsSteps(
     [Then("系統應為該員工寫入一筆用途為 {string} 的驗證權杖 {string}")]
     public async Task Then寫入用途權杖(string purposeName, string fixedRawToken)
     {
-        var (memberId, _, _) = ldap.Employees[ldap.LastEmployeeEmail!];
+        var (memberId, email, _) = ldap.Employees[ldap.LastEmployeeEmail!];
         var purpose = Enum.Parse<VerificationTokenPurpose>(purposeName);
         using var scope = testBase.Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
         var latest = await db.VerificationTokens.Where(t => t.MemberId == memberId && t.Purpose == purpose).OrderByDescending(t => t.CreatedAt).FirstOrDefaultAsync();
         Assert.NotNull(latest);
-        // 測試寫入可預測的 tokenHash 以便下一步呼叫 verify-email
-        latest!.TokenHash = VerificationTokenHasher.Hash(fixedRawToken);
-        await db.SaveChangesAsync();
+
+        // T7：不覆寫資料庫 TokenHash，改從 Outbox 信件擷取真實權杖並驗證其雜湊與資料庫相符。
+        var mail = await db.OutboxMessages.Where(m => m.ToEmail == email).OrderByDescending(m => m.CreatedAt).FirstAsync();
+        var marker = "?token=";
+        var idx = mail.Body.IndexOf(marker, StringComparison.Ordinal);
+        Assert.True(idx >= 0, $"信件內容缺少 token 連結：{mail.Body}");
+        var realToken = mail.Body[(idx + marker.Length)..].Trim();
+        Assert.Equal(VerificationTokenHasher.Hash(realToken), latest!.TokenHash);
+        scenarioContext[$"token:{fixedRawToken}"] = realToken;
     }
 
     [When("該員工於 {int} 秒後再次呼叫 POST \\/api\\/v1\\/member\\/email\\/verification")]
@@ -459,7 +483,10 @@ public sealed class LdapGuardsAndClaimsSteps(
 
     [When("使用者攜帶 {string} 呼叫 POST \\/api\\/v1\\/auth\\/verify-email")]
     public Task When呼叫VerifyEmail(string token) =>
-        this.PostJsonAsync("/api/v1/auth/verify-email", new { verificationToken = token });
+        this.PostJsonAsync("/api/v1/auth/verify-email", new
+        {
+            verificationToken = scenarioContext.TryGetValue($"token:{token}", out string? realToken) ? realToken : token,
+        });
 
     [When("使用者攜帶該 changeToken 呼叫 POST \\/api\\/v1\\/auth\\/verify-email")]
     public Task When以ChangeToken呼叫VerifyEmail() =>

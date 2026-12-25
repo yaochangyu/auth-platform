@@ -46,8 +46,12 @@ public class UserInfoController(IMemberDirectory members, ISessionDirectory sess
         var claims = new Dictionary<string, object>
         {
             [Claims.Subject] = memberId.ToString(),
-            ["account_type"] = member.AccountType,
         };
+
+        if (this.User.HasScope(Scopes.OpenId))
+        {
+            claims["account_type"] = member.AccountType;
+        }
 
         if (this.User.HasScope(Scopes.Email))
         {

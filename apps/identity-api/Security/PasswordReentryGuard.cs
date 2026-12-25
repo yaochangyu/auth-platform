@@ -17,6 +17,7 @@ public class PasswordReentryGuard(
     ICredentialVerifier credentialVerifier,
     IdentityApiDbContext dbContext,
     LoginGuard loginGuard,
+    LdapMirrorSync ldapMirrorSync,
     SecurityAudit audit,
     TimeProvider timeProvider)
 {
@@ -44,7 +45,8 @@ public class PasswordReentryGuard(
         var hasSecondFactor = await dbContext.TwoFactorCredentials.AnyAsync(c => c.MemberId == member.Id && c.EnabledAt != null, cancellationToken)
             || await dbContext.EmailOtpFactors.AnyAsync(f => f.MemberId == member.Id, cancellationToken);
 
-        return await loginGuard.PasswordAsync(
+        DirectoryPasswordState? ldapState = null;
+        var verified = await loginGuard.PasswordAsync(
             LoginSubject.Member(member.Id),
             ReentryMethod,
             async () =>
@@ -60,9 +62,17 @@ public class PasswordReentryGuard(
                     return false;
                 }
 
+                ldapState = result.State;
                 return result.Succeeded;
             },
             !hasSecondFactor,
             cancellationToken);
+
+        if (verified && member.AuthSource == AuthSources.Ldap && ldapState is { } state)
+        {
+            return await ldapMirrorSync.SyncAsync(member, state, cancellationToken);
+        }
+
+        return verified;
     }
 }

@@ -121,20 +121,21 @@ public class PasswordChanger(
         if (isLdap)
         {
             // §5.1 兩邊寫入順序：資料庫交易寫完稽核與撤銷後再呼叫 LDAP；LDAP 失敗則交易自動回復。
+            // D2：從送出 LDAP 寫入起直到提交改用 CancellationToken.None，避免用戶端斷線造成 LDAP 已改但資料庫整筆回復。
             var changedAt = currentPasswordForLdap is not null
-                ? await directoryAccounts.ChangeOwnPasswordAsync(member, currentPasswordForLdap, newPassword, cancellationToken)
-                : await directoryAccounts.SetPasswordAsync(member, newPassword, mustChange: false, cancellationToken);
-            member.PasswordChangedAt = changedAt ?? now;
-            await dbContext.SaveChangesAsync(cancellationToken);
+                ? await directoryAccounts.ChangeOwnPasswordAsync(member, currentPasswordForLdap, newPassword, CancellationToken.None)
+                : await directoryAccounts.SetPasswordAsync(member, newPassword, mustChange: false, CancellationToken.None);
+            member.PasswordChangedAt = changedAt ?? timeProvider.GetUtcNow();
+            await dbContext.SaveChangesAsync(CancellationToken.None);
         }
 
         if (owned is not null)
         {
-            await owned.CommitAsync(cancellationToken);
+            await owned.CommitAsync(isLdap ? CancellationToken.None : cancellationToken);
         }
         else
         {
-            await ambient!.CommitAsync(cancellationToken);
+            await ambient!.CommitAsync(isLdap ? CancellationToken.None : cancellationToken);
         }
     }
 }

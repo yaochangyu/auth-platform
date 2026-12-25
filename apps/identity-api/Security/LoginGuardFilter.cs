@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using IdentityApi.Directories;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
@@ -5,7 +6,7 @@ using Microsoft.AspNetCore.Mvc.Filters;
 namespace IdentityApi.Security;
 
 // 把 LoginGuard 的結果轉成 HTTP 回應：停用 403、等待中 429、造成等待的失敗補上 Retry-After 與 retryAfterSeconds。
-public class LoginGuardFilter : IExceptionFilter, IAlwaysRunResultFilter
+public class LoginGuardFilter(ILogger<LoginGuardFilter> logger) : IExceptionFilter, IAlwaysRunResultFilter
 {
     public void OnException(ExceptionContext context)
     {
@@ -21,8 +22,14 @@ public class LoginGuardFilter : IExceptionFilter, IAlwaysRunResultFilter
             PasswordLoginDisabledException => new ProblemDetails
             {
                 Type = "https://auth.1111.com.tw/errors/password-login-disabled",
-                Title = "密碼登入已停用，請使用忘記密碼重設",
+                Title = "密碼登入已停用，請依帳號類型重設密碼或聯絡管理員",
                 Status = StatusCodes.Status403Forbidden,
+            },
+            DirectoryInvalidCredentialsException => new ProblemDetails
+            {
+                Type = "https://auth.1111.com.tw/errors/invalid-credentials",
+                Title = "目前密碼不正確",
+                Status = StatusCodes.Status401Unauthorized,
             },
             PasswordExpiredReentryException => new ProblemDetails
             {
@@ -56,6 +63,12 @@ public class LoginGuardFilter : IExceptionFilter, IAlwaysRunResultFilter
         if (problem is null)
         {
             return;
+        }
+
+        if (context.Exception is DirectoryUnavailableException)
+        {
+            var memberId = context.HttpContext.User.FindFirstValue("sub");
+            logger.LogError(context.Exception, "OpenLDAP directory unavailable (memberId={MemberId}).", memberId);
         }
 
         if (context.Exception is LoginBackoffException backoff)

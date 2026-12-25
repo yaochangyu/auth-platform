@@ -6,7 +6,7 @@ public sealed class LdapOptions
 
     public string? Url { get; set; }
 
-    public string BaseDn { get; set; } = "dc=auth,dc=1111,dc=com,tw";
+    public string BaseDn { get; set; } = "dc=auth,dc=1111,dc=com.tw";
 
     public string? ServiceDn { get; set; }
 

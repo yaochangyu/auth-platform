@@ -8,7 +8,11 @@ public class MemberRepository(IdentityApiDbContext dbContext) : IMemberRepositor
 {
     public Task<Member?> FindByEmailAsync(string email, CancellationToken cancellationToken)
     {
-        return dbContext.Members.SingleOrDefaultAsync(member => member.Email == email, cancellationToken);
+        // D5：保留 lower(email) 索引命中，同時維持原本的大小寫完全相符語意。
+        var normalized = email.ToLowerInvariant();
+        return dbContext.Members.SingleOrDefaultAsync(
+            member => member.Email.ToLower() == normalized && member.Email == email,
+            cancellationToken);
     }
 
     public Task<Member?> FindByEmailIgnoreCaseAsync(string email, CancellationToken cancellationToken)

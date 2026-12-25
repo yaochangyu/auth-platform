@@ -3453,7 +3453,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Member_ProblemDetails'
         '503':
-          description: 稽核資料表尚未建立（errors/audit-not-ready），未做任何變更
+          description: 稽核資料表尚未建立（errors/audit-not-ready），或操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
           content:
             application/problem+json:
               schema:
@@ -3591,7 +3591,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Member_ProblemDetails'
         '503':
-          description: 稽核資料表尚未建立（errors/audit-not-ready），未做任何變更
+          description: 稽核資料表尚未建立（errors/audit-not-ready），或操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
           content:
             application/problem+json:
               schema:
@@ -3663,8 +3663,8 @@ paths:
                 $ref: '#/components/schemas/Member_ProblemDetails'
         '409':
           description: >-
-            對象已是超級管理員（errors/already-super-administrator）、不是管理員（errors/not-administrator），或狀態不是
-            Active（errors/member-not-active）
+            對象已是超級管理員（errors/already-super-administrator）、不是管理員（errors/not-administrator）、狀態不是
+            Active（errors/member-not-active），或對象為 LDAP 員工帳號（errors/employee-account-not-allowed）
           content:
             application/problem+json:
               schema:
@@ -3678,7 +3678,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Member_ProblemDetails'
         '503':
-          description: 稽核資料表尚未建立（errors/audit-not-ready），未做任何變更
+          description: 稽核資料表尚未建立（errors/audit-not-ready），或操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
           content:
             application/problem+json:
               schema:
@@ -3759,7 +3759,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Member_ProblemDetails'
         '503':
-          description: 稽核資料表尚未建立（errors/audit-not-ready），未做任何變更
+          description: 稽核資料表尚未建立（errors/audit-not-ready），或操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
           content:
             application/problem+json:
               schema:
@@ -3881,7 +3881,7 @@ paths:
         '403':
           description: >-
             缺少 admin_api 範疇、role 不是 admin 或 super_admin、沒有 sid、sub 不是會員識別碼、該會員目前不是啟用中的管理員（super_admin
-            須已啟用二階段驗證）；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
+            須已啟用二階段驗證）、帳號累計失敗達上限密碼登入已停用（`…/errors/password-login-disabled`），或 LDAP 管理員密碼已到期（`…/errors/password-expired`）
           content:
             application/problem+json:
               schema:
@@ -3909,7 +3909,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Member_ProblemDetails'
         '503':
-          description: 稽核資料表尚未建立（errors/audit-not-ready），未做任何變更
+          description: 稽核資料表尚未建立（errors/audit-not-ready），或操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
           content:
             application/problem+json:
               schema:
@@ -3967,7 +3967,7 @@ paths:
         '403':
           description: >-
             缺少 admin_api 範疇、role 不是 admin 或 super_admin、沒有 sid、sub 不是會員識別碼、該會員目前不是啟用中的管理員（super_admin
-            須已啟用二階段驗證）；或帳號累計失敗達上限、密碼登入已停用（`…/errors/password-login-disabled`）
+            須已啟用二階段驗證）、帳號累計失敗達上限密碼登入已停用（`…/errors/password-login-disabled`），或 LDAP 管理員密碼已到期（`…/errors/password-expired`）
           content:
             application/problem+json:
               schema:
@@ -3993,7 +3993,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Member_ProblemDetails'
         '503':
-          description: 稽核資料表尚未建立（errors/audit-not-ready），未做任何變更
+          description: 稽核資料表尚未建立（errors/audit-not-ready），或操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
           content:
             application/problem+json:
               schema:
@@ -6577,7 +6577,7 @@ components:
           example: openid profile email
         id_token:
           type: string
-          description: 若授權包含 `openid` 時簽發之 OIDC ID Token（含 `account_type` 與依驗證狀態計算之 `email_verified`）
+          description: 若授權包含 `openid` 時簽發之 OIDC ID Token（含 `account_type`，授權 `email` 範疇時含 `email` 與依驗證狀態計算之 `email_verified`）
         refresh_token:
           type: string
           description: 若授權包含 `offline_access` 時簽發之輪替式 Refresh Token（30 天滑動）

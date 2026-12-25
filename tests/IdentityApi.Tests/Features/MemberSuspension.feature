@@ -85,12 +85,6 @@ Feature: 會員停權、復權與連帶緊急斷路
     Then 回應狀態碼應為 200
     And 會員搜尋結果應為空
 
-  Scenario: 僅大小寫不同的多筆帳號全部回傳
-    Given 初始設定資料庫有一位一般會員 "Bob@1111.com.tw"，密碼為 "P@ssw0rd2026!"
-    When 管理員 "amy@1111.com.tw" 以 Email "bob@1111.com.tw" 搜尋會員
-    Then 回應狀態碼應為 200
-    And 會員搜尋結果應恰有 2 筆
-
   Scenario Outline: 搜尋會員的 email 參數缺少或格式錯誤時回傳 400
     When 管理員 "amy@1111.com.tw" 以原始參數 "<參數>" 搜尋會員
     Then 回應狀態碼應為 400

@@ -62,6 +62,12 @@ Feature: Email 全域唯一、資料庫遷移檢查、舊流程防護、員工 E
       | 一般資料庫會員 | Other-User@1111.com.tw   | other-user@1111.com.tw   |
       | LDAP 員工      | Staff-Target@1111.com.tw | staff-target@1111.com.tw |
 
+  Scenario: 變更 Email 時若只改大小寫應回 400
+    Given 已存在一名 Active 的一般資料庫會員 "case-self@1111.com.tw"，密碼為 "P@ssw0rd2026!"
+    And 會員 "case-self@1111.com.tw" 已登入並持有 Session Cookie
+    When 該會員申請變更 Email 為 "CASE-SELF@1111.COM.TW" 且密碼為 "P@ssw0rd2026!"
+    Then 回應狀態碼應為 400
+
   # --- 舊流程防護（社群登入、設定密碼、變更 Email、初始設定） ---
 
   Scenario Outline: 員工 Email 走社群登入時，即使雙方都已驗證也絕不自動綁定、不建帳號

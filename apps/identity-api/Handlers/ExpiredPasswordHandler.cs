@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using IdentityApi.Contracts;
 using IdentityApi.Directories;
 using IdentityApi.Entities;
@@ -6,6 +5,7 @@ using IdentityApi.Infrastructure.Persistence;
 using IdentityApi.Repositories;
 using IdentityApi.Security;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace IdentityApi.Handlers;
 
@@ -32,7 +32,6 @@ public class ExpiredPasswordHandler(
     TimeProvider timeProvider)
 {
     public static readonly TimeSpan TokenLifetime = TimeSpan.FromMinutes(10);
-    private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> MemberGates = new();
 
     // Payload＝「簽發當下的 Security Stamp|returnUrl」：戳記一變（重設、改密碼、管理員異動）票證即失效。
     public async Task<string> IssueAsync(Member member, string? returnUrl, CancellationToken cancellationToken)
@@ -83,11 +82,18 @@ public class ExpiredPasswordHandler(
                 return new(ExpiredPasswordChangeOutcome.MissingCurrentPassword);
             }
 
-            var gate = MemberGates.GetOrAdd(member.Id, _ => new SemaphoreSlim(1, 1));
-            await gate.WaitAsync(cancellationToken);
-            try
+            // D12：以資料庫 session-level advisory lock 涵蓋「比對＋寫入」全程，跨實例排隊且不與 LoginGuard／PasswordChanger 交易衝突。
+            await using var lockConnection = new NpgsqlConnection(dbContext.Database.GetConnectionString());
+            await lockConnection.OpenAsync(cancellationToken);
+            await using (var lockCommand = lockConnection.CreateCommand())
             {
-                // A9：必須在帳號列鎖內先重查票證是否已被並行請求消耗，再比對密碼，避免第二個請求誤計密碼錯誤次數。
+                lockCommand.CommandText = "select pg_advisory_lock(hashtext(@lock_key))";
+                lockCommand.Parameters.AddWithValue("lock_key", $"expired-pw:{member.Id:D}");
+                await lockCommand.ExecuteNonQueryAsync(cancellationToken);
+            }
+
+            {
+                // A9：必須在鎖內先重查票證是否已被並行請求消耗，再比對密碼，避免第二個請求誤計密碼錯誤次數。
                 var verified = await loginGuard.PasswordWithCheckAsync(
                     LoginSubject.Member(member.Id),
                     PasswordReentryGuard.ReentryMethod,
@@ -122,10 +128,6 @@ public class ExpiredPasswordHandler(
 
                 return await this.ApplyAndBuildResponseAsync(member, currentPassword, newPassword, token, parts, cancellationToken);
             }
-            finally
-            {
-                gate.Release();
-            }
         }
 
         return await this.ApplyAndBuildResponseAsync(member, null, newPassword, token, parts, cancellationToken);
@@ -154,6 +156,10 @@ public class ExpiredPasswordHandler(
         catch (PasswordTokenConsumedException)
         {
             return new(ExpiredPasswordChangeOutcome.InvalidToken);
+        }
+        catch (DirectoryInvalidCredentialsException)
+        {
+            return new(ExpiredPasswordChangeOutcome.InvalidCurrentPassword);
         }
 
         var returnUrl = parts.Length > 1 && parts[1].Length > 0 ? parts[1] : null;

@@ -120,6 +120,8 @@ namespace IdentityApi.Infrastructure.Persistence.Migrations
                 table: "members",
                 column: "email",
                 unique: true);
+
+            migrationBuilder.Sql("CREATE INDEX ix_members_email_lower ON members (lower(email));");
         }
     }
 }

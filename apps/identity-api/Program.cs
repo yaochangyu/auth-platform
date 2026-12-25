@@ -118,6 +118,8 @@ builder.Services.AddSingleton<IdentityApi.Directories.IDirectoryAccounts>(sp => 
 builder.Services.AddScoped<IdentityApi.Directories.ICredentialVerifier, IdentityApi.Directories.CompositeCredentialVerifier>();
 builder.Services.AddScoped<IdentityApi.Security.LoginGuard>();
 builder.Services.AddScoped<IdentityApi.Security.PasswordReentryGuard>();
+builder.Services.AddScoped<IdentityApi.Security.LdapMirrorSync>();
+builder.Services.AddScoped<IdentityApi.Handlers.EmployeeEmailVerificationHandler>();
 builder.Services.AddScoped<IdentityApi.Security.SecurityAudit>();
 builder.Services.AddScoped<IdentityApi.Security.PasswordChanger>();
 builder.Services.AddScoped<IdentityApi.Security.PasswordExpiryGuard>();

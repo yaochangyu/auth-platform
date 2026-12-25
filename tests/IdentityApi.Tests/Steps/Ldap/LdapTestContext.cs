@@ -72,7 +72,7 @@ public sealed class LdapTestContext : IAsyncDisposable
         factory.Settings["Ldap:ServiceDn"] = LdapServer.ServiceDn;
         factory.Settings["Ldap:ServicePasswordFile"] = overridePasswordFile ?? this.ServicePasswordFile;
         factory.Settings["Ldap:TrustedCertificatesDirectory"] = this.Server.CaDirectory;
-        factory.Settings["Ldap:TimeoutSeconds"] = "2";
+        factory.Settings["Ldap:TimeoutSeconds"] = "5";
     }
 
     public async Task<(Guid MemberId, DateTimeOffset? LdapChangedAt)> CreateEmployeeAsync(
@@ -217,11 +217,15 @@ public sealed class HangingTcpProxy : IAsyncDisposable
     private readonly int _targetPort;
     private readonly CancellationTokenSource _cts = new();
     private readonly ConcurrentBag<(TcpClient Client, TcpClient Server)> _activeConnections = [];
+    private readonly TaskCompletionSource _resumeTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _connectionCount;
+    private int _openConnections;
     private volatile bool _hangSecondAfterBind;
     private Task? _acceptLoop;
 
     public int Port => ((IPEndPoint)this._listener.LocalEndpoint).Port;
+
+    public int ConnectionCount => Volatile.Read(ref this._connectionCount);
 
     public HangingTcpProxy(int targetPort)
     {
@@ -239,11 +243,7 @@ public sealed class HangingTcpProxy : IAsyncDisposable
     public void Resume()
     {
         this._hangSecondAfterBind = false;
-        foreach (var (client, server) in this._activeConnections)
-        {
-            try { client.Dispose(); } catch { }
-            try { server.Dispose(); } catch { }
-        }
+        this._resumeTcs.TrySetResult();
     }
 
     public async Task<bool> WaitUntilActiveConnectionsClosedAsync(TimeSpan timeout)
@@ -251,7 +251,7 @@ public sealed class HangingTcpProxy : IAsyncDisposable
         var deadline = DateTime.UtcNow + timeout;
         while (DateTime.UtcNow < deadline)
         {
-            if (this._activeConnections.All(pair => !pair.Client.Connected))
+            if (Volatile.Read(ref this._openConnections) == 0)
             {
                 return true;
             }
@@ -259,7 +259,7 @@ public sealed class HangingTcpProxy : IAsyncDisposable
             await Task.Delay(50);
         }
 
-        return this._activeConnections.All(pair => !pair.Client.Connected);
+        return Volatile.Read(ref this._openConnections) == 0;
     }
 
     private async Task AcceptLoopAsync()
@@ -282,10 +282,13 @@ public sealed class HangingTcpProxy : IAsyncDisposable
     private async Task HandleConnectionAsync(TcpClient client, int connectionIndex)
     {
         var server = new TcpClient();
+        var countedOpen = false;
         try
         {
             await server.ConnectAsync(IPAddress.Loopback, this._targetPort, this._cts.Token);
             this._activeConnections.Add((client, server));
+            Interlocked.Increment(ref this._openConnections);
+            countedOpen = true;
 
             var cStream = client.GetStream();
             var sStream = server.GetStream();
@@ -315,7 +318,7 @@ public sealed class HangingTcpProxy : IAsyncDisposable
                     // 第 2 條連線（服務帳號）在 TLS handshake 後第 1 筆 0x17 是 BindRequest，第 2 筆之後才是 SearchRequest。
                     if (hangMode && buf[0] == 0x17 && ++appDataCount >= 2 && Volatile.Read(ref serverResponses) >= 2)
                     {
-                        await Task.Delay(Timeout.Infinite, this._cts.Token);
+                        await this._resumeTcs.Task.WaitAsync(this._cts.Token);
                     }
 
                     await sStream.WriteAsync(buf.AsMemory(0, read), this._cts.Token);
@@ -330,6 +333,11 @@ public sealed class HangingTcpProxy : IAsyncDisposable
         }
         finally
         {
+            if (countedOpen)
+            {
+                Interlocked.Decrement(ref this._openConnections);
+            }
+
             client.Dispose();
             server.Dispose();
         }

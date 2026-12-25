@@ -21,6 +21,7 @@ public enum AdministratorOutcome
     SuperAdministratorMustBeDemoted,
     AlreadySuperAdministrator,
     NotSuperAdministrator,
+    EmployeeAccountNotAllowed,
     AuditNotReady,
 }
 
@@ -50,7 +51,7 @@ public class AdministratorHandler(
     public async Task<AdministratorListResponse> ListAsync(CancellationToken cancellationToken) =>
         await ToListAsync(dbContext.Members.Where(member => member.Role == MemberRoles.Admin || member.Role == MemberRoles.SuperAdmin), cancellationToken);
 
-    // Email 不分大小寫；唯一索引區分大小寫，僅大小寫不同的帳號全部回傳，指派時以 memberId 指定。
+    // Email 不分大小寫查詢（lower(email) 已為唯一索引）。
     public async Task<AdministratorListResponse> SearchAsync(string email, CancellationToken cancellationToken)
     {
         var normalized = email.ToLowerInvariant();
@@ -111,7 +112,9 @@ public class AdministratorHandler(
         target.Role = change switch
         {
             AdministratorChange.Grant => MemberRoles.Admin,
-            AdministratorChange.Revoke => MemberRoles.Member,
+            AdministratorChange.Revoke => target.AuthSource == AuthSources.Ldap
+                ? MemberRoles.Employee
+                : MemberRoles.Member,
             AdministratorChange.Promote => MemberRoles.SuperAdmin,
             _ => MemberRoles.Admin,
         };
@@ -149,6 +152,7 @@ public class AdministratorHandler(
         AdministratorChange.Grant when MemberRoles.IsAdministrator(target.Role) => AdministratorOutcome.AlreadyAdministrator,
         AdministratorChange.Revoke when target.Role == MemberRoles.SuperAdmin => AdministratorOutcome.SuperAdministratorMustBeDemoted,
         AdministratorChange.Revoke when target.Role != MemberRoles.Admin => AdministratorOutcome.NotAdministrator,
+        AdministratorChange.Promote when target.AuthSource == AuthSources.Ldap => AdministratorOutcome.EmployeeAccountNotAllowed,
         AdministratorChange.Promote when target.Role == MemberRoles.SuperAdmin => AdministratorOutcome.AlreadySuperAdministrator,
         AdministratorChange.Promote when target.Role != MemberRoles.Admin => AdministratorOutcome.NotAdministrator,
         AdministratorChange.Demote when target.Role != MemberRoles.SuperAdmin => AdministratorOutcome.NotSuperAdministrator,

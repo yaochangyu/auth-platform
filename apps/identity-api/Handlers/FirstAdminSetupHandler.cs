@@ -60,7 +60,7 @@ public class FirstAdminSetupHandler(
             return new(FirstAdminOutcome.NotReady);
         }
 
-        // Email 不分大小寫視為同一會員（唯一索引區分大小寫）：完全相符優先，否則取最早建立的那筆。
+        // Email 不分大小寫視為同一會員（lower(email) 已為唯一索引）。
         var email = request.Email.ToLowerInvariant();
         var member = await dbContext.Members
             .Where(candidate => candidate.Email.ToLower() == email)

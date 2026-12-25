@@ -15,6 +15,7 @@ public sealed class OpenLdapDirectoryService(
 {
     private const string PasswordPolicyOid = "1.3.6.1.4.1.42.2.27.8.5.1";
     private const string PasswordModifyOid = "1.3.6.1.4.1.4203.1.11.1";
+    private int _healthCheckInFlight;
 
     // #120 實測：libldap 等待回應被訊號中斷時預設回 81，建立連線前須設 LDAP_OPT_RESTART = on。
     static OpenLdapDirectoryService() => ldap_set_option(IntPtr.Zero, option: 0x0009, value: 1);
@@ -34,12 +35,14 @@ public sealed class OpenLdapDirectoryService(
 
         var options = this.RequireConfiguredOptions();
         var userDn = this.GetUserDn(member.Id, options);
+        var deadlineAt = DateTimeOffset.UtcNow + GetTimeout(options);
 
         // 1. 以本人身分 LDAPS simple bind。
         try
         {
             await this.RunWithDeadlineAsync(
                 options,
+                deadlineAt,
                 connection =>
                 {
                     connection.Bind(new NetworkCredential(userDn, password));
@@ -51,13 +54,22 @@ public sealed class OpenLdapDirectoryService(
         {
             return new CredentialVerificationResult(false);
         }
+        catch (DirectoryOperationException ex)
+        {
+            if ((int?)ex.Response?.ResultCode == 49)
+            {
+                return new CredentialVerificationResult(false);
+            }
+
+            throw new DirectoryUnavailableException("OpenLDAP 驗證操作失敗。", ex);
+        }
         catch (Exception ex) when (IsDirectoryTransportFailure(ex))
         {
             throw new DirectoryUnavailableException("OpenLDAP 驗證連線失敗或逾時。", ex);
         }
 
-        // 2. Bind 成功後，以服務帳號讀取 entryUUID、pwdReset、pwdChangedTime。
-        var state = await this.ReadStateAsync(member, cancellationToken);
+        // 2. Bind 成功後，以服務帳號讀取 entryUUID、pwdReset、pwdChangedTime（與 bind 共用同一個操作期限）。
+        var state = await this.ReadStateCoreAsync(member, options, deadlineAt, cancellationToken);
         if (member.LdapEntryUuid != state.EntryUuid)
         {
             logger.LogWarning("LDAP entryUUID drift detected for member {MemberId}.", member.Id);
@@ -80,11 +92,13 @@ public sealed class OpenLdapDirectoryService(
 
         var options = this.RequireConfiguredOptions();
         var userDn = this.GetUserDn(member.Id, options);
+        var deadlineAt = DateTimeOffset.UtcNow + GetTimeout(options);
 
         try
         {
             await this.RunWithDeadlineAsync(
                 options,
+                deadlineAt,
                 connection =>
                 {
                     connection.Bind(new NetworkCredential(userDn, currentPassword));
@@ -106,10 +120,10 @@ public sealed class OpenLdapDirectoryService(
             throw new DirectoryUnavailableException("OpenLDAP 變更密碼失敗或逾時。", ex);
         }
 
-        // D2：改密碼已成功，若讀回 pwdChangedTime 失敗仍不可回復，回 null 由呼叫端以目前時間作為鏡像。
+        // D2 + D9：改密碼已成功，與寫入共用同一期限讀回 pwdChangedTime；失敗仍不可回復，回 null 由呼叫端以目前時間作為鏡像。
         try
         {
-            var state = await this.ReadStateAsync(member, cancellationToken);
+            var state = await this.ReadStateCoreAsync(member, options, deadlineAt, cancellationToken);
             return state.PasswordChangedAt;
         }
         catch (Exception ex)
@@ -128,11 +142,13 @@ public sealed class OpenLdapDirectoryService(
         var options = this.RequireConfiguredOptions();
         var userDn = this.GetUserDn(member.Id, options);
         var servicePassword = ReadServicePassword(options);
+        var deadlineAt = DateTimeOffset.UtcNow + GetTimeout(options);
 
         try
         {
             await this.RunWithDeadlineAsync(
                 options,
+                deadlineAt,
                 connection =>
                 {
                     connection.Bind(new NetworkCredential(options.ServiceDn, servicePassword));
@@ -164,7 +180,7 @@ public sealed class OpenLdapDirectoryService(
 
         try
         {
-            var state = await this.ReadStateAsync(member, cancellationToken);
+            var state = await this.ReadStateCoreAsync(member, options, deadlineAt, cancellationToken);
             return state.PasswordChangedAt;
         }
         catch (Exception ex)
@@ -174,9 +190,18 @@ public sealed class OpenLdapDirectoryService(
         }
     }
 
-    public async Task<DirectoryPasswordState> ReadStateAsync(Member member, CancellationToken cancellationToken)
+    public Task<DirectoryPasswordState> ReadStateAsync(Member member, CancellationToken cancellationToken)
     {
         var options = this.RequireConfiguredOptions();
+        return this.ReadStateCoreAsync(member, options, DateTimeOffset.UtcNow + GetTimeout(options), cancellationToken);
+    }
+
+    private async Task<DirectoryPasswordState> ReadStateCoreAsync(
+        Member member,
+        LdapOptions options,
+        DateTimeOffset deadlineAt,
+        CancellationToken cancellationToken)
+    {
         var userDn = this.GetUserDn(member.Id, options);
         var servicePassword = ReadServicePassword(options);
 
@@ -184,6 +209,7 @@ public sealed class OpenLdapDirectoryService(
         {
             return await this.RunWithDeadlineAsync(
                 options,
+                deadlineAt,
                 connection =>
                 {
                     connection.Bind(new NetworkCredential(options.ServiceDn, servicePassword));
@@ -231,15 +257,35 @@ public sealed class OpenLdapDirectoryService(
         var options = this.RequireConfiguredOptions();
         var servicePassword = ReadServicePassword(options);
 
-        await this.RunWithDeadlineAsync(
-            options,
-            connection =>
+        if (Interlocked.CompareExchange(ref this._healthCheckInFlight, 1, 0) != 0)
+        {
+            throw new DirectoryUnavailableException("前一次 OpenLDAP 健康檢查尚未返回。");
+        }
+
+        var timeout = GetTimeout(options);
+        var (host, port) = ParseUrl(options.Url!);
+        var work = Task.Run(() =>
+        {
+            try
             {
+                using var connection = CreateConnection(host, port, timeout, options);
                 // #125 §7.1 ACL：服務帳號對 BaseDn 無讀取權限，以服務帳號 Bind 驗證目錄與憑證可用性即可。
                 connection.Bind(new NetworkCredential(options.ServiceDn, servicePassword));
-                return true;
-            },
-            cancellationToken);
+            }
+            finally
+            {
+                Interlocked.Exchange(ref this._healthCheckInFlight, 0);
+            }
+        });
+
+        try
+        {
+            await work.WaitAsync(timeout, cancellationToken);
+        }
+        catch (TimeoutException ex)
+        {
+            throw new DirectoryUnavailableException("OpenLDAP 健康檢查逾時。", ex);
+        }
     }
 
     private LdapOptions RequireConfiguredOptions()
@@ -263,44 +309,63 @@ public sealed class OpenLdapDirectoryService(
             throw new DirectoryUnavailableException("找不到 OpenLDAP 服務帳號密碼檔。");
         }
 
-        return File.ReadAllText(options.ServicePasswordFile).TrimEnd('\r', '\n');
+        try
+        {
+            return File.ReadAllText(options.ServicePasswordFile).TrimEnd('\r', '\n');
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new DirectoryUnavailableException("無法讀取 OpenLDAP 服務帳號密碼檔。", ex);
+        }
+    }
+
+    private static TimeSpan GetTimeout(LdapOptions options) =>
+        TimeSpan.FromSeconds(Math.Max(1, options.TimeoutSeconds));
+
+    private static LdapConnection CreateConnection(string host, int port, TimeSpan timeout, LdapOptions options)
+    {
+        var connection = new LdapConnection(new LdapDirectoryIdentifier(host, port))
+        {
+            AuthType = AuthType.Basic,
+            AutoBind = false,
+            Timeout = timeout,
+        };
+        connection.SessionOptions.ProtocolVersion = 3;
+        connection.SessionOptions.SecureSocketLayer = true;
+        if (!string.IsNullOrWhiteSpace(options.TrustedCertificatesDirectory))
+        {
+            connection.SessionOptions.TrustedCertificatesDirectory = options.TrustedCertificatesDirectory;
+            connection.SessionOptions.StartNewTlsSessionContext();
+        }
+
+        return connection;
     }
 
     private async Task<T> RunWithDeadlineAsync<T>(
         LdapOptions options,
+        DateTimeOffset deadlineAt,
         Func<LdapConnection, T> action,
         CancellationToken cancellationToken)
     {
-        var deadline = TimeSpan.FromSeconds(Math.Max(1, options.TimeoutSeconds));
-        var (host, port, useTls) = ParseUrl(options.Url!);
+        var remaining = deadlineAt - DateTimeOffset.UtcNow;
+        if (remaining <= TimeSpan.Zero)
+        {
+            throw new DirectoryUnavailableException("OpenLDAP 操作逾時。");
+        }
+
+        var (host, port) = ParseUrl(options.Url!);
 
         // #120 實測：連線建立後若伺服器停止回應，Timeout 與 LDAPNETWORK_TIMEOUT 皆無效；
         // 必須由應用程式設 WaitAsync 期限，且不可在背景呼叫返回前提前 Dispose 連線。
         var work = Task.Run(() =>
         {
-            using var connection = new LdapConnection(new LdapDirectoryIdentifier(host, port))
-            {
-                AuthType = AuthType.Basic,
-                AutoBind = false,
-                Timeout = deadline,
-            };
-            connection.SessionOptions.ProtocolVersion = 3;
-            if (useTls)
-            {
-                connection.SessionOptions.SecureSocketLayer = true;
-                if (!string.IsNullOrWhiteSpace(options.TrustedCertificatesDirectory))
-                {
-                    connection.SessionOptions.TrustedCertificatesDirectory = options.TrustedCertificatesDirectory;
-                    connection.SessionOptions.StartNewTlsSessionContext();
-                }
-            }
-
+            using var connection = CreateConnection(host, port, remaining, options);
             return action(connection);
         });
 
         try
         {
-            return await work.WaitAsync(deadline, cancellationToken);
+            return await work.WaitAsync(remaining, cancellationToken);
         }
         catch (TimeoutException ex)
         {
@@ -308,18 +373,16 @@ public sealed class OpenLdapDirectoryService(
         }
     }
 
-    private static (string Host, int Port, bool UseTls) ParseUrl(string url)
+    private static (string Host, int Port) ParseUrl(string url)
     {
-        if (Uri.TryCreate(url, UriKind.Absolute, out var uri))
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)
+            || !string.Equals(uri.Scheme, "ldaps", StringComparison.OrdinalIgnoreCase)
+            || string.IsNullOrWhiteSpace(uri.Host))
         {
-            var useTls = !string.Equals(uri.Scheme, "ldap", StringComparison.OrdinalIgnoreCase);
-            var port = uri.Port > 0 ? uri.Port : (useTls ? 636 : 389);
-            return (uri.Host, port, useTls);
+            throw new DirectoryUnavailableException("OpenLDAP 僅支援 ldaps:// 連線組態。");
         }
 
-        var parts = url.Split(':', 2);
-        var parsedPort = parts.Length == 2 && int.TryParse(parts[1], out var p) ? p : 636;
-        return (parts[0], parsedPort, true);
+        return (uri.Host, uri.Port > 0 ? uri.Port : 636);
     }
 
     private static void SendPasswordModify(LdapConnection connection, string currentPassword, string newPassword)

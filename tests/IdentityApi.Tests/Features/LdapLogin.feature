@@ -48,6 +48,7 @@ Feature: LDAP 員工帳號登入、改密碼與故障行為
 
   Scenario: 空白密碼在送往 LDAP 前直接拒絕，不進行匿名 bind
     Given 已存在一名 Active 的 LDAP 員工 "staff-empty@1111.com.tw"，LDAP 密碼為 "Ld@pPass2026!"
+    And 透過計數代理連接 OpenLDAP
     When 使用者以 Email "staff-empty@1111.com.tw" 密碼 "" 呼叫登入 API
     Then 回應狀態碼應為 400
     And 系統不應對 OpenLDAP 發送 unauthenticated bind
@@ -248,3 +249,34 @@ Feature: LDAP 員工帳號登入、改密碼與故障行為
     When TCP 代理恢復正常轉送並再次以 Email "staff-hang@1111.com.tw" 密碼 "Ld@pPass2026!" 呼叫登入 API
     Then 回應狀態碼應為 200
     And 先前逾時的 LDAP 連線應已完成關閉
+
+  Scenario: 送出 LDAP 改密碼後用戶端立即斷線（取消請求），LDAP 密碼與資料庫交易仍須雙邊提交
+    Given 已存在一名 Active 的 LDAP 員工 "staff-cancel@1111.com.tw"，LDAP 密碼為 "Ld@pPass2026!"
+    When 送出 LDAP 改密碼為 "NewCancel@2026!" 後立即取消請求的 CancellationToken
+    Then LDAP 中該員工的密碼應為 "NewCancel@2026!"
+    And 系統應寫入且提交 action 為 "member.password_change" 的稽核紀錄
+
+  Scenario: LDAP 改密碼成功但讀回 pwdChangedTime 失敗時，資料庫仍須提交且鏡像不為 null
+    Given 已存在一名 Active 的 LDAP 員工 "staff-readback-fail@1111.com.tw"，LDAP 密碼為 "Ld@pPass2026!"
+    When 寫入成功但讀回 pwdChangedTime 失敗時執行改密碼為 "ReadbackFail@2026!"
+    Then LDAP 中該員工的密碼應為 "ReadbackFail@2026!"
+    And 該員工資料庫的 password_changed_at 應已寫入且稽核紀錄已提交
+
+  Scenario: LDAP 來源的管理員撤銷回 employee，升為 super_admin 回 409 employee-account-not-allowed
+    Given 已存在一名 Active 的 LDAP 員工管理員 "ldap-admin@1111.com.tw"，LDAP 密碼為 "Ld@pPass2026!"
+    When 超級管理員嘗試將 "ldap-admin@1111.com.tw" 升為 super_admin
+    Then 回應狀態碼應為 409
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/employee-account-not-allowed"
+    When 超級管理員撤銷 "ldap-admin@1111.com.tw" 的管理員權限
+    Then 回應狀態碼應為 204
+    And "ldap-admin@1111.com.tw" 在資料庫中的 role 應為 "employee"
+
+  Scenario: LDAP 管理員操作停權時，目錄無法使用回 503，密碼已到期回 403
+    Given 已存在一名 Active 的 LDAP 員工管理員 "ldap-op-admin@1111.com.tw"，LDAP 密碼為 "Ld@pPass2026!"
+    And 已存在一名 Active 的一般資料庫會員 "target-susp@1111.com.tw"
+    When LDAP 管理員 "ldap-op-admin@1111.com.tw" 在目錄無法使用時停權 "target-susp@1111.com.tw"
+    Then 回應狀態碼應為 503
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/directory-unavailable"
+    When LDAP 管理員 "ldap-op-admin@1111.com.tw" 在密碼鏡像已到期時停權 "target-susp@1111.com.tw"
+    Then 回應狀態碼應為 403
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/password-expired"

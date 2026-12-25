@@ -10,16 +10,14 @@ using Microsoft.AspNetCore.Identity;
 namespace IdentityApi.Handlers;
 
 public class LoginHandler(
-    IdentityApiDbContext dbContext,
     IMemberRepository memberRepository,
-    IConnectedAppRepository connectedApps,
     IPasswordHasher<Member> passwordHasher,
     ICredentialVerifier credentialVerifier,
     LoginGuard loginGuard,
     LoginAttemptRecorder loginAttemptRecorder,
     LoginChallengeIssuer challengeIssuer,
     ExpiredPasswordHandler expiredPassword,
-    SessionStore sessionStore,
+    LdapMirrorSync ldapMirrorSync,
     SecurityAudit audit,
     TimeProvider timeProvider)
 {
@@ -85,7 +83,17 @@ public class LoginHandler(
         if (member.AuthSource == AuthSources.Ldap && verificationResult?.State is { } state)
         {
             passwordResetRequired = state.PasswordResetRequired;
-            await this.SyncLdapMirrorAsync(member, state, cancellationToken);
+            if (!await ldapMirrorSync.SyncAsync(member, state, cancellationToken))
+            {
+                var reason = member.Status == MemberStatus.Suspended
+                    ? LoginFailureReasons.MemberSuspended
+                    : LoginFailureReasons.MemberNotActive;
+                await loginAttemptRecorder.RecordAsync(member.Id, reason, null, cancellationToken);
+                return new LoginResult(
+                    member.Status == MemberStatus.Suspended ? LoginOutcome.MemberSuspended : LoginOutcome.MemberPending,
+                    null,
+                    member);
+            }
         }
 
         if (secondFactor.Required)
@@ -112,37 +120,5 @@ public class LoginHandler(
             member.Id, member.Email, member.DisplayName, member.Status, request.ReturnUrl,
             PasswordPolicy.IsExpiringSoon(expiresAt, now) ? expiresAt : null);
         return new LoginResult(LoginOutcome.Success, response, member, ViaTrustedDevice: secondFactor.Trusted);
-    }
-
-    private async Task SyncLdapMirrorAsync(Member member, DirectoryPasswordState state, CancellationToken cancellationToken)
-    {
-        if (state.PasswordChangedAt is not { } ldapChangedAt)
-        {
-            return;
-        }
-
-        if (member.PasswordChangedAt is null)
-        {
-            member.PasswordChangedAt = ldapChangedAt;
-            await dbContext.SaveChangesAsync(cancellationToken);
-            return;
-        }
-
-        // D1：LDAP 的 pwdChangedTime 比鏡像新時，補撤銷舊 Session 與 Token、輪替戳記並記 ldap.drift。
-        if (ldapChangedAt > member.PasswordChangedAt)
-        {
-            await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-            member.PasswordChangedAt = ldapChangedAt;
-            member.SecurityStamp = Guid.NewGuid().ToString("N");
-            await sessionStore.StageRevokeForMemberAsync(member.Id, null, cancellationToken);
-            await dbContext.SaveChangesAsync(cancellationToken);
-            await connectedApps.RevokeAllTokensAsync(member.Id, cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-            await audit.WriteIndependentAsync(
-                member.Id,
-                AuditActions.LdapDrift,
-                new { reason = "pwd_changed_time_newer", authSource = member.AuthSource },
-                cancellationToken);
-        }
     }
 }

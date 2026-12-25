@@ -202,7 +202,7 @@ stateDiagram-v2
 ## 六、一次性驗證憑證生命週期（VerificationToken & SmsOtp）
 
 會員驗證包含兩種一次性憑證實體，皆具備**「60 秒冷卻防濫發」**與**「發新碼自動作廢舊碼」**的防重放保護：
-1. **Email 權杖（`VerificationToken`）**：`EmailVerification` 效期 **24 小時**、`PasswordReset` 效期 **15 分鐘**，以 `UsedAt` 與 `ExpiresAt` 判斷是否有效（過期核銷回 `410 Gone`）。
+1. **Email 權杖（`VerificationToken`）**：`EmailVerification` 與 `EmployeeEmailVerification` 效期 **24 小時**（後者受 **60 秒**單人鎖定冷卻限制，驗證成功僅寫入 `EmailVerifiedAt` 不改會員狀態）、`PasswordReset` 效期 **15 分鐘**，以 `UsedAt` 與 `ExpiresAt` 判斷是否有效（過期核銷回 `410 Gone`）。
 2. **簡訊驗證碼（`SmsOtp`）**：效期 **5 分鐘**、單筆最多允許驗證錯誤 **5 次**（滿 5 次即鎖死回 `400 sms-otp-max-attempts`）。
 
 > **實作進度註記**：`SmsOtpPurpose` 雖已定義 `PhoneVerification (1)`、`Login (2)` 與 `PasswordReset (3)`，現行控制器與 Handler **僅開放 `PhoneVerification`**（手機綁定與驗證），`Login` 與 `PasswordReset` 簡訊驗證端點尚未實作。
@@ -238,7 +238,7 @@ stateDiagram-v2
 | `VerificationToken` | `[*]` / 舊 `Active` | 註冊 / 忘記密碼 `POST /auth/forgot-password` | `PasswordReset` 受 **60 秒**冷卻限制（以不分大小寫的 Email 記於 `password_reset_cooldowns`，不論是否已註冊） | `Active`（舊碼轉 `Used / Superseded`） | 先將同會員同 `Purpose` 未用權杖設 `UsedAt = now`，再發新碼並寫入 Outbox | `apps/identity-api/Handlers/RegisterMemberHandler.cs:48-75`, `ForgotPasswordHandler.cs:51-79` |
 | `VerificationToken` | `Active` | `verify-email` / `POST /auth/reset-password` | 權杖匹配且未用未過期 | `Used` | 寫入 `UsedAt = now`；若為重設密碼同步刷新 `SecurityStamp` 與撤銷 Token | `apps/identity-api/Handlers/VerifyEmailHandler.cs:19-35`, `ResetPasswordHandler.cs:20-35` |
 | `VerificationToken` | `Active` | 核銷請求發生於效期後 | `UsedAt == null && ExpiresAt < now` | `Expired` | 拒絕核銷並回傳 `410 Gone` | `apps/identity-api/Handlers/VerifyEmailHandler.cs:19-35`, `ResetPasswordHandler.cs:20-35` |
-| `VerificationToken` | `[*]` → `Active` → `Used` | 密碼到期的登入回 `403`；`POST /api/v1/auth/expired-password` | `ExpiredPasswordChange`：10 分鐘、單次；Security Stamp 改變、停權、密碼登入停用時無效 | `Used` | 成功即改密碼並登入（#113） | `apps/identity-api/Handlers/ExpiredPasswordHandler.cs` |
+| `VerificationToken` | `[*]` → `Active` → `Used` | 密碼到期或 LDAP `pwdReset=TRUE` 的登入回 `403`；`POST /api/v1/auth/expired-password` | `ExpiredPasswordChange`：10 分鐘、單次；Security Stamp 改變、停權、密碼登入停用時無效（LDAP 帳號須附 `currentPassword`） | `Used` | 成功即改密碼並登入（#113、#125） | `apps/identity-api/Handlers/ExpiredPasswordHandler.cs` |
 | `SmsOtp` | `[*]` / 舊 `Active` | `POST /api/v1/auth/send-sms-otp` | 同手機號同 `Purpose` **60 秒**冷卻保護 | `Active`（舊碼轉 `Consumed`） | 呼叫 `Consume(now)` 作廢未消耗舊碼，建立 5 分鐘效期新 OTP | `apps/identity-api/Sms/SmsOtpService.cs:13-96`, `SendSmsOtpHandler.cs:25-54` |
 | `SmsOtp` | `Active` | `POST /api/v1/auth/verify-phone`（驗證碼錯誤） | 尚未過期且 `Attempts + 1 < 5` | `Active` | `Attempts++`；達第 5 次時轉為 `MaxAttemptsReached` 並回 `400 sms-otp-max-attempts` | `apps/identity-api/Entities/SmsOtp.cs:3-43`, `VerifyPhoneHandler.cs:29-78` |
 | `SmsOtp` | `Active` | `POST /api/v1/auth/verify-phone`（驗證碼正確） | 未過期且 `Attempts < 5` | `Consumed` | 呼叫 `Consume(now)`；若會員已登入則更新 `phone_number` 與 `phone_verified_at` | `apps/identity-api/Handlers/VerifyPhoneHandler.cs:29-78` |

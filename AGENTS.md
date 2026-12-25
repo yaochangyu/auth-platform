@@ -21,7 +21,7 @@
 
 ### OpenLDAP 員工帳號（#119）
 
-- #120 部署與 .NET on Linux 驗證：實作與審查修正已完成，位於分支 `yaochangyu/120-openldap-poc`（尚未併回 `main`、未推送、工單未關閉）。identity-api 尚未連接 LDAP。
+- #120 部署與 .NET on Linux 驗證已完成並併入；#124（停權與連帶斷路）與 #125（`identity-api` 連接 OpenLDAP 登入、改密碼、Email 不分大小寫全域唯一、OIDC `account_type`）已完成，後續單為 #126～#128。
 - 後續單 #122～#128；#125 接手前先讀 [`docs/specs/openldap-integration.md`](docs/specs/openldap-integration.md) 的 §4.1、§8 與 §14 結果（`LDAP_OPT_RESTART`、整個 LDAP 操作自設期限、`Ldap__ServicePasswordFile`）。
 
 ## 更新規則

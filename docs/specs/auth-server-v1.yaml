@@ -562,7 +562,7 @@ components:
           example: openid profile email
         id_token:
           type: string
-          description: 若授權包含 `openid` 時簽發之 OIDC ID Token（含 `account_type` 與依驗證狀態計算之 `email_verified`）
+          description: 若授權包含 `openid` 時簽發之 OIDC ID Token（含 `account_type`，授權 `email` 範疇時含 `email` 與依驗證狀態計算之 `email_verified`）
         refresh_token:
           type: string
           description: 若授權包含 `offline_access` 時簽發之輪替式 Refresh Token（30 天滑動）

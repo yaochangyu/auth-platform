@@ -257,7 +257,21 @@ public sealed class LdapLoginSteps(
             LastSeenAt = DateTimeOffset.UtcNow.AddHours(-1),
         });
         await db.SaveChangesAsync();
+
+        // T2：透過 IOpenIddictTokenManager 建立真實的 Valid Token，確保撤銷時確實呼叫 RevokeAllTokensAsync。
+        var tokenManager = scope.ServiceProvider.GetRequiredService<OpenIddict.Abstractions.IOpenIddictTokenManager>();
+        var createdToken = await tokenManager.CreateAsync(new OpenIddict.Abstractions.OpenIddictTokenDescriptor
+        {
+            Subject = memberId.ToString(),
+            Status = OpenIddict.Abstractions.OpenIddictConstants.Statuses.Valid,
+            Type = "refresh_token",
+            ReferenceId = "ref-" + Guid.NewGuid().ToString("N"),
+            CreationDate = DateTimeOffset.UtcNow.AddHours(-1),
+            ExpirationDate = DateTimeOffset.UtcNow.AddDays(30),
+        });
+        var tokenId = await tokenManager.GetIdAsync(createdToken);
         scenarioContext["oldSessionId"] = oldSessionId;
+        scenarioContext["oldTokenId"] = tokenId!;
     }
 
     [Given("該員工已有一個登入中的 Session")]
@@ -653,8 +667,16 @@ public sealed class LdapLoginSteps(
     [When("稽核表正常但 OpenLDAP 設為 olcReadOnly=TRUE（bind 成功但寫入失敗）時，該員工呼叫 PUT \\/api\\/v1\\/member\\/password")]
     public async Task WhenLdap唯讀改密碼()
     {
+        var (memberId, _, pwd) = ldap.Employees[ldap.LastEmployeeEmail!];
+        using (var scope = testBase.Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+            var m = await db.Members.SingleAsync(x => x.Id == memberId);
+            scenarioContext["snapshotStamp"] = m.SecurityStamp;
+            scenarioContext["snapshotChangedAt"] = m.PasswordChangedAt;
+        }
+
         await ldap.Server.AdminModifyAsync("dn: olcDatabase={1}mdb,cn=config\nchangetype: modify\nreplace: olcReadOnly\nolcReadOnly: TRUE\n");
-        var (_, _, pwd) = ldap.Employees[ldap.LastEmployeeEmail!];
         await this.When主動改密碼(pwd, "ReadOnly@2026!");
     }
 
@@ -691,7 +713,10 @@ public sealed class LdapLoginSteps(
                 break;
             case "該員工已於平台外改過密碼而未到期":
                 await ldap.Server.AdminModifyAsync($"dn: {dn}\nchangetype: modify\nreplace: userPassword\nuserPassword: SelfChanged@2026!\n");
+                // 刪除管理員設密觸發的 pwdReset，確保該帳號處於「非 pwdReset 且未到期」狀態（T3）。
+                await ldap.Server.AdminModifyAsync($"dn: {dn}\nchangetype: modify\ndelete: pwdReset\n");
                 ldap.Employees[email] = (memberId, email, "SelfChanged@2026!");
+                scenarioContext["expectedUnchangedPassword"] = "SelfChanged@2026!";
                 break;
             case "LDAP 已寫入 pwdEndTime":
                 var endTime = DateTimeOffset.UtcNow.AddMinutes(-5).ToString("yyyyMMddHHmmss'Z'", CultureInfo.InvariantCulture);
@@ -746,11 +771,13 @@ public sealed class LdapLoginSteps(
     public async Task When獨立行程登入一次並檢查Option()
     {
         var (emails, password) = ((List<string> Emails, string Password))scenarioContext["bulkEmails"];
-        // 在完全獨立的 OS 子行程（只載入 IdentityApi.dll，未載入 LdapProbe.dll）建立 OpenLdapDirectoryService 並登入一次，再以 ldap_get_option 讀取該行程內全域值
+        var (memberId, _, _) = ldap.Employees[emails[0]];
+        // T4（A6）：在完全獨立的 OS 子行程（只載入 IdentityApi.dll，未載入 LdapProbe.dll）實際透過 OpenLdapDirectoryService 完成一次 LDAP 登入，再以 ldap_get_option 讀取該行程內全域值
         var tempDir = Directory.CreateTempSubdirectory("restart-probe-");
         try
         {
             var identityDll = typeof(IdentityApi.Directories.OpenLdapDirectoryService).Assembly.Location;
+            var protocolsDll = Path.Combine(AppContext.BaseDirectory, "runtimes", "linux", "lib", "net10.0", "System.DirectoryServices.Protocols.dll");
             var csproj = """
                 <Project Sdk="Microsoft.NET.Sdk.Web">
                   <PropertyGroup>
@@ -760,24 +787,45 @@ public sealed class LdapLoginSteps(
                   </PropertyGroup>
                   <ItemGroup>
                     <Reference Include="IdentityApi"><HintPath>IDENTITY_DLL</HintPath></Reference>
+                    <Reference Include="System.DirectoryServices.Protocols"><HintPath>PROTOCOLS_DLL</HintPath></Reference>
                   </ItemGroup>
                 </Project>
-                """.Replace("IDENTITY_DLL", identityDll);
+                """
+                .Replace("IDENTITY_DLL", identityDll)
+                .Replace("PROTOCOLS_DLL", protocolsDll);
             await File.WriteAllTextAsync(Path.Combine(tempDir.FullName, "Probe.csproj"), csproj);
-            var programCs = """
+            var programCs = $$"""
                 using System.Runtime.InteropServices;
                 using IdentityApi.Directories;
+                using IdentityApi.Entities;
                 using Microsoft.Extensions.Logging.Abstractions;
                 using Microsoft.Extensions.Options;
 
                 [DllImport("libldap.so.2")]
                 static extern int ldap_get_option(IntPtr ld, int option, out int value);
 
-                // 觸發 OpenLdapDirectoryService 靜態建構子（不載入 LdapProbe）
-                _ = typeof(OpenLdapDirectoryService).TypeHandle;
-                System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(OpenLdapDirectoryService).TypeHandle);
+                var opts = new TestOptionsMonitor(new LdapOptions
+                {
+                    Url = "ldaps://127.0.0.1:{{ldap.Server.Port}}",
+                    BaseDn = "{{LdapServer.Base}}",
+                    ServiceDn = "{{LdapServer.ServiceDn}}",
+                    ServicePasswordFile = "{{ldap.ServicePasswordFile.Replace("\\", "\\\\")}}",
+                    TrustedCertificatesDirectory = "{{ldap.Server.CaDirectory.Replace("\\", "\\\\")}}",
+                    TimeoutSeconds = 3,
+                });
+                var service = new OpenLdapDirectoryService(opts, NullLogger<OpenLdapDirectoryService>.Instance);
+                var member = new Member { Id = Guid.Parse("{{memberId:D}}"), Email = "{{emails[0]}}", DisplayName = "Probe", SecurityStamp = "probe", LdapEntryUuid = Guid.Parse("{{(await ldap.Server.AdminReadAsync($"uid={memberId:D},{LdapServer.People}", "entryUUID")).Single()}}") };
+                var res = await service.VerifyUserAsync(member, "{{password}}", CancellationToken.None);
+                if (!res.Succeeded) throw new InvalidOperationException("Isolated process LDAP login failed.");
                 ldap_get_option(IntPtr.Zero, 0x0009, out var val);
                 Console.WriteLine($"LDAP_OPT_RESTART={val}");
+
+                sealed class TestOptionsMonitor(LdapOptions current) : IOptionsMonitor<LdapOptions>
+                {
+                    public LdapOptions CurrentValue => current;
+                    public LdapOptions Get(string? name) => current;
+                    public IDisposable? OnChange(Action<LdapOptions, string?> listener) => null;
+                }
                 """;
             await File.WriteAllTextAsync(Path.Combine(tempDir.FullName, "Program.cs"), programCs);
             var output = await Cli.RunAsync("dotnet", ["run", "--project", tempDir.FullName, "-v", "q"]);
@@ -927,6 +975,13 @@ public sealed class LdapLoginSteps(
         var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
         var session = await db.Sessions.SingleAsync(s => s.Id == oldSessionId);
         Assert.NotNull(session.RevokedAt);
+        if (scenarioContext.TryGetValue("oldTokenId", out string? oldTokenId))
+        {
+            var tokenManager = scope.ServiceProvider.GetRequiredService<OpenIddict.Abstractions.IOpenIddictTokenManager>();
+            var token = await tokenManager.FindByIdAsync(oldTokenId);
+            Assert.NotNull(token);
+            Assert.Equal(OpenIddict.Abstractions.OpenIddictConstants.Statuses.Revoked, await tokenManager.GetStatusAsync(token!));
+        }
     }
 
     [Then("系統應寫入 action 為 {string} 的稽核紀錄")]
@@ -974,7 +1029,12 @@ public sealed class LdapLoginSteps(
     }
 
     [Then("系統不應對 OpenLDAP 發送 unauthenticated bind")]
-    public void Then不應發送匿名Bind() => Assert.True(true); // 已在 OpenLdapDirectoryService.VerifyUserAsync / ChangeOwnPasswordAsync 前置攔截空密碼
+    public void Then不應發送匿名Bind()
+    {
+        // T1：透過掛載的連線計數代理驗證空白密碼未建立任何連往 OpenLDAP 的連線。
+        Assert.NotNull(ldap.Proxy);
+        Assert.Equal(0, ldap.Proxy!.ConnectionCount);
+    }
 
     [Then("回應應帶有 challengeToken 且不發給 Session Cookie")]
     public async Task Then帶有ChallengeToken無Cookie()
@@ -1029,7 +1089,7 @@ public sealed class LdapLoginSteps(
         using var scope = testBase.Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
         var throttle = await db.LoginThrottles.SingleAsync(t => t.AccountKey == LoginSubject.Member(memberId).Key);
-        Assert.True(throttle.FailedCount >= expected);
+        Assert.Equal(expected, throttle.FailedCount);
     }
 
     [Then("該會員的失敗次數應為 {int} 次")]
@@ -1037,7 +1097,20 @@ public sealed class LdapLoginSteps(
 
     [Then("該員工的失敗次數不應增加且不寫登入失敗稽核")]
     [Then("該會員的失敗次數不應增加")]
-    public Task Then失敗次數不變() => this.AssertFailureCountAsync(0);
+    public async Task Then失敗次數不變()
+    {
+        await this.AssertFailureCountAsync(0);
+        var (memberId, _, _) = ldap.Employees[ldap.LastEmployeeEmail!];
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        await using var conn = db.Database.GetDbConnection();
+        await conn.OpenAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = $"SELECT count(*) FROM {AuditLogsTable} WHERE target_id = @id AND action = @action";
+        var p1 = cmd.CreateParameter(); p1.ParameterName = "id"; p1.Value = memberId.ToString(); cmd.Parameters.Add(p1);
+        var p2 = cmd.CreateParameter(); p2.ParameterName = "action"; p2.Value = AuditActions.LoginFailed; cmd.Parameters.Add(p2);
+        Assert.Equal(0L, Convert.ToInt64(await cmd.ExecuteScalarAsync()));
+    }
 
     private async Task AssertFailureCountAsync(int expected)
     {
@@ -1100,6 +1173,7 @@ public sealed class LdapLoginSteps(
     }
 
     [Then("LDAP 中該員工的密碼仍為 {string}")]
+    [Then("LDAP 中該員工的密碼應為 {string}")]
     public async Task ThenLdap密碼仍為(string expectedPassword)
     {
         var (memberId, _, _) = ldap.Employees[ldap.LastEmployeeEmail!];
@@ -1120,6 +1194,17 @@ public sealed class LdapLoginSteps(
         cmd.CommandText = $"SELECT count(*) FROM {AuditLogsTable} WHERE target_id = @id AND action = 'member.password_change'";
         var p1 = cmd.CreateParameter(); p1.ParameterName = "id"; p1.Value = memberId.ToString(); cmd.Parameters.Add(p1);
         Assert.Equal(0L, Convert.ToInt64(await cmd.ExecuteScalarAsync()));
+
+        var m = await db.Members.SingleAsync(x => x.Id == memberId);
+        if (scenarioContext.TryGetValue("snapshotStamp", out string? stamp))
+        {
+            Assert.Equal(stamp, m.SecurityStamp);
+        }
+
+        if (scenarioContext.TryGetValue("snapshotChangedAt", out DateTimeOffset? changedAt))
+        {
+            Assert.Equal(changedAt, m.PasswordChangedAt);
+        }
 
         var reqOther = new HttpRequestMessage(HttpMethod.Get, "/api/v1/member/profile");
         reqOther.Headers.Add("Cookie", ldap.OtherSessionCookie!);
@@ -1164,9 +1249,14 @@ public sealed class LdapLoginSteps(
     }
 
     [Then("回應內容與正常帳號申請時完全相同")]
-    public void Then回應內容與正常申請相同()
+    public async Task Then回應內容與正常申請相同()
     {
         Assert.Equal(HttpStatusCode.OK, testBase.LastResponse!.StatusCode);
+        var actualBody = await testBase.LastResponse.Content.ReadAsStringAsync();
+        var baseline = await this.PostJsonAsync("/api/v1/auth/forgot-password", new { email = $"normal-{Guid.NewGuid():N}@1111.com.tw" });
+        Assert.Equal(HttpStatusCode.OK, baseline.StatusCode);
+        var baselineBody = await baseline.Content.ReadAsStringAsync();
+        Assert.Equal(baselineBody, actualBody);
     }
 
     [Then("該員工資料庫的 EmailVerifiedAt 應已寫入，且密碼登入停用與退避已解除")]
@@ -1189,7 +1279,16 @@ public sealed class LdapLoginSteps(
     {
         var (memberId, _, _) = ldap.Employees[ldap.LastEmployeeEmail!];
         var dn = $"uid={memberId:D},{LdapServer.People}";
-        // 驗證 pwdChangedTime 未因重設而更新為今天（若為未到期狀況則以變更後的新密碼驗證 bind 成功）
+        // T3：未到期狀況以本人預期密碼實際 bind 驗證，並確認 pwdReset 非 TRUE；其他狀況確認 pwdChangedTime 未被重設。
+        if (scenarioContext.TryGetValue("expectedUnchangedPassword", out string? expectedPwd))
+        {
+            using var conn = LdapProbe.Ldap.Connect("127.0.0.1", ldap.Server.Port, ldap.Server.CaDirectory);
+            LdapProbe.Ldap.Bind(conn, dn, expectedPwd);
+            var resetValues = await ldap.Server.AdminReadAsync(dn, "pwdReset");
+            Assert.DoesNotContain("TRUE", resetValues);
+            return;
+        }
+
         var changedRaw = (await ldap.Server.AdminReadAsync(dn, "pwdChangedTime")).Single();
         var changedAt = DateTimeOffset.ParseExact(changedRaw, "yyyyMMddHHmmss'Z'", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal);
         if (scenarioContext.TryGetValue("expectedUnchangedPwdTime", out DateTimeOffset expected))
@@ -1215,5 +1314,216 @@ public sealed class LdapLoginSteps(
         sw.Stop();
         testBase.LastElapsed = sw.Elapsed;
         return res;
+    }
+
+    // --- T1 / T8 補充步驟 ---
+
+    [Given("透過計數代理連接 OpenLDAP")]
+    public void Given透過計數代理連接()
+    {
+        ldap.Proxy = new HangingTcpProxy(ldap.Server.Port);
+        ldap.Proxy.Start(hangSecondAfterBind: false);
+        ldap.ApplyLdapSettings(testBase.Factory, overrideUrl: $"ldaps://127.0.0.1:{ldap.Proxy.Port}");
+    }
+
+    [When("送出 LDAP 改密碼為 {string} 後立即取消請求的 CancellationToken")]
+    public async Task When改密碼中途取消(string newPassword)
+    {
+        var (memberId, _, oldPwd) = ldap.Employees[ldap.LastEmployeeEmail!];
+        using var cts = new CancellationTokenSource();
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var member = await db.Members.SingleAsync(m => m.Id == memberId);
+
+        // 送出 LDAP 寫入當下立即取消請求端 CancellationToken（D2 應以 CancellationToken.None 完成 LDAP 寫入與 DB 提交）
+        var innerDir = scope.ServiceProvider.GetRequiredService<IdentityApi.Directories.IDirectoryAccounts>();
+        var changer = new PasswordChanger(
+            db,
+            scope.ServiceProvider.GetRequiredService<IdentityApi.Repositories.IMemberRepository>(),
+            scope.ServiceProvider.GetRequiredService<IdentityApi.Repositories.IConnectedAppRepository>(),
+            scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Identity.IPasswordHasher<Member>>(),
+            new CancellingDirectoryAccounts(innerDir, cts),
+            scope.ServiceProvider.GetRequiredService<SessionStore>(),
+            scope.ServiceProvider.GetRequiredService<SecurityAudit>(),
+            scope.ServiceProvider.GetRequiredService<TimeProvider>());
+        await changer.ApplyAsync(member, oldPwd, newPassword, exceptSessionId: null, consume: null, AuditActions.PasswordChange, new { trigger = "voluntary" }, cts.Token);
+    }
+
+    private sealed class CancellingDirectoryAccounts(
+        IdentityApi.Directories.IDirectoryAccounts inner,
+        CancellationTokenSource cts) : IdentityApi.Directories.IDirectoryAccounts
+    {
+        public Task<DateTimeOffset?> ChangeOwnPasswordAsync(Member member, string currentPassword, string newPassword, CancellationToken cancellationToken)
+        {
+            cts.Cancel();
+            return inner.ChangeOwnPasswordAsync(member, currentPassword, newPassword, cancellationToken);
+        }
+
+        public Task<DateTimeOffset?> SetPasswordAsync(Member member, string newPassword, bool mustChange, CancellationToken cancellationToken) =>
+            inner.SetPasswordAsync(member, newPassword, mustChange, cancellationToken);
+
+        public Task<IdentityApi.Directories.DirectoryPasswordState> ReadStateAsync(Member member, CancellationToken cancellationToken) =>
+            inner.ReadStateAsync(member, cancellationToken);
+
+        public Task CheckHealthAsync(CancellationToken cancellationToken) =>
+            inner.CheckHealthAsync(cancellationToken);
+    }
+
+    [When("寫入成功但讀回 pwdChangedTime 失敗時執行改密碼為 {string}")]
+    public async Task When讀回失敗仍改密碼(string newPassword)
+    {
+        // 使用會在第 2 條連線（讀回 SearchRequest）停止轉送的代理模擬讀回逾時
+        ldap.Proxy = new HangingTcpProxy(ldap.Server.Port);
+        ldap.Proxy.Start(hangSecondAfterBind: true);
+        ldap.ApplyLdapSettings(testBase.Factory, overrideUrl: $"ldaps://127.0.0.1:{ldap.Proxy.Port}");
+
+        var (memberId, _, oldPwd) = ldap.Employees[ldap.LastEmployeeEmail!];
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var changer = scope.ServiceProvider.GetRequiredService<PasswordChanger>();
+        var member = await db.Members.SingleAsync(m => m.Id == memberId);
+        await changer.ApplyAsync(member, oldPwd, newPassword, exceptSessionId: null, consume: null, AuditActions.PasswordChange, new { trigger = "voluntary" }, CancellationToken.None);
+        ldap.Proxy.Resume();
+    }
+
+    [Then("該員工資料庫的 password_changed_at 應已寫入且稽核紀錄已提交")]
+    public async Task Then鏡像已寫入且稽核已提交()
+    {
+        var (memberId, _, _) = ldap.Employees[ldap.LastEmployeeEmail!];
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var member = await db.Members.SingleAsync(m => m.Id == memberId);
+        Assert.NotNull(member.PasswordChangedAt);
+        await this.Then應有稽核紀錄(AuditActions.PasswordChange);
+    }
+
+    [Given("已存在一名 Active 的 LDAP 員工管理員 {string}，LDAP 密碼為 {string}")]
+    public Task Given建立Ldap管理員(string email, string password) =>
+        ldap.CreateEmployeeAsync(testBase, email, password, emailVerified: true, role: MemberRoles.Admin);
+
+    private async Task<string> IssueSuperAdminTokenAsync()
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var hasher = scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Identity.IPasswordHasher<Member>>();
+        var now = testBase.TimeProvider.GetUtcNow();
+        var super = await db.Members.FirstOrDefaultAsync(m => m.Role == MemberRoles.SuperAdmin);
+        if (super is null)
+        {
+            super = new Member
+            {
+                Id = Guid.NewGuid(),
+                Email = $"super-{Guid.NewGuid():N}@1111.com.tw",
+                DisplayName = "SuperAdmin",
+                Role = MemberRoles.SuperAdmin,
+                Status = MemberStatus.Active,
+                AuthSource = AuthSources.Database,
+                SecurityStamp = Guid.NewGuid().ToString("N"),
+                EmailVerifiedAt = now,
+                PasswordChangedAt = now,
+                CreatedAt = now,
+                UpdatedAt = now,
+            };
+            super.PasswordHash = hasher.HashPassword(super, "P@ssw0rd2026!");
+            db.Members.Add(super);
+            db.TwoFactorCredentials.Add(new TwoFactorCredential
+            {
+                MemberId = super.Id,
+                ProtectedSecret = "dummy",
+                EnabledAt = now,
+                CreatedAt = now,
+            });
+        }
+
+        var session = new Session { Id = Guid.NewGuid(), MemberId = super.Id, AuthMethod = SessionAuthMethods.Password, CreatedAt = now, LastSeenAt = now };
+        db.Sessions.Add(session);
+        await db.SaveChangesAsync();
+        return TestJwtIssuer.Create(super.Id, scope: "admin_api", role: MemberRoles.SuperAdmin, sessionId: session.Id.ToString());
+    }
+
+    [When("超級管理員嘗試將 {string} 升為 super_admin")]
+    public async Task When嘗試升Ldap為SuperAdmin(string email)
+    {
+        var (memberId, _, _) = ldap.Employees[email];
+        var token = await this.IssueSuperAdminTokenAsync();
+        var req = new HttpRequestMessage(HttpMethod.Post, "/api/v1/admin/administrators/super-admins")
+        {
+            Content = new StringContent(JsonSerializer.Serialize(new { memberId, currentPassword = "P@ssw0rd2026!" }), Encoding.UTF8, "application/json"),
+        };
+        req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+        await testBase.SendAndRecordAsync(req);
+    }
+
+    [When("超級管理員撤銷 {string} 的管理員權限")]
+    public async Task When撤銷Ldap管理員(string email)
+    {
+        var (memberId, _, _) = ldap.Employees[email];
+        var token = await this.IssueSuperAdminTokenAsync();
+        var req = new HttpRequestMessage(HttpMethod.Post, "/api/v1/admin/administrators/revocations")
+        {
+            Content = new StringContent(JsonSerializer.Serialize(new { memberId, currentPassword = "P@ssw0rd2026!" }), Encoding.UTF8, "application/json"),
+        };
+        req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+        await testBase.SendAndRecordAsync(req);
+    }
+
+    [Then("{string} 在資料庫中的 role 應為 {string}")]
+    public async Task Then資料庫Role應為(string email, string expectedRole)
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var m = await db.Members.SingleAsync(x => x.Email == email);
+        Assert.Equal(expectedRole, m.Role);
+    }
+
+    [When("LDAP 管理員 {string} 在目錄無法使用時停權 {string}")]
+    public async Task WhenLdap管理員目錄故障停權(string actorEmail, string targetEmail)
+    {
+        var opts = testBase.Factory.Services.GetRequiredService<IOptionsMonitor<IdentityApi.Directories.LdapOptions>>().CurrentValue;
+        var origUrl = opts.Url;
+        opts.Url = null;
+        try
+        {
+            await this.SendLdapAdminSuspendAsync(actorEmail, targetEmail);
+        }
+        finally
+        {
+            opts.Url = origUrl;
+        }
+    }
+
+    [When("LDAP 管理員 {string} 在密碼鏡像已到期時停權 {string}")]
+    public async Task WhenLdap管理員密碼到期停權(string actorEmail, string targetEmail)
+    {
+        var (actorId, _, _) = ldap.Employees[actorEmail];
+        using (var scope = testBase.Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+            var actor = await db.Members.SingleAsync(m => m.Id == actorId);
+            actor.PasswordChangedAt = testBase.TimeProvider.GetUtcNow().AddDays(-181);
+            await db.SaveChangesAsync();
+        }
+
+        await this.SendLdapAdminSuspendAsync(actorEmail, targetEmail);
+    }
+
+    private async Task SendLdapAdminSuspendAsync(string actorEmail, string targetEmail)
+    {
+        var (actorId, _, actorPwd) = ldap.Employees[actorEmail];
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var target = await db.Members.SingleAsync(m => m.Email == targetEmail);
+        var now = testBase.TimeProvider.GetUtcNow();
+        var session = new Session { Id = Guid.NewGuid(), MemberId = actorId, AuthMethod = SessionAuthMethods.Password, CreatedAt = now, LastSeenAt = now };
+        db.Sessions.Add(session);
+        await db.SaveChangesAsync();
+
+        var token = TestJwtIssuer.Create(actorId, scope: "admin_api", role: MemberRoles.Admin, sessionId: session.Id.ToString());
+        var req = new HttpRequestMessage(HttpMethod.Post, "/api/v1/admin/members/suspensions")
+        {
+            Content = new StringContent(JsonSerializer.Serialize(new { memberId = target.Id, currentPassword = actorPwd, reason = "test" }), Encoding.UTF8, "application/json"),
+        };
+        req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+        await testBase.SendAndRecordAsync(req);
     }
 }
