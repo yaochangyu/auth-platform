@@ -24,6 +24,7 @@ export function useAdminMembers() {
   }
 
   async function search(email: string) {
+    members.value = null
     isLoading.value = true
     try {
       const response = await run(`${BASE}?${new URLSearchParams({ email })}`)
