@@ -38,6 +38,14 @@ Feature: 超級管理員未啟用二階段驗證時的 OAuth 授權與換票
     And 重定向目標應為會員中心的二階段驗證設定頁
     And 該會員不應有任何授權紀錄
 
+  Scenario: 停在同意頁時第二因子被移除，讀取同意頁內容被拒
+    Given 該會員已啟用二階段驗證
+    And 會員已登入且已被導向第三方 Client 的同意頁
+    And 該會員的第二因子已從資料庫移除
+    When 前端以該 consent_id 取得同意資訊
+    Then 回應狀態碼應為 403
+    And 二階段驗證要求應附原授權網址
+
   Scenario: 啟用二階段驗證後可取得授權碼
     Given 該會員已啟用二階段驗證
     When 以 Client "admin-web" 及合法的 PKCE 參數發起授權請求

@@ -72,10 +72,6 @@ Feature: 管理後台存取控制
     When 超級管理員 "Sam" 查詢全平台應用程式
     Then 回應狀態碼應為 403
 
-  Scenario: 尚未啟用二階段驗證的 admin 仍可使用管理端點
-    When 管理員 "Root" 查詢全平台應用程式，狀態篩選 ""
-    Then 回應狀態碼應為 200
-
   Scenario Outline: 一般會員無法使用任何管理端點
     When 一般會員 "Mallory" 嘗試<動作>
     Then 回應狀態碼應為 403

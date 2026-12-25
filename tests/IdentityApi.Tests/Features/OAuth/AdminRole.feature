@@ -14,7 +14,6 @@ Feature: 管理員角色 claim 與 admin_api 範疇
 
     Examples:
       | 角色        |
-      | super_admin |
       | admin       |
       | employee    |
       | member      |
@@ -35,6 +34,7 @@ Feature: 管理員角色 claim 與 admin_api 範疇
     Given 該會員的角色為 "super_admin"
     And 該會員已啟用二階段驗證
     And 已以 Client "admin-web" 取得僅含範疇 "openid、admin_api" 的 Access Token
+    Then Access Token 的 claim "role" 應為 "super_admin"
     When 以該 Access Token 查詢管理員清單
     Then 回應狀態碼應為 200
 

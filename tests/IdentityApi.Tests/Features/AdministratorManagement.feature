@@ -284,9 +284,9 @@ Feature: 管理員指派與撤銷
     Then 回應狀態碼應為 400
     And 錯誤類型應為 "https://auth.1111.com.tw/errors/invalid-current-password"
 
-  Scenario: 沒有密碼的管理員需先設定密碼
-    Given 有沒有密碼的管理員 "social@1111.com.tw"
-    When 管理員 "social@1111.com.tw" 以密碼 "P@ssw0rd2026!" 指派 "amy@1111.com.tw"
+  Scenario: 沒有密碼的超級管理員需先設定密碼
+    Given 有沒有密碼的超級管理員 "social@1111.com.tw"
+    When 超級管理員 "social@1111.com.tw" 以密碼 "P@ssw0rd2026!" 指派 "amy@1111.com.tw"
     Then 回應狀態碼應為 400
     And 錯誤類型應為 "https://auth.1111.com.tw/errors/password-not-set"
     And 會員 "amy@1111.com.tw" 的角色應為 "member"
