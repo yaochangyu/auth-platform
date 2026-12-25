@@ -1,12 +1,13 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { fetchPasswordStatus } from '@/composables/usePasswordStatus'
+import { safeReturnUrl } from '@/lib/safeReturnUrl'
 import { useAuthStore } from '@/stores/auth'
 
 export const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/', redirect: '/login' },
-    { path: '/login', component: () => import('@/views/LoginView.vue') },
+    { path: '/login', component: () => import('@/views/LoginView.vue'), meta: { guestOnly: true } },
     { path: '/register', component: () => import('@/views/RegisterView.vue') },
     { path: '/verify-email', component: () => import('@/views/VerifyEmailView.vue') },
     { path: '/confirm-email-change', component: () => import('@/views/ConfirmEmailChangeView.vue') },
@@ -59,6 +60,14 @@ export const router = createRouter({
 // Auth Guard：受保護路由先向後端確認 Session Cookie 仍有效（GET /api/v1/member/profile），
 // 不通過就導回登入頁並帶上 returnUrl，讓登入成功後能導回原本想去的頁面。
 router.beforeEach(async (to) => {
+  if (to.meta.guestOnly) {
+    if (await useAuthStore().fetchProfile()) {
+      window.location.replace(safeReturnUrl(to.query.returnUrl))
+      return false
+    }
+    return true
+  }
+
   if (!to.meta.requiresAuth) {
     return true
   }
