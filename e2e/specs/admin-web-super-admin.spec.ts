@@ -5,21 +5,10 @@ import { MAILPIT_URL } from '../support/mailpit-client'
 import { poll } from '../support/poll'
 import { MemberPage } from '../pages/member-page'
 import { AdminPage } from '../pages/admin-page'
-import { PASSWORD, newEmail, registerAndActivate, login, seedAdmin } from '../support/member-flow'
+import { PASSWORD, newEmail, registerAndActivate, login, seedAdmin, enableEmailOtp } from '../support/member-flow'
 import { promoteToAdmin, setMemberStatus } from '../support/db-helper'
 
 test.describe.configure({ timeout: 90_000 })
-
-async function enableEmailOtp(member: MemberPage, mailpit: MailpitClient, email: string) {
-  await member.gotoTwoFactor()
-  await expect(member.page.getByRole('heading', { name: '二階段驗證' })).toBeVisible()
-  await member.page.locator('#password').fill(PASSWORD)
-  await member.page.getByRole('button', { name: '寄出驗證碼到我的信箱' }).click()
-  const code = await mailpit.waitForCode(email)
-  await member.page.locator('#enableEmailCode').fill(code)
-  await member.page.getByRole('button', { name: '綁定', exact: true }).click()
-  await expect(member.page.locator('section', { hasText: '請立即抄下復原碼' })).toBeVisible()
-}
 
 async function signInAsRole(
   page: Page,
