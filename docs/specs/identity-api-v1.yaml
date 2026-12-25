@@ -3023,6 +3023,119 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
+  /api/v1/admin/employees/password-resets:
+    post:
+      tags: [Employees]
+      summary: 重設員工密碼（OpenLDAP）
+      description: |
+        僅限啟用中且已啟用二階段驗證的 `super_admin` 呼叫，並須重新輸入目前密碼（`PasswordReentryGuard`）。對象須為 `auth_source = ldap`（停用中亦可重設但不因此啟用）。
+        依 §5.1 順序：撤銷全部 Session／信任裝置／輪替 `SecurityStamp`／作廢未用權杖／清除登入停用與退避／寫入 `member.ldap_password_reset` 稽核／寄通知信（不含密碼），再以服務帳號寫入 OpenLDAP（`userPassword` ＋ `pwdReset: TRUE`）。
+        臨時密碼僅於本回應回傳一次，標頭含 `Cache-Control: no-store`。OpenLDAP 故障時回傳 503 並回滾資料庫交易。
+      operationId: resetEmployeePassword
+      security:
+        - OAuth2BearerAuth: [admin_api]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ResetEmployeePasswordRequest' }
+      responses:
+        '200':
+          description: 重設成功
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ResetEmployeePasswordResponse' }
+        '400':
+          description: 欄位驗證失敗、目前密碼錯誤（errors/invalid-current-password），或操作者尚未設定密碼（errors/password-not-set）
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/BackoffProblemDetails' }
+        '401':
+          description: 未帶、無效或過期的 Access Token，或 sid 指向的 Session 已失效
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '403':
+          description: 缺少 admin_api 範疇、非啟用中且已啟用 2FA 的 super_admin，或帳號密碼登入已停用
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '404':
+          description: 對象會員不存在（errors/member-not-found）
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '409':
+          description: 對象非 LDAP 員工帳號（errors/employee-account-required）
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '429':
+          $ref: '#/components/responses/TooManyAttempts'
+        '503':
+          description: 稽核資料表尚未建立（errors/audit-not-ready），或 OpenLDAP 目錄服務無法使用（errors/directory-unavailable）
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+  /api/v1/admin/employees/email-changes:
+    post:
+      tags: [Employees]
+      summary: 修改員工 Email
+      description: |
+        僅限啟用中且已啟用二階段驗證的 `super_admin` 呼叫，並須重新輸入目前密碼（`PasswordReentryGuard`）。對象須為 `auth_source = ldap`。
+        Email 不分大小寫全域唯一（含 `@void.invalid` 拒收）；撞到未驗證 `database` `member` 時可於重試帶入 `releaseUnverifiedMemberId` 作廢佔用者 Email。
+        資料庫先生效：更新 `members.email`、清除 `EmailVerifiedAt`、作廢未用權杖、輪替 `SecurityStamp`、撤銷全部 Session／授權／Token／信任裝置、寫入 `member.email_change` 稽核並通知新舊信箱。隨後更新 OpenLDAP `mail`，失敗時不回滾資料庫，於回應標示 `directorySynced: false` 由定期比對補寫。
+      operationId: changeEmployeeEmail
+      security:
+        - OAuth2BearerAuth: [admin_api]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChangeEmployeeEmailRequest' }
+      responses:
+        '200':
+          description: 修改成功（`directorySynced` 指示 LDAP 是否已同步）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChangeEmployeeEmailResponse' }
+        '400':
+          description: 欄位驗證失敗（含 `@void.invalid` 保留網域）、目前密碼錯誤（errors/invalid-current-password），或操作者尚未設定密碼（errors/password-not-set）
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/BackoffProblemDetails' }
+        '401':
+          description: 未帶、無效或過期的 Access Token，或 sid 指向的 Session 已失效
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '403':
+          description: 缺少 admin_api 範疇、非啟用中且已啟用 2FA 的 super_admin，或帳號密碼登入已停用
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '404':
+          description: 對象會員不存在（errors/member-not-found）
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '409':
+          description: 對象非 LDAP 員工帳號（errors/employee-account-required）、Email 已被使用（errors/email-in-use），或不符合 Email 作廢條件（errors/cannot-void-email）
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/EmailInUseProblemDetails' }
+        '429':
+          $ref: '#/components/responses/TooManyAttempts'
+        '503':
+          description: 稽核資料表尚未建立（errors/audit-not-ready）
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
 
 components:
   securitySchemes:
@@ -3130,6 +3243,10 @@ components:
           items: { $ref: '#/components/schemas/SuspendedApplicationSummary' }
           description: 本次連帶執行緊急斷路的開發者應用清單
         circuitBreaker: { $ref: '#/components/schemas/MemberCircuitBreakerSummary' }
+        directorySynced:
+          type: boolean
+          default: true
+          description: 員工帳號同步寫入 OpenLDAP `pwdEndTime` 是否成功；失敗時為 `false`（資料庫仍已停權，由定期比對補寫）
     MemberReinstatementResponse:
       type: object
       required: [member, suspendedApplications]
@@ -3168,6 +3285,52 @@ components:
         temporaryPassword:
           type: string
           description: 符合密碼政策的一次性臨時密碼，不落資料庫與日誌
+    ResetEmployeePasswordRequest:
+      type: object
+      required: [memberId, currentPassword]
+      properties:
+        memberId:
+          type: string
+          format: uuid
+        currentPassword:
+          type: string
+          format: password
+    ResetEmployeePasswordResponse:
+      type: object
+      required: [member, temporaryPassword]
+      properties:
+        member: { $ref: '#/components/schemas/AdminMember' }
+        temporaryPassword:
+          type: string
+          description: 符合密碼政策的一次性臨時密碼，僅顯示一次
+    ChangeEmployeeEmailRequest:
+      type: object
+      required: [memberId, newEmail, currentPassword]
+      properties:
+        memberId:
+          type: string
+          format: uuid
+        newEmail:
+          type: string
+          format: email
+          maxLength: 254
+          description: 新公司 Email（拒收 `@void.invalid`）
+        currentPassword:
+          type: string
+          format: password
+        releaseUnverifiedMemberId:
+          type: string
+          format: uuid
+          nullable: true
+          description: 選填；指定要於同一交易內作廢 Email 的未驗證一般帳號 ID
+    ChangeEmployeeEmailResponse:
+      type: object
+      required: [member, directorySynced]
+      properties:
+        member: { $ref: '#/components/schemas/AdminMember' }
+        directorySynced:
+          type: boolean
+          description: OpenLDAP `mail` 是否已同步更新；失敗時為 `false`，由定期比對補寫
     EmailInUseProblemDetails:
       description: 409 Email 衝突錯誤；撞到既有帳號時提供佔用者資訊（僅 super_admin 可見）
       allOf:
