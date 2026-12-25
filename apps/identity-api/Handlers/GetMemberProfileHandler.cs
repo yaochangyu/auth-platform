@@ -24,6 +24,7 @@ public class GetMemberProfileHandler(IMemberRepository memberRepository) : IGetM
             member.Birthday,
             member.Education,
             member.Address,
-            member.JobTitle);
+            member.JobTitle,
+            member.AuthSource);
     }
 }

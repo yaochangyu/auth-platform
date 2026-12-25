@@ -3216,6 +3216,14 @@ components:
             returnUrl:
               type: string
               nullable: true
+            details:
+              type: object
+              nullable: true
+              properties:
+                trigger:
+                  type: string
+                  enum: [reset]
+                  description: "LDAP 帳號因首次登入或管理員重設密碼（pwdReset=TRUE）觸發時為 reset"
 
     ExpiredPasswordRequest:
       type: object
@@ -3563,6 +3571,7 @@ components:
         - email
         - displayName
         - status
+        - authSource
         - createdAt
       properties:
         id:
@@ -3581,6 +3590,11 @@ components:
           example: "王大明"
         status:
           $ref: '#/components/schemas/MemberStatus'
+        authSource:
+          type: string
+          enum: [database, ldap]
+          description: 密碼來源（database 或 ldap）
+          example: "database"
         emailVerifiedAt:
           type: string
           format: date-time

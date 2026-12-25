@@ -73,6 +73,7 @@ export interface MemberProfileResponse {
   email: string
   displayName: string
   status: MemberStatus
+  authSource: 'database' | 'ldap'
   emailVerifiedAt?: string | null
   createdAt: string
   updatedAt?: string | null
@@ -142,6 +143,7 @@ export interface ProblemDetails {
   // password-expired 時附帶。
   changeToken?: string
   returnUrl?: string | null
+  details?: { trigger?: string }
 }
 
 export interface ConsentScopeDto {

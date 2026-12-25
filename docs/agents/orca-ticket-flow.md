@@ -79,7 +79,7 @@ timeout 3600 bash -c 'until [ -s "$1" ]; do sleep 15; done' _ <worktree>/.scratc
 
 ## 5. 隔離環境
 
-`S = 單號 % 128 + 128`，範圍固定在 128～255：port 用 `S00`～`S99`（12800～25599，低於系統隨機埠 32768），網段用 `10.201.S`。不會撞到主目錄的 `10.201.112` 與預設埠，也不會撞到測試固定使用的 11200～11299。
+`S = 單號 % 128 + 128`，範圍固定在 128～255：port 用 `S00`～`S99`（12800～25599，低於系統隨機埠 32768），網段用 `10.201.S`。不會撞到主目錄的 `10.201.112` 與預設埠，也不會撞到未指定 `LDAP_TEST_PORT_BASE` 時測試預設使用的 26000～31999。
 
 ```bash
 N=125; S=$((N % 128 + 128))
@@ -92,11 +92,11 @@ docker network ls -q | xargs docker network inspect -f '{{range .IPAM.Config}}{{
 ```bash
 export E2E_COMPOSE_PROJECT=auth-e2e-$N AUTH_NET_PREFIX=10.201.$S
 export E2E_MEMBER_PORT=${S}00 E2E_AUTH_PORT=${S}01 E2E_DEVELOPER_PORT=${S}02 E2E_ADMIN_PORT=${S}03 E2E_MAILPIT_PORT=${S}04 E2E_SMSPIT_PORT=${S}05
-export LDAP_TEST_NET_PREFIX_1=10.202.$S LDAP_TEST_NET_PREFIX_2=10.203.$S
+export LDAP_TEST_NET_PREFIX_1=10.202.$S LDAP_TEST_NET_PREFIX_2=10.203.$S LDAP_TEST_PORT_BASE=${S}10
 ```
 
 - 啟動、執行與關閉 e2e 的指令見 `README.md`「執行瀏覽器端到端測試」。後端測試：`dotnet test AuthPlatform.slnx`。
-- 其他臨時服務用 `S10`～`S99`。
+- `S10`～`S99` 保留給後端測試（`LDAP_TEST_PORT_BASE=${S}10`，完整執行會取到 `${S}95`）；臨時服務只用 `S06`～`S09`，需要更多埠時不與後端測試同時跑。
 - 寫進指令樣板時，先把 `N`、`S` 換成實際數字。
 
 ## 6. 併入最新的 `main`
