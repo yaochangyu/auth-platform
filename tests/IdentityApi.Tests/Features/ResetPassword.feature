@@ -237,7 +237,7 @@ Feature: 忘記密碼與重設密碼流程
   Scenario: 存量 Pending 會員在會員列鎖定時併發申請忘記密碼與完成註冊不死結且舊權杖回 410（Q1）
     Given 系統已存在一筆待驗證的會員，Email 為 "pending-lock-complete@1111.com.tw"
     And 已為 "pending-lock-complete@1111.com.tw" 產生有效的註冊驗證權杖 "lock-complete-tok"
-    When 鎖住 "pending-lock-complete@1111.com.tw" 會員列後依序送出忘記密碼與完成註冊（權杖 "lock-complete-tok"）並放鎖
+    When 鎖住 "pending-lock-complete@1111.com.tw" 註冊權杖列後依序送出忘記密碼與完成註冊（權杖 "lock-complete-tok"）並放鎖
     Then 忘記密碼應回應 200 且完成註冊應回應 410
 
   # 規格：issue #162（忘記密碼端點於 200 與冷卻 429 皆須確保回應耗時不少於 500ms，不可提早結束）

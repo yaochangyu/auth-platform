@@ -1,5 +1,6 @@
 import { ref } from 'vue'
 import type { ProblemDetails, SessionDto } from '@/types/auth'
+import { apiFetch } from '@/lib/apiFetch'
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? ''
 
@@ -16,7 +17,7 @@ export function useDevices() {
     error.value = null
 
     try {
-      const response = await fetch(`${API_BASE}/api/v1/member/sessions`, { credentials: 'include' })
+      const response = await apiFetch(`${API_BASE}/api/v1/member/sessions`, { credentials: 'include' })
 
       if (response.ok) {
         devices.value = ((await response.json()) as { items: SessionDto[] }).items
@@ -33,7 +34,7 @@ export function useDevices() {
     error.value = null
 
     try {
-      const response = await fetch(`${API_BASE}/api/v1/member/sessions/${sessionId}`, {
+      const response = await apiFetch(`${API_BASE}/api/v1/member/sessions/${sessionId}`, {
         method: 'DELETE',
         credentials: 'include',
       })
@@ -56,7 +57,7 @@ export function useDevices() {
     logoutAllMessage.value = null
 
     try {
-      const response = await fetch(`${API_BASE}/api/v1/member/sessions/logout-all`, {
+      const response = await apiFetch(`${API_BASE}/api/v1/member/sessions/logout-all`, {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },

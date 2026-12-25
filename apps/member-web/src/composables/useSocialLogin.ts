@@ -2,6 +2,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import type { SocialCallbackState, SocialLoginStatus, SocialProviderName } from '@/types/auth'
+import { apiFetch } from '@/lib/apiFetch'
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? ''
 const STATUSES: SocialLoginStatus[] = ['two-factor', 'link-required', 'email-required', 'error']
@@ -29,7 +30,7 @@ export function useSocialLogin() {
 
   async function loadProviders() {
     try {
-      const response = await fetch(`${API_BASE}/api/v1/auth/external/providers`)
+      const response = await apiFetch(`${API_BASE}/api/v1/auth/external/providers`)
       if (response.ok) {
         providers.value = ((await response.json()) as { providers: SocialProviderName[] }).providers
       }
