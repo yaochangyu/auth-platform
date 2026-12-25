@@ -77,5 +77,9 @@ export function useDevices() {
     }
   }
 
-  return { isLoading, isRevoking, error, logoutAllError, logoutAllMessage, devices, fetchDevices, revokeDevice, logoutAllDevices }
+  function clearLogoutAllError() {
+    logoutAllError.value = null
+  }
+
+  return { isLoading, isRevoking, error, logoutAllError, logoutAllMessage, devices, fetchDevices, revokeDevice, logoutAllDevices, clearLogoutAllError }
 }

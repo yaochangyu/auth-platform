@@ -90,6 +90,8 @@ export function useTwoFactor() {
         recoveryCodes.value = []
       }
     }
+
+    return ok
   }
 
   async function regenerate(currentPassword: string, secondFactor: SecondFactorInput) {
@@ -99,6 +101,8 @@ export function useTwoFactor() {
       recoveryCodes.value = (data as { recoveryCodes: string[] }).recoveryCodes
       await fetchStatus()
     }
+
+    return ok
   }
 
   async function disable(currentPassword: string, secondFactor: SecondFactorInput) {
@@ -110,6 +114,8 @@ export function useTwoFactor() {
         recoveryCodes.value = []
       }
     }
+
+    return ok
   }
 
   return {

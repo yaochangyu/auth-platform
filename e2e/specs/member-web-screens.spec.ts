@@ -1,6 +1,6 @@
 import { test, expect } from '../support/test-fixtures'
 import { MemberPage } from '../pages/member-page'
-import { setVerifiedPhone } from '../support/db-helper'
+import { setVerifiedPhone, clearEmailOtpCooldown } from '../support/db-helper'
 import { MAILPIT_URL } from '../support/mailpit-client'
 import { poll } from '../support/poll'
 import { PASSWORD, newEmail, newPhone, registerAndActivate, login } from '../support/member-flow'
@@ -107,6 +107,39 @@ test.describe('AC1: 裝置頁登出所有裝置', () => {
     } finally {
       await otherContext.close()
     }
+  })
+
+  test('登出所有裝置對話框取消後重開，密碼欄與錯誤訊息皆已清空', async ({ page, mailpit }) => {
+    const member = new MemberPage(page)
+    const email = newEmail()
+    await registerAndActivate(member, mailpit, email)
+    await login(member, email)
+
+    await member.gotoDevices()
+    await expect(page.getByRole('heading', { name: '登入中的裝置' })).toBeVisible()
+
+    // 填寫密碼後取消，重開密碼欄應為空
+    await page.getByRole('button', { name: '登出所有裝置' }).click()
+    const dialog = page.getByRole('alertdialog')
+    await dialog.getByLabel('目前密碼').fill(PASSWORD)
+    await dialog.getByRole('button', { name: '取消' }).click()
+
+    await page.getByRole('button', { name: '登出所有裝置' }).click()
+    await expect(dialog.getByLabel('目前密碼')).toHaveValue('')
+
+    // 密碼錯誤後取消，重開密碼欄與錯誤訊息皆應已清空
+    await dialog.getByLabel('目前密碼').fill('Wrong-Passw0rd!')
+    const [res] = await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/api/v1/member/sessions/logout-all')),
+      dialog.getByRole('button', { name: '確定登出' }).click(),
+    ])
+    expect(res.status()).toBe(401)
+    await expect(dialog.getByRole('alert')).toContainText('目前密碼不正確')
+    await dialog.getByRole('button', { name: '取消' }).click()
+
+    await page.getByRole('button', { name: '登出所有裝置' }).click()
+    await expect(dialog.getByLabel('目前密碼')).toHaveValue('')
+    await expect(dialog.getByRole('alert')).toBeHidden()
   })
 })
 
@@ -269,6 +302,7 @@ test.describe('AC3: 二階段驗證頁使用復原碼', () => {
     expect(newCodes.length).toBe(10)
     expect(newCodes.every((c) => !initialCodes.includes(c))).toBe(true)
     await expect(page.getByText(/尚有 10 組可用的復原碼/)).toBeVisible()
+    await expect(page.getByPlaceholder(/復原碼/)).toHaveValue('')
 
     // 舊復原碼應已作廢
     await page.locator('#password').fill(PASSWORD)
@@ -308,6 +342,38 @@ test.describe('AC3: 二階段驗證頁使用復原碼', () => {
     await expect(page).toHaveURL(/\/login$/)
     await login(member, email)
     expect((await member.getProfileData()).email).toBe(email)
+  })
+
+  test('以 Email 驗證碼解除二階段驗證後，可看到「寄出驗證碼到我的信箱」按鈕', async ({ page, mailpit }) => {
+    const member = new MemberPage(page)
+    const email = newEmail()
+    await registerAndActivate(member, mailpit, email)
+    await login(member, email)
+
+    await enableEmailOtpViaUi(member, mailpit, email)
+    clearEmailOtpCooldown(email)
+
+    await page.getByRole('radio', { name: 'Email 驗證碼' }).check()
+    await page.locator('#password').fill(PASSWORD)
+    const beforeCount = ((await (await fetch(`${MAILPIT_URL}/search?query=${encodeURIComponent(`to:${email}`)}`)).json()) as { messages?: unknown[] }).messages?.length ?? 0
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/api/v1/member/two-factor/email-otp/send') && r.status() === 204),
+      page.getByRole('button', { name: '寄出驗證碼' }).click(),
+    ])
+    await poll(async () => {
+      const { messages } = (await (await fetch(`${MAILPIT_URL}/search?query=${encodeURIComponent(`to:${email}`)}`)).json()) as { messages?: unknown[] }
+      return (messages?.length ?? 0) > beforeCount ? true : undefined
+    }, `${email} 新的驗證碼信件`)
+    const verifyCode = await mailpit.waitForCode(email)
+    await page.getByPlaceholder('信箱收到的 6 碼').fill(verifyCode)
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/api/v1/member/two-factor/email-otp/disable') && r.status() === 204),
+      page.getByRole('button', { name: '解除 Email 驗證碼' }).click(),
+    ])
+
+    await expect(page.getByRole('button', { name: '寄出驗證碼到我的信箱' })).toBeVisible()
+    await expect(page.locator('#enableEmailCode')).toBeHidden()
+    await expect(page.getByText(/已啟用（/)).toBeHidden()
   })
 
   test('使用無效復原碼或錯誤密碼時顯示錯誤，不關閉 2FA 也不消耗復原碼', async ({ page, mailpit }) => {

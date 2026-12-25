@@ -40,13 +40,24 @@ watch(status, (s) => {
 })
 
 async function onSendEmailCode(purpose: 'enable' | 'verify') {
-  emailCodeSent.value = await sendEmailCode(form.password, purpose)
+  const ok = await sendEmailCode(form.password, purpose)
+  if (ok && purpose === 'enable') {
+    emailCodeSent.value = true
+  }
 }
 
 async function onEnableEmailOtp() {
   if (await enableEmailOtp(form.emailCode)) {
     emailCodeSent.value = false
     form.emailCode = ''
+  }
+}
+
+async function runSecondFactorAction(action: () => Promise<boolean>) {
+  if (await action()) {
+    form.code = ''
+    form.emailCode = ''
+    form.recoveryCode = ''
   }
 }
 
@@ -145,13 +156,13 @@ onMounted(fetchStatus)
         <Input v-else v-model="form.code" inputmode="numeric" maxlength="6" placeholder="Authenticator 的 6 碼" />
 
         <div class="flex flex-wrap gap-2">
-          <Button type="button" variant="outline" :disabled="isLoading || waiting" @click="regenerate(form.password, secondFactor())">
+          <Button type="button" variant="outline" :disabled="isLoading || waiting" @click="runSecondFactorAction(() => regenerate(form.password, secondFactor()))">
             重新產生復原碼
           </Button>
-          <Button v-if="status.totpEnabled" type="button" variant="outline" :disabled="isLoading || waiting" @click="disable(form.password, secondFactor())">
+          <Button v-if="status.totpEnabled" type="button" variant="outline" :disabled="isLoading || waiting" @click="runSecondFactorAction(() => disable(form.password, secondFactor()))">
             解除 Authenticator
           </Button>
-          <Button v-if="status.emailOtpEnabled" type="button" variant="outline" :disabled="isLoading || waiting" @click="disableEmailOtp(form.password, secondFactor())">
+          <Button v-if="status.emailOtpEnabled" type="button" variant="outline" :disabled="isLoading || waiting" @click="runSecondFactorAction(() => disableEmailOtp(form.password, secondFactor()))">
             解除 Email 驗證碼
           </Button>
         </div>

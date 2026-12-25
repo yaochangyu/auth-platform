@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { reactive, ref, watchEffect } from 'vue'
+import ChangePhoneForm from '@/components/ChangePhoneForm.vue'
 import ProblemNotice from '@/components/ProblemNotice.vue'
 import SetPasswordHint from '@/components/SetPasswordHint.vue'
 import { Button } from '@/components/ui/button'
@@ -11,20 +12,10 @@ import { useAuthStore } from '@/stores/auth'
 const store = useAuthStore()
 const name = useAccountEdit()
 const mail = useAccountEdit()
-const phone = useAccountEdit()
 
 const displayName = ref('')
 const waiting = ref(false)
-const phoneWaiting = ref(false)
 const emailForm = reactive({ newEmail: '', currentPassword: '', secondFactor: '', kind: 'totp' as SecondFactorKind })
-const phoneForm = reactive({ phoneNumber: '', code: '', currentPassword: '' })
-
-async function onChangePhone() {
-  if (await phone.changePhone(phoneForm.phoneNumber, phoneForm.code, phoneForm.currentPassword)) {
-    phoneForm.code = ''
-    phoneForm.currentPassword = ''
-  }
-}
 
 if (!store.profile) {
   store.fetchProfile()
@@ -96,32 +87,7 @@ watchEffect(() => {
         <Button type="submit" :disabled="mail.isSubmitting.value || waiting">寄出確認信</Button>
       </form>
 
-      <form class="space-y-3 border-t pt-6" @submit.prevent="onChangePhone">
-        <h2 class="text-lg font-semibold text-card-foreground">變更手機號碼</h2>
-        <div class="space-y-2">
-          <Label for="newPhone">新手機號碼</Label>
-          <Input id="newPhone" v-model="phoneForm.phoneNumber" type="tel" maxlength="10" required />
-        </div>
-        <Button
-          type="button"
-          variant="outline"
-          :disabled="phone.isSubmitting.value || phoneWaiting || !phoneForm.phoneNumber"
-          @click="phone.sendSmsOtp(phoneForm.phoneNumber)"
-        >
-          寄出簡訊驗證碼
-        </Button>
-        <div class="space-y-2">
-          <Label for="phoneCode">簡訊驗證碼</Label>
-          <Input id="phoneCode" v-model="phoneForm.code" inputmode="numeric" maxlength="6" required />
-        </div>
-        <div class="space-y-2">
-          <Label for="phoneCurrentPassword">目前密碼</Label>
-          <Input id="phoneCurrentPassword" v-model="phoneForm.currentPassword" type="password" required />
-        </div>
-        <ProblemNotice v-model:waiting="phoneWaiting" :error="phone.error.value" />
-        <p v-if="phone.message.value" class="text-sm text-muted-foreground">{{ phone.message.value }}</p>
-        <Button type="submit" :disabled="phone.isSubmitting.value || phoneWaiting">變更手機</Button>
-      </form>
+      <ChangePhoneForm />
     </div>
   </main>
 </template>
