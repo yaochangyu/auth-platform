@@ -582,7 +582,7 @@ public class MemberSuspensionSteps(PostgreSqlTestBase testBase, FirstAdminSetupS
         var logs = (await setup.AuditLogsAsync()).Where(l => l.Action == action && l.TargetId == appId).ToList();
         Assert.Equal(count, logs.Count);
         var details = JsonDocument.Parse(logs[0].DetailsJson!).RootElement;
-        Assert.Equal(ownerId, details.GetProperty("suspendedByMemberId").GetString());
+        Assert.Equal(ownerId, details.GetProperty("suspendedMemberId").GetString());
     }
 
     [Then("應寄給 \"([^\"]*)\" 一封停權通知信，不含停權原因 \"([^\"]*)\"、操作者 Email \"([^\"]*)\" 與任何密碼")]

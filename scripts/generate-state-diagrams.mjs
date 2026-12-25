@@ -113,7 +113,7 @@ function genSm01() {
   const zones = [
     drawZone(24, 20, 872, 200, '會員帳號生命週期 (MemberStatus · members)'),
     drawZone(24, 236, 872, 240, '登入退避與停用 (LoginBackoffPolicy · 累計 100 次停用)'),
-    drawNoteBar(380, 174, 500, 32, '註：MemberStatus.Suspended 目前僅於登入時攔截 403，尚未實作管理端停權/復權 API'),
+    drawNoteBar(380, 174, 500, 32, '註：停權／復權僅限 Active ⇄ Suspended；Pending 不可停權；停權連帶斷路 Active 應用'),
   ].join('\n  ');
 
   const arrows = [
@@ -122,7 +122,8 @@ function genSm01() {
     `<path d="M 220,90 V 64 Q 220,56 228,56 H 276 Q 284,56 284,64 V 90" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
     `<path d="M 328,116 H 448" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
     `<path d="M 48,122 V 162 Q 48,170 56,170 H 352 Q 360,170 360,162 V 142" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#${id}-arrow)"/>`,
-    `<path d="M 604,116 H 724" fill="none" stroke="var(--svg-accent)" stroke-width="1.4" stroke-dasharray="4,3" marker-end="url(#${id}-arrow-accent)"/>`,
+    `<path d="M 604,104 H 724" fill="none" stroke="var(--svg-accent)" stroke-width="1.4" marker-end="url(#${id}-arrow-accent)"/>`,
+    `<path d="M 724,128 H 604" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
 
     // Zone 2 (整體下移 16px，徹底遠離 y=240..254 的 Zone eyebrow)
     `<path d="M 232,334 H 376" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
@@ -138,7 +139,8 @@ function genSm01() {
     arrowLabel(252, 50, '同 Email 重寄驗證信'),
     arrowLabel(388, 108, 'verify-email'),
     arrowLabel(204, 186, '初始設定 (第一位管理員)'),
-    arrowLabel(664, 108, '僅登入攔截 403', true),
+    arrowLabel(664, 96, 'suspensions', true),
+    arrowLabel(664, 144, 'reinstatements'),
 
     arrowLabel(304, 326, '驗證失敗'),
     arrowLabel(299, 276, '登入成功 (歸零)'),
@@ -152,7 +154,7 @@ function genSm01() {
     drawStartDot(48, 116),
     drawNode(176, 90, 152, 52, 'Pending', 'Status = 0 · 待驗信'),
     drawNode(448, 90, 156, 52, 'Active', 'Status = 1 · 可登入'),
-    drawNode(724, 90, 156, 52, 'Suspended', 'Status = 2 · 無 API', { accent: true, dashed: true }),
+    drawNode(724, 90, 156, 52, 'Suspended', 'Status = 2 · 已停權', { accent: true }),
 
     drawNode(52, 308, 180, 52, 'Normal', '無累計'),
     drawNode(376, 308, 180, 52, 'Counting', '帳號＋IP 與帳號累計'),

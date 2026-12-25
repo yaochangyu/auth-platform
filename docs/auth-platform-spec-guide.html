@@ -2801,7 +2801,7 @@ node scripts/build-docs.mjs --theme nord</code></pre>
 <li><strong>登入防暴力破解（<code>LoginBackoffPolicy</code>）</strong>：<code>login_backoffs</code> 記帳號＋來源 IP 的退避，<code>login_throttles</code> 記跨 IP 累計與停用；<code>LoginGuard</code> 在帳號列鎖內完成判斷、比對與計數。規格見 <code>docs/specs/login-backoff.md</code>。</li>
 </ol>
 <blockquote>
-<p><strong>實作缺口註記</strong>：<code>MemberStatus.Suspended</code> 雖已定義於 Enum 與 <code>LoginHandler</code> 攔截檢查（回 <code>403 member-suspended</code>），目前後端<strong>尚無管理員停權／復權會員的 API 端點</strong>，僅在測試資料種子（<code>MemberSeeder</code>）寫入；首次啟動的初始設定（<code>FirstAdminSetupHandler</code>）可直接建立 <code>Active</code> 超級管理員，或把 <code>Pending</code> 會員升級並啟用。</p>
+<p><strong>實作註記</strong>：首次啟動的初始設定（<code>FirstAdminSetupHandler</code>）可直接建立 <code>Active</code> 超級管理員，或把 <code>Pending</code> 會員升級並啟用；<code>admin</code>／<code>super_admin</code> 可透過 <code>POST /api/v1/admin/members/suspensions</code> 與 <code>POST /api/v1/admin/members/reinstatements</code> 停權／復權非管理員帳號（<code>Active ⇄ Suspended</code>，<code>Pending</code> 不可停權）。</p>
 </blockquote>
 <figure class="diagram-figure" data-diagram-id="sm-1" data-diagram-mode="inline-svg">
   <div class="diagram-toolbar">
@@ -2834,12 +2834,13 @@ node scripts/build-docs.mjs --theme nord</code></pre>
   <rect x="36" y="240" width="326" height="14" rx="2" fill="var(--svg-paper)"/>
   <text x="42" y="251" fill="var(--muted)" font-size="10" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="start">登入退避與停用 (LoginBackoffPolicy · 累計 100 次停用)</text>
   <rect x="380" y="174" width="500" height="32" rx="6" fill="var(--raised)" stroke="var(--rule)" stroke-width="1"/>
-  <text x="392" y="195" fill="var(--ink2)" font-size="11" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="start">註：MemberStatus.Suspended 目前僅於登入時攔截 403，尚未實作管理端停權/復權 API</text>
+  <text x="392" y="195" fill="var(--ink2)" font-size="11" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="start">註：停權／復權僅限 Active ⇄ Suspended；Pending 不可停權；停權連帶斷路 Active 應用</text>
   <path d="M 54,116 H 176" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm01-arrow)"/>
   <path d="M 220,90 V 64 Q 220,56 228,56 H 276 Q 284,56 284,64 V 90" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm01-arrow)"/>
   <path d="M 328,116 H 448" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm01-arrow)"/>
   <path d="M 48,122 V 162 Q 48,170 56,170 H 352 Q 360,170 360,162 V 142" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#sm01-arrow)"/>
-  <path d="M 604,116 H 724" fill="none" stroke="var(--svg-accent)" stroke-width="1.4" stroke-dasharray="4,3" marker-end="url(#sm01-arrow-accent)"/>
+  <path d="M 604,104 H 724" fill="none" stroke="var(--svg-accent)" stroke-width="1.4" marker-end="url(#sm01-arrow-accent)"/>
+  <path d="M 724,128 H 604" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm01-arrow)"/>
   <path d="M 232,334 H 376" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm01-arrow)"/>
   <path d="M 456,308 V 290 Q 456,282 448,282 H 150 Q 142,282 142,290 V 308" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm01-arrow)"/>
   <path d="M 556,334 H 696" fill="none" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#sm01-arrow-accent)"/>
@@ -2854,8 +2855,10 @@ node scripts/build-docs.mjs --theme nord</code></pre>
   <text x="388" y="108" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">verify-email</text>
   <rect x="124" y="175" width="160" height="14" rx="2" fill="var(--svg-paper)"/>
   <text x="204" y="186" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">初始設定 (第一位管理員)</text>
-  <rect x="610" y="97" width="108" height="14" rx="2" fill="var(--svg-paper)"/>
-  <text x="664" y="108" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">僅登入攔截 403</text>
+  <rect x="622" y="85" width="84" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="664" y="96" fill="var(--svg-accent)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">suspensions</text>
+  <rect x="614" y="133" width="100" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="664" y="144" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">reinstatements</text>
   <rect x="272" y="315" width="64" height="14" rx="2" fill="var(--svg-paper)"/>
   <text x="304" y="326" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">驗證失敗</text>
   <rect x="243" y="265" width="112" height="14" rx="2" fill="var(--svg-paper)"/>
@@ -2879,9 +2882,9 @@ node scripts/build-docs.mjs --theme nord</code></pre>
   <text x="526" y="112" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Active</text>
   <text x="526" y="128" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Status = 1 · 可登入</text>
   <rect x="724" y="90" width="156" height="52" rx="8" fill="var(--svg-paper)"/>
-  <rect x="724" y="90" width="156" height="52" rx="8" fill="var(--svg-accent-fill)" stroke="var(--svg-accent)" stroke-width="1.6" stroke-dasharray="4,3"/>
+  <rect x="724" y="90" width="156" height="52" rx="8" fill="var(--svg-accent-fill)" stroke="var(--svg-accent)" stroke-width="1.6"/>
   <text x="802" y="112" fill="var(--svg-accent)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Suspended</text>
-  <text x="802" y="128" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Status = 2 · 無 API</text>
+  <text x="802" y="128" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Status = 2 · 已停權</text>
   <rect x="52" y="308" width="180" height="52" rx="8" fill="var(--svg-paper)"/>
   <rect x="52" y="308" width="180" height="52" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
   <text x="142" y="330" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Normal</text>
@@ -2906,7 +2909,8 @@ node scripts/build-docs.mjs --theme nord</code></pre>
     Pending --&gt; Active: POST /api/v1/auth/verify-email
     [*] --&gt; Active: POST /api/v1/setup/admin (第一位超級管理員)
     Pending --&gt; Active: POST /api/v1/setup/admin (升級既有會員)
-    Active --&gt; Suspended: 尚無停權 API (僅 LoginHandler 攔截 403)
+    Active --&gt; Suspended: POST /api/v1/admin/members/suspensions
+    Suspended --&gt; Active: POST /api/v1/admin/members/reinstatements
   }
 
   state &quot;登入退避與停用 (LoginBackoffPolicy)&quot; as Backoff {
@@ -2971,12 +2975,21 @@ node scripts/build-docs.mjs --theme nord</code></pre>
 </tr>
 <tr>
 <td><code>MemberStatus</code></td>
-<td><code>Active</code> / <code>Pending</code></td>
-<td>尚無 API 入口</td>
-<td>登入檢核觸發 <code>403 member-suspended</code></td>
+<td><code>Active</code></td>
+<td><code>POST /api/v1/admin/members/suspensions</code></td>
+<td>操作者為啟用中 <code>admin</code> 或 2FA 已啟用 <code>super_admin</code>、對象為非管理員且為 <code>Active</code>（<code>Pending</code> 回 <code>409</code>）</td>
 <td><code>Suspended</code> (<code>2</code>)</td>
-<td>無轉換 API；目前僅 <code>LoginHandler</code> 讀取阻擋</td>
-<td><code>apps/identity-api/Handlers/LoginHandler.cs:52</code></td>
+<td>鎖定會員列 → 應用列；刷新 <code>SecurityStamp</code>、撤銷 Session／授權／Token／信任裝置／未用權杖、<code>Active</code> 應用連帶斷路、<code>audit_logs</code>（<code>member.disable</code>＋<code>application.suspend</code>）與 Outbox 通知信</td>
+<td><code>apps/identity-api/Handlers/MemberSuspensionHandler.cs</code></td>
+</tr>
+<tr>
+<td><code>MemberStatus</code></td>
+<td><code>Suspended</code></td>
+<td><code>POST /api/v1/admin/members/reinstatements</code></td>
+<td>操作者為啟用中 <code>admin</code> 或 2FA 已啟用 <code>super_admin</code>、對象為非管理員且為 <code>Suspended</code></td>
+<td><code>Active</code> (<code>1</code>)</td>
+<td>恢復會員狀態（<strong>不自動恢復</strong>停用中應用，回應列出清單）、寫入 <code>audit_logs</code>（<code>member.enable</code>）與 Outbox 通知信</td>
+<td><code>apps/identity-api/Handlers/MemberSuspensionHandler.cs</code></td>
 </tr>
 <tr>
 <td><code>LoginBackoff</code></td>

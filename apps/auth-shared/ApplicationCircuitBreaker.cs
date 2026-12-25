@@ -73,14 +73,23 @@ public static class ApplicationCircuitBreaker
         string? reason,
         string clientId,
         CircuitBreakerCounts counts,
-        Guid? suspendedByMemberId = null) =>
-        JsonSerializer.Serialize(new
-        {
-            reason,
-            clientId,
-            revokedApiKeys = counts.RevokedApiKeys,
-            revokedAuthorizations = counts.RevokedAuthorizations,
-            revokedTokens = counts.RevokedTokens,
-            suspendedByMemberId = suspendedByMemberId?.ToString(),
-        });
+        Guid? suspendedMemberId = null) =>
+        suspendedMemberId is { } memberId
+            ? JsonSerializer.Serialize(new
+            {
+                reason,
+                clientId,
+                revokedApiKeys = counts.RevokedApiKeys,
+                revokedAuthorizations = counts.RevokedAuthorizations,
+                revokedTokens = counts.RevokedTokens,
+                suspendedMemberId = memberId.ToString(),
+            })
+            : JsonSerializer.Serialize(new
+            {
+                reason,
+                clientId,
+                revokedApiKeys = counts.RevokedApiKeys,
+                revokedAuthorizations = counts.RevokedAuthorizations,
+                revokedTokens = counts.RevokedTokens,
+            });
 }
