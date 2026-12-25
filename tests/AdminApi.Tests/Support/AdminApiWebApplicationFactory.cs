@@ -57,7 +57,7 @@ public class AdminApiWebApplicationFactory(string connectionString, int? smtpPor
             builder.UseSetting("Email:Provider", "Smtp");
             builder.UseSetting("Smtp:Host", "127.0.0.1");
             builder.UseSetting("Smtp:Port", smtpPort.Value.ToString());
-            builder.UseSetting("Smtp:TimeoutMs", "500");
+            builder.UseSetting("Smtp:TimeoutMs", "2000");
         }
 
         builder.ConfigureTestServices(services =>

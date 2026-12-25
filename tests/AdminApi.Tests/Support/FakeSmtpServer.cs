@@ -3,14 +3,17 @@ using System.Net.Sockets;
 
 namespace AdminApi.Tests.Support;
 
-// 正常收信，但收到 QUIT 後不回應，直到客戶端自己放棄連線。
-public sealed class SilentQuitSmtpServer : IDisposable
+// 收到 QUIT 後不回應，直到客戶端自己放棄連線；rejectMessage 為真時在 DATA 結尾拒收。
+public sealed class FakeSmtpServer : IDisposable
 {
     private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+    private readonly bool _rejectMessage;
     private int _receivedMessageCount;
+    private bool _quitReceived;
 
-    public SilentQuitSmtpServer()
+    public FakeSmtpServer(bool rejectMessage = false)
     {
+        this._rejectMessage = rejectMessage;
         this._listener.Start();
         _ = this.ServeAsync();
     }
@@ -18,6 +21,8 @@ public sealed class SilentQuitSmtpServer : IDisposable
     public int Port => ((IPEndPoint)this._listener.LocalEndpoint).Port;
 
     public int ReceivedMessageCount => Volatile.Read(ref this._receivedMessageCount);
+
+    public bool QuitReceived => Volatile.Read(ref this._quitReceived);
 
     public void Dispose() => this._listener.Stop();
 
@@ -44,8 +49,15 @@ public sealed class SilentQuitSmtpServer : IDisposable
                     if (line == ".")
                     {
                         inData = false;
-                        Interlocked.Increment(ref this._receivedMessageCount);
-                        await writer.WriteLineAsync("250 OK");
+                        if (this._rejectMessage)
+                        {
+                            await writer.WriteLineAsync("554 Transaction failed");
+                        }
+                        else
+                        {
+                            Interlocked.Increment(ref this._receivedMessageCount);
+                            await writer.WriteLineAsync("250 OK");
+                        }
                     }
                 }
                 else if (line.StartsWith("DATA", StringComparison.OrdinalIgnoreCase))
@@ -56,6 +68,7 @@ public sealed class SilentQuitSmtpServer : IDisposable
                 else if (line.StartsWith("QUIT", StringComparison.OrdinalIgnoreCase))
                 {
                     quit = true;
+                    Volatile.Write(ref this._quitReceived, true);
                 }
                 else
                 {
