@@ -52,7 +52,7 @@ public class SmtpApplicationReviewEmailSender(
         message.Subject = subject;
         message.Body = new BodyBuilder { TextBody = body }.ToMessageBody();
 
-        using var client = new SmtpClient();
+        using var client = new SmtpClient { Timeout = this._options.TimeoutMs };
         await client.ConnectAsync(this._options.Host, this._options.Port, this._options.Security, cancellationToken);
         if (!string.IsNullOrWhiteSpace(this._options.UserName) && !string.IsNullOrWhiteSpace(this._options.Password))
         {

@@ -164,9 +164,9 @@ public class AdminApiTestBase
     private static IdentityApiDbContext Members() => new(
         new DbContextOptionsBuilder<IdentityApiDbContext>().UseNpgsql(TestRunHooks.ConnectionString).UseSnakeCaseNamingConvention().Options);
 
-    public void Start()
+    public void Start(int? smtpPort = null)
     {
-        this._factory = new AdminApiWebApplicationFactory(TestRunHooks.ConnectionString);
+        this._factory = new AdminApiWebApplicationFactory(TestRunHooks.ConnectionString, smtpPort);
         this.Client = this._factory.CreateClient();
     }
 
