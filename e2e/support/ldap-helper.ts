@@ -114,3 +114,19 @@ export function isEmailVerifiedInDb(email: string): boolean {
   if (!EMAIL.test(email)) throw new Error(`非法 email：${email}`)
   return psql(`SELECT email_verified_at IS NOT NULL FROM members WHERE lower(email)=lower('${email}')`) === 't'
 }
+
+/** 停止隔離環境的 OpenLDAP 容器，以模擬目錄服務無法使用（503）。 */
+export function stopOpenLdap(): void {
+  execFileSync('docker', ['compose', '-p', getProject(), 'stop', 'openldap'], {
+    cwd: process.cwd(),
+    stdio: 'pipe',
+  })
+}
+
+/** 啟動隔離環境的 OpenLDAP 容器並等待健康檢查通過。 */
+export function startOpenLdap(): void {
+  execFileSync('docker', ['compose', '-p', getProject(), 'up', '-d', '--wait', 'openldap'], {
+    cwd: process.cwd(),
+    stdio: 'pipe',
+  })
+}
