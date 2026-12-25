@@ -27,6 +27,7 @@ public partial class RegisterVerificationFirstSteps(PostgreSqlTestBase testBase)
     private readonly List<Snapshot> _targetSnapshots = [];
     private readonly List<Snapshot> _unknownSnapshots = [];
     private readonly List<(HttpStatusCode Status, TimeSpan Elapsed)> _concurrentRegisterResults = [];
+    private readonly List<(HttpStatusCode Status, TimeSpan Elapsed)> _batchRegisterResults = [];
     private readonly List<HttpStatusCode> _concurrentCompleteStatuses = [];
 
     private string? _lastBodyText;
@@ -659,5 +660,42 @@ public partial class RegisterVerificationFirstSteps(PostgreSqlTestBase testBase)
         var tokens = this.GetCapturedTokens(email);
         Assert.True(index >= 0 && index < tokens.Count, $"預期至少 {index + 1} 封驗證信，實際只有 {tokens.Count} 封");
         return tokens[index];
+    }
+
+    [When("以不同來源 IP 對 (\\d+) 組不同 Email 各連續呼叫申請註冊 API (\\d+) 次")]
+    public async Task BatchRegisterAsync(int groupCount, int repeatCount)
+    {
+        this._batchRegisterResults.Clear();
+        var runPrefix = Guid.NewGuid().ToString("N")[..8];
+        var requestIndex = 0;
+        for (var g = 0; g < groupCount; g++)
+        {
+            var email = $"r162-reg-{runPrefix}-{g}@1111.com.tw";
+            for (var r = 0; r < repeatCount; r++)
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/register")
+                {
+                    Content = JsonContent.Create(new { email }),
+                };
+                req.Headers.Add("X-Forwarded-For", $"10.162.{requestIndex / 250 + 1}.{requestIndex % 250 + 1}");
+                requestIndex++;
+                var startedAt = Stopwatch.GetTimestamp();
+                using var res = await testBase.Client.SendAsync(req);
+                this._batchRegisterResults.Add((res.StatusCode, Stopwatch.GetElapsedTime(startedAt)));
+            }
+        }
+    }
+
+    [Then("這 (\\d+) 次申請註冊回應狀態碼應皆為 (\\d+)，且每一次耗時應至少 (\\d+) 毫秒")]
+    public void AssertBatchRegisterTiming(int expectedCount, int expectedStatus, int minMs)
+    {
+        Assert.Equal(expectedCount, this._batchRegisterResults.Count);
+        Assert.All(this._batchRegisterResults, r =>
+        {
+            Assert.Equal((HttpStatusCode)expectedStatus, r.Status);
+            Assert.True(
+                r.Elapsed >= TimeSpan.FromMilliseconds(minMs),
+                $"申請註冊回應耗時 {r.Elapsed.TotalMilliseconds:F2}ms < {minMs}ms");
+        });
     }
 }
