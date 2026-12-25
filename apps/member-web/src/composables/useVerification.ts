@@ -1,5 +1,6 @@
 import { ref, shallowRef } from 'vue'
 import type { ProblemDetails, VerifyEmailResponse } from '@/types/auth'
+import { apiFetch } from '@/lib/apiFetch'
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? ''
 const FALLBACK_ERROR: ProblemDetails = { type: 'about:blank', title: '發生未預期的錯誤，請稍後再試。', status: 500 }
@@ -15,7 +16,7 @@ export function useVerification() {
     result.value = null
 
     try {
-      const response = await fetch(`${API_BASE}/api/v1/auth/verify-email`, {
+      const response = await apiFetch(`${API_BASE}/api/v1/auth/verify-email`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ verificationToken }),
@@ -45,7 +46,7 @@ export function useEmployeeEmailVerification() {
     isSending.value = true
     error.value = null
     try {
-      const response = await fetch(`${API_BASE}/api/v1/member/email/verification`, {
+      const response = await apiFetch(`${API_BASE}/api/v1/member/email/verification`, {
         method: 'POST',
         credentials: 'include',
       })

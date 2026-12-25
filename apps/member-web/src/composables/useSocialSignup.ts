@@ -1,5 +1,6 @@
 import { shallowRef } from 'vue'
 import type { ProblemDetails } from '@/types/auth'
+import { apiFetch } from '@/lib/apiFetch'
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? ''
 const BASE = `${API_BASE}/api/v1/auth/external/complete`
@@ -16,7 +17,7 @@ export function useSocialSignup(ticket: string) {
     error.value = null
     try {
       // Cookie 綁定發起登入的瀏覽器，須帶憑證。
-      const response = await fetch(`${BASE}${path}`, {
+      const response = await apiFetch(`${BASE}${path}`, {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },

@@ -1,5 +1,6 @@
 import { ref } from 'vue'
 import type { LoginResponse, ProblemDetails } from '@/types/auth'
+import { apiFetch } from '@/lib/apiFetch'
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? ''
 
@@ -18,7 +19,7 @@ export function useExpiredPassword() {
     error.value = null
 
     try {
-      const response = await fetch(`${API_BASE}/api/v1/auth/expired-password`, {
+      const response = await apiFetch(`${API_BASE}/api/v1/auth/expired-password`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
