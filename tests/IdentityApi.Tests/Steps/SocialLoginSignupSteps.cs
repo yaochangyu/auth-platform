@@ -118,7 +118,7 @@ public partial class SocialLoginSteps
     public Task When以舊碼完成註冊(string email) => this.VerifyAsync(this.NewBrowser(), this._ticket!, email, this._oldCode!);
 
     private int[] _parallelStatuses = [];
-    private readonly List<(HttpStatusCode Status, TimeSpan? RetryAfter)> _concurrentSendResults = [];
+    private readonly List<(HttpStatusCode Status, TimeSpan? RetryAfter, string? ErrorType)> _concurrentSendResults = [];
 
     [When("^以 (\\d+) 張不同補填票證同時送出混合大小寫的 Email \"([^\"]*)\" 與 \"([^\"]*)\"$")]
     public async Task When以多張票證同時送出混合大小寫Email(int count, string emailA, string emailB)
@@ -143,7 +143,16 @@ public partial class SocialLoginSteps
                 Content = JsonContent.Create(new { ticket = pair.Ticket, email }),
             };
             var response = await pair.Browser.SendAsync(this.Client, request);
-            return (response.StatusCode, response.Headers.RetryAfter?.Delta);
+            string? errorType = null;
+            if (response.StatusCode != HttpStatusCode.Accepted)
+            {
+                var body = await response.Content.ReadAsStringAsync();
+                if (!string.IsNullOrWhiteSpace(body) && JsonNode.Parse(body) is JsonObject obj)
+                {
+                    errorType = obj["type"]?.GetValue<string>();
+                }
+            }
+            return (response.StatusCode, response.Headers.RetryAfter?.Delta, errorType);
         }));
         this._concurrentSendResults.AddRange(results);
     }
@@ -158,7 +167,8 @@ public partial class SocialLoginSteps
         Assert.All(limited, r =>
         {
             Assert.Equal(HttpStatusCode.TooManyRequests, r.Status);
-            Assert.True(r.RetryAfter > TimeSpan.Zero);
+            Assert.True(r.RetryAfter > TimeSpan.Zero && r.RetryAfter <= TimeSpan.FromSeconds(60));
+            Assert.Equal("https://auth.1111.com.tw/errors/email-otp-rate-limited", r.ErrorType);
         });
     }
 
