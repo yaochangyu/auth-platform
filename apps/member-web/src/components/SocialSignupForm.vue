@@ -5,12 +5,17 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useSocialSignup } from '@/composables/useSocialSignup'
 
-const props = defineProps<{ ticket: string }>()
-const { isSubmitting, error, codeSent, sendCode, verify } = useSocialSignup(props.ticket)
+const { ticket } = defineProps<{ ticket: string }>()
+const { isSubmitting, error, codeSent, sendCode, resetEmail, verify } = useSocialSignup(ticket)
 const form = reactive({ email: '', code: '' })
 
 function onSubmit() {
   return codeSent.value ? verify(form.email, form.code) : sendCode(form.email)
+}
+
+function onChangeEmail() {
+  form.code = ''
+  resetEmail()
 }
 </script>
 
@@ -25,6 +30,14 @@ function onSubmit() {
       <p class="text-sm text-muted-foreground">請到信箱收信，依信中說明完成下一步。</p>
       <Label for="social-code">信箱收到的 6 碼驗證碼</Label>
       <Input id="social-code" v-model="form.code" inputmode="numeric" maxlength="6" required />
+      <div class="flex justify-between text-sm text-muted-foreground">
+        <button type="button" class="hover:underline disabled:opacity-50" :disabled="isSubmitting" @click="sendCode(form.email)">
+          重新寄送驗證碼
+        </button>
+        <button type="button" class="hover:underline disabled:opacity-50" :disabled="isSubmitting" @click="onChangeEmail">
+          改填 Email
+        </button>
+      </div>
     </div>
     <p v-if="error" class="text-sm text-destructive">{{ error.title }}</p>
     <Button type="submit" class="w-full" :disabled="isSubmitting">

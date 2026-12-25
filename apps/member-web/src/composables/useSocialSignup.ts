@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { shallowRef } from 'vue'
 import type { ProblemDetails } from '@/types/auth'
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? ''
@@ -6,9 +6,9 @@ const BASE = `${API_BASE}/api/v1/auth/external/complete`
 
 // 拿不到可用 Email 的社群登入：補填 Email → 寄驗證碼 → 驗證完成註冊並登入。
 export function useSocialSignup(ticket: string) {
-  const isSubmitting = ref(false)
-  const error = ref<ProblemDetails | null>(null)
-  const codeSent = ref(false)
+  const isSubmitting = shallowRef(false)
+  const error = shallowRef<ProblemDetails | null>(null)
+  const codeSent = shallowRef(false)
 
   async function post(path: string, body: unknown) {
     isSubmitting.value = true
@@ -33,8 +33,15 @@ export function useSocialSignup(ticket: string) {
 
   async function sendCode(email: string) {
     const { ok } = await post('', { ticket, email })
-    codeSent.value = ok
+    if (ok) {
+      codeSent.value = true
+    }
     return ok
+  }
+
+  function resetEmail() {
+    codeSent.value = false
+    error.value = null
   }
 
   // 轉址使用後端回傳、已校驗過的 returnUrl。
@@ -46,5 +53,5 @@ export function useSocialSignup(ticket: string) {
     return ok
   }
 
-  return { isSubmitting, error, codeSent, sendCode, verify }
+  return { isSubmitting, error, codeSent, sendCode, resetEmail, verify }
 }
