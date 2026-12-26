@@ -107,6 +107,13 @@ Feature: 全平台應用程式審核與緊急斷路器
     Then 稽核紀錄應有 0 筆
     And 不應寄出任何審核通知信
 
+  Scenario: 未帶 status 欄位的狀態變更請求應回傳 400 並維持待審核狀態
+    Given 平台上有應用專案 "B1"，擁有者 "Bob"，狀態 "PendingReview"
+    When 管理員 "Root" 送出未帶 status 的狀態變更請求給專案 "B1"，原因 "probe"
+    Then 回應狀態碼應為 400
+    And 專案 "B1" 的狀態仍為 "PendingReview"
+    And 不應寄出任何審核通知信
+
   Scenario: 查看不存在的應用程式回傳 404
     When 管理員 "Root" 查看不存在的應用程式
     Then 回應狀態碼應為 404

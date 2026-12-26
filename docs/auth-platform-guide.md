@@ -543,10 +543,10 @@ sequenceDiagram
 - **適用角色**：平台管理員（資料庫 `members.role = 'admin'` 或 `'super_admin'`）
 - **前置條件**：第一位超級管理員於首次啟動以啟動權杖在 `admin-web` 初始設定頁建立（`POST /api/v1/setup/admin`，寫入稽核 `admin.bootstrap`，須先啟用二階段驗證才能使用管理功能），之後由超級管理員在「管理員管理」指派／撤銷其他管理員；管理員透過 `admin-web` 登入取得含 `admin_api` scope 的 Token（`identity-api`（OAuth 端點） 於換票當下讀取最新 `role` claim，因此若管理員被降級，下次換票立即失去權限）。
 - **狀態轉換與斷路拆解**：
-  1. **應用四狀態審核工作流（已對齊 `fcaf367`）**：新應用專案起始為 `PendingReview`（並寫入 OAuth Client 屬性 `pending_approval = true`，開發者編輯與重送全面鎖定回 `409`）；管理員可選擇：
+  1. **應用四狀態審核工作流**：新應用專案起始為 `PendingReview`（並寫入 OAuth Client 屬性 `pending_approval = true`，開發者編輯與重送全面鎖定回 `409`）；管理員可選擇：
      - **核准（`Active`）**：擁有者須為 `Active`（否則 `409 owner-suspended`）；清除 `pending_approval` 與 `suspended`，記錄 `application.approve` 稽核日誌並寄發核准通知信（**僅 `Active` 狀態可發行 Client Secret 與 API Key**）；
      - **退件（`Rejected`）**：必須填寫退件原因（`Reason`），維持 `pending_approval = true`，記錄 `application.reject` 稽核日誌並寄發退件通知信；開發者可於 `Rejected` 狀態修改應用／OAuth 設定後呼叫 `POST /api/v1/applications/{id}/resubmit` 清空前次 `ReviewComment` 回到 `PendingReview`；
-     - **停用／斷路（`Suspended`）**：僅可從 `Active` 切換為 `Suspended`（必填 `Reason`）時觸發緊急斷路器（`application.suspend`）；從 `Suspended` 恢復為 `Active`（擁有者同樣須 `Active`，否則 `409 owner-suspended`）時寫入 `application.activate`。注意：**待審核專案不可直接停用（回 `409`，不核准請改用退件），管理員亦無法將專案改回 `PendingReview`（`400`）或從 `Rejected` 直接切換為其他狀態（`409`）**。
+     - **停用／斷路（`Suspended`）**：僅可從 `Active` 切換為 `Suspended`（必填 `Reason`），切換時觸發緊急斷路器（`application.suspend`）；從 `Suspended` 恢復為 `Active`（擁有者同樣須 `Active`，否則 `409 owner-suspended`）時寫入 `application.activate`。注意：**待審核的應用專案不可直接停用（回 `409`，不核准請改用退件），管理員亦無法將應用專案改回 `PendingReview`（`400`）或從 `Rejected` 直接切換為其他狀態（`409`）**。
   2. **一鍵緊急斷路器（Circuit Breaker）**：當呼叫 `PUT /api/v1/admin/applications/{id}/status` 設為 `Suspended` 時，`ApplicationStatusService` 在**單一資料庫交易**內先鎖擁有者會員列（`FOR SHARE`）、再以 `SELECT ... FOR UPDATE` 鎖定應用列並整批執行：
      - 標記 OpenIddict Client 屬性 `suspended = true`（拒絕所有新授權、新換票與 `client_credentials`）；
      - 撤銷該應用底下的**所有有效 API Key**；

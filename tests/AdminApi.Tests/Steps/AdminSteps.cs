@@ -261,6 +261,14 @@ public class AdminSteps(AdminApiTestBase testBase)
             testBase.AdminToken(admin),
             new { status, reason = reason.Length == 0 ? null : reason });
 
+    [When("^(?:超級)?管理員 \"([^\"]*)\" 送出未帶 status 的狀態變更請求給專案 \"([^\"]*)\"，原因 \"([^\"]*)\"$")]
+    public Task When送出未帶Status的狀態變更請求(string admin, string project, string reason) =>
+        testBase.SendAsync(
+            HttpMethod.Put,
+            $"{ApplicationsUrl}/{testBase.Applications[project].Id}/status",
+            testBase.AdminToken(admin),
+            new { reason = reason.Length == 0 ? null : reason });
+
     [When("^(?:超級)?管理員 \"([^\"]*)\" 經由反向代理將專案 \"([^\"]*)\" 的狀態改為 \"([^\"]*)\"，原因 \"([^\"]*)\"，客戶端 IP 為 \"([^\"]*)\"$")]
     public Task When經由代理變更狀態(string admin, string project, string status, string reason, string clientIp) =>
         testBase.SendAsync(

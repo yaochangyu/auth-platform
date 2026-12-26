@@ -256,7 +256,7 @@ function genSm03() {
 }
 
 // =========================================================================
-// SM-04 & 09-admin-status-state-machine: 應用專案與審核申請單 (fcaf367 四狀態)
+// SM-04 & 09-admin-status-state-machine: 應用專案與審核申請單 (四狀態)
 // =========================================================================
 function genApplicationReviewSvg(id) {
   const zones = [
@@ -299,7 +299,7 @@ function genApplicationReviewSvg(id) {
     id,
     920,
     424,
-    '應用專案與審核申請單四狀態機（對齊 fcaf367）',
+    '應用專案與審核申請單四狀態機',
     '開發者建立應用進入 PendingReview，管理員可核准為 Active 或退件為 Rejected（待開發者 resubmit）；Active 可觸發緊急斷路為 Suspended',
     [zones, arrows, labels, nodes].join('\n  ')
   );

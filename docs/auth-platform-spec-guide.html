@@ -2206,10 +2206,10 @@
 <li><strong>適用角色</strong>：平台管理員（資料庫 <code>members.role = &#39;admin&#39;</code> 或 <code>&#39;super_admin&#39;</code>）</li>
 <li><strong>前置條件</strong>：第一位超級管理員於首次啟動以啟動權杖在 <code>admin-web</code> 初始設定頁建立（<code>POST /api/v1/setup/admin</code>，寫入稽核 <code>admin.bootstrap</code>，須先啟用二階段驗證才能使用管理功能），之後由超級管理員在「管理員管理」指派／撤銷其他管理員；管理員透過 <code>admin-web</code> 登入取得含 <code>admin_api</code> scope 的 Token（<code>identity-api</code>（OAuth 端點） 於換票當下讀取最新 <code>role</code> claim，因此若管理員被降級，下次換票立即失去權限）。</li>
 <li><strong>狀態轉換與斷路拆解</strong>：<ol>
-<li><strong>應用四狀態審核工作流（已對齊 <code>fcaf367</code>）</strong>：新應用專案起始為 <code>PendingReview</code>（並寫入 OAuth Client 屬性 <code>pending_approval = true</code>，開發者編輯與重送全面鎖定回 <code>409</code>）；管理員可選擇：<ul>
+<li><strong>應用四狀態審核工作流</strong>：新應用專案起始為 <code>PendingReview</code>（並寫入 OAuth Client 屬性 <code>pending_approval = true</code>，開發者編輯與重送全面鎖定回 <code>409</code>）；管理員可選擇：<ul>
 <li><strong>核准（<code>Active</code>）</strong>：擁有者須為 <code>Active</code>（否則 <code>409 owner-suspended</code>）；清除 <code>pending_approval</code> 與 <code>suspended</code>，記錄 <code>application.approve</code> 稽核日誌並寄發核准通知信（<strong>僅 <code>Active</code> 狀態可發行 Client Secret 與 API Key</strong>）；</li>
 <li><strong>退件（<code>Rejected</code>）</strong>：必須填寫退件原因（<code>Reason</code>），維持 <code>pending_approval = true</code>，記錄 <code>application.reject</code> 稽核日誌並寄發退件通知信；開發者可於 <code>Rejected</code> 狀態修改應用／OAuth 設定後呼叫 <code>POST /api/v1/applications/{id}/resubmit</code> 清空前次 <code>ReviewComment</code> 回到 <code>PendingReview</code>；</li>
-<li><strong>停用／斷路（<code>Suspended</code>）</strong>：僅可從 <code>Active</code> 切換為 <code>Suspended</code>（必填 <code>Reason</code>）時觸發緊急斷路器（<code>application.suspend</code>）；從 <code>Suspended</code> 恢復為 <code>Active</code>（擁有者同樣須 <code>Active</code>，否則 <code>409 owner-suspended</code>）時寫入 <code>application.activate</code>。注意：<strong>待審核專案不可直接停用（回 <code>409</code>，不核准請改用退件），管理員亦無法將專案改回 <code>PendingReview</code>（<code>400</code>）或從 <code>Rejected</code> 直接切換為其他狀態（<code>409</code>）</strong>。</li>
+<li><strong>停用／斷路（<code>Suspended</code>）</strong>：僅可從 <code>Active</code> 切換為 <code>Suspended</code>（必填 <code>Reason</code>），切換時觸發緊急斷路器（<code>application.suspend</code>）；從 <code>Suspended</code> 恢復為 <code>Active</code>（擁有者同樣須 <code>Active</code>，否則 <code>409 owner-suspended</code>）時寫入 <code>application.activate</code>。注意：<strong>待審核的應用專案不可直接停用（回 <code>409</code>，不核准請改用退件），管理員亦無法將應用專案改回 <code>PendingReview</code>（<code>400</code>）或從 <code>Rejected</code> 直接切換為其他狀態（<code>409</code>）</strong>。</li>
 </ul>
 </li>
 <li><strong>一鍵緊急斷路器（Circuit Breaker）</strong>：當呼叫 <code>PUT /api/v1/admin/applications/{id}/status</code> 設為 <code>Suspended</code> 時，<code>ApplicationStatusService</code> 在<strong>單一資料庫交易</strong>內先鎖擁有者會員列（<code>FOR SHARE</code>）、再以 <code>SELECT ... FOR UPDATE</code> 鎖定應用列並整批執行：<ul>
@@ -2241,7 +2241,7 @@
     </div>
   </div>
   <div class="diagram-svg-host" id="diagram-svg-guide-9"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 424" role="img" aria-labelledby="d09-title d09-desc" style="min-width:920px;width:100%;height:auto;display:block">
-  <title id="d09-title">應用專案與審核申請單四狀態機（對齊 fcaf367）</title>
+  <title id="d09-title">應用專案與審核申請單四狀態機</title>
   <desc id="d09-desc">開發者建立應用進入 PendingReview，管理員可核准為 Active 或退件為 Rejected（待開發者 resubmit）；Active 可觸發緊急斷路為 Suspended</desc>
   <defs>
     <marker id="d09-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
@@ -2672,7 +2672,7 @@ node scripts/build-docs.mjs --theme nord</code></pre>
         </div>
         <div class="metric-cell">
           <div class="metric-val">HEAD</div>
-          <div class="metric-label">全數對齊現行程式碼（含 fcaf367 四狀態與缺口註記）</div>
+          <div class="metric-label">全數對齊現行程式碼（含四狀態與缺口註記）</div>
         </div>
         <div class="metric-cell">
           <div class="metric-val">30</div>
@@ -2724,7 +2724,7 @@ node scripts/build-docs.mjs --theme nord</code></pre>
 <td><code>developer_applications</code> + <code>openiddict_applications.properties</code></td>
 <td><code>PendingReview</code> / <code>Active</code> / <code>Rejected</code> / <code>Suspended</code></td>
 <td>僅 <code>Active</code> 可發 Secret / API Key；<code>Suspended</code> 單交易全作廢</td>
-<td>已對齊 <code>fcaf367</code> 四狀態（<code>Rejected</code> 可編輯重送 <code>resubmit</code>）</td>
+<td>四狀態（<code>Rejected</code> 可編輯重送 <code>resubmit</code>）</td>
 </tr>
 <tr>
 <td><strong>五</strong></td>
@@ -3294,7 +3294,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs</code>）分為 <code>Active</
 </div>
 <hr>
 <h2 id="sm-四應用專案與審核申請單生命週期application-review-workflow"><a class="anchor-link" href="#sm-四應用專案與審核申請單生命週期application-review-workflow" aria-label="章節連結">#</a>四、應用專案與審核申請單生命週期（Application / Review Workflow）</h2>
-<p>本狀態機已同步對齊最新 <code>fcaf367</code> 合併之申請單審核退件工作流。<code>ApplicationStatus</code> 共有四種狀態，並與 <code>openiddict_applications.properties</code> 的 <code>pending_approval</code>、<code>suspended</code> 雙旗標及 <code>MultiSecretApplicationManager</code> 嚴格連動：</p>
+<p>本狀態機為四狀態申請單審核退件工作流。<code>ApplicationStatus</code> 共有四種狀態，並與 <code>openiddict_applications.properties</code> 的 <code>pending_approval</code>、<code>suspended</code> 雙旗標及 <code>MultiSecretApplicationManager</code> 嚴格連動：</p>
 <ul>
 <li><strong>新建即待審（<code>PendingReview</code>）</strong>：建立應用同時建立 OAuth Client 並寫入 <code>pending_approval = true</code>，開發者端編輯與管理操作全面鎖定（回 <code>409 Conflict</code>），<code>identity-api</code>（OAuth 端點） 亦拒絕所有授權與換票請求。</li>
 <li><strong>退件可修重送（<code>Rejected</code>）</strong>：管理員退件（必填 <code>Reason</code>）維持 <code>pending_approval = true</code> 並由 identity-api 寄送退件通知信；開發者收到退件後可編輯應用基本資料與 OAuth 設定，再呼叫 <code>POST .../resubmit</code> 清空前次 <code>ReviewComment</code> 重新送審。</li>
@@ -3303,7 +3303,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs</code>）分為 <code>Active</
 </ul>
 <figure class="diagram-figure" data-diagram-id="sm-4" data-diagram-mode="inline-svg">
   <div class="diagram-toolbar">
-    <span class="diagram-label">圖 4 · 應用專案與審核申請單四狀態機（對齊 fcaf367）</span>
+    <span class="diagram-label">圖 4 · 應用專案與審核申請單四狀態機</span>
     <div class="diagram-actions">
       <button type="button" class="btn-subtle btn-viewer" data-diagram-viewer>互動檢視</button>
       <button type="button" class="btn-subtle" data-diagram-zoom="sm-4">放大檢視</button>
@@ -3311,7 +3311,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs</code>）分為 <code>Active</
     </div>
   </div>
   <div class="diagram-svg-host" id="diagram-svg-sm-4"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 424" role="img" aria-labelledby="sm04-title sm04-desc" style="min-width:920px;width:100%;height:auto;display:block">
-  <title id="sm04-title">應用專案與審核申請單四狀態機（對齊 fcaf367）</title>
+  <title id="sm04-title">應用專案與審核申請單四狀態機</title>
   <desc id="sm04-desc">開發者建立應用進入 PendingReview，管理員可核准為 Active 或退件為 Rejected（待開發者 resubmit）；Active 可觸發緊急斷路為 Suspended</desc>
   <defs>
     <marker id="sm04-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">

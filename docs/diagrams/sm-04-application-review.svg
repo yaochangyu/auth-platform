@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 424" role="img" aria-labelledby="sm04-title sm04-desc" style="min-width:920px;width:100%;height:auto;display:block">
-  <title id="sm04-title">應用專案與審核申請單四狀態機（對齊 fcaf367）</title>
+  <title id="sm04-title">應用專案與審核申請單四狀態機</title>
   <desc id="sm04-desc">開發者建立應用進入 PendingReview，管理員可核准為 Active 或退件為 Rejected（待開發者 resubmit）；Active 可觸發緊急斷路為 Suspended</desc>
   <defs>
     <marker id="sm04-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">

@@ -11,7 +11,7 @@
 | **一** | 會員帳號與登入退避 | `members`（`MemberStatus`）、`login_throttles`、`login_backoffs` | `Pending` / `Active` / `Suspended`；`Normal` / `Counting` / `Waiting` / `Disabled` | 第 4 次起退避（`429`）；累計 100 次停用密碼登入（`403`） | `Pending` 僅為 #117 以前的存量帳號 |
 | **二** | OAuth Client Secret 雙金鑰 | `openiddict_applications.properties["client_secrets"]` | `Active` / `Expiring (24h)` / `Expired` / `Revoked` | 未過期且未撤銷金鑰最多 2 把，輪替時新舊並存 24h | 轉為 `Public` Client 時整批移除 `client_secrets` |
 | **三** | S2S API Key | `developer_api_keys`（`ApiKey`） | `Active` / `Expired` / `Revoked` | HMAC 驗簽雙重檢查：Key 與所屬 App 皆須為 `Active`（`±5m`） | 撤銷不可逆；管理員緊急斷路會整批寫入 `RevokedAt` |
-| **四** | 應用專案與審核申請單 | `developer_applications` + `openiddict_applications.properties` | `PendingReview` / `Active` / `Rejected` / `Suspended` | 僅 `Active` 可發 Secret / API Key；`Suspended` 單交易全作廢 | 已對齊 `fcaf367` 四狀態（`Rejected` 可編輯重送 `resubmit`） |
+| **四** | 應用專案與審核申請單 | `developer_applications` + `openiddict_applications.properties` | `PendingReview` / `Active` / `Rejected` / `Suspended` | 僅 `Active` 可發 Secret / API Key；`Suspended` 單交易全作廢 | 四狀態（`Rejected` 可編輯重送 `resubmit`） |
 | **五** | OAuth Token & Authorization | `openiddict_tokens` + `openiddict_authorizations` | Token: `valid` / `redeemed` / `expired` / `revoked`；Auth: `valid` / `revoked` | `ReuseLeeway = 0`，重用已 `redeemed` 的 RT 立即家族全撤 | Access Token（15m）為無狀態 RS256 JWT，不寫入資料表 |
 | **六** | 一次性驗證憑證 | `verification_tokens` + `sms_otps` | Email: `Active` / `Used` / `Expired`；SMS: `Active` / `Consumed` / `MaxAttempts` / `Expired` | 發新碼先作廢同用途舊碼；60s 冷卻；SMS 錯誤 5 次鎖死 | `SmsOtpPurpose.Login` / `PasswordReset` 尚未開通驗證端點 |
 | **七** | Transactional Outbox 寄信 | `outbox_messages`（`OutboxMessage`） | `Pending` / `Retrying` / `Processed` / `Exhausted` | 與業務請求同 DB 交易原子寫入；寄信前先存次數，指數退避 `2^n` 秒（上限 1 小時）；通知類最多 35 次（約 24 小時）、時效類 5 次 | `RetryCount` 或 `AttemptCount` 達 `MaxRetries` 後 Worker 停止撈取，不自動刪除 |
@@ -128,13 +128,13 @@ stateDiagram-v2
 
 ## 四、應用專案與審核申請單生命週期（Application / Review Workflow）
 
-本狀態機已同步對齊最新 `fcaf367` 合併之申請單審核退件工作流。`ApplicationStatus` 共有四種狀態，並與 `openiddict_applications.properties` 的 `pending_approval`、`suspended` 雙旗標及 `MultiSecretApplicationManager` 嚴格連動：
+本狀態機為四狀態申請單審核退件工作流。`ApplicationStatus` 共有四種狀態，並與 `openiddict_applications.properties` 的 `pending_approval`、`suspended` 雙旗標及 `MultiSecretApplicationManager` 嚴格連動：
 - **新建即待審（`PendingReview`）**：建立應用同時建立 OAuth Client 並寫入 `pending_approval = true`，開發者端編輯與管理操作全面鎖定（回 `409 Conflict`），`identity-api`（OAuth 端點） 亦拒絕所有授權與換票請求。
 - **退件可修重送（`Rejected`）**：管理員退件（必填 `Reason`）維持 `pending_approval = true` 並由 identity-api 寄送退件通知信；開發者收到退件後可編輯應用基本資料與 OAuth 設定，再呼叫 `POST .../resubmit` 清空前次 `ReviewComment` 重新送審。
 - **只有 `Active` 可發行金鑰**：無論 OAuth Client Secret 或 S2S API Key，皆強制要求 `ApplicationStatus.Active`。
 - **緊急斷路不可逆作廢（`Suspended`）**：僅可從 `Active` 切換為 `Suspended`（`PendingReview` 直接停用回 `409 Conflict`，不核准請改用退件）。呼叫端在交易內先鎖擁有者會員列、再以 `SELECT ... FOR UPDATE` 鎖應用列，然後由 `TripAsync`（本身不鎖列）於同一交易作廢全部 API Key、OpenIddict Authorizations 與 Tokens；日後即使復原為 `Active`，已作廢憑證**不會復原**。
 
-<!-- diagram: sm-04-application-review | 應用專案與審核申請單四狀態機（對齊 fcaf367） -->
+<!-- diagram: sm-04-application-review | 應用專案與審核申請單四狀態機 -->
 ```mermaid
 stateDiagram-v2
   [*] --> PendingReview: POST /api/v1/applications (設 pending_approval=true)
