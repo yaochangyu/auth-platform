@@ -45,7 +45,7 @@ public class DatabaseFaultSteps(PostgreSqlTestBase testBase)
     [Then("^模擬的資料庫錯誤應已發生$")]
     public void Then錯誤已發生() => Assert.True(this._fault.Triggered, "沒有任何指令符合攔截條件");
 
-    // 插隊 SQL 的斷言放在這裡：在攔截器裡丟例外會被 catch (DbUpdateException) 吞掉而看不出來。
+    // 插隊 SQL 的斷言放在這裡：在攔截器裡丟例外只會變成 500，與案例預期的 500 分不出來。
     [Then("^模擬的插隊應已改到 (\\d+) 筆資料$")]
     public void Then插隊已發生(int rows) => Assert.Equal(rows, this._racedRows);
 

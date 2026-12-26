@@ -2035,7 +2035,7 @@ paths:
         - Social Login
       summary: 社群登入回呼 (Social Login Callback)
       description: |
-        提供者完成驗證後由瀏覽器帶回。伺服器驗證 `state`、`nonce` 與 `id_token` 簽章後，以（提供者, `sub`）找到會員；**一律 302**，結果以重新導向目標表達：
+        提供者完成驗證後由瀏覽器帶回。伺服器驗證 `state`、`nonce` 與 `id_token` 簽章後，以（提供者, `sub`）找到會員；結果以重新導向目標表達（302）；綁定社群帳號時寫入資料庫失敗、且原因不是重複綁定，回 500：
 
         1. **已有此社群身分**，或**可自動綁定**（提供者回報 email 已驗證，且本站同 email 會員的 Email 也已驗證；Microsoft 因 email 一律視為未驗證，永不自動綁定）：套用與密碼登入相同的登入後處理（停用、登入紀錄、新位置通知）。
            - 無需第二因子（未啟用 2FA，或帶有效 `trusted_device` Cookie）：發行 Session Cookie，302 到 `returnUrl`（未帶則為會員中心首頁）。
@@ -2064,6 +2064,12 @@ paths:
               schema:
                 type: string
               description: 僅在登入完成（情境 1 無需第二因子、情境 3）時發行 Session Cookie
+        '500':
+          description: 綁定社群帳號時寫入資料庫失敗（原因不是重複綁定），不建立綁定
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
 
   /api/v1/auth/external/complete:
     post:

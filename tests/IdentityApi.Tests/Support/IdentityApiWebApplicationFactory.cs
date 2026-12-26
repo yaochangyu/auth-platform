@@ -50,15 +50,15 @@ public class IdentityApiWebApplicationFactory(string connectionString) : WebAppl
     // 供韌性測試注入 EF Core 攔截器（例如模擬資料庫短暫例外）。
     public List<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor> DbInterceptors { get; } = [];
 
+    // 同上，掛在授權伺服器的 AuthServerDbContext（啟動時同步內建 Client）。
+    public List<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor> AuthDbInterceptors { get; } = [];
+
     public ConcurrentQueue<(EventId Id, string Message, LogLevel Level)> Logs { get; } = new();
 
     private int _passwordVerifications;
 
     // 密碼雜湊比對次數：驗證「帳號存在與否、有沒有密碼都恰好比對一次」，不必量時間。
     public int PasswordVerifications => this._passwordVerifications;
-
-    // 同上，掛在授權伺服器的 AuthServerDbContext（啟動時同步內建 Client）。
-    public List<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor> AuthDbInterceptors { get; } = [];
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
