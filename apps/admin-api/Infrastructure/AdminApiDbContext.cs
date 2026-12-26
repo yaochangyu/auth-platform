@@ -27,12 +27,15 @@ public class AdminApiDbContext : OpenIddictStoreDbContext
 
     public DbSet<AuditLog> AuditLogs => this.Set<AuditLog>();
 
+    public DbSet<ManagedOutboxMessage> OutboxMessages => this.Set<ManagedOutboxMessage>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
 
         modelBuilder.Entity<ManagedApplication>().ToTable("developer_applications");
         modelBuilder.Entity<ManagedApiKey>().ToTable("developer_api_keys");
+        modelBuilder.Entity<ManagedOutboxMessage>().ToTable("outbox_messages");
         modelBuilder.Entity<AuditLog>(builder =>
         {
             builder.ToTable("audit_logs");

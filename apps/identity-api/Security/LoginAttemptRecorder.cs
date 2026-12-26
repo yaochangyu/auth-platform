@@ -97,7 +97,7 @@ public class LoginAttemptRecorder(
             .ToListAsync(cancellationToken);
     }
 
-    // 純文字信件：地點來自 GeoIP 資料庫，仍去除角括號與換行，避免被當成 HTML（SmtpEmailSender 以 Body 含 <html> 判斷格式）。
+    // 純文字信件：地點來自 GeoIP 資料庫，仍去除角括號與換行，避免被當成 HTML（SmtpEmailSender 以 Body 開頭是否為 <html 或 <!doctype html 判斷格式）。
     private static string BuildNotification(DateTimeOffset now, IPAddress? address, GeoLocation? location, DeviceInfo device)
     {
         static string Clean(string? value) => (value ?? string.Empty).Replace("<", string.Empty).Replace(">", string.Empty).ReplaceLineEndings(" ");

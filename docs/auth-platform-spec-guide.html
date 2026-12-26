@@ -3298,7 +3298,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
 <p>本狀態機已同步對齊最新 <code>fcaf367</code> 合併之申請單審核退件工作流。<code>ApplicationStatus</code> 共有四種狀態，並與 <code>openiddict_applications.properties</code> 的 <code>pending_approval</code>、<code>suspended</code> 雙旗標及 <code>MultiSecretApplicationManager</code> 嚴格連動：</p>
 <ul>
 <li><strong>新建即待審（<code>PendingReview</code>）</strong>：建立應用同時建立 OAuth Client 並寫入 <code>pending_approval = true</code>，開發者端編輯與管理操作全面鎖定（回 <code>409 Conflict</code>），<code>identity-api</code>（OAuth 端點） 亦拒絕所有授權與換票請求。</li>
-<li><strong>退件可修重送（<code>Rejected</code>）</strong>：管理員退件（必填 <code>Reason</code>）維持 <code>pending_approval = true</code> 並寄送退件通知信；開發者收到退件後可編輯應用基本資料與 OAuth 設定，再呼叫 <code>POST .../resubmit</code> 清空前次 <code>ReviewComment</code> 重新送審。</li>
+<li><strong>退件可修重送（<code>Rejected</code>）</strong>：管理員退件（必填 <code>Reason</code>）維持 <code>pending_approval = true</code> 並由 identity-api 寄送退件通知信；開發者收到退件後可編輯應用基本資料與 OAuth 設定，再呼叫 <code>POST .../resubmit</code> 清空前次 <code>ReviewComment</code> 重新送審。</li>
 <li><strong>只有 <code>Active</code> 可發行金鑰</strong>：無論 OAuth Client Secret 或 S2S API Key，皆強制要求 <code>ApplicationStatus.Active</code>。</li>
 <li><strong>緊急斷路不可逆作廢（<code>Suspended</code>）</strong>：從 <code>PendingReview</code> 或 <code>Active</code> 切換為 <code>Suspended</code> 時，<code>TripAsync</code> 以 <code>SELECT ... FOR UPDATE</code> 鎖定應用列，於單一 ACID 交易作廢全部 API Key、OpenIddict Authorizations 與 Tokens；日後即使復原為 <code>Active</code>，已作廢憑證<strong>不會復原</strong>。</li>
 </ul>
@@ -3403,16 +3403,16 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
 <td><code>PUT /api/v1/admin/applications/{id}/status</code>（<code>Active</code>）</td>
 <td>管理員（<code>admin_api</code> + <code>role=admin</code> 或 <code>super_admin</code>）；非同狀態</td>
 <td><code>Active</code> (<code>0</code>)</td>
-<td>清除 <code>pending_approval</code>/<code>suspended</code>；寫 <code>ReviewComment</code>/<code>ReviewedAt</code>、<code>audit_logs</code>（<code>application.approve</code>）並寄核准信</td>
-<td><code>apps/admin-api/Services/ApplicationStatusService.cs:35-145</code></td>
+<td>清除 <code>pending_approval</code>/<code>suspended</code>；寫 <code>ReviewComment</code>/<code>ReviewedAt</code>、<code>audit_logs</code>（<code>application.approve</code>），同交易將核准信寫入 <code>outbox_messages</code></td>
+<td><code>apps/admin-api/Services/ApplicationStatusService.cs:35-187</code></td>
 </tr>
 <tr>
 <td><code>PendingReview</code></td>
 <td><code>PUT /api/v1/admin/applications/{id}/status</code>（<code>Rejected</code>）</td>
 <td><code>Reason</code> 必填（400）；限 <code>PendingReview</code>（他態轉入回 409）</td>
 <td><code>Rejected</code> (<code>3</code>)</td>
-<td>維持 <code>pending_approval=true</code>；寫 <code>ReviewComment</code>/<code>ReviewedAt</code>、<code>audit_logs</code>（<code>application.reject</code>）並寄退件信</td>
-<td><code>apps/admin-api/Services/ApplicationStatusService.cs:72-145</code>, <code>StatusChangeRequestValidator.cs:9-22</code></td>
+<td>維持 <code>pending_approval=true</code>；寫 <code>ReviewComment</code>/<code>ReviewedAt</code>、<code>audit_logs</code>（<code>application.reject</code>），同交易將退件信寫入 <code>outbox_messages</code></td>
+<td><code>apps/admin-api/Services/ApplicationStatusService.cs:78-187</code>, <code>StatusChangeRequestValidator.cs:9-22</code></td>
 </tr>
 <tr>
 <td><code>Rejected</code></td>
@@ -3860,8 +3860,9 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
 </div>
 <hr>
 <h2 id="sm-七transactional-outbox-寄信任務生命週期outboxmessage"><a class="anchor-link" href="#sm-七transactional-outbox-寄信任務生命週期outboxmessage" aria-label="章節連結">#</a>七、Transactional Outbox 寄信任務生命週期（OutboxMessage）</h2>
-<p>為避免「註冊成功寫入 DB 但寄信失敗」或「寄出信件卻 DB 回滾」的雙寫不一致問題（ADR 0003），<code>identity-api</code> 將所有驗證信與密碼重設信與業務異動包裝於<strong>同一資料庫交易</strong>寫入 <code>outbox_messages</code>，交由背景 <code>EmailDispatchWorker</code> 每 <strong>5 秒</strong>輪詢非同步派發：</p>
+<p>為避免「註冊成功寫入 DB 但寄信失敗」或「寄出信件卻 DB 回滾」的雙寫不一致問題（ADR 0003），<code>identity-api</code> 將所有驗證信與密碼重設信、<code>admin-api</code> 將審核核准／退件通知信（<code>apps/admin-api/Services/ApplicationStatusService.cs</code>），與業務異動包裝於<strong>同一資料庫交易</strong>寫入 <code>outbox_messages</code>，交由 <code>identity-api</code> 的背景 <code>EmailDispatchWorker</code> 每 <strong>5 秒</strong>輪詢非同步派發：</p>
 <ul>
+<li><code>from_name</code> 為寄件者名稱，NULL 時用系統預設（<code>Smtp:FromName</code>）；審核結果信固定寫 <code>Auth Platform 審查中心</code>。</li>
 <li>每次寄信<strong>前</strong>先寫入 <code>LastAttemptAt</code> 並將 <code>AttemptCount++</code> 存檔，存檔失敗就不寄、不計次；寄出後寫回持續失敗時，重寄仍受退避與上限限制（最多 5 次）。</li>
 <li>派發失敗時不會永久丟失，而是將 <code>RetryCount++</code>、記錄 <code>ErrorMessage</code>，並套用指數退避 <code>2^max(RetryCount, AttemptCount)</code> 秒後重試。</li>
 <li>當 <code>RetryCount</code> 或 <code>AttemptCount</code> 任一達到上限 <code>MaxRetries = 5</code> 時進入 <code>Exhausted</code> 終態，Worker 查詢條件不再撈取該筆任務。</li>
@@ -3879,7 +3880,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
   </div>
   <div class="diagram-svg-host" id="diagram-svg-sm-7"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 328" role="img" aria-labelledby="sm07-title sm07-desc" style="min-width:920px;width:100%;height:auto;display:block">
   <title id="sm07-title">Transactional Outbox 寄信任務狀態機</title>
-  <desc id="sm07-desc">寄信任務隨註冊或忘記密碼同交易寫入 outbox_messages，經 EmailDispatchWorker 最多 5 次指數退避重試，成功轉 Processed 或耗盡轉 Exhausted</desc>
+  <desc id="sm07-desc">寄信任務隨註冊、忘記密碼或審核結果同交易寫入 outbox_messages，經 EmailDispatchWorker 最多 5 次指數退避重試，成功轉 Processed 或耗盡轉 Exhausted</desc>
   <defs>
     <marker id="sm07-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
       <polygon points="0 0, 8 3, 0 6" fill="var(--svg-stroke)"/>
@@ -3933,7 +3934,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
   <text x="790" y="217" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">任一次數達 5</text>
 </svg></div>
   <pre class="mermaid-src" id="mermaid-src-sm-7" hidden>stateDiagram-v2
-  [*] --&gt; Pending: 註冊 / 忘記密碼同 DB 交易寫入 (RetryCount=0, AttemptCount=0)
+  [*] --&gt; Pending: 註冊 / 忘記密碼 / 審核結果同 DB 交易寫入 (RetryCount=0, AttemptCount=0)
   Pending --&gt; Processed: EmailDispatchWorker (5s 輪詢) 寄信成功
   Pending --&gt; Retrying: 寄信失敗，或寄出後寫回失敗 (AttemptCount=1)
   Retrying --&gt; Retrying: 再失敗且次數 &lt; 5 (指數退避 2^n 秒)
@@ -3955,11 +3956,11 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
 </thead>
 <tbody><tr>
 <td><code>[*]</code></td>
-<td>申請註冊 / 忘記密碼 Handler Commit</td>
-<td>與權杖建立同一 DB 交易</td>
+<td>申請註冊 / 忘記密碼 Handler Commit、審核核准／退件 Commit</td>
+<td>與權杖建立或審核狀態異動同一 DB 交易</td>
 <td><code>Pending</code></td>
 <td><code>ProcessedAt=null</code>, <code>RetryCount=0</code>, <code>AttemptCount=0</code>, <code>MaxRetries=5</code></td>
-<td><code>apps/identity-api/Entities/OutboxMessage.cs</code>, <code>RegisterMemberHandler.cs</code></td>
+<td><code>apps/identity-api/Entities/OutboxMessage.cs</code>, <code>RegisterMemberHandler.cs</code>, <code>apps/admin-api/Services/ApplicationStatusService.cs</code></td>
 </tr>
 <tr>
 <td><code>Pending</code> / <code>Retrying</code></td>
@@ -5025,7 +5026,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
 </li>
 <li><p>第三方以 HMAC-SHA256 簽章呼叫 <code>developer-api</code>（S2S）。</p>
 </li>
-<li><p><code>admin-api</code> 也透過 SMTP 寄送審核結果信。</p>
+<li><p>審核結果信由 <code>admin-api</code> 寫入 <code>outbox_messages</code>，由 <code>identity-api</code> 寄送。</p>
 </li>
 <li><p>金鑰 Volume（<code>dp-keys</code>、<code>auth-keys</code>）由三個 API 共用，見 <a href="c4-deployment.md">c4-deployment.md</a>。</p>
 </li>

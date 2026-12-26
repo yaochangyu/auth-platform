@@ -17,3 +17,4 @@
 - 即使外部郵件供應商暫時斷線或應用程式重啟，亦能保證至少派發一次 (At-least-once) 的可靠性。
 - 將外部網路延遲完全從面向使用者的 API 回應時間中剝離，大幅提升 API 吞吐量與反應速度。
 - 需在 `apps/member-api` 維護額外的 `outbox_messages` 表與背景背景處理 Worker。
+- `admin-api` 也會在審核交易內寫入 `outbox_messages`（只做 INSERT），表與 Worker 仍屬 `identity-api`；`from_name` 為 NULL 時用系統預設寄件者名稱。

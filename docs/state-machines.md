@@ -130,7 +130,7 @@ stateDiagram-v2
 
 本狀態機已同步對齊最新 `fcaf367` 合併之申請單審核退件工作流。`ApplicationStatus` 共有四種狀態，並與 `openiddict_applications.properties` 的 `pending_approval`、`suspended` 雙旗標及 `MultiSecretApplicationManager` 嚴格連動：
 - **新建即待審（`PendingReview`）**：建立應用同時建立 OAuth Client 並寫入 `pending_approval = true`，開發者端編輯與管理操作全面鎖定（回 `409 Conflict`），`identity-api`（OAuth 端點） 亦拒絕所有授權與換票請求。
-- **退件可修重送（`Rejected`）**：管理員退件（必填 `Reason`）維持 `pending_approval = true` 並寄送退件通知信；開發者收到退件後可編輯應用基本資料與 OAuth 設定，再呼叫 `POST .../resubmit` 清空前次 `ReviewComment` 重新送審。
+- **退件可修重送（`Rejected`）**：管理員退件（必填 `Reason`）維持 `pending_approval = true` 並由 identity-api 寄送退件通知信；開發者收到退件後可編輯應用基本資料與 OAuth 設定，再呼叫 `POST .../resubmit` 清空前次 `ReviewComment` 重新送審。
 - **只有 `Active` 可發行金鑰**：無論 OAuth Client Secret 或 S2S API Key，皆強制要求 `ApplicationStatus.Active`。
 - **緊急斷路不可逆作廢（`Suspended`）**：從 `PendingReview` 或 `Active` 切換為 `Suspended` 時，`TripAsync` 以 `SELECT ... FOR UPDATE` 鎖定應用列，於單一 ACID 交易作廢全部 API Key、OpenIddict Authorizations 與 Tokens；日後即使復原為 `Active`，已作廢憑證**不會復原**。
 
@@ -151,8 +151,8 @@ stateDiagram-v2
 | 起點狀態 | 觸發事件 / API 端點 | 前置條件 / 錯誤碼 | 目標狀態 | 副作用（DB 鎖 / 稽核 / 通知） | 程式碼位置 |
 |---|---|---|---|---|---|
 | `[*]` | `POST /api/v1/applications` | 已登入開發者 | `PendingReview` (`1`) | 同步建 `openiddict_applications` 並寫入 `pending_approval = true`；鎖定編輯 | `apps/developer-api/Controllers/ApplicationsController.cs:41-95`, `OAuthClientRepository.cs:56-77` |
-| `PendingReview` | `PUT /api/v1/admin/applications/{id}/status`（`Active`） | 管理員（`admin_api` + `role=admin` 或 `super_admin`）；非同狀態 | `Active` (`0`) | 清除 `pending_approval`/`suspended`；寫 `ReviewComment`/`ReviewedAt`、`audit_logs`（`application.approve`）並寄核准信 | `apps/admin-api/Services/ApplicationStatusService.cs:35-145` |
-| `PendingReview` | `PUT /api/v1/admin/applications/{id}/status`（`Rejected`） | `Reason` 必填（400）；限 `PendingReview`（他態轉入回 409） | `Rejected` (`3`) | 維持 `pending_approval=true`；寫 `ReviewComment`/`ReviewedAt`、`audit_logs`（`application.reject`）並寄退件信 | `apps/admin-api/Services/ApplicationStatusService.cs:72-145`, `StatusChangeRequestValidator.cs:9-22` |
+| `PendingReview` | `PUT /api/v1/admin/applications/{id}/status`（`Active`） | 管理員（`admin_api` + `role=admin` 或 `super_admin`）；非同狀態 | `Active` (`0`) | 清除 `pending_approval`/`suspended`；寫 `ReviewComment`/`ReviewedAt`、`audit_logs`（`application.approve`），同交易將核准信寫入 `outbox_messages` | `apps/admin-api/Services/ApplicationStatusService.cs:35-187` |
+| `PendingReview` | `PUT /api/v1/admin/applications/{id}/status`（`Rejected`） | `Reason` 必填（400）；限 `PendingReview`（他態轉入回 409） | `Rejected` (`3`) | 維持 `pending_approval=true`；寫 `ReviewComment`/`ReviewedAt`、`audit_logs`（`application.reject`），同交易將退件信寫入 `outbox_messages` | `apps/admin-api/Services/ApplicationStatusService.cs:78-187`, `StatusChangeRequestValidator.cs:9-22` |
 | `Rejected` | `POST /api/v1/applications/{id}/resubmit` | 僅限 `Rejected` 狀態且應用歸屬該開發者（他態回 409） | `PendingReview` (`1`) | 清空前次 `ReviewComment`、更新 OAuth Client 設定並維持 `pending_approval = true` | `apps/developer-api/Controllers/ApplicationsController.cs:115-149` |
 | `PendingReview` / `Active` | `PUT /api/v1/admin/applications/{id}/status`（`Suspended`） | `Reason` 必填（400） | `Suspended` (`2`) | `SELECT ... FOR UPDATE` 鎖列執行 `TripAsync`：撤銷全 `developer_api_keys`、`openiddict_authorizations`、`openiddict_tokens`，設 `suspended=true`，寫 `application.suspend` | `apps/admin-api/Services/ApplicationStatusService.cs:147-236` |
 | `Suspended` | `PUT /api/v1/admin/applications/{id}/status`（`Active`） | 不可由 `Rejected` 切出（409）；不可設為 `PendingReview`（400） | `Active` (`0`) | 清除 `pending_approval` 與 `suspended`，寫 `audit_logs`（`application.activate`）；**舊金鑰與 Token 不復原** | `apps/admin-api/Services/ApplicationStatusService.cs:55-145` |
@@ -251,7 +251,8 @@ stateDiagram-v2
 
 ## 七、Transactional Outbox 寄信任務生命週期（OutboxMessage）
 
-為避免「註冊成功寫入 DB 但寄信失敗」或「寄出信件卻 DB 回滾」的雙寫不一致問題（ADR 0003），`identity-api` 將所有驗證信與密碼重設信與業務異動包裝於**同一資料庫交易**寫入 `outbox_messages`，交由背景 `EmailDispatchWorker` 每 **5 秒**輪詢非同步派發：
+為避免「註冊成功寫入 DB 但寄信失敗」或「寄出信件卻 DB 回滾」的雙寫不一致問題（ADR 0003），`identity-api` 將所有驗證信與密碼重設信、`admin-api` 將審核核准／退件通知信（`apps/admin-api/Services/ApplicationStatusService.cs`），與業務異動包裝於**同一資料庫交易**寫入 `outbox_messages`，交由 `identity-api` 的背景 `EmailDispatchWorker` 每 **5 秒**輪詢非同步派發：
+- `from_name` 為寄件者名稱，NULL 時用系統預設（`Smtp:FromName`）；審核結果信固定寫 `Auth Platform 審查中心`。
 - 每次寄信**前**先寫入 `LastAttemptAt` 並將 `AttemptCount++` 存檔，存檔失敗就不寄、不計次；寄出後寫回持續失敗時，重寄仍受退避與上限限制（最多 5 次）。
 - 派發失敗時不會永久丟失，而是將 `RetryCount++`、記錄 `ErrorMessage`，並套用指數退避 `2^max(RetryCount, AttemptCount)` 秒後重試。
 - 當 `RetryCount` 或 `AttemptCount` 任一達到上限 `MaxRetries = 5` 時進入 `Exhausted` 終態，Worker 查詢條件不再撈取該筆任務。
@@ -261,7 +262,7 @@ stateDiagram-v2
 <!-- diagram: sm-07-outbox-email-dispatch | Transactional Outbox 寄信任務狀態機 -->
 ```mermaid
 stateDiagram-v2
-  [*] --> Pending: 註冊 / 忘記密碼同 DB 交易寫入 (RetryCount=0, AttemptCount=0)
+  [*] --> Pending: 註冊 / 忘記密碼 / 審核結果同 DB 交易寫入 (RetryCount=0, AttemptCount=0)
   Pending --> Processed: EmailDispatchWorker (5s 輪詢) 寄信成功
   Pending --> Retrying: 寄信失敗，或寄出後寫回失敗 (AttemptCount=1)
   Retrying --> Retrying: 再失敗且次數 < 5 (指數退避 2^n 秒)
@@ -273,7 +274,7 @@ stateDiagram-v2
 
 | 起點狀態 | 觸發事件 / 背景輪詢 | 前置條件 / 退避公式 | 目標狀態 | 副作用（欄位更新） | 程式碼位置 |
 |---|---|---|---|---|---|
-| `[*]` | 申請註冊 / 忘記密碼 Handler Commit | 與權杖建立同一 DB 交易 | `Pending` | `ProcessedAt=null`, `RetryCount=0`, `AttemptCount=0`, `MaxRetries=5` | `apps/identity-api/Entities/OutboxMessage.cs`, `RegisterMemberHandler.cs` |
+| `[*]` | 申請註冊 / 忘記密碼 Handler Commit、審核核准／退件 Commit | 與權杖建立或審核狀態異動同一 DB 交易 | `Pending` | `ProcessedAt=null`, `RetryCount=0`, `AttemptCount=0`, `MaxRetries=5` | `apps/identity-api/Entities/OutboxMessage.cs`, `RegisterMemberHandler.cs`, `apps/admin-api/Services/ApplicationStatusService.cs` |
 | `Pending` / `Retrying` | 寄信前存檔 | 滿足退避時間 | （狀態不變） | 寫入 `LastAttemptAt = now`、`AttemptCount++` | `apps/identity-api/Workers/EmailDispatchWorker.cs:56-58` |
 | `Pending` / `Retrying` | `EmailDispatchWorker` 寄信成功 | SMTP 成功且寫回成功 | `Processed` | 寫入 `ProcessedAt = now`，清空 `ErrorMessage` | `apps/identity-api/Workers/EmailDispatchWorker.cs:62-84` |
 | `Pending` / `Retrying` | 寄信拋出例外 | `RetryCount + 1 < 5` 且 `AttemptCount < 5` | `Retrying / Backoff` | `RetryCount++`, 寫入 `ErrorMessage` | `apps/identity-api/Workers/EmailDispatchWorker.cs:77-82` |

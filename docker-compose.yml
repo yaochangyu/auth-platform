@@ -184,6 +184,8 @@ services:
       Auth__RequireHttps: "false"
       # 稽核紀錄的客戶端 IP：只信任 admin-web 的 nginx。
       Auth__TrustedProxies__0: ${AUTH_NET_PREFIX:-10.201.112}.13
+      # 審核通知信中的開發者後台連結。
+      Admin__DeveloperWebPublicBaseUrl: http://developer.1111.com.tw:${DEVELOPER_PORT:-8092}
     depends_on:
       # 斷路器要動到 developer-api（專案、API Key）與身分服務 identity-api（OpenIddict）的資料表，兩者都要先完成 migration。
       developer-api:
