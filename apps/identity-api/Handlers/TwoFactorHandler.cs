@@ -148,8 +148,10 @@ public class TwoFactorHandler(
             return new(TwoFactorOutcome.InvalidCode);
         }
 
-        var member = (await memberRepository.FindByIdAsync(memberId, cancellationToken))!;
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await dbContext.Database.ExecuteSqlAsync($"select 1 from members where id = {memberId} for no key update", cancellationToken);
+        var member = (await memberRepository.FindByIdAsync(memberId, cancellationToken))!;
+        await dbContext.Entry(member).ReloadAsync(cancellationToken);
 
         // 條件式更新：並行的兩個啟用請求只有一個會成功，避免產生兩批復原碼。
         var updated = await dbContext.TwoFactorCredentials
@@ -208,8 +210,19 @@ public class TwoFactorHandler(
 
     public async Task<TwoFactorResult<RecoveryCodesResponse>> EnableEmailOtpAsync(Guid memberId, string code, CancellationToken cancellationToken)
     {
+        var now = timeProvider.GetUtcNow();
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        // 鎖住會員列再核銷驗證碼，避免與確認 Email 變更並行時產生循環等待或漏作廢變更權杖。
+        await dbContext.Database.ExecuteSqlAsync($"select 1 from members where id = {memberId} for no key update", cancellationToken);
+
         var member = await memberRepository.FindByIdAsync(memberId, cancellationToken);
-        if (member is null || member.Status != MemberStatus.Active)
+        if (member is null)
+        {
+            return new(TwoFactorOutcome.MemberNotActive);
+        }
+
+        await dbContext.Entry(member).ReloadAsync(cancellationToken);
+        if (member.Status != MemberStatus.Active)
         {
             return new(TwoFactorOutcome.MemberNotActive);
         }
@@ -219,8 +232,6 @@ public class TwoFactorHandler(
             return new(TwoFactorOutcome.AlreadyEnabled);
         }
 
-        var now = timeProvider.GetUtcNow();
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         if (!await emailOtpHandler.TryConsumeAsync(memberId, code, now, cancellationToken))
         {
             await transaction.RollbackAsync(cancellationToken);

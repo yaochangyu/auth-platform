@@ -4,6 +4,7 @@ using IdentityApi.Infrastructure.Persistence;
 using IdentityApi.Repositories;
 using IdentityApi.Security;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 
 namespace IdentityApi.Handlers;
 
@@ -29,6 +30,8 @@ public class LogoutAllDevicesHandler(
 
         // Session 撤銷、通知信（Outbox）與 OAuth 撤銷同一交易；須在密碼驗證之後才開始（LoginGuard 自己開交易）。
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await dbContext.Database.ExecuteSqlAsync($"select 1 from members where id = {member!.Id} for no key update", cancellationToken);
+        await dbContext.Entry(member).ReloadAsync(cancellationToken);
         await sessionStore.StageRevokeForMemberAsync(member.Id, currentSessionId, cancellationToken);
         await memberRepository.InvalidateAsync(member.Id, VerificationTokenPurpose.EmailChange, timeProvider.GetUtcNow(), cancellationToken);
         // 不輪替戳記，到期變更票證要明確作廢（#113）。
