@@ -625,9 +625,9 @@ public sealed class OpenLdapDirectoryService(
 
         var (host, port) = ParseUrl(options.Url!);
 
-        // #120 實測：連線建立後若伺服器停止回應，Timeout 與 LDAPNETWORK_TIMEOUT 皆無效；
-        // 必須由應用程式設 WaitAsync 期限，且不可在背景呼叫返回前提前 Dispose 連線。
-        // .NET 將 Timeout 捨去成整數秒（不足 1 秒變 0，立即逾時），故向上取整；實際期限由下方 WaitAsync 控制。
+        // 連線建立後若伺服器停止回應，LDAPNETWORK_TIMEOUT 無效（#120 實測），Timeout 也不可靠（.NET 10 傳給 libldap 的
+        // timeval 版面錯誤，可能遠超過設定值）；必須由應用程式設 WaitAsync 期限，且不可在背景呼叫返回前提前 Dispose 連線。
+        // Timeout 準時生效時只取整數秒（不足 1 秒變 0，立即逾時），故向上取整，避免早於 WaitAsync 期限（#179）。
         var connectionTimeout = TimeSpan.FromSeconds(Math.Ceiling(remaining.TotalSeconds));
         var work = Task.Run(() =>
         {

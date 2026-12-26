@@ -26,7 +26,8 @@ public static class Ldap
         {
             AuthType = AuthType.Basic,
             AutoBind = false,
-            Timeout = TimeSpan.FromSeconds(3),
+            // #179：須明顯大於案例的呼叫端期限（3 秒），否則兩者同時到，丟出的例外型別不固定。
+            Timeout = TimeSpan.FromSeconds(10),
         };
         connection.SessionOptions.ProtocolVersion = 3;
         if (tls)
