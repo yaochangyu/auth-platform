@@ -225,4 +225,9 @@ test('稽核紀錄讀取連線失敗時顯示錯誤，不可顯示成沒有稽�
   await expect(page.getByText('載入中...')).toBeHidden()
   await expect(page.getByRole('alert')).toContainText('無法連線到伺服器')
   await expect(page.getByText('沒有符合條件的稽核紀錄。')).toHaveCount(0)
+
+  await page.unroute('**/api/v1/admin/audit-logs*')
+  await admin.searchLogs()
+  await expect(page.getByText('載入中...')).toBeHidden()
+  await expect(page.getByRole('alert')).toHaveCount(0)
 })

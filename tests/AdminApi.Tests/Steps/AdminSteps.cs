@@ -449,6 +449,16 @@ public class AdminSteps(AdminApiTestBase testBase)
     [Then("全平台應用程式清單目前頁面應有 (\\d+) 筆")]
     public void Then全平台頁面筆數(int count) => Assert.Equal(count, testBase.LastBody.GetProperty("items").GetArrayLength());
 
+    [Then("回應的總筆數應至少為 (\\d+)")]
+    public void Then總筆數至少(int minTotal) => Assert.True(testBase.LastBody.GetProperty("total").GetInt32() >= minTotal);
+
+    [Then("回應的分頁資訊應為每頁 (\\d+) 筆、第 (\\d+) 頁")]
+    public void Then分頁資訊(int pageSize, int page)
+    {
+        Assert.Equal(pageSize, testBase.LastBody.GetProperty("pageSize").GetInt32());
+        Assert.Equal(page, testBase.LastBody.GetProperty("page").GetInt32());
+    }
+
     [Then("最新一筆稽核紀錄的操作人應為管理員 \"([^\"]*)\"")]
     public void Then操作人(string admin) => Assert.Equal(testBase.MemberId(admin), Latest().GetProperty("actorMemberId").GetGuid());
 
