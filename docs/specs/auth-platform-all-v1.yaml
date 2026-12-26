@@ -4103,7 +4103,8 @@ paths:
         '503':
           description: >-
             稽核資料表尚未建立或稽核紀錄寫入被拒（errors/audit-not-ready）、操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），或對象為
-            LDAP 員工且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
+            LDAP 員工且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何資料庫變更；對象為 LDAP 員工且稽核紀錄寫入被拒時，OpenLDAP 的 pwdEndTime
+            可能已清除，由定期比對補寫
           content:
             application/problem+json:
               schema:

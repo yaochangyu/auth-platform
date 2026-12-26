@@ -407,3 +407,27 @@ Feature: 會員停權、復權與連帶緊急斷路
     And 會員 "bob@1111.com.tw" 的第三方授權與 Token 仍然有效
     And 應用專案 "Bob-Active-1" 的狀態應仍為 "Active"、API Key 與他人授權及 Token 仍然有效，且 OAuth Client 未被標記為停用
     And 不應寄出任何停權通知信
+
+  # #175：只有稽核寫不進去才算稽核未就緒，其他資料庫錯誤照實回 500。
+  Scenario: 停權連帶斷路時發生與稽核無關的資料庫錯誤，回傳 500 且整個交易回滾
+    Given 會員 "bob@1111.com.tw" 擁有應用專案 "Bob-Active-1"，狀態 "Active"
+    And 應用專案資料表拒絕更新
+    When 管理員 "amy@1111.com.tw" 以密碼 "P@ssw0rd2026!" 停權 "bob@1111.com.tw"，原因 "測試"
+    Then 回應狀態碼應為 500
+    And 會員 "bob@1111.com.tw" 的狀態應為 "Active"
+    And 稽核紀錄應有 0 筆
+    And 不應寄出任何停權通知信
+
+  Scenario Outline: 停權或復權提交時發生與稽核無關的資料庫錯誤，回傳 500 且整個交易回滾
+    Given 會員 "bob@1111.com.tw" 的狀態改為 "<原狀態>"
+    And 會員異動在交易提交時被資料庫拒絕
+    When 管理員 "amy@1111.com.tw" 以密碼 "P@ssw0rd2026!" <動作> "bob@1111.com.tw"，原因 "測試"
+    Then 回應狀態碼應為 500
+    And 會員 "bob@1111.com.tw" 的狀態應為 "<原狀態>"
+    And 稽核紀錄應有 0 筆
+    And 不應寄出任何停權或復權通知信
+
+    Examples:
+      | 動作 | 原狀態    |
+      | 停權 | Active    |
+      | 復權 | Suspended |
