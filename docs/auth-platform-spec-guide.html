@@ -3288,8 +3288,8 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
 <td><code>PUT /api/v1/admin/applications/{id}/status</code>（<code>Suspended</code>）</td>
 <td>管理員觸發緊急斷路器</td>
 <td><code>Revoked</code></td>
-<td><code>ApplicationStatusService.TripAsync</code> 在同一交易批次將該應用所有未撤銷 Key 寫入 <code>RevokedAt</code></td>
-<td><code>apps/admin-api/Services/ApplicationStatusService.cs:177-179</code></td>
+<td><code>ApplicationCircuitBreaker.TripAsync</code> 在同一交易批次將該應用所有未撤銷 Key 寫入 <code>RevokedAt</code></td>
+<td><code>apps/admin-api/Services/ApplicationStatusService.cs:99-105</code></td>
 </tr>
 </tbody></table>
 </div>
@@ -3428,7 +3428,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
 <td><code>Reason</code> 必填（400）</td>
 <td><code>Suspended</code> (<code>2</code>)</td>
 <td><code>SELECT ... FOR UPDATE</code> 鎖列執行 <code>TripAsync</code>：撤銷全 <code>developer_api_keys</code>、<code>openiddict_authorizations</code>、<code>openiddict_tokens</code>，設 <code>suspended=true</code>，寫 <code>application.suspend</code></td>
-<td><code>apps/admin-api/Services/ApplicationStatusService.cs:147-236</code></td>
+<td><code>apps/admin-api/Services/ApplicationStatusService.cs:99-163</code></td>
 </tr>
 <tr>
 <td><code>Suspended</code></td>
@@ -3436,7 +3436,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
 <td>不可由 <code>Rejected</code> 切出（409）；不可設為 <code>PendingReview</code>（400）</td>
 <td><code>Active</code> (<code>0</code>)</td>
 <td>清除 <code>pending_approval</code> 與 <code>suspended</code>，寫 <code>audit_logs</code>（<code>application.activate</code>）；<strong>舊金鑰與 Token 不復原</strong></td>
-<td><code>apps/admin-api/Services/ApplicationStatusService.cs:55-145</code></td>
+<td><code>apps/admin-api/Services/ApplicationStatusService.cs:55-163</code></td>
 </tr>
 </tbody></table>
 </div>
@@ -3629,7 +3629,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
 <td>應用切換至 <code>Suspended</code></td>
 <td>該應用全部 Token &amp; Auth → <code>&quot;revoked&quot;</code></td>
 <td>呼叫 <code>RevokeByApplicationIdAsync</code> 單交易清場</td>
-<td><code>apps/admin-api/Services/ApplicationStatusService.cs:187-188</code></td>
+<td><code>apps/admin-api/Services/ApplicationStatusService.cs:99-105</code></td>
 </tr>
 </tbody></table>
 </div>
