@@ -197,6 +197,7 @@ public class MemberSuspensionHandler(
         var memberDetails = JsonSerializer.Serialize(new
         {
             email = target.Email,
+            authSource = target.AuthSource,
             reason = trimmedReason,
             suspendedApplications = suspendedApps.Count,
         });
@@ -295,7 +296,12 @@ public class MemberSuspensionHandler(
 
         var before = JsonSerializer.Serialize(new { status = MemberStatus.Suspended.ToString() });
         var after = JsonSerializer.Serialize(new { status = MemberStatus.Active.ToString() });
-        var details = JsonSerializer.Serialize(new { email = target.Email, reason = trimmedReason });
+        var details = JsonSerializer.Serialize(new
+        {
+            email = target.Email,
+            authSource = target.AuthSource,
+            reason = trimmedReason,
+        });
         await this.InsertAuditLogAsync(
             now, actorId, clientIp, "member.enable", "member", target.Id.ToString(), before, after, details, cancellationToken);
 

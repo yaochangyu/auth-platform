@@ -1,17 +1,22 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, shallowRef } from 'vue'
 import { useRoute } from 'vue-router'
 import ErrorNotice from '@/components/ErrorNotice.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useAuditLogs } from '@/composables/useAuditLogs'
+import type { AuthSource } from '@/types/admin'
 
 const route = useRoute()
 const { isLoading, error, logs, fetchLogs } = useAuditLogs()
 const filters = reactive({ action: '', targetId: String(route.query.targetId ?? '') })
-const page = ref(1)
+const page = shallowRef(1)
 const totalPages = computed(() => Math.max(1, Math.ceil(logs.value.total / logs.value.pageSize)))
+
+function formatMemberLabel(email: string | null, authSource: AuthSource | null): string {
+  return email && authSource ? `${email}（${authSource}） ` : ''
+}
 
 onMounted(() => fetchLogs(filters, page.value))
 
@@ -76,7 +81,7 @@ function go(target: number) {
           <p class="font-mono text-sm font-medium text-card-foreground">{{ log.action }}</p>
           <p class="text-xs text-muted-foreground">{{ new Date(log.occurredAt).toLocaleString() }}・{{ log.clientIp }}</p>
         </div>
-        <p class="text-xs text-muted-foreground">操作人：<code>{{ log.actorMemberId }}</code>　目標：{{ log.targetType }} <code>{{ log.targetId }}</code></p>
+        <p class="text-xs text-muted-foreground">操作人：{{ formatMemberLabel(log.actorEmail, log.actorAuthSource) }}<code>{{ log.actorMemberId }}</code>　目標：{{ log.targetType }} {{ formatMemberLabel(log.targetEmail, log.targetAuthSource) }}<code>{{ log.targetId }}</code></p>
         <div class="grid gap-2 text-xs sm:grid-cols-3">
           <div><p class="text-muted-foreground">變更前</p><pre class="overflow-x-auto rounded bg-muted p-2">{{ JSON.stringify(log.before, null, 1) }}</pre></div>
           <div><p class="text-muted-foreground">變更後</p><pre class="overflow-x-auto rounded bg-muted p-2">{{ JSON.stringify(log.after, null, 1) }}</pre></div>

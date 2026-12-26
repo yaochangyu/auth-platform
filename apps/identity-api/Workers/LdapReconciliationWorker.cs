@@ -264,22 +264,25 @@ public sealed class LdapReconciliationWorker(
         CancellationToken cancellationToken)
     {
         var targetId = memberId.ToString("D");
-        var cutoff = now.AddHours(-24);
-        var exists = await dbContext.Database
-            .SqlQuery<bool>(
-                $"""
-                 select exists(
-                     select 1 from audit_logs
-                     where action = {AuditActions.LdapDrift}
-                       and target_id = {targetId}
-                       and details_json->>'reason' = {reason}
-                       and occurred_at >= {cutoff}
-                 ) as "Value"
-                 """)
-            .SingleAsync(cancellationToken);
-        if (exists)
+        if (reason != "pwd_changed_time_newer")
         {
-            return false;
+            var cutoff = now.AddHours(-24);
+            var exists = await dbContext.Database
+                .SqlQuery<bool>(
+                    $"""
+                     select exists(
+                         select 1 from audit_logs
+                         where action = {AuditActions.LdapDrift}
+                           and target_id = {targetId}
+                           and details_json->>'reason' = {reason}
+                           and occurred_at >= {cutoff}
+                     ) as "Value"
+                     """)
+                .SingleAsync(cancellationToken);
+            if (exists)
+            {
+                return false;
+            }
         }
 
         var json = JsonSerializer.Serialize(new { reason, authSource = AuthSources.Ldap });
