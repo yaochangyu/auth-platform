@@ -5349,7 +5349,16 @@ paths:
         - '[Admin] Applications'
       summary: 切換應用專案狀態（審核與緊急斷路）
       description: >
-        只能在 `Active` 與 `Suspended` 之間切換（`PendingReview` 是新專案的初始審核狀態，不能被設回去）。
+        允許的狀態轉換：
+
+        - `PendingReview` → `Active`（核准上線）或 `Rejected`（退件，須填寫 `reason`）
+
+        - `Active` ⇄ `Suspended`（緊急斷路停用／取消停用）
+
+
+        不允許的轉換（`PendingReview` → `Suspended`、`Active`／`Suspended` → `Rejected`、`Rejected` → `Active`／`Suspended`）
+
+        及狀態未改變皆回 `409`；`PendingReview` 是新專案與重送的初始審核狀態，不可手動設回（回 `400`）。
 
 
         **停用（`Suspended`）即緊急斷路器**，在同一個資料庫交易內：
@@ -5368,7 +5377,7 @@ paths:
         （使用者需重新授權，開發者需重新發行 API Key）。
 
 
-        停用必須填寫 `reason`。狀態沒有改變回 `409`。
+        停用與退件皆必須填寫 `reason`。
 
         擁有者為 `Suspended` 狀態時，不可核准（`PendingReview` → `Active`）或取消停用（`Suspended` → `Active`），回
         `409`（`errors/owner-suspended`）。
@@ -7755,11 +7764,12 @@ components:
           enum:
             - Active
             - Suspended
+            - Rejected
         reason:
           type: string
           maxLength: 500
           nullable: true
-          description: 停用時必填，寫入稽核紀錄
+          description: 停用或退件時必填，寫入稽核紀錄；核准時選填
     Admin_CircuitBreakerResult:
       type: object
       required:

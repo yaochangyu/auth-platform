@@ -95,6 +95,18 @@ Feature: 全平台應用程式審核與緊急斷路器
       | Rejected  | Active    |
       | Rejected  | Suspended |
 
+  Scenario: 待審核的應用程式不可直接停用，應回傳 409 並維持待審核狀態
+    Given 平台上有應用專案 "B1"，擁有者 "Bob"，狀態 "PendingReview"
+    And 專案 "B1" 已建立待審核 OAuth Client，Redirect URI "https://b1.example.com/cb"、範疇 "openid"
+    When 管理員 "Root" 將專案 "B1" 的狀態改為 "Suspended"，原因 "不合流程的操作"
+    Then 回應狀態碼應為 409
+    And 專案 "B1" 的狀態仍為 "PendingReview"
+    And 專案 "B1" 的 OAuth Client 應仍標記為待審核
+    And 專案 "B1" 的 OAuth Client 未被標記為停用
+    When 管理員 "Root" 查詢專案 "B1" 的稽核紀錄
+    Then 稽核紀錄應有 0 筆
+    And 不應寄出任何審核通知信
+
   Scenario: 查看不存在的應用程式回傳 404
     When 管理員 "Root" 查看不存在的應用程式
     Then 回應狀態碼應為 404
