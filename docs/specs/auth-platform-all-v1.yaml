@@ -496,6 +496,8 @@ tags:
     description: 全平台應用專案檢視、審核與緊急斷路
   - name: '[Admin] Audit Logs'
     description: 不可篡改的稽核紀錄查詢
+  - name: '[Admin] Failed Emails'
+    description: 寄送失敗的系統信件查詢
 paths:
   /api/v1/auth/register:
     post:
@@ -5449,6 +5451,50 @@ paths:
         description: 本地 Docker Compose 開發／驗收環境
       - url: https://admin.1111.com.tw
         description: 正式營運環境 (Production)
+  /api/v1/admin/failed-emails:
+    get:
+      tags:
+        - '[Admin] Failed Emails'
+      summary: 查詢寄送失敗的信件
+      description: |
+        列出尚未寄出且至少失敗過一次（有錯誤紀錄），或嘗試次數已用盡的信件；依建立時間由新到舊排序。
+        只提供查詢，沒有重寄端點。回應不含信件內文（可能含驗證碼與連結）與 SMTP 錯誤訊息。
+
+        重試規則：通知類信件（審核結果、停權／復權、帳號安全通知等）以指數退避重試，撐得過至少 8 小時的郵件服務中斷；
+        含驗證碼或一次性連結的時效性信件維持最多 5 次嘗試。
+      operationId: listFailedEmails
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        '200':
+          description: 寄送失敗的信件
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Admin_FailedEmailListResponse'
+        '401':
+          $ref: '#/components/responses/Admin_Unauthorized'
+        '403':
+          $ref: '#/components/responses/Admin_Forbidden'
+      security:
+        - Admin_bearerAuth: []
+    servers:
+      - url: http://admin.1111.com.tw:8093
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://admin.1111.com.tw
+        description: 正式營運環境 (Production)
   /health:
     get:
       tags:
@@ -7780,6 +7826,60 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Admin_AuditLogResponse'
+        total:
+          type: integer
+        page:
+          type: integer
+        pageSize:
+          type: integer
+    Admin_FailedEmailResponse:
+      type: object
+      required:
+        - id
+        - toEmail
+        - subject
+        - status
+        - attemptCount
+        - maxRetries
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        toEmail:
+          type: string
+          format: email
+        subject:
+          type: string
+        status:
+          type: string
+          enum:
+            - Retrying
+            - Exhausted
+          description: Retrying 仍會自動重試；Exhausted 已放棄
+        attemptCount:
+          type: integer
+        maxRetries:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        lastAttemptAt:
+          type: string
+          format: date-time
+          nullable: true
+    Admin_FailedEmailListResponse:
+      type: object
+      required:
+        - items
+        - total
+        - page
+        - pageSize
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Admin_FailedEmailResponse'
         total:
           type: integer
         page:

@@ -77,3 +77,11 @@ export function seedPendingMember(email: string) {
   if (!EMAIL.test(email)) throw new Error(`非法 email：${email}`)
   psql(`INSERT INTO members (id, email, display_name, status, security_stamp, role, auth_source, created_at) VALUES (gen_random_uuid(), '${email}', '存量待驗證', 0, replace(gen_random_uuid()::text, '-', ''), 'member', 'database', now())`)
 }
+
+/** 直接寫入一筆寄送失敗的 outbox 信件（#172）；兩種狀態都不會被 worker 撿走 */
+export function seedFailedEmail(email: string, subject: string, state: 'retrying' | 'exhausted') {
+  if (!EMAIL.test(email)) throw new Error(`非法 email：${email}`)
+  if (subject.includes("'")) throw new Error(`非法主旨：${subject}`)
+  const [attempts, max, lastAttempt] = state === 'retrying' ? [2, 20, "now() + interval '1 day'"] : [5, 5, 'now()']
+  psql(`INSERT INTO outbox_messages (id, to_email, subject, body, created_at, retry_count, attempt_count, max_retries, error_message, last_attempt_at) VALUES (gen_random_uuid(), '${email}', '${subject}', 'e2e-body-secret', now(), ${attempts}, ${attempts}, ${max}, 'e2e-smtp-secret', ${lastAttempt})`)
+}
