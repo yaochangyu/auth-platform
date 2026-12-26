@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 298" role="img" aria-labelledby="sm11-title sm11-desc" style="min-width:920px;width:100%;height:auto;display:block">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 318" role="img" aria-labelledby="sm11-title sm11-desc" style="min-width:920px;width:100%;height:auto;display:block">
   <title id="sm11-title">平台角色狀態機</title>
-  <desc id="sm11-desc">會員角色依 member、admin、super_admin 逐級升降，第一位超級管理員由啟動權杖建立</desc>
+  <desc id="sm11-desc">會員角色依 member、admin、super_admin 逐級升降，LDAP 員工帳號由 employee 指派為 admin、撤銷後回到 employee，第一位超級管理員由啟動權杖建立</desc>
   <defs>
     <marker id="sm11-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
       <polygon points="0 0, 8 3, 0 6" fill="var(--svg-stroke)"/>
@@ -12,15 +12,18 @@
       <polyline points="0 0, 8 3, 0 6" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2"/>
     </marker>
   </defs>
-  <rect x="0" y="0" width="920" height="298" rx="8" fill="var(--svg-paper)"/>
-  <rect x="28" y="244" width="864" height="34" rx="6" fill="var(--raised)" stroke="var(--rule)" stroke-width="1"/>
-  <text x="40" y="266" fill="var(--ink2)" font-size="11" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="start">每次角色異動：刷新 SecurityStamp、撤銷全部 Session；不能撤銷或降級自己，至少保留一位啟用中的超級管理員</text>
+  <rect x="0" y="0" width="920" height="318" rx="8" fill="var(--svg-paper)"/>
+  <rect x="28" y="264" width="864" height="34" rx="6" fill="var(--raised)" stroke="var(--rule)" stroke-width="1"/>
+  <text x="40" y="286" fill="var(--ink2)" font-size="11" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="start">每次角色異動：刷新 SecurityStamp、撤銷全部 Session；不能撤銷或降級自己，至少保留一位啟用中的超級管理員</text>
+  <path d="M 40,212 H 80" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm11-arrow)"/>
+  <path d="M 224,204 H 420 V 140" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm11-arrow)"/>
+  <path d="M 444,140 V 224 H 224" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm11-arrow)"/>
   <path d="M 40,112 H 80" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm11-arrow)"/>
   <path d="M 224,96 H 388" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm11-arrow)"/>
   <path d="M 388,128 H 224" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm11-arrow)"/>
   <path d="M 532,96 H 696" fill="none" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#sm11-arrow-accent)"/>
   <path d="M 696,128 H 532" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm11-arrow)"/>
-  <path d="M 152,140 V 196 H 768 V 140" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm11-arrow)"/>
+  <path d="M 152,84 V 44 H 768 V 84" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm11-arrow)"/>
   <rect x="242" y="61" width="128" height="14" rx="2" fill="var(--svg-paper)"/>
   <text x="306" y="72" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">指派 admin.grant</text>
   <rect x="238" y="145" width="136" height="14" rx="2" fill="var(--svg-paper)"/>
@@ -29,10 +32,20 @@
   <text x="614" y="72" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">升級 / 升版遷移</text>
   <rect x="524" y="145" width="180" height="14" rx="2" fill="var(--svg-paper)"/>
   <text x="614" y="156" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">降級 super_admin.revoke</text>
-  <rect x="368" y="209" width="184" height="14" rx="2" fill="var(--svg-paper)"/>
-  <text x="460" y="220" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">首次啟動 admin.bootstrap</text>
+  <rect x="368" y="23" width="184" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="460" y="34" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">首次啟動 admin.bootstrap</text>
+  <rect x="258" y="185" width="128" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="322" y="196" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">指派 admin.grant</text>
+  <rect x="268" y="229" width="108" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="322" y="240" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">撤銷 LDAP 帳號</text>
   <circle cx="34" cy="112" r="6" fill="var(--ink)"/>
   
+  <circle cx="34" cy="212" r="6" fill="var(--ink)"/>
+  
+  <rect x="80" y="188" width="144" height="48" rx="8" fill="var(--svg-paper)"/>
+  <rect x="80" y="188" width="144" height="48" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="152" y="209" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">employee</text>
+  <text x="152" y="224" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">LDAP 員工帳號</text>
   <rect x="80" y="84" width="144" height="56" rx="8" fill="var(--svg-paper)"/>
   <rect x="80" y="84" width="144" height="56" rx="8" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
   <text x="152" y="108" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">member</text>

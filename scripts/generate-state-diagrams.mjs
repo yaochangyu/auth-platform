@@ -559,7 +559,7 @@ function genSm09() {
     920,
     280,
     '登入會話 Session 狀態機',
-    '登入成功建立 Session 進入 Active，有活動或換票時滑動更新；單機登出、切換帳號、登出所有裝置、改密碼或重設密碼轉 Revoked；閒置 14 天或滿 30 天轉 Expired',
+    '登入成功建立 Session 進入 Active，有活動或換票時滑動更新；單機登出、切換帳號、登出所有裝置、改密碼、重設密碼或帳號管理異動轉 Revoked；閒置 14 天或滿 30 天轉 Expired',
     [zones, arrows, labels, nodes].join('\n  ')
   );
 }
@@ -611,16 +611,19 @@ function genSm10() {
 function genSm11() {
   const id = 'sm11';
   const zones = [
-    drawNoteBar(28, 244, 864, 34, '每次角色異動：刷新 SecurityStamp、撤銷全部 Session；不能撤銷或降級自己，至少保留一位啟用中的超級管理員'),
+    drawNoteBar(28, 264, 864, 34, '每次角色異動：刷新 SecurityStamp、撤銷全部 Session；不能撤銷或降級自己，至少保留一位啟用中的超級管理員'),
   ].join('\n  ');
 
   const arrows = [
+    `<path d="M 40,212 H 80" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
+    `<path d="M 224,204 H 420 V 140" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
+    `<path d="M 444,140 V 224 H 224" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
     `<path d="M 40,112 H 80" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
     `<path d="M 224,96 H 388" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
     `<path d="M 388,128 H 224" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
     `<path d="M 532,96 H 696" fill="none" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#${id}-arrow-accent)"/>`,
     `<path d="M 696,128 H 532" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
-    `<path d="M 152,140 V 196 H 768 V 140" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
+    `<path d="M 152,84 V 44 H 768 V 84" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
   ].join('\n  ');
 
   const labels = [
@@ -628,11 +631,15 @@ function genSm11() {
     arrowLabel(306, 156, '撤銷 admin.revoke'),
     arrowLabel(614, 72, '升級 / 升版遷移', true),
     arrowLabel(614, 156, '降級 super_admin.revoke'),
-    arrowLabel(460, 220, '首次啟動 admin.bootstrap'),
+    arrowLabel(460, 34, '首次啟動 admin.bootstrap'),
+    arrowLabel(322, 196, '指派 admin.grant'),
+    arrowLabel(322, 240, '撤銷 LDAP 帳號'),
   ].join('\n  ');
 
   const nodes = [
     drawStartDot(34, 112),
+    drawStartDot(34, 212),
+    drawNode(80, 188, 144, 48, 'employee', 'LDAP 員工帳號'),
     drawNode(80, 84, 144, 56, 'member', 'members.role'),
     drawNode(388, 84, 144, 56, 'admin', '審核與稽核'),
     drawNode(696, 84, 144, 56, 'super_admin', '強制 2FA', { accent: true }),
@@ -641,9 +648,9 @@ function genSm11() {
   return svgWrap(
     id,
     920,
-    298,
+    318,
     '平台角色狀態機',
-    '會員角色依 member、admin、super_admin 逐級升降，第一位超級管理員由啟動權杖建立',
+    '會員角色依 member、admin、super_admin 逐級升降，LDAP 員工帳號由 employee 指派為 admin、撤銷後回到 employee，第一位超級管理員由啟動權杖建立',
     [zones, arrows, labels, nodes].join('\n  ')
   );
 }

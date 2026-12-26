@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 280" role="img" aria-labelledby="sm09-title sm09-desc" style="min-width:920px;width:100%;height:auto;display:block">
   <title id="sm09-title">登入會話 Session 狀態機</title>
-  <desc id="sm09-desc">登入成功建立 Session 進入 Active，有活動或換票時滑動更新；單機登出、切換帳號、登出所有裝置、改密碼或重設密碼轉 Revoked；閒置 14 天或滿 30 天轉 Expired</desc>
+  <desc id="sm09-desc">登入成功建立 Session 進入 Active，有活動或換票時滑動更新；單機登出、切換帳號、登出所有裝置、改密碼、重設密碼或帳號管理異動轉 Revoked；閒置 14 天或滿 30 天轉 Expired</desc>
   <defs>
     <marker id="sm09-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
       <polygon points="0 0, 8 3, 0 6" fill="var(--svg-stroke)"/>

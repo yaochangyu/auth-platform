@@ -334,7 +334,7 @@ stateDiagram-v2
 stateDiagram-v2
   [*] --> Active: 登入成功（含第二因子）建立 Session
   Active --> Active: 有活動或換票，節流更新 LastSeenAt
-  Active --> Revoked: 單機登出 / 切換帳號 / 登出所有裝置 / 改密碼 / 重設密碼
+  Active --> Revoked: 單機登出 / 切換帳號 / 登出所有裝置 / 改密碼 / 重設密碼 / 停權、角色異動等帳號管理
   Active --> Expired: 閒置 14 天或滿 30 天
 ```
 
@@ -346,9 +346,10 @@ stateDiagram-v2
 | `Active` | 任何已驗證請求、Refresh Token 換票 | 距上次更新超過節流間隔 | `Active` | 更新 `LastSeenAt` 並延長滑動期限（不超過絕對上限） |
 | `Active` | 單機登出 | 會員本人於第一方 Cookie 操作 | `Revoked` | 寫入撤銷時間；該 Session 下一次請求立即被拒 |
 | `Active` | 同一瀏覽器登入另一個帳號 | 新登入完全成功，且請求帶著另一位會員的有效 Session Cookie | `Revoked` | 撤銷舊 Session，其授權的第一方與第三方 Token 一併失效 |
-| `Active` | 登出所有裝置 | 重新輸入密碼；保留目前這台 | `Revoked` | 撤銷其他 Session、撤銷第三方 OAuth token、清除信任裝置 |
+| `Active` | 登出所有裝置 | 重新輸入密碼；保留目前這台 | `Revoked` | 撤銷其他 Session、撤銷該會員全部 OAuth 授權與 Token、清除信任裝置 |
 | `Active` | 改密碼 | 保留目前這台 | `Revoked` | 輪替 Security Stamp，撤銷其他 Session |
 | `Active` | 重設密碼 | — | `Revoked` | 輪替 Security Stamp，撤銷全部 Session（含目前這台與行動端） |
+| `Active` | 停權、角色異動、首次啟動升級既有會員、員工帳號管理（重設密碼、改 Email、建立時作廢占用同 Email 的帳號）、LDAP 同步或定期比對發現異動 | — | `Revoked` | 撤銷全部 Session |
 | `Active` | 閒置 14 天或距建立滿 30 天 | — | `Expired` | 請求被拒，需重新登入；紀錄保留供裝置清單與稽核 |
 
 ---
@@ -417,14 +418,17 @@ stateDiagram-v2
 
 ## 十二、平台角色（管理員與超級管理員）
 
-> 規格見 `docs/specs/admin-management.md`（#111）與 `docs/specs/openldap-integration.md` §6（#123）。`employee` 只有角色值與權限，帳號建立屬 #125。
+> 規格見 `docs/specs/admin-management.md`（#111）與 `docs/specs/openldap-integration.md` §6（#123）。`employee` 是 LDAP 員工帳號的角色（#125）。
 
 <!-- diagram: sm-11-platform-role | 平台角色狀態機 -->
 ```mermaid
 stateDiagram-v2
   [*] --> member: 註冊
+  [*] --> employee: 超級管理員建立員工帳號
   member --> admin: 超級管理員指派（admin.grant）
+  employee --> admin: 超級管理員指派（admin.grant）
   admin --> member: 超級管理員撤銷（admin.revoke）
+  admin --> employee: 撤銷 LDAP 帳號（admin.revoke）
   admin --> super_admin: 超級管理員升級（super_admin.grant）／升版（super_admin.migrate）
   super_admin --> admin: 另一位超級管理員降級（super_admin.revoke）
   member --> super_admin: 首次啟動（admin.bootstrap）
@@ -434,8 +438,9 @@ stateDiagram-v2
 
 | 起點狀態 | 觸發事件 | 前置條件 / 錯誤碼 | 目標狀態 | 副作用 |
 |---|---|---|---|---|
-| `member` | `POST /api/v1/admin/administrators` | 操作者重新輸入密碼；對象為 `Active`（否則 `409 member-not-active`） | `admin` | 刷新 `SecurityStamp`、撤銷全部 Session、寫稽核 `admin.grant`、寄通知信 |
-| `admin` | `POST /api/v1/admin/administrators/revocations` | 不能撤銷自己（`409 cannot-revoke-self`）；超級管理員須先降級（`409 super-administrator-must-be-demoted`） | `member` | 同上，稽核為 `admin.revoke` |
+| `[*]` | `POST /api/v1/admin/employees` | 見第一節 | `employee` | 建立 LDAP 員工帳號 |
+| `member`／`employee` | `POST /api/v1/admin/administrators` | 操作者重新輸入密碼；對象為 `Active`（否則 `409 member-not-active`） | `admin` | 刷新 `SecurityStamp`、撤銷全部 Session、寫稽核 `admin.grant`、寄通知信 |
+| `admin` | `POST /api/v1/admin/administrators/revocations` | 不能撤銷自己（`409 cannot-revoke-self`）；超級管理員須先降級（`409 super-administrator-must-be-demoted`） | `member`（LDAP 帳號回到 `employee`） | 同上，稽核為 `admin.revoke` |
 | `admin` | `POST /api/v1/admin/administrators/super-admins` | 對象為啟用中的 `admin`（`409 not-administrator`／`member-not-active`） | `super_admin` | 同上，稽核為 `super_admin.grant` |
 | `super_admin` | `POST /api/v1/admin/administrators/super-admins/revocations` | 不能降級自己（`409 cannot-demote-self`） | `admin` | 同上，稽核為 `super_admin.revoke` |
 | `member`／`admin` | `POST /api/v1/setup/admin` | 沒有任何超級管理員且啟動權杖正確 | `super_admin` | 見第一節（`admin.bootstrap`） |
