@@ -1,5 +1,7 @@
 # 功能規格書：會員中心安全設定與裝置管理
 
+> 登入鎖定（5 次、15 分鐘、423）已由 [`login-backoff.md`](login-backoff.md) 與 [ADR-0015](../adr/0015-login-backoff-replaces-lockout.md) 取代。
+
 ## Problem Statement
 
 會員無法自行強化帳號安全，也看不到帳號的登入狀況：不能編輯 Email／手機、沒有第二因子保護、不知道誰在何時何地登入過，發現可疑裝置時也無法單獨登出，只能整批作廢。
@@ -75,7 +77,7 @@
 - **範圍與 ADR**：2FA 由原排除範圍移入；Session 管理採 ADR 0012，ADR 0002 的「登出所有裝置」部分由其取代。
 - **Session（領域概念）**：新增伺服器端 Session，網頁 Cookie 帶 SessionId、行動端 JWT 帶 `sid` claim；每次請求直接查資料庫確認未撤銷，不加快取；滑動 14 天、絕對上限 30 天；記錄最後活動時間。
 - **LoginAttempt（領域概念）**：成功與失敗皆記；內容含時間、結果、登入方式、完整 IP、國家與城市、解析後的裝置與瀏覽器；保留 90 天，由背景作業清除。與 Session 為獨立兩個概念，登入成功時兩邊各寫一筆並關聯。
-- **撤銷職責切分**：單機登出與登出所有裝置只撤銷 Session（登出所有裝置保留目前這台）；改密碼輪替 Security Stamp 並撤銷其他 Session、保留目前這台；重設密碼輪替 Security Stamp 並撤銷全部 Session；其餘流程不動 Security Stamp。改密碼、重設密碼、關閉 2FA、登出所有裝置皆清除信任裝置記錄。
+- **撤銷職責切分**：單機登出與登出所有裝置只撤銷 Session（登出所有裝置保留目前這台）；改密碼輪替 Security Stamp 並撤銷其他 Session、保留目前這台；重設密碼輪替 Security Stamp 並撤銷全部 Session；登出裝置不動 Security Stamp；停權、角色異動、員工帳號的密碼與 Email 異動等帳號管理流程也會輪替。改密碼、重設密碼、關閉 2FA、登出所有裝置皆清除信任裝置記錄。
 - **第一方 token 的 Session 綁定**：第一方（免同意）Client 的 `sid` 沿用授權當下 Cookie 內的 Session 識別碼（auth-server 不建立 Session），放進 Access Token 並內部保存於 Authorization Code 與 Refresh Token；換 token、refresh 與 member-api 驗證 Bearer 時都檢查 Session 未撤銷、未過期，Session 絕對上限 30 天優先於 Refresh Token 效期。App 與瀏覽器共用 Cookie 時是同一個 Session（建議 App 用 ephemeral 登入以各自獨立）。第三方 Token 同樣帶 `sid` 並受檢查（ADR-0018）；沒有 `sid` 的 Authorization Code 與 Refresh Token 一律拒絕；UserInfo 檢查 Session（沒有 `sid` 的舊 Access Token 放行到到期）。
 - **Session 擁有者**：Session 資料由 member-api 擁有；auth-server 的 Cookie 驗證與授權端點透過唯讀接縫查詢 Session，已撤銷即拒絕發授權碼。
 - **auth-server 的 Session 檢查**：授權、同意與 UserInfo 端點只檢查 Session；授權請求（Cookie 驗證）與 Refresh Token 換票視為 Session 活動，節流更新最後活動時間，因此只用第三方應用、不進會員中心的使用者，Session 可超過 14 天，仍以 30 天為上限。第一方 Client 的 Token 綁定 Session 由 #69 處理（見上一條）。

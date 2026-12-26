@@ -471,14 +471,13 @@ function genSm07() {
 }
 
 // =========================================================================
-// SM-08: Consent Ticket ＋ 已連結應用授權 (MemberGrant)
+// SM-08: Consent Ticket ＋ 已連結應用授權 (OpenIddict Authorization)
 // =========================================================================
 function genSm08() {
   const id = 'sm08';
   const zones = [
     drawZone(24, 20, 872, 222, '授權同意票證 (ConsentTicket · Data Protection 加密 + 記憶體 _consumed · 效期 5 分鐘)'),
-    drawZone(24, 260, 872, 168, '會員已連結應用授權 (MemberGrant · member_grants · 實作差異對照)'),
-    drawNoteBar(44, 382, 832, 32, '實作差異：DELETE /member/connected-apps/{id} 目前僅軟刪除 member_grants.revoked_at，尚未連動撤銷 OpenIddict Authorizations/Tokens'),
+    drawZone(24, 260, 872, 116, '會員已連結應用授權 (OpenIddict Authorization · Permanent)'),
   ].join('\n  ');
 
   const arrows = [
@@ -501,8 +500,8 @@ function genSm08() {
     arrowLabel(528, 128, 'POST deny (access_denied)', true),
     arrowLabel(528, 214, '逾 5 分鐘 (Read 回 null · 400)'),
 
-    arrowLabel(131, 322, '授權建立紀錄'),
-    arrowLabel(492, 322, 'DELETE connected-apps/{id} (Cookie)', true),
+    arrowLabel(131, 322, 'Consent 核准'),
+    arrowLabel(492, 322, '撤銷授權與 Token (DELETE)', true),
   ].join('\n  ');
 
   const nodes = [
@@ -513,16 +512,16 @@ function genSm08() {
     drawNode(644, 174, 224, 48, 'Expired (Ticket)', '逾 5 分鐘失效'),
 
     drawStartDot(48, 332),
-    drawNode(208, 306, 172, 52, 'Active (Grant)', 'RevokedAt == null'),
-    drawNode(604, 306, 236, 52, 'Revoked (Grant)', 'RevokedAt != null (僅軟刪除)', { accent: true }),
+    drawNode(208, 306, 172, 52, 'Valid', 'status = valid'),
+    drawNode(604, 306, 236, 52, 'Revoked', 'status = revoked', { accent: true }),
   ].join('\n  ');
 
   return svgWrap(
     id,
     920,
-    444,
+    396,
     'Consent Ticket 與已連結應用授權狀態機',
-    'Consent Ticket 具有 5 分鐘效期且單次消費，MemberGrant 記錄使用者授權並於撤銷時標記 revoked_at',
+    'Consent Ticket 具有 5 分鐘效期且單次消費，已連結應用為 OpenIddict 永久授權，撤銷時授權與其 Token 一併失效',
     [zones, arrows, labels, nodes].join('\n  ')
   );
 }

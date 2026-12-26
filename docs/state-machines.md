@@ -15,7 +15,7 @@
 | **五** | OAuth Token & Authorization | `openiddict_tokens` + `openiddict_authorizations` | Token: `valid` / `redeemed` / `expired` / `revoked`；Auth: `valid` / `revoked` | `ReuseLeeway = 0`，重用已 `redeemed` 的 RT 立即家族全撤 | Access Token（15m）為無狀態 RS256 JWT，不寫入資料表 |
 | **六** | 一次性驗證憑證 | `verification_tokens` + `sms_otps` | Email: `Active` / `Used` / `Expired`；SMS: `Active` / `Consumed` / `MaxAttempts` / `Expired` | 發新碼先作廢同用途舊碼；60s 冷卻；SMS 錯誤 5 次鎖死 | `SmsOtpPurpose.Login` / `PasswordReset` 尚未開通驗證端點 |
 | **七** | Transactional Outbox 寄信 | `outbox_messages`（`OutboxMessage`） | `Pending` / `Retrying` / `Processed` / `Exhausted` | 與業務請求同 DB 交易原子寫入；寄信前先存次數，指數退避 `2^n` 秒（上限 1 小時）；通知類最多 35 次（約 24 小時）、時效類 5 次 | `RetryCount` 或 `AttemptCount` 達 `MaxRetries` 後 Worker 停止撈取，不自動刪除 |
-| **八** | Consent Ticket ＋ 已連結授權 | Data Protection + `_consumed`；`member_grants` | Ticket: `Issued` / `Approved` / `Denied` / `Expired`；Grant: `Active` / `Revoked` | Consent Ticket 效期 5 分鐘且 `TryConsume` 記憶體單次消費 | `DELETE connected-apps` 僅軟刪除 `member_grants.revoked_at`，尚未連動撤銷 OpenIddict Token |
+| **八** | Consent Ticket ＋ 已連結授權 | Data Protection + `_consumed`；`openiddict_authorizations`（`Permanent`） | Ticket: `Issued` / `Approved` / `Denied` / `Expired`；授權: `valid` / `revoked` | Consent Ticket 效期 5 分鐘且 `TryConsume` 記憶體單次消費 | 撤銷已連結應用會一併撤銷該授權與其下所有 Token |
 | **九**（規劃） | 登入會話 | `sessions`（`Session`，規劃新增） | `Active` / `Revoked` / `Expired` | 每次請求查詢未撤銷；滑動 14 天、絕對上限 30 天；行動端以 `sid` 對應 | 尚未實作，見 ADR 0012 與 `member-security-and-devices-spec` |
 | **十一** | 社群身分與補填票證 | `external_identities` + `social_signup_tickets` | 身分：`Linked` / `Unlinked`；票證：`Issued` / `CodeSent` / `Used` / `Expired` | 身分以（提供者, sub）為準；解除採軟刪除，已解除的社群帳號不得自動綁回；票證 15 分鐘單次且綁定發起瀏覽器；驗證碼錯 5 次作廢 | 解除需目前密碼；已登入會員可重新啟用或轉移已解除的身分 |
 | **十二** | 平台角色 | `members.role` | `member` / `employee` / `admin` / `super_admin` | 角色異動時刷新 `SecurityStamp` 並撤銷全部 Session；併發時至少保留一位啟用中的超級管理員 | 可反覆升降；異動前的 Token 不會恢復 |
@@ -122,7 +122,7 @@ stateDiagram-v2
 | `[*]` | `POST /api/v1/applications/{id}/api-keys` | 所屬應用狀態必須為 `Active`（`PendingReview`/`Rejected`/`Suspended` 皆禁止） | `Active` | 寫入 `developer_api_keys`（含 Secret Hash 與可選 `ExpiresAt`），明文 Secret 僅回應一次 | `apps/developer-api/Controllers/ApiKeysController.cs:39-65` |
 | `Active` | 時間推移（若有設 `ExpiresAt`） | `RevokedAt == null && ExpiresAt <= now` | `Expired` | API 回應衍生狀態 `"Expired"`；`FindActiveByApiKeyAsync` 查詢自動排除 | `apps/developer-api/Contracts/ApiKeyContracts.cs:18-27`, `ApiKeyRepository.cs:56-68` |
 | `Active` | `DELETE /api/v1/applications/{id}/api-keys/{keyId}` | 金鑰尚未撤銷且屬於該開發者應用 | `Revoked` | 寫入 `RevokedAt = now`（不可逆） | `apps/developer-api/Controllers/ApiKeysController.cs:67-88` |
-| `Active` | `PUT /api/v1/admin/applications/{id}/status`（`Suspended`） | 管理員觸發緊急斷路器 | `Revoked` | `ApplicationCircuitBreaker.TripAsync` 在同一交易批次將該應用所有未撤銷 Key 寫入 `RevokedAt` | `apps/admin-api/Services/ApplicationStatusService.cs:99-105` |
+| `Active` | `PUT /api/v1/admin/applications/{id}/status`（`Suspended`） | 管理員觸發緊急斷路器 | `Revoked` | `ApplicationCircuitBreaker.TripAsync` 在同一交易批次將該應用所有未撤銷 Key 寫入 `RevokedAt` | `apps/auth-shared/ApplicationCircuitBreaker.cs` `TripAsync` |
 
 ---
 
@@ -151,11 +151,11 @@ stateDiagram-v2
 | 起點狀態 | 觸發事件 / API 端點 | 前置條件 / 錯誤碼 | 目標狀態 | 副作用（DB 鎖 / 稽核 / 通知） | 程式碼位置 |
 |---|---|---|---|---|---|
 | `[*]` | `POST /api/v1/applications` | 已登入開發者 | `PendingReview` (`1`) | 同步建 `openiddict_applications` 並寫入 `pending_approval = true`；鎖定編輯 | `apps/developer-api/Controllers/ApplicationsController.cs:41-95`, `OAuthClientRepository.cs:56-77` |
-| `PendingReview` | `PUT /api/v1/admin/applications/{id}/status`（`Active`） | 管理員（`admin_api` + `role=admin` 或 `super_admin`）；非同狀態 | `Active` (`0`) | 清除 `pending_approval`/`suspended`；寫 `ReviewComment`/`ReviewedAt`、`audit_logs`（`application.approve`），同交易將核准信寫入 `outbox_messages` | `apps/admin-api/Services/ApplicationStatusService.cs:35-187` |
-| `PendingReview` | `PUT /api/v1/admin/applications/{id}/status`（`Rejected`） | `Reason` 必填（400）；限 `PendingReview`（他態轉入回 409） | `Rejected` (`3`) | 維持 `pending_approval=true`；寫 `ReviewComment`/`ReviewedAt`、`audit_logs`（`application.reject`），同交易將退件信寫入 `outbox_messages` | `apps/admin-api/Services/ApplicationStatusService.cs:78-187`, `StatusChangeRequestValidator.cs:9-22` |
+| `PendingReview` | `PUT /api/v1/admin/applications/{id}/status`（`Active`） | 管理員（`admin_api` + `role=admin` 或 `super_admin`）；非同狀態 | `Active` (`0`) | 清除 `pending_approval`/`suspended`；寫 `ReviewComment`/`ReviewedAt`、`audit_logs`（`application.approve`），同交易將核准信寫入 `outbox_messages` | `apps/admin-api/Services/ApplicationStatusService.cs` `ChangeAsync` |
+| `PendingReview` | `PUT /api/v1/admin/applications/{id}/status`（`Rejected`） | `Reason` 必填（400）；限 `PendingReview`（他態轉入回 409） | `Rejected` (`3`) | 維持 `pending_approval=true`；寫 `ReviewComment`/`ReviewedAt`、`audit_logs`（`application.reject`），同交易將退件信寫入 `outbox_messages` | `apps/admin-api/Services/ApplicationStatusService.cs` `ChangeAsync`, `StatusChangeRequestValidator.cs` |
 | `Rejected` | `POST /api/v1/applications/{id}/resubmit` | 僅限 `Rejected` 狀態且應用歸屬該開發者（他態回 409） | `PendingReview` (`1`) | 清空前次 `ReviewComment`、更新 OAuth Client 設定並維持 `pending_approval = true` | `apps/developer-api/Controllers/ApplicationsController.cs:115-149` |
-| `PendingReview` / `Active` | `PUT /api/v1/admin/applications/{id}/status`（`Suspended`） | `Reason` 必填（400） | `Suspended` (`2`) | `SELECT ... FOR UPDATE` 鎖列執行 `TripAsync`：撤銷全 `developer_api_keys`、`openiddict_authorizations`、`openiddict_tokens`，設 `suspended=true`，寫 `application.suspend` | `apps/admin-api/Services/ApplicationStatusService.cs:99-163` |
-| `Suspended` | `PUT /api/v1/admin/applications/{id}/status`（`Active`） | 不可由 `Rejected` 切出（409）；不可設為 `PendingReview`（400） | `Active` (`0`) | 清除 `pending_approval` 與 `suspended`，寫 `audit_logs`（`application.activate`）；**舊金鑰與 Token 不復原** | `apps/admin-api/Services/ApplicationStatusService.cs:55-163` |
+| `PendingReview` / `Active` | `PUT /api/v1/admin/applications/{id}/status`（`Suspended`） | `Reason` 必填（400） | `Suspended` (`2`) | `SELECT ... FOR UPDATE` 鎖列執行 `TripAsync`：撤銷全 `developer_api_keys`、`openiddict_authorizations`、`openiddict_tokens`，設 `suspended=true`，寫 `application.suspend` | `apps/admin-api/Services/ApplicationStatusService.cs` `ChangeAsync`, `apps/auth-shared/ApplicationCircuitBreaker.cs` `TripAsync` |
+| `Suspended` | `PUT /api/v1/admin/applications/{id}/status`（`Active`） | 不可由 `Rejected` 切出（409）；不可設為 `PendingReview`（400） | `Active` (`0`) | 清除 `pending_approval` 與 `suspended`，寫 `audit_logs`（`application.activate`）；**舊金鑰與 Token 不復原** | `apps/admin-api/Services/ApplicationStatusService.cs` `ChangeAsync` |
 
 ---
 
@@ -188,14 +188,14 @@ stateDiagram-v2
 
 | 所屬表 | 起點狀態 | 觸發事件 / 操作 | 前置條件 / 策略 | 目標狀態 | 副作用（家族連動 / 跨服務SQL） | 程式碼位置 |
 |---|---|---|---|---|---|---|
-| `openiddict_tokens` | `[*]` | `/connect/authorize` 或 `/connect/token` | `Member` 為 `Active` 且 `Application` 未 `pending_approval`/`suspended` | `"valid"` | 寫入 AuthCode（1m）或 Refresh Token（30d） | `apps/auth-server/Program.cs:85-94`, `AuthorizationController.cs:93-106`, `TokenController.cs:19-88` |
-| `openiddict_tokens` | `"valid"` | AuthCode 換票或 Refresh Token 輪替（RTR） | 原 Token 尚未過期且未撤銷 | `"redeemed"` | 寫入 `redemption_date`；若為 RT 則同時簽發一把新的 `"valid"` Refresh Token | `apps/auth-server/Program.cs:85-94`, `TokenController.cs:40-88` |
-| `openiddict_tokens` | `"valid"` | 超過 `expiration_date` | AuthCode 逾 1m / RT 逾 30d | `"expired"` | OpenIddict 驗票拒絕並定時清理 | `apps/auth-server/Program.cs:85-94` |
-| `openiddict_tokens` | `"valid"` | `POST /connect/revocation`（RFC 7009） | 提供有效 Client 驗證與 Token | `"revoked"` | 單筆或依規範撤銷對應 Refresh Token | `apps/auth-server/Program.cs:75` |
-| `openiddict_tokens` | `"valid"` | 會員變更 / 重設密碼 | `ChangePasswordHandler` / `ResetPasswordHandler` | `"revoked"` | 呼叫 `RevokeAllTokensForMemberAsync` 批次 SQL 撤銷該會員全裝置 Token | `apps/identity-api/Repositories/MemberRepository.cs:90-103` |
-| `openiddict_authorizations` | `[*]` | 隱式授權或 Consent 核准 | 第一方建 `AdHoc`，第三方建 `Permanent` | `"valid"` | 保存會員對特定 Client 之核准 scopes | `apps/auth-server/Infrastructure/AuthorizationManagerExtensions.cs:8-27`, `ConsentController.cs:81-89` |
-| 雙表家族連動 | `"redeemed"`（重放）+ `"valid"` | 攻擊者或競態重複送出已輪替 Refresh Token | `ReuseLeeway = TimeSpan.Zero` | Authorization ＋同家族全 `valid` Token → `"revoked"` | 家族所有裝置被迫重新登入授權（原已 `redeemed` 者維持 `redeemed`） | `apps/auth-server/Program.cs:92-93` |
-| 雙表應用連動 | `"valid"` | 管理員觸發緊急斷路 `TripAsync` | 應用切換至 `Suspended` | 該應用全部 Token & Auth → `"revoked"` | 呼叫 `RevokeByApplicationIdAsync` 單交易清場 | `apps/admin-api/Services/ApplicationStatusService.cs:99-105` |
+| `openiddict_tokens` | `[*]` | `/connect/authorize` 或 `/connect/token` | `Member` 為 `Active` 且 `Application` 未 `pending_approval`/`suspended` | `"valid"` | 寫入 AuthCode（1m）或 Refresh Token（30d） | `apps/identity-api/OAuth/OAuthServerExtensions.cs`（Token 效期設定）, `OAuth/Controllers/AuthorizationController.cs`, `TokenController.cs` |
+| `openiddict_tokens` | `"valid"` | AuthCode 換票或 Refresh Token 輪替（RTR） | 原 Token 尚未過期且未撤銷 | `"redeemed"` | 寫入 `redemption_date`；若為 RT 則同時簽發一把新的 `"valid"` Refresh Token | `apps/identity-api/OAuth/OAuthServerExtensions.cs`（Token 效期設定）, `TokenController.cs` |
+| `openiddict_tokens` | `"valid"` | 超過 `expiration_date` | AuthCode 逾 1m / RT 逾 30d | `"expired"` | OpenIddict 驗票拒絕並定時清理 | `apps/identity-api/OAuth/OAuthServerExtensions.cs`（Token 效期設定） |
+| `openiddict_tokens` | `"valid"` | `POST /connect/revocation`（RFC 7009） | 提供有效 Client 驗證與 Token | `"revoked"` | 單筆或依規範撤銷對應 Refresh Token | `apps/identity-api/OAuth/OAuthServerExtensions.cs` `SetRevocationEndpointUris` |
+| `openiddict_tokens` | `"valid"` | 會員變更 / 重設密碼 | `ChangePasswordHandler` / `ResetPasswordHandler` → `PasswordChanger` | `"revoked"` | 呼叫 `RevokeAllTokensAsync` 經 OpenIddict Manager 撤銷該會員全裝置 Token | `apps/identity-api/Security/PasswordChanger.cs`, `apps/identity-api/Repositories/ConnectedAppRepository.cs` |
+| `openiddict_authorizations` | `[*]` | 隱式授權或 Consent 核准 | 第一方建 `AdHoc`，第三方建 `Permanent` | `"valid"` | 保存會員對特定 Client 之核准 scopes | `apps/identity-api/OAuth/AuthorizationManagerExtensions.cs` `CreateForMemberAsync`, `apps/identity-api/OAuth/Controllers/ConsentController.cs` `Post` |
+| 雙表家族連動 | `"redeemed"`（重放）+ `"valid"` | 攻擊者或競態重複送出已輪替 Refresh Token | `ReuseLeeway = TimeSpan.Zero` | Authorization ＋同家族全 `valid` Token → `"revoked"` | 家族所有裝置被迫重新登入授權（原已 `redeemed` 者維持 `redeemed`） | `apps/identity-api/OAuth/OAuthServerExtensions.cs` `SetRefreshTokenReuseLeeway` |
+| 雙表應用連動 | `"valid"` | 管理員觸發緊急斷路 `TripAsync` | 應用切換至 `Suspended` | 該應用全部 Token & Auth → `"revoked"` | 呼叫 `RevokeByApplicationIdAsync` 單交易清場 | `apps/auth-shared/ApplicationCircuitBreaker.cs` `TripAsync` |
 
 ---
 
@@ -288,13 +288,11 @@ stateDiagram-v2
 
 ---
 
-## 八、Consent Ticket 與已連結應用授權生命週期（ConsentTicket & MemberGrant）
+## 八、Consent Ticket 與已連結應用授權生命週期（ConsentTicket & Authorization）
 
 授權確認與事後撤銷分屬兩個階段與生命週期：
 1. **授權同意票證（`ConsentTicket`）**：在 OAuth `/connect/authorize` 需要 Explicit Consent 時產生，透過 ASP.NET Core Data Protection 加密且帶有 **5 分鐘**效期。`GET` 檢視頁面僅唯讀不消費；`POST` 提交決策時透過記憶體 `ConcurrentDictionary _consumed` 執行 `TryConsume` 原子單次消費，防止重放雙重核准。
-2. **已連結應用授權（`MemberGrant`）**：記錄於 `member_grants` 資料表，會員可於會員中心呼叫 `DELETE /api/v1/member/connected-apps/{appId}` 撤銷授權。
-
-> **文件與實作重要差異註記**：既有指南曾將「會員中心撤銷已連結應用」描述為會一併吊銷第三方授權與 Refresh Token，但實際檢查 `RevokeConnectedAppHandler.cs:15-16` 確認：**目前實作僅對 `member_grants` 寫入 `revoked_at` 軟刪除**，並未跨服務呼叫撤銷 `openiddict_authorizations` 與 `openiddict_tokens`（且 `identity-api`（OAuth 端點） 端尚無自動寫入 `member_grants` 之程式碼）。
+2. **已連結應用授權**：即 `openiddict_authorizations` 中的 `Permanent` 授權（`valid` / `revoked`）。會員可於會員中心呼叫 `DELETE /api/v1/member/connected-apps/{appId}` 撤銷，該授權與其下所有 Token 一併失效。
 
 <!-- diagram: sm-08-consent-ticket-member-grant | Consent Ticket 與已連結應用授權狀態機 -->
 ```mermaid
@@ -307,9 +305,9 @@ stateDiagram-v2
     Issued --> TicketExpired: 超過 5 分鐘 (Read 回傳 null, HTTP 400)
   }
 
-  state "已連結應用授權 (MemberGrant · member_grants)" as Grant {
-    [*] --> GrantActive: 寫入授權紀錄 (RevokedAt == null)
-    GrantActive --> GrantRevoked: DELETE /api/v1/member/connected-apps/{appId} (僅軟刪除 revoked_at)
+  state "已連結應用授權 (OpenIddict Authorization · Permanent)" as Grant {
+    [*] --> GrantValid: Consent 核准建立 (status=valid)
+    GrantValid --> GrantRevoked: DELETE /api/v1/member/connected-apps/{appId} (撤銷授權與其 Token)
   }
 ```
 
@@ -317,13 +315,13 @@ stateDiagram-v2
 
 | 所屬模型 | 起點狀態 | 觸發事件 / API 端點 | 前置條件 / 權限限制 | 目標狀態 | 副作用 / 實作邊界 | 程式碼位置 |
 |---|---|---|---|---|---|---|
-| `ConsentTicket` | `[*]` | `GET/POST /connect/authorize` | Explicit Client 且無既有涵蓋授權 | `Issued` | Data Protection 加密 `consent_id`，內含 5 分鐘過期時間戳 | `apps/auth-server/Infrastructure/ConsentTicketService.cs:9-60`, `AuthorizationController.cs:83-88` |
-| `ConsentTicket` | `Issued` | `GET /api/v1/oauth/consent/{consentId}` | 票證未過期且未消費（否則 400） | `Issued` | 唯讀回傳應用資訊與請求 Scopes，**不消費**票證 | `apps/auth-server/Controllers/ConsentController.cs:40-65` |
-| `ConsentTicket` | `Issued` | `POST /api/v1/oauth/consent/{consentId}`（`approve`） | `TryConsume` 首次成功（重送回 400） | `Consumed (Approved)` | 建立 `Permanent` Authorization 並導回 `/connect/authorize` 簽發 Code | `apps/auth-server/Controllers/ConsentController.cs:67-105` |
-| `ConsentTicket` | `Issued` | `POST /api/v1/oauth/consent/{consentId}`（`deny`） | `TryConsume` 首次成功 | `Consumed (Denied)` | 導回 `redirect_uri?error=access_denied` | `apps/auth-server/Controllers/ConsentController.cs:90-117` |
-| `ConsentTicket` | `Issued` | 超過 5 分鐘效期 | `Read` 驗證時間戳失敗 | `Expired` | `ConsentTicketService.Read` 回傳 `null`（400） | `apps/auth-server/Infrastructure/ConsentTicketService.cs:20-45` |
-| `MemberGrant` | `[*]` | 授權建立紀錄 | — | `Active`（`RevokedAt == null`） | 目前主要由測試 / Repository 寫入（`identity-api`（OAuth 端點） 尚無自動同步寫入） | `apps/identity-api/Entities/MemberGrant.cs:5-24`, `ConnectedAppRepository.cs:9-23` |
-| `MemberGrant` | `Active` | `DELETE /api/v1/member/connected-apps/{appId}` | 限 `FirstPartyCookie` 會員本人呼叫 | `Revoked` | **僅寫入 `member_grants.revoked_at`**，尚未連動 OpenIddict 撤銷表 | `apps/identity-api/Handlers/RevokeConnectedAppHandler.cs:7-19`, `MemberController.cs:117-148` |
+| `ConsentTicket` | `[*]` | `GET/POST /connect/authorize` | Explicit Client 且無既有涵蓋授權 | `Issued` | Data Protection 加密 `consent_id`，內含 5 分鐘過期時間戳 | `apps/identity-api/OAuth/ConsentTicketService.cs` `Issue`, `AuthorizationController.cs` |
+| `ConsentTicket` | `Issued` | `GET /api/v1/oauth/consent/{consentId}` | 票證未過期且未消費（否則 400） | `Issued` | 唯讀回傳應用資訊與請求 Scopes，**不消費**票證 | `apps/identity-api/OAuth/Controllers/ConsentController.cs` `Get` |
+| `ConsentTicket` | `Issued` | `POST /api/v1/oauth/consent/{consentId}`（`approve`） | `TryConsume` 首次成功（重送回 400） | `Consumed (Approved)` | 建立 `Permanent` Authorization 並導回 `/connect/authorize` 簽發 Code | `apps/identity-api/OAuth/Controllers/ConsentController.cs` `Post` |
+| `ConsentTicket` | `Issued` | `POST /api/v1/oauth/consent/{consentId}`（`deny`） | `TryConsume` 首次成功 | `Consumed (Denied)` | 導回 `redirect_uri?error=access_denied` | `apps/identity-api/OAuth/Controllers/ConsentController.cs` `Post` |
+| `ConsentTicket` | `Issued` | 超過 5 分鐘效期 | `Read` 驗證時間戳失敗 | `Expired` | `ConsentTicketService.Read` 回傳 `null`（400） | `apps/identity-api/OAuth/ConsentTicketService.cs` `Read` |
+| 已連結授權 | `[*]` | Consent 核准（`POST ... approve`） | — | `valid` | 建立 `Permanent` Authorization | `apps/identity-api/OAuth/Controllers/ConsentController.cs` `Post` |
+| 已連結授權 | `valid` | `DELETE /api/v1/member/connected-apps/{appId}` | 限第一方 Cookie 會員本人（查無、非本人、已撤銷回 `404`） | `revoked` | 撤銷該授權下所有 Token 與授權本體 | `apps/identity-api/Repositories/ConnectedAppRepository.cs` `RevokeGrantAsync` |
 
 ---
 

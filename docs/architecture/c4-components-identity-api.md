@@ -14,7 +14,7 @@ C4Component
     Component(authCtl, "AuthController", "ASP.NET Controller", "註冊、登入、驗證、重設密碼、2FA")
     Component(memberCtl, "MemberController", "ASP.NET Controller", "個人資料、Session、已連結應用")
     Component(handlers, "Handlers", "Application Service", "LoginHandler、RegisterMemberHandler 等用例")
-    Component(domain, "Domain Policies", "純邏輯", "Lockout、Session、NewLocation、LoginAttempt")
+    Component(domain, "Domain Policies", "純邏輯", "LoginBackoff、Session、NewLocation、LoginAttempt")
 
     Component(authzCtl, "AuthorizationController", "OpenIddict", "/authorize，PKCE 強制，必要時導向 Consent")
     Component(consentCtl, "ConsentController", "ASP.NET Controller", "取得／提交同意，Scope 只可縮減")

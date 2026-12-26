@@ -1,5 +1,7 @@
 # 規格書：身分驗證核心深度模組化與接縫整併 (Auth Core Deep Modules & Seam Consolidation)
 
+> 登入鎖定（5 次、15 分鐘、423）已由 [`login-backoff.md`](login-backoff.md) 與 [ADR-0015](../adr/0015-login-backoff-replaces-lockout.md) 取代。
+
 ## Problem Statement
 
 目前平台的身分鑑別（Auth API）與前端客戶端（Auth Web）體系在經歷多輪功能擴展後，產生了以下架構與設計痛點：

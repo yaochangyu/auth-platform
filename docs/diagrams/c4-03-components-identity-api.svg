@@ -106,7 +106,7 @@
   <rect x="720" y="60" width="148" height="56" rx="6" fill="var(--svg-paper)"/>
   <rect x="720" y="60" width="148" height="56" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
   <text x="794" y="85" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Domain Policies</text>
-  <text x="794" y="101" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Lockout、Session</text>
+  <text x="794" y="101" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">LoginBackoff、Session</text>
   <rect x="720" y="156" width="148" height="56" rx="6" fill="var(--svg-paper)"/>
   <rect x="720" y="156" width="148" height="56" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
   <text x="794" y="181" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">GeoIpLookup</text>

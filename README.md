@@ -106,7 +106,7 @@ docker compose ps
 - Directory 情境預設依 worktree 路徑錯開 100 個連續主機埠（26000–31999 區段，預設值仍可能相撞）；部署情境（`@slow`）另使用網段 `10.201.120.0/24`、`10.201.121.0/24`，部署情境會建置映像。可用 `dotnet test --filter "Category!=deployment"` 略過
 - 多個 worktree 同時跑測試時，**必須**以 `LDAP_TEST_PORT_BASE` 指定起始埠（使用該埠起算 100 埠），並以 `LDAP_TEST_NET_PREFIX_1`、`LDAP_TEST_NET_PREFIX_2`（只填前三段）換網段
 
-#### 執行全套自動化 BDD 測試（1314 項）
+#### 執行全套自動化 BDD 測試
 整合測試採用最高測試接縫（Single High Seam Policy），透過 Testcontainers 自動拉起真實 PostgreSQL 容器驗證業務情境：
 
 ```bash
@@ -122,7 +122,7 @@ dotnet test AuthPlatform.slnx
 | `tests/AdminApi.Tests` | `admin-api` | 管理員審核、停權斷路器、稽核紀錄 |
 | `tests/E2E.Tests` | 三個服務一起 | 跨服務旅程：開發者申請串接、會員同意取得 email 與 nickname |
 
-#### 執行全鏈路端到端 Smoke Test（65 項驗證）
+#### 執行全鏈路端到端 Smoke Test
 在 Docker Compose 啟動狀態下，直接執行全流程自動化煙霧測試腳本（模擬真實註冊 ➔ 登入 ➔ 建立 App ➔ PKCE 授權 ➔ Consent ➔ 換票 ➔ UserInfo ➔ HMAC 簽章 ➔ 斷路切斷 ➔ 觸發器防篡改）：
 
 ```bash

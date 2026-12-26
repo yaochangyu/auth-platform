@@ -46,7 +46,7 @@
 
 ## 已知限制與待決事項
 
-1. **已決定並完成**：暫時鎖定（Lockout）期間發起綁定回 423（`GET /member/social-identities/{provider}/link`），與社群登入一致；Suspended 與 Pending 仍由既有檢查擋下。
+1. **已決定並完成**：密碼登入停用中仍可發起綁定（#112）；停權由既有檢查擋下（`Pending` 亦同）。
 2. 前端沒有測試框架，#104、#105 只驗證 `vue-tsc -b` 與 `vite build`，未在瀏覽器實測。
 3. 社群登入走到 2FA 時回呼只帶票證、不帶可用方式；前端暫時提供 totp／email-otp／復原碼三種。
 4. 專案內有已追蹤的舊編譯檔（如 `apps/member-web/src/types/auth.js`），vite 會優先解析它們，所以不要在 `types/auth.ts` 加執行期匯出。

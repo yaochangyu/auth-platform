@@ -9,7 +9,7 @@
     { "id": "authctl", "type": "backend", "label": "AuthController", "sublabel": "註冊、登入、驗證、2FA" },
     { "id": "memberctl", "type": "backend", "label": "MemberController", "sublabel": "資料、Session、已連結應用" },
     { "id": "handlers", "type": "backend", "label": "Handlers", "sublabel": "LoginHandler 等用例" },
-    { "id": "domain", "type": "backend", "label": "Domain Policies", "sublabel": "Lockout、Session、NewLocation" },
+    { "id": "domain", "type": "backend", "label": "Domain Policies", "sublabel": "LoginBackoff、Session、NewLocation" },
     { "id": "authz", "type": "security", "label": "AuthorizationController", "sublabel": "/authorize · 強制 PKCE" },
     { "id": "consent", "type": "security", "label": "ConsentController", "sublabel": "Scope 只可縮減" },
     { "id": "ticket", "type": "security", "label": "ConsentTicketService", "sublabel": "5 分鐘單次 consent_id" },

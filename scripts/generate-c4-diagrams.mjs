@@ -255,7 +255,7 @@ function buildComponents() {
   d.node('ticket', cx[2], ry[1], W, H, 'ConsentTicket', '5 分鐘單次票據');
   d.node('seam', cx[2], ry[2], W, H, 'Directories', 'Member／Session');
   d.node('keys', cx[2], ry[4], W, H, 'KeyStore', 'RS256、JWKS', 'accent');
-  d.node('domain', cx[3], ry[0], W, H, 'Domain Policies', 'Lockout、Session');
+  d.node('domain', cx[3], ry[0], W, H, 'Domain Policies', 'LoginBackoff、Session');
   d.node('geo', cx[3], ry[1], W, H, 'GeoIpLookup', 'MaxMind IP→地點');
   d.node('outbox', cx[3], ry[3], W, H, 'EmailWorker', 'Outbox 非同步寄信');
   d.node('db', cx[4], ry[2], W, H, 'PostgreSQL', '兩個 DbContext');

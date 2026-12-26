@@ -12,7 +12,7 @@
 
 1. **身分以（提供者, `sub`）為準，不以 Email 為準**：資料表 `external_identities` 對（Provider, Subject）唯一；不儲存提供者的 Token。Email 只用來決定「要不要自動綁定」與建立新會員。
 2. **實作用 OpenIddict Client**（服務本來就用 OpenIddict），Google 以通用設定、Microsoft 以內建整合；state、nonce、PKCE 由元件處理。BDD 以行程內的假 OIDC 提供者簽發真實簽章的 `id_token`，走完整 HTTP 流程。
-3. **自動綁定只在兩邊 Email 都已驗證時發生**：提供者回報 `email_verified` 且本站會員 Email 也已驗證才綁定。**Microsoft 的 email 一律視為未驗證**（無法確認已驗證，避免帳號預先佔用攻擊），永不自動綁定；Email 比對不分大小寫，多筆符合或同提供者已綁定其他 `sub` 時一律要求先登入再綁定；被鎖定、停權的同 Email 會員在綁定前就拒絕。
+3. **自動綁定只在兩邊 Email 都已驗證時發生**：提供者回報 `email_verified` 且本站會員 Email 也已驗證才綁定。**Microsoft 的 email 一律視為未驗證**（無法確認已驗證，避免帳號預先佔用攻擊），永不自動綁定；Email 比對不分大小寫，多筆符合或同提供者已綁定其他 `sub` 時一律要求先登入再綁定；被鎖定、停權的同 Email 會員在綁定前就拒絕。（註：鎖定部分已由 [ADR-0015](./0015-login-backoff-replaces-lockout.md) 取代；退避或停用密碼的會員仍可自動綁定並登入，只有停權與未啟用會被拒。）
 4. **新使用者自動建立無密碼會員**（`password_hash` 可為空）；提供者的 Email 未驗證時建立會員但標記 Email 未驗證；拿不到可用 Email 時走補填流程（15 分鐘單次票證＋綁定發起瀏覽器的 HttpOnly Cookie＋Email 驗證碼）。
 5. **社群登入仍須通過會員自己開啟的二階段驗證**，信任裝置規則不變；社群登入不能成為繞過 2FA 的後門。
 6. **無密碼會員的敏感操作一律回 400 `password-not-set`**（不計失敗、不鎖定），引導先以 Email 驗證碼設定密碼；設定密碼後的其他規則完全不變，並使其他 Session 與 Token 失效。

@@ -51,7 +51,7 @@ Access Token 效期 15 分鐘，只看 `role` claim 會讓被撤銷者在到期�
 ## 指派與撤銷
 
 ### 重新輸入密碼
-沿用 `PasswordReentryGuard`：與登入共用失敗計數與鎖定（第 5 次錯誤起 423）、寫入方式為 `reentry` 的登入紀錄；兩個 `POST` 套用登入限流（429）。
+沿用 `PasswordReentryGuard`：與登入共用退避與帳號累計（退避中回 429；累計達上限停用密碼登入回 403）、寫入方式為 `reentry` 的登入紀錄；所有 `POST` 套用登入限流（429）。
 - 密碼錯誤回 `400 invalid-current-password`（不用 401，避免前端誤判成登入逾期而重新導向）。
 - 操作者沒有密碼（社群登入建立）回 `400 password-not-set`。
 
@@ -60,7 +60,7 @@ Access Token 效期 15 分鐘，只看 `role` claim 會讓被撤銷者在到期�
 1. 身分與授權（401／403）。
 2. 欄位驗證（400）。
 3. 撤銷自己 → `409 cannot-revoke-self`；降級自己 → `409 cannot-demote-self`（不比對密碼、不計次）。
-4. 驗證操作者密碼（400／423）。
+4. 驗證操作者密碼（400／429／403）。
 5. 開交易，取得 `pg_advisory_xact_lock(hashtext('administrator-roles'))`。
 6. 鎖內重新讀取操作者：已不是啟用中且已啟用二階段驗證的超級管理員 → 403。
 7. 鎖內重新讀取對象並檢查：
@@ -72,6 +72,7 @@ Access Token 效期 15 分鐘，只看 `role` claim 會讓被撤銷者在到期�
 | 指派：狀態非 `Active`（`Pending`、`Suspended`） | `409 member-not-active` |
 | 撤銷：對象是超級管理員 | `409 super-administrator-must-be-demoted` |
 | 撤銷：不是管理員 | `409 not-administrator` |
+| 升級：員工（LDAP）帳號 | `409 employee-account-not-allowed` |
 | 升級：已是超級管理員 | `409 already-super-administrator` |
 | 升級：不是 `admin` | `409 not-administrator` |
 | 升級：狀態非 `Active` | `409 member-not-active` |
@@ -110,17 +111,19 @@ Access Token 效期 15 分鐘，只看 `role` claim 會讓被撤銷者在到期�
 
 ## 管理後台畫面
 - 導覽列新增「管理員」（`/administrators`）。
-- 清單：顯示名稱、Email、狀態、「撤銷」按鈕；自己那列不可撤銷並註明原因。
+- 清單：顯示名稱、角色、Email、狀態；自己那列不可撤銷或降級並註明原因。
+- 超級管理員列：「降級為管理員」按鈕。
+- 管理員列：「撤銷」按鈕；啟用中且非員工（LDAP）帳號者另有「升為超級管理員」按鈕。
 - 指派：輸入 Email 搜尋 → 顯示結果（非啟用中或已是管理員者不可指派並說明原因）→ 確認對話框輸入自己的密碼。
-- 撤銷：確認對話框輸入自己的密碼。
+- 撤銷、升級、降級：確認對話框輸入自己的密碼。
 - 錯誤以 Problem Details 的 `title` 顯示。
-- 稽核紀錄頁的動作篩選加入 `admin.grant`、`admin.revoke`。
+- 稽核紀錄頁的動作篩選加入 `admin.grant`、`admin.revoke`、`super_admin.grant`、`super_admin.revoke`。
 
 ## 驗收條件
 - [ ] 僅啟用中的超級管理員能呼叫這些端點；一般會員、缺範疇、Cookie 皆被拒。
 - [ ] 撤銷後，對象手上未過期的 Access Token 在 `identity-api` 與 `admin-api` 立即失效。
 - [ ] 只能指派既有且啟用中的會員。
-- [ ] 密碼錯誤不變更任何資料，且計入鎖定。
+- [ ] 密碼錯誤不變更任何資料，且計入退避與帳號累計。
 - [ ] 指派與撤銷都刷新 `SecurityStamp`、撤銷 Session、寫稽核、寄通知信。
 - [ ] 不能撤銷自己；併發互相降級後仍至少一位超級管理員。
 - [ ] 管理後台可完成清單、指派、撤銷。

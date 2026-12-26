@@ -112,7 +112,7 @@
 | 2 | `GET /api/v1/member/profile` | Member API | **Cookie 或 Bearer JWT** | 雙軌鑑權讀取會員基本檔案（`memberId`、`email`、`displayName`、`birthday` 等） |
 | 3 | `PATCH /api/v1/member/profile` | Member API | **Cookie 或 Bearer JWT** | 增量更新個人屬性；**`birthday` 具備 Write-Once 防弊鎖定**，初次寫入後不可修改為不同日期（否則回 `409 Conflict`） |
 | 4 | `GET /api/v1/member/connected-apps` | Member API | **`FirstPartyCookie` 專用** | 查詢會員已授權之第三方應用清單；**安全隔離：持 Bearer Token 呼叫一律回 `403`** |
-| 5 | `DELETE /api/v1/member/connected-apps/{appId}` | Member API | **`FirstPartyCookie` 專用** | 撤銷該會員的應用授權紀錄（`member_grants.revoked_at`） |
+| 5 | `DELETE /api/v1/member/connected-apps/{appId}` | Member API | **`FirstPartyCookie` 專用** | 撤銷該會員對此應用的 OpenIddict 授權與其下所有 Token |
 
 ---
 
