@@ -101,7 +101,7 @@ public sealed class CreateEmployeeHandler(
             {
                 await this.VoidEmailAsync(actorId, existing, "employee_create", now, cancellationToken);
             }
-            catch (DbException)
+            catch (AuditUnavailableException)
             {
                 return new CreateEmployeeResult(CreateEmployeeOutcome.AuditNotReady);
             }
@@ -198,13 +198,22 @@ public sealed class CreateEmployeeHandler(
 
         await connectedApps.RevokeAllGrantsAsync(target.Id, cancellationToken);
 
-        await securityAudit.WriteTargetAsync(
-            dbContext,
-            actorId,
-            target.Id.ToString(),
-            AuditActions.EmailVoid,
-            new { originalEmail, authSource = AuthSources.Database, reason },
-            cancellationToken);
+        try
+        {
+            await securityAudit.WriteTargetAsync(
+                dbContext,
+                actorId,
+                target.Id.ToString(),
+                AuditActions.EmailVoid,
+                new { originalEmail, authSource = AuthSources.Database, reason },
+                cancellationToken);
+        }
+        catch (DbException exception)
+        {
+            // 只有稽核寫不進去算「稽核未就緒」，其他資料庫錯誤照實往外拋。
+            throw new AuditUnavailableException(exception);
+        }
+
         await dbContext.SaveChangesAsync(cancellationToken);
     }
 
