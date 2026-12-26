@@ -213,6 +213,7 @@ public class OAuthClientRepository(
         finally
         {
             await openIddictContext.Database.UseTransactionAsync(null, CancellationToken.None);
+            // 原連線在換上共用連線時已被 EF 釋放，改以連線字串重建；須先卸下共用連線才能設定。
             openIddictContext.Database.SetDbConnection(null);
             openIddictContext.Database.SetConnectionString(connectionString);
         }

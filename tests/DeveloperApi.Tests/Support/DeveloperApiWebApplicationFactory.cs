@@ -5,7 +5,6 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Time.Testing;
@@ -33,10 +32,8 @@ public class DeveloperApiWebApplicationFactory(string connectionString) : WebApp
             services.AddSingleton<TimeProvider>(this.TimeProvider);
             if (this.DbInterceptors.Count > 0)
             {
-                services.AddSingleton<IDbContextOptionsConfiguration<DeveloperApiDbContext>>(
-                    new InterceptorDbContextOptionsConfiguration<DeveloperApiDbContext>(this.DbInterceptors));
-                services.AddSingleton<IDbContextOptionsConfiguration<OpenIddictStoreContext>>(
-                    new InterceptorDbContextOptionsConfiguration<OpenIddictStoreContext>(this.DbInterceptors));
+                services.ConfigureDbContext<DeveloperApiDbContext>(options => options.AddInterceptors(this.DbInterceptors));
+                services.ConfigureDbContext<OpenIddictStoreContext>(options => options.AddInterceptors(this.DbInterceptors));
             }
 
             services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
@@ -47,13 +44,5 @@ public class DeveloperApiWebApplicationFactory(string connectionString) : WebApp
                 options.ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(configuration);
             });
         });
-    }
-
-    private sealed class InterceptorDbContextOptionsConfiguration<TContext>(IEnumerable<IInterceptor> interceptors)
-        : IDbContextOptionsConfiguration<TContext>
-        where TContext : DbContext
-    {
-        public void Configure(IServiceProvider serviceProvider, DbContextOptionsBuilder optionsBuilder) =>
-            optionsBuilder.AddInterceptors(interceptors);
     }
 }
