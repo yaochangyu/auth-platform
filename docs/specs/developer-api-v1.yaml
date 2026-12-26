@@ -6,7 +6,7 @@ info:
     讓開發者管理「自己擁有 (Application Ownership)」的應用專案。
 
     ### 規範遵守聲明
-    - **領域語言**：遵守 `CONTEXT.md` 統一領域語言（Application Ownership、OAuth Client、Scope）。
+    - **領域語言**：遵守 `GLOSSARY.md` 統一領域語言（Application Ownership、OAuth Client、Scope）。
     - **錯誤格式**：所有非 2xx 回應皆為 **RFC 7807 Problem Details**，Content-Type 為 `application/problem+json`。
     - **鑑權 (Dogfooding)**：以 `auth-server` 簽發的 Access Token（RS256 JWT）作 Bearer 驗證。
       Token 必須包含 `developer_api` 範疇（僅授權給 `developer-web`），會員身分取自 `sub` claim。

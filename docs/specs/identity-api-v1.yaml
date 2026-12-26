@@ -6,7 +6,7 @@ info:
     負責管理平台自然人之會員身分識別、驗證憑據 (Credential)、註冊生命週期、認證會話 (Session Cookie) 以及已連結的應用程式 (Connected App) 授權存取。
 
     ### 規範遵守聲明
-    - **領域語言 (Ubiquitous Language)**：全篇嚴格遵守 `CONTEXT.md` 統一領域語言，消除概念混淆。
+    - **領域語言 (Ubiquitous Language)**：全篇嚴格遵守 `GLOSSARY.md` 統一領域語言，消除概念混淆。
     - **錯誤格式**：所有非 2xx/3xx 之錯誤回應全面符合 **RFC 7807 (Problem Details for HTTP APIs)**，Content-Type 為 `application/problem+json`。
     - **客戶端 IP**：限流（HTTP 429）以解析後的客戶端 IP 分流。只有受信任反向代理（設定 `Auth:TrustedProxies` / `Auth:TrustedNetworks`）轉送的 `X-Forwarded-For` 才會採用，且取代理附加的最右一筆；非受信任來源送來的轉送標頭一律忽略，改用實際連線來源，因此偽造標頭既不能繞過限流，也不能嫁禍他人。後續需要客戶端 IP 的功能（例如登入紀錄）一律沿用同一個解析結果。
     - **超級管理員強制二階段驗證（#123）**：`super_admin` 未啟用任何第二因子（Authenticator 或 Email 驗證碼）時可以登入，但 Cookie 端點只放行：`GET /api/v1/member/two-factor`、`totp/setup`、`totp/enable`、`email-otp/send`、`email-otp/enable`、`GET /api/v1/member/password/status`、`PUT /api/v1/member/password`、`GET /api/v1/member/profile`、`POST /api/v1/auth/logout`；其餘一律回 `403`（`…/errors/two-factor-required`）。密碼到期優先於本限制（到期時照 #113 回 `…/errors/password-expired`）。

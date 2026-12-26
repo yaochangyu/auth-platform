@@ -177,7 +177,7 @@ identity-api（TOTP 密鑰、Session Cookie）、developer-api（API Secret）�
 - 🏛️ **架構決策記錄 (Architecture Decision Records, ADR)**：
   - 位於 [`docs/adr/`](docs/adr/)，完整記錄 ADR 0001 至 ADR 0018 之技術選型與取捨權衡（含社群登入，見 ADR 0014）。
 - 📚 **領域模型與統一語言**：
-  - 詳見 [`CONTEXT.md`](CONTEXT.md)。
+  - 詳見 [`GLOSSARY.md`](GLOSSARY.md)。
 
 ---
 

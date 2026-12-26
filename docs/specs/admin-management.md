@@ -135,7 +135,7 @@ Access Token 效期 15 分鐘，只看 `role` claim 會讓被撤銷者在到期�
 - `admin-web` 以瀏覽器驗證。
 
 ## 第二階段一併更新
-`CONTEXT.md`（Administrator、Audit Log）、`docs/state-machines.md` 與產圖腳本（新增 `member ⇄ admin` 角色狀態）、`docs/specs/api-scenarios.md` 場景 8，再跑 `npm run docs:build`。
+`GLOSSARY.md`（Administrator、Audit Log）、`docs/state-machines.md` 與產圖腳本（新增 `member ⇄ admin` 角色狀態）、`docs/specs/api-scenarios.md` 場景 8，再跑 `npm run docs:build`。
 
 ---
 Issue: https://github.com/yaochangyu/auth-platform/issues/111

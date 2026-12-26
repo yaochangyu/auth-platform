@@ -48,7 +48,7 @@
 - **架構風格**：
   - 後端採用 .NET 10 (LTS) 與 ASP.NET Core Controller 架構 + Clean Architecture 分層（Controller -> Application Service -> Repository），搭配 PostgreSQL EF Core。
   - 前端採用 Vue 3 + Composition API (`<script setup lang="ts">`) + 薄路由視圖 + 獨立 Composables (`useAuth`, `usePasswordReset`, `useVerification`) + Tailwind CSS + shadcn-vue。
-  - 全專案實體命名完全對齊統一領域語言（[`CONTEXT.md`](file:///home/yao/projects/auth-platform/CONTEXT.md)）。
+  - 全專案實體命名完全對齊統一領域語言（[`GLOSSARY.md`](file:///home/yao/projects/auth-platform/GLOSSARY.md)）。
 - **認證與會話生命週期**：
   - 使用 HttpOnly, Secure, SameSite, Domain: `.1111.com.tw` 之 Cookie Authentication。
   - 透過 `members` 表的 `security_stamp` 機制實現即時會話失效：密碼異動或重設時刷新戳記，中介層比對不符立即踢出。

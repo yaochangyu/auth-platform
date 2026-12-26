@@ -345,7 +345,7 @@ LDAP 與 PostgreSQL 沒有共同交易。密碼異動一律：
 | `Handlers/SessionDevicesHandler.cs`、`LogoutAllDevicesHandler.cs` 文案、member-web 裝置清單 | 告知單一裝置登出也會中斷第三方應用 |
 | `docs/specs/identity-api-v1.yaml`、`member-center-spec.md`、`api-scenarios.md`、developer-web 整合說明 | 效期與失效行為 |
 | `apps/demo-hub` | 換票失敗時清掉站台 Session、顯示原因 |
-| `CONTEXT.md` | Session 定義納入第三方 Token |
+| `GLOSSARY.md` | Session 定義納入第三方 Token |
 
 ### 5.11 員工 Email 與一般帳號的入口
 
@@ -651,7 +651,7 @@ to * by * none
 | `docker-compose*.yml`、`tools/openldap/` | §2.1（e2e 另需獨立 volume） |
 | `docs/specs/identity-api-v1.yaml`、`admin-api-v1.yaml` | API First：新端點、新錯誤、角色值 |
 | `docs/specs/admin-management.md`、`first-admin-setup.md`、`password-policy.md`、`login-backoff.md`、`social-login-spec.md` | 補員工帳號與 `super_admin` 差異 |
-| `CONTEXT.md`、`docs/state-machines.md` 與產圖腳本、`docs/specs/api-scenarios.md` | `Member` 定義（目前假設一個自然人一筆、Email 識別）、新詞（Super Administrator、Employee、Authentication Source）、停權狀態與角色狀態 |
+| `GLOSSARY.md`、`docs/state-machines.md` 與產圖腳本、`docs/specs/api-scenarios.md` | `Member` 定義（目前假設一個自然人一筆、Email 識別）、新詞（Super Administrator、Employee、Authentication Source）、停權狀態與角色狀態 |
 | `tests/`、`e2e/` | Testcontainers 加 OpenLDAP（同一自建映像）；測試主機需有 `libldap`；管理員情境改角色 |
 
 ## 13. 待確認事項

@@ -39,7 +39,7 @@
 - OpenAPI（API First）：`docs/specs/identity-api-v1.yaml`
 - BDD（WebApplicationFactory + Testcontainers），實作前先審查
 - `identity-api`、`admin-web`、`demo-hub`
-- 文件：`CONTEXT.md` 的 Administrator 定義、`docs/state-machines.md` 與產圖腳本、`docs/oauth-e2e-verification.md`，再跑 `npm run docs:build`
+- 文件：`GLOSSARY.md` 的 Administrator 定義、`docs/state-machines.md` 與產圖腳本、`docs/oauth-e2e-verification.md`，再跑 `npm run docs:build`
 
 ---
 Issue: https://github.com/yaochangyu/auth-platform/issues/107

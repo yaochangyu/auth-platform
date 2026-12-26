@@ -48,11 +48,11 @@
 - 路由 View 保持薄，業務 UI 拆成子組件，狀態與副作用抽到 Composables（如 `useAuth`）。
 
 ### 文件
-- 詞彙與領域決策寫進 `CONTEXT.md`，架構決策寫進 `docs/adr/`；不另建 `GLOSSARY.md`（`/domain-modeling` 的預設檔名在本專案不適用）。
+- 詞彙與領域決策寫進 `GLOSSARY.md`，架構決策寫進 `docs/adr/`。
 - 以下是腳本產出物，嚴禁手改，只改來源（Markdown、OpenAPI 規格、產圖腳本）後執行 `npm run docs:build`：`docs/diagrams/*.svg`、`docs/specs/auth-platform-all-v1.yaml`、`docs/auth-platform-spec-guide.html`。
 - 修改流程圖、狀態機、OpenAPI 規格或平台導讀前，先讀 [`docs/agents/docs-maintenance.md`](docs/agents/docs-maintenance.md)（來源檔對照、腳本、圖表檢查）。
 
 ## Agent skills
 
 - **Issue tracker**：以 `gh` CLI 操作 GitHub Issues，見 `docs/agents/issue-tracker.md`。
-- **Domain docs**：單一 context，`CONTEXT.md` 與 `docs/adr/` 在 repo 根目錄，見 `docs/agents/domain.md`。
+- **Domain docs**：單一 context，`GLOSSARY.md` 與 `docs/adr/` 在 repo 根目錄，見 `docs/agents/domain.md`。

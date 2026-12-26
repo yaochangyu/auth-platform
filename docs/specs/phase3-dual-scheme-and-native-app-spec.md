@@ -118,4 +118,4 @@
   - [ADR 0004：OAuth 2.0 瀏覽器重定向機制與 Consent 責任邊界](file:///home/yao/projects/auth-platform/docs/adr/0004-oauth-redirection-and-consent-boundary.md)
   - [ADR 0005：OpenIddict 框架與 RS256 JWT / JWKS 權杖架構](file:///home/yao/projects/auth-platform/docs/adr/0005-openiddict-framework-and-jwt-jwks-tokens.md)
   - [ADR 0008：會員中心受保護 API 鑑權機制、原生 App 認證與用戶資料寫入邊界](file:///home/yao/projects/auth-platform/docs/adr/0008-member-api-protection-and-native-app-auth.md)
-  - [CONTEXT.md 統一領域語言](file:///home/yao/projects/auth-platform/CONTEXT.md)
+  - [GLOSSARY.md 統一領域語言](file:///home/yao/projects/auth-platform/GLOSSARY.md)
