@@ -15,10 +15,11 @@
     { "id": "devapi", "type": "backend", "label": "developer-api", "sublabel": "應用、Client、API Key" },
     { "id": "adminapi", "type": "backend", "label": "admin-api", "sublabel": "審核、斷路器、Audit" },
     { "id": "db", "type": "database", "label": "PostgreSQL", "sublabel": "會員、openiddict_*、audit_logs" },
+    { "id": "openldap", "type": "database", "label": "openldap", "sublabel": "員工目錄" },
     { "id": "mail", "type": "cloud", "label": "SMTP／簡訊閘道", "sublabel": "Mailpit、三竹" }
   ],
   "boundaries": [
-    { "kind": "region", "label": "Auth Platform（docker compose）", "wraps": ["memberweb", "devweb", "adminweb", "identity", "devapi", "adminapi", "db"] }
+    { "kind": "region", "label": "Auth Platform（docker compose）", "wraps": ["memberweb", "devweb", "adminweb", "identity", "devapi", "adminapi", "db", "openldap"] }
   ],
   "connections": [
     { "id": "m-web", "from": "member", "to": "memberweb", "label": "HTTPS" },
@@ -33,6 +34,7 @@
     { "id": "id-db", "from": "identity", "to": "db", "label": "EF Core" },
     { "id": "dapi-db", "from": "devapi", "to": "db", "label": "EF Core" },
     { "id": "aapi-db", "from": "adminapi", "to": "db", "label": "EF Core" },
+    { "id": "id-ldap", "from": "identity", "to": "openldap", "label": "LDAPS" },
     { "id": "id-mail", "from": "identity", "to": "mail", "label": "寄信、簡訊 OTP", "variant": "dashed" }
   ],
   "cards": [

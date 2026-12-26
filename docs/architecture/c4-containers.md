@@ -23,6 +23,7 @@ C4Container
     Container(adminApi, "admin-api", "ASP.NET Core 10", "應用審核、斷路器、Audit Log")
 
     ContainerDb(db, "PostgreSQL", "PostgreSQL", "會員、Session、openiddict_*、應用、audit_logs")
+    ContainerDb(ldap, "openldap", "OpenLDAP", "員工密碼與密碼政策")
   }
 
   System_Ext(thirdApp, "第三方應用", "OAuth client / S2S")
@@ -42,6 +43,7 @@ C4Container
   Rel(identityApi, db, "讀寫", "EF Core")
   Rel(developerApi, db, "讀寫", "EF Core")
   Rel(adminApi, db, "讀寫", "EF Core")
+  Rel(identityApi, ldap, "員工認證與帳號管理", "LDAPS")
 
   Rel(thirdApp, identityApi, "授權碼換票、UserInfo", "OAuth/HTTPS")
   Rel(identityApi, mail, "寄信、簡訊 OTP", "SMTP/HTTP")

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 524" role="img" aria-labelledby="c402-title c402-desc" style="min-width:1040px;width:100%;height:auto;display:block">
   <title id="c402-title">Auth Platform 容器圖（C4 Level 2）</title>
-  <desc id="c402-desc">三個前端、identity-api、developer-api、admin-api 與共用 PostgreSQL 的呼叫關係，以及外部的第三方應用與郵件閘道</desc>
+  <desc id="c402-desc">三個前端、identity-api、developer-api、admin-api、共用 PostgreSQL 與 openldap 員工目錄的呼叫關係（identity-api 以 LDAPS 連接 openldap），以及外部的第三方應用與郵件閘道</desc>
   <defs>
     <marker id="c402-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
       <polygon points="0 0, 8 3, 0 6" fill="var(--svg-stroke)"/>
@@ -21,6 +21,7 @@
   <path d="M 848,292 L 728,292" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#c402-arrow)"/>
   <path d="M 434,324 L 434,396" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#c402-arrow)"/>
   <path d="M 602,324 L 602,396" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#c402-arrow)"/>
+  <path d="M 712,324 L 712,396" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#c402-arrow)"/>
   <path d="M 114,324 L 114,414 Q 114,422 122,422 L 372,422" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#c402-arrow)"/>
   <path d="M 922,324 L 922,476 Q 922,484 914,484 L 442,484 Q 434,484 434,476 L 434,448" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#c402-arrow)"/>
   <rect x="122" y="100" width="44" height="16" rx="2" fill="var(--svg-paper)"/>
@@ -45,6 +46,8 @@
   <text x="470" y="364" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">EF Core</text>
   <rect x="610" y="352" width="72" height="16" rx="2" fill="var(--svg-paper)"/>
   <text x="646" y="364" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">寄信、OTP</text>
+  <rect x="720" y="352" width="44" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="742" y="364" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">LDAPS</text>
   <rect x="215" y="400" width="56" height="16" rx="2" fill="var(--svg-paper)"/>
   <text x="243" y="412" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">EF Core</text>
   <rect x="672" y="462" width="56" height="16" rx="2" fill="var(--svg-paper)"/>
@@ -97,6 +100,10 @@
   <rect x="540" y="396" width="124" height="52" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3"/>
   <text x="602" y="419" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">SMTP／簡訊</text>
   <text x="602" y="434" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Mailpit、三竹</text>
+  <rect x="700" y="396" width="124" height="52" rx="6" fill="var(--svg-paper)"/>
+  <rect x="700" y="396" width="124" height="52" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="762" y="419" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">openldap</text>
+  <text x="762" y="434" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">員工目錄</text>
   <rect x="24" y="496" width="24" height="12" rx="3" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
   <text x="56" y="506" fill="var(--muted)" font-size="11" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif">人員／本系統元件</text>
   <rect x="176" y="496" width="24" height="12" rx="3" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3"/>

@@ -199,7 +199,7 @@ function buildContext() {
 // 02 容器
 // ---------------------------------------------------------------------------
 function buildContainers() {
-  const d = new Diagram('c402', 1040, 524, 'Auth Platform 容器圖（C4 Level 2）', '三個前端、identity-api、developer-api、admin-api 與共用 PostgreSQL 的呼叫關係，以及外部的第三方應用與郵件閘道');
+  const d = new Diagram('c402', 1040, 524, 'Auth Platform 容器圖（C4 Level 2）', '三個前端、identity-api、developer-api、admin-api、共用 PostgreSQL 與 openldap 員工目錄的呼叫關係（identity-api 以 LDAPS 連接 openldap），以及外部的第三方應用與郵件閘道');
   // Row A：人員與第三方
   d.node('dev', 52, 24, 124, 52, '開發者', '', 'solid');
   d.node('member', 396, 24, 124, 52, '會員', '', 'solid');
@@ -216,6 +216,7 @@ function buildContainers() {
   // Row D：資料與外部
   d.node('db', 372, 396, 124, 52, 'PostgreSQL', '共用資料庫');
   d.node('mail', 540, 396, 124, 52, 'SMTP／簡訊', 'Mailpit、三竹', 'external');
+  d.node('openldap', 700, 396, 124, 52, 'openldap', '員工目錄');
 
   d.edge([[114, 76], [114, 140]], { label: 'HTTPS' });
   d.edge([[458, 76], [458, 140]], { label: 'HTTPS' });
@@ -228,6 +229,7 @@ function buildContainers() {
   d.edge([[848, 292], [728, 292]], { label: '驗證 JWT' });
   d.edge([[434, 324], [434, 396]], { label: 'EF Core' });
   d.edge([[602, 324], [602, 396]], { label: '寄信、OTP', dashed: true });
+  d.edge([[712, 324], [712, 396]], { label: 'LDAPS' });
   d.edge([[114, 324], [114, 422], [372, 422]], { label: 'EF Core', lx: 243 });
   d.edge([[922, 324], [922, 484], [434, 484], [434, 448]], { label: 'EF Core', lx: 700 });
   d.legend(LEGEND.concat([{ label: '授權中心（焦點）', accent: true }]));
