@@ -8,6 +8,14 @@ import { newEmail, registerAndActivate, login, seedAdmin } from '../support/memb
 import { promoteToAdmin, setApplicationStatus, backdatePasswordChangedAt } from '../support/db-helper'
 import { seedLdapEmployee } from '../support/ldap-helper'
 
+/** 驗證審核結果通知信帶有台北時間格式且與當下時間誤差在 ±2 分鐘內 */
+function expectReviewTimestamp(text: string) {
+  const match = text.match(/審核時間：(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})（台北時間）/)
+  expect(match).not.toBeNull()
+  const parsed = Date.parse(`${match![1].replace(' ', 'T')}+08:00`)
+  expect(Math.abs(Date.now() - parsed)).toBeLessThan(120_000)
+}
+
 /** 註冊啟用會員（可選升級為管理員）並登入 */
 async function signIn(page: Page, mailpit: MailpitClient, admin: boolean) {
   const email = newEmail()
@@ -65,6 +73,7 @@ test('待審核應用核准上線', async ({ page, mailpit }) => {
   const mail = await mailpit.waitForMessage(email, '核准通知')
   expect(mail.From.Name).toBe('Auth Platform 審查中心')
   expect(mail.Text).toContain('http://developer.1111.com.tw:8092/apps')
+  expectReviewTimestamp(mail.Text)
 })
 
 test('待審核應用退件：顯示退件原因並允許開發者修改後重新送出審核', async ({ page, mailpit }) => {
@@ -83,6 +92,11 @@ test('待審核應用退件：顯示退件原因並允許開發者修改後重�
   await expect(page.getByText('已退件', { exact: true })).toBeVisible()
   await expect(page.getByText('此申請單已退件，等待申請人修改後重新送出審核。')).toBeVisible()
   await expect(page.getByText(`退件原因：${rejectReason}`)).toBeVisible()
+
+  const mail = await mailpit.waitForMessage(email, '退件通知')
+  expect(mail.From.Name).toBe('Auth Platform 審查中心')
+  expect(mail.Text).toContain(`退件原因：${rejectReason}`)
+  expectReviewTimestamp(mail.Text)
 
   // 清單頁可依「已退件」篩選查到該應用
   await admin.gotoApplications()
@@ -213,4 +227,21 @@ test('稽核「動作」可篩選 ldap.drift', async ({ page, browser, mailpit }
 
   await admin.searchLogs('member.ldap_create', staffMemberId)
   await expect(page.getByText('沒有符合條件的稽核紀錄。')).toBeVisible()
+})
+
+test('稽核紀錄讀取連線失敗時顯示錯誤，不可顯示成沒有稽核紀錄', async ({ page, mailpit }) => {
+  await signIn(page, mailpit, true)
+  await page.route('**/api/v1/admin/audit-logs*', (route) => route.abort())
+
+  const admin = new AdminPage(page)
+  await admin.gotoAuditLogs()
+
+  await expect(page.getByText('載入中...')).toBeHidden()
+  await expect(page.getByRole('alert')).toContainText('無法連線到伺服器')
+  await expect(page.getByText('沒有符合條件的稽核紀錄。')).toHaveCount(0)
+
+  await page.unroute('**/api/v1/admin/audit-logs*')
+  await admin.searchLogs()
+  await expect(page.getByText('載入中...')).toBeHidden()
+  await expect(page.getByRole('alert')).toHaveCount(0)
 })

@@ -38,6 +38,7 @@ Feature: 全平台應用程式審核與緊急斷路器
     And 回應的專案審核備註應為 "資料齊全，准予上線"
     And 專案 "B1" 的 OAuth Client 不應標記為待審核
     And 應寄出 核准 通知信給 "dev@example.com"，主旨應用為 "B1"，內容包含 "資料齊全，准予上線"
+    And 通知信內容應包含審核時間
 
   Scenario: 退件待審核的應用程式時記錄退件原因、維持 Client 待審核並寄出退件通知信
     Given 平台上有應用專案 "B1"，擁有者 "Bob"，狀態 "PendingReview"
@@ -48,6 +49,25 @@ Feature: 全平台應用程式審核與緊急斷路器
     And 回應的專案審核備註應為 "缺少隱私權政策連結"
     And 專案 "B1" 的 OAuth Client 應仍標記為待審核
     And 應寄出 退件 通知信給 "dev@example.com"，主旨應用為 "B1"，內容包含 "缺少隱私權政策連結"
+    And 通知信內容應包含審核時間
+
+  Scenario: 審核通過不填備註時通知信仍包含審核時間且不含審核備註
+    Given 平台上有應用專案 "B1"，擁有者 "Bob"，狀態 "PendingReview"
+    And 專案 "B1" 已建立待審核 OAuth Client，Redirect URI "https://b1.example.com/cb"、範疇 "openid"
+    When 管理員 "Root" 將專案 "B1" 的狀態改為 "Active"，原因 ""
+    Then 回應狀態碼應為 200
+    And 應寄出 核准 通知信給 "dev@example.com"，主旨應用為 "B1"，內容包含 "B1"
+    And 通知信內容應包含審核時間
+    And 通知信內容不應包含 "審核備註："
+
+  Scenario: UTC 跨日換算台北時間時審核結果通知信顯示正確日期與時間
+    Given 測試時鐘設定為 UTC "2026-12-26T16:30:00Z"
+    And 平台上有應用專案 "B1"，擁有者 "Bob"，狀態 "PendingReview"
+    And 專案 "B1" 已建立待審核 OAuth Client，Redirect URI "https://b1.example.com/cb"、範疇 "openid"
+    When 管理員 "Root" 將專案 "B1" 的狀態改為 "Active"，原因 ""
+    Then 回應狀態碼應為 200
+    And 通知信內容應包含審核時間
+    And 通知信內容應包含 "審核時間：2026-12-27 00:30:00（台北時間）"
 
   Scenario Outline: 狀態變更的欄位不合法時拒絕
     Given 平台上有應用專案 "A1"，擁有者 "Alice"，狀態 "<初始狀態>"
@@ -95,6 +115,7 @@ Feature: 全平台應用程式審核與緊急斷路器
     And 專案 "A1" 的所有 API Key 都已撤銷
     And 專案 "A1" 的所有授權與 Token 都已撤銷
     And 專案 "A1" 的 OAuth Client 已被標記為停用
+    And 不應寄出任何審核通知信
 
   Scenario: 停用只影響該專案，不影響其他專案
     Given 平台上有應用專案 "A1"，擁有者 "Alice"，狀態 "Active"
@@ -125,3 +146,16 @@ Feature: 全平台應用程式審核與緊急斷路器
     And 不應寄出任何審核通知信
     And 專案 "A1" 的所有 API Key 都已撤銷
     And 專案 "A1" 的所有授權與 Token 都已撤銷
+
+  Scenario Outline: 應用程式清單頁碼超大時回空清單，不因整數溢位而出錯或錯頁
+    Given 平台上有應用專案 "A1"，擁有者 "Alice"，狀態 "Active"
+    When 管理員 "Root" 查詢全平台應用程式，每頁 <每頁> 筆、第 <頁碼> 頁
+    Then 回應狀態碼應為 200
+    And 全平台應用程式清單目前頁面應有 0 筆
+    And 回應的總筆數應至少為 1
+    And 回應的分頁資訊應為每頁 <每頁> 筆、第 <頁碼> 頁
+
+    Examples:
+      | 每頁 | 頁碼       |
+      | 20   | 2147483647 |
+      | 32   | 134217729  |

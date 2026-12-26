@@ -172,8 +172,8 @@ public class ApplicationStatusService(
     {
         var developerWebBaseUrl = configuration["Admin:DeveloperWebPublicBaseUrl"] ?? "http://localhost:8092";
         var (subject, body) = application.Status == ApplicationStatus.Active
-            ? ReviewEmailMessages.Approved(application.Name, application.ClientId, reason, developerWebBaseUrl)
-            : ReviewEmailMessages.Rejected(application.Name, reason ?? string.Empty, developerWebBaseUrl);
+            ? ReviewEmailMessages.Approved(application.Name, application.ClientId, reason, developerWebBaseUrl, now)
+            : ReviewEmailMessages.Rejected(application.Name, reason ?? string.Empty, developerWebBaseUrl, now);
 
         dbContext.OutboxMessages.Add(new ManagedOutboxMessage
         {

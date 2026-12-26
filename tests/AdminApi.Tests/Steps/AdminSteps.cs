@@ -1,5 +1,6 @@
 extern alias identity;
 
+using System.Globalization;
 using System.Security.Cryptography;
 using AdminApi.Entities;
 using AdminApi.Infrastructure;
@@ -240,6 +241,10 @@ public class AdminSteps(AdminApiTestBase testBase)
     public Task When查詢全平台(string admin, string status) =>
         testBase.SendAsync(HttpMethod.Get, $"{ApplicationsUrl}?pageSize=100{(status.Length == 0 ? "" : $"&status={status}")}", testBase.AdminToken(admin));
 
+    [When("^(?:超級)?管理員 \"([^\"]*)\" 查詢全平台應用程式，每頁 (\\d+) 筆、第 (\\d+) 頁$")]
+    public Task When查詢全平台分頁(string admin, int pageSize, int page) =>
+        testBase.SendAsync(HttpMethod.Get, $"{ApplicationsUrl}?pageSize={pageSize}&page={page}", testBase.AdminToken(admin));
+
     [When("^(?:超級)?管理員 \"([^\"]*)\" 查看專案 \"([^\"]*)\" 的詳情$")]
     public Task When查看詳情(string admin, string project) =>
         testBase.SendAsync(HttpMethod.Get, $"{ApplicationsUrl}/{testBase.Applications[project].Id}", testBase.AdminToken(admin));
@@ -382,6 +387,38 @@ public class AdminSteps(AdminApiTestBase testBase)
         Assert.Equal("Auth Platform 審查中心", message.FromName);
     }
 
+    [Given("測試時鐘設定為 UTC \"([^\"]*)\"")]
+    public void Given測試時鐘設定為Utc(string isoUtc)
+    {
+        var target = DateTimeOffset.Parse(isoUtc, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal);
+        var subSecondOffset = testBase.Factory.TimeProvider.GetUtcNow().Ticks % TimeSpan.TicksPerSecond;
+        testBase.Factory.TimeProvider.SetUtcNow(target.AddTicks(subSecondOffset));
+    }
+
+    [Then("通知信內容應包含審核時間")]
+    public void Then通知信包含審核時間()
+    {
+        var message = Assert.Single(testBase.OutboxMessages());
+        var reviewedAt = testBase.LastBody.GetProperty("application").GetProperty("reviewedAt").GetDateTimeOffset();
+        Assert.Equal(message.CreatedAt, reviewedAt);
+        var expected = reviewedAt.ToOffset(TimeSpan.FromHours(8)).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+        Assert.Contains($"審核時間：{expected}（台北時間）", message.Body);
+    }
+
+    [Then("通知信內容應包含 \"([^\"]*)\"")]
+    public void Then通知信內容應包含(string expected)
+    {
+        var message = Assert.Single(testBase.OutboxMessages());
+        Assert.Contains(expected, message.Body);
+    }
+
+    [Then("通知信內容不應包含 \"([^\"]*)\"")]
+    public void Then通知信內容不應包含(string unexpected)
+    {
+        var message = Assert.Single(testBase.OutboxMessages());
+        Assert.DoesNotContain(unexpected, message.Body);
+    }
+
     [Then("不應寄出任何審核通知信")]
     public void Then不寄通知信() => Assert.Empty(testBase.OutboxMessages());
 
@@ -441,6 +478,19 @@ public class AdminSteps(AdminApiTestBase testBase)
 
     [Then("目前頁面應有 (\\d+) 筆稽核紀錄")]
     public void Then頁面筆數(int count) => Assert.Equal(count, testBase.LastBody.GetProperty("items").GetArrayLength());
+
+    [Then("全平台應用程式清單目前頁面應有 (\\d+) 筆")]
+    public void Then全平台頁面筆數(int count) => Assert.Equal(count, testBase.LastBody.GetProperty("items").GetArrayLength());
+
+    [Then("回應的總筆數應至少為 (\\d+)")]
+    public void Then總筆數至少(int minTotal) => Assert.True(testBase.LastBody.GetProperty("total").GetInt32() >= minTotal);
+
+    [Then("回應的分頁資訊應為每頁 (\\d+) 筆、第 (\\d+) 頁")]
+    public void Then分頁資訊(int pageSize, int page)
+    {
+        Assert.Equal(pageSize, testBase.LastBody.GetProperty("pageSize").GetInt32());
+        Assert.Equal(page, testBase.LastBody.GetProperty("page").GetInt32());
+    }
 
     [Then("最新一筆稽核紀錄的操作人應為管理員 \"([^\"]*)\"")]
     public void Then操作人(string admin) => Assert.Equal(testBase.MemberId(admin), Latest().GetProperty("actorMemberId").GetGuid());
