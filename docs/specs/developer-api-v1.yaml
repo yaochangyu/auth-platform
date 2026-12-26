@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: Developer API (開發者後台 API)
   description: |
-    開發者後台 (Developer Console) 後端 API OpenAPI 3.0 規格文件，供 `apps/developer-web` 呼叫。
+    開發者後台 (Developer Portal) 後端 API OpenAPI 3.0 規格文件，供 `apps/developer-web` 呼叫。
     讓開發者管理「自己擁有 (Application Ownership)」的應用專案。
 
     ### 規範遵守聲明

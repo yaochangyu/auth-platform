@@ -13,7 +13,7 @@
 2. **通訊虛擬端點黑箱整合（Mailpit & Smspit Clients）**：透過最高測試接縫（REST API）查詢虛擬郵件與簡訊驗證碼，不侵入系統內部狀態。
 3. **全鏈路核心旅程覆蓋**：
    - 會員中心：雙軌註冊 ➔ OTP 驗證 ➔ SSO 登入 ➔ 個人檔案維護（含生日寫一次防弊）➔ 登出。
-   - 開發者中心：SSO 身分延續 ➔ 建立 OAuth 應用 ➔ 發行 Client Secret 與 API Key ➔ 提交審核。
+   - 開發者後台：SSO 身分延續 ➔ 建立 OAuth 應用 ➔ 發行 Client Secret 與 API Key ➔ 提交審核。
    - 管理者中心：管理員登入 ➔ 待審核清單 ➔ 審核核准/駁回 ➔ 緊急斷路停用 ➔ 稽核日誌 (Audit Logs) 查驗。
    - OAuth 2.1 授權流：第三方發起 PKCE 授權 ➔ 瀏覽器跳轉至 AuthServer ➔ 登入與 Consent 同意 ➔ 授權碼換票與 UserInfo 檢索。
 
@@ -35,7 +35,7 @@
 14. As a developer, I want to generate a new API Key with environment and scope configurations, so that I can perform machine-to-machine HMAC authentication.
 15. As a developer, I want to submit my draft application for administrative review, so that its status transitions to Pending.
 16. As a developer, I want to trigger a full-link logout from the developer portal, so that all active sessions and local authentication states are purged.
-17. As an administrator, I want to log into the admin portal using administrative credentials, so that I can access governance functions.
+17. As an administrator, I want to log into the admin console using administrative credentials, so that I can access governance functions.
 18. As an administrator, I want to see my authenticated email displayed in the admin navigation bar, so that I am aware of my active context.
 19. As an administrator, I want to view a list of applications waiting for review, so that I can process developer onboarding requests.
 20. As an administrator, I want to approve a pending application, so that the OAuth client becomes active and capable of issuing tokens.

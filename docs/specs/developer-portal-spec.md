@@ -8,7 +8,7 @@
 
 ## 1. 核心定位與權限模型 (Positioning & Access Control)
 
-開發者後台（Developer Console）專供各產品線工程師與合作夥伴自主管理「自己所擁有（Application Ownership）」之應用程式。
+開發者後台（Developer Portal）專供各產品線工程師與合作夥伴自主管理「自己所擁有（Application Ownership）」之應用程式。
 
 - **登入鑑權 (Dogfooding)**：
   - 前端以標準 OAuth 2.1 授權碼模式向 `auth-server` 登入。
