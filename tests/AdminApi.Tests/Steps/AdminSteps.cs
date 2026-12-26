@@ -382,6 +382,14 @@ public class AdminSteps(AdminApiTestBase testBase)
         Assert.Equal("Auth Platform 審查中心", message.FromName);
     }
 
+    [Then("通知信內容應包含審核時間")]
+    public void Then通知信包含審核時間()
+    {
+        var message = Assert.Single(testBase.OutboxMessages());
+        var expected = testBase.Factory.TimeProvider.GetUtcNow().ToOffset(TimeSpan.FromHours(8)).ToString("yyyy-MM-dd HH:mm:ss");
+        Assert.Contains($"審核時間：{expected}（台北時間）", message.Body);
+    }
+
     [Then("不應寄出任何審核通知信")]
     public void Then不寄通知信() => Assert.Empty(testBase.OutboxMessages());
 

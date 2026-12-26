@@ -158,6 +158,7 @@ public sealed class DeveloperSteps(E2EWorld world)
     {
         var mail = await world.WaitForEmailAsync(mail => mail.ToEmail == Dev(dev).Email && mail.Subject.StartsWith("【核准通知】") && mail.Subject.Contains(app));
         Assert.Contains(App(app).ClientId, mail.Body);
+        Assert.Matches(@"審核時間：\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}（台北時間）", mail.Body);
         Assert.Equal("Auth Platform 審查中心", mail.FromName);
     }
 
@@ -166,6 +167,7 @@ public sealed class DeveloperSteps(E2EWorld world)
     {
         var mail = await world.WaitForEmailAsync(mail => mail.ToEmail == Dev(dev).Email && mail.Subject.StartsWith("【退件通知】") && mail.Subject.Contains(app));
         Assert.Contains(reason, mail.Body);
+        Assert.Matches(@"審核時間：\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}（台北時間）", mail.Body);
         Assert.Equal("Auth Platform 審查中心", mail.FromName);
     }
 

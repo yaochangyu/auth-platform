@@ -65,6 +65,7 @@ test('待審核應用核准上線', async ({ page, mailpit }) => {
   const mail = await mailpit.waitForMessage(email, '核准通知')
   expect(mail.From.Name).toBe('Auth Platform 審查中心')
   expect(mail.Text).toContain('http://developer.1111.com.tw:8092/apps')
+  expect(mail.Text).toMatch(/審核時間：\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}（台北時間）/)
 })
 
 test('待審核應用退件：顯示退件原因並允許開發者修改後重新送出審核', async ({ page, mailpit }) => {
@@ -83,6 +84,11 @@ test('待審核應用退件：顯示退件原因並允許開發者修改後重�
   await expect(page.getByText('已退件', { exact: true })).toBeVisible()
   await expect(page.getByText('此申請單已退件，等待申請人修改後重新送出審核。')).toBeVisible()
   await expect(page.getByText(`退件原因：${rejectReason}`)).toBeVisible()
+
+  const mail = await mailpit.waitForMessage(email, '退件通知')
+  expect(mail.From.Name).toBe('Auth Platform 審查中心')
+  expect(mail.Text).toContain(`退件原因：${rejectReason}`)
+  expect(mail.Text).toMatch(/審核時間：\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}（台北時間）/)
 
   // 清單頁可依「已退件」篩選查到該應用
   await admin.gotoApplications()

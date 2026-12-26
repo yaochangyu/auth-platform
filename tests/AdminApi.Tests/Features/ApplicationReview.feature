@@ -38,6 +38,7 @@ Feature: 全平台應用程式審核與緊急斷路器
     And 回應的專案審核備註應為 "資料齊全，准予上線"
     And 專案 "B1" 的 OAuth Client 不應標記為待審核
     And 應寄出 核准 通知信給 "dev@example.com"，主旨應用為 "B1"，內容包含 "資料齊全，准予上線"
+    And 通知信內容應包含審核時間
 
   Scenario: 退件待審核的應用程式時記錄退件原因、維持 Client 待審核並寄出退件通知信
     Given 平台上有應用專案 "B1"，擁有者 "Bob"，狀態 "PendingReview"
@@ -48,6 +49,7 @@ Feature: 全平台應用程式審核與緊急斷路器
     And 回應的專案審核備註應為 "缺少隱私權政策連結"
     And 專案 "B1" 的 OAuth Client 應仍標記為待審核
     And 應寄出 退件 通知信給 "dev@example.com"，主旨應用為 "B1"，內容包含 "缺少隱私權政策連結"
+    And 通知信內容應包含審核時間
 
   Scenario Outline: 狀態變更的欄位不合法時拒絕
     Given 平台上有應用專案 "A1"，擁有者 "Alice"，狀態 "<初始狀態>"
