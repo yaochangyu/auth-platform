@@ -15,7 +15,7 @@ public class LoginAttempt
     // 成功時為 null；其餘為 invalid-password、invalid-second-factor、backoff、password-disabled、member-not-active、member-suspended。
     public string? FailureReason { get; set; }
 
-    // 登入方式，目前僅 password；之後的 2FA、OAuth 登入沿用。
+    // 登入方式：password、trusted-device、two-factor（含社群登入後的第二步）或社群提供者名稱。
     public string Method { get; set; } = "password";
 
     public string IpAddress { get; set; } = string.Empty;

@@ -275,7 +275,7 @@ function build01Topology() {
   nodes.push(drawNode(484, 484, 176, 56, 'auth-keys 私鑰', 'RS256 Signing PEM'));
   nodes.push(drawNode(692, 484, 172, 56, 'postgres :5432', 'PostgreSQL 16 + Trigger'));
 
-  nodes.push(drawNode(56, 564, 188, 56, 'openldap 員工目錄', 'LDAPS :636（尚未連接）', { dashed: true }));
+  nodes.push(drawNode(72, 564, 172, 56, 'openldap 員工目錄', 'LDAPS :636'));
 
   const conn = (d, opts = {}) => {
     const stroke = opts.accent ? 'var(--svg-accent)' : 'var(--svg-stroke)';
@@ -315,6 +315,9 @@ function build01Topology() {
   conn('M 184,364 V 388 Q 184,396 192,396 H 304 Q 312,396 312,404 V 484', { accent: true });
   conn('M 216,364 V 420 Q 216,428 224,428 H 712 Q 720,428 720,436 V 484');
 
+  // identity-api -> openldap（走最左側，避開 Mailpit/SMSpit）
+  conn('M 56,336 H 30 Q 22,336 22,344 V 584 Q 22,592 30,592 H 72');
+
   // developer-api -> dp-keys & postgres
   conn('M 516,364 V 388 Q 516,396 508,396 H 404 Q 396,396 396,404 V 484', { dashed: true });
   conn('M 616,364 V 396 Q 616,404 624,404 H 740 Q 748,404 748,412 V 484');
@@ -323,7 +326,7 @@ function build01Topology() {
   conn('M 776,364 V 484');
 
   const body = [...zones, ...arrows, ...labels, ...nodes].join('\n  ');
-  return svgWrap(id, W, H, '系統全景與 10 容器服務拓撲', '展示前端入口、.NET 10 微服務與 PostgreSQL、dp-keys、Mailpit/SMSpit 邊界', body);
+  return svgWrap(id, W, H, '系統全景與 10 容器服務拓撲', '展示前端入口、.NET 10 微服務與 PostgreSQL、dp-keys、Mailpit/SMSpit、openldap 邊界', body);
 }
 
 // =========================================================================

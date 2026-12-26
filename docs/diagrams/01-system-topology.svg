@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 664" role="img" aria-labelledby="d01-title d01-desc" style="min-width:920px;width:100%;height:auto;display:block">
   <title id="d01-title">系統全景與 10 容器服務拓撲</title>
-  <desc id="d01-desc">展示前端入口、.NET 10 微服務與 PostgreSQL、dp-keys、Mailpit/SMSpit 邊界</desc>
+  <desc id="d01-desc">展示前端入口、.NET 10 微服務與 PostgreSQL、dp-keys、Mailpit/SMSpit、openldap 邊界</desc>
   <defs>
     <marker id="d01-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
       <polygon points="0 0, 8 3, 0 6" fill="var(--svg-stroke)"/>
@@ -38,6 +38,7 @@
   <path d="M 124,364 V 484" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#d01-arrow)"/>
   <path d="M 184,364 V 388 Q 184,396 192,396 H 304 Q 312,396 312,404 V 484" fill="none" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#d01-arrow-accent)"/>
   <path d="M 216,364 V 420 Q 216,428 224,428 H 712 Q 720,428 720,436 V 484" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d01-arrow)"/>
+  <path d="M 56,336 H 30 Q 22,336 22,344 V 584 Q 22,592 30,592 H 72" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d01-arrow)"/>
   <path d="M 516,364 V 388 Q 516,396 508,396 H 404 Q 396,396 396,404 V 484" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#d01-arrow)"/>
   <path d="M 616,364 V 396 Q 616,404 624,404 H 740 Q 748,404 748,412 V 484" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d01-arrow)"/>
   <path d="M 776,364 V 484" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d01-arrow)"/>
@@ -107,8 +108,8 @@
   <rect x="692" y="484" width="172" height="56" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
   <text x="778" y="509" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">postgres :5432</text>
   <text x="778" y="525" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">PostgreSQL 16 + Trigger</text>
-  <rect x="56" y="564" width="188" height="56" rx="6" fill="var(--svg-paper)"/>
-  <rect x="56" y="564" width="188" height="56" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3"/>
-  <text x="150" y="589" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">openldap 員工目錄</text>
-  <text x="150" y="605" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">LDAPS :636（尚未連接）</text>
+  <rect x="72" y="564" width="172" height="56" rx="6" fill="var(--svg-paper)"/>
+  <rect x="72" y="564" width="172" height="56" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="158" y="589" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">openldap 員工目錄</text>
+  <text x="158" y="605" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">LDAPS :636</text>
 </svg>

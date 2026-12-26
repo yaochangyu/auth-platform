@@ -25,15 +25,15 @@
   <rect x="59" y="159" width="120" height="14" rx="2" fill="var(--svg-paper)"/>
   <text x="119" y="170" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">POST applications</text>
   <rect x="304" y="47" width="200" height="14" rx="2" fill="var(--svg-paper)"/>
-  <text x="404" y="58" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">核准 application.approve (+寄信)</text>
+  <text x="404" y="58" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">核准 approve (擁有者須 Active)</text>
   <rect x="24" y="247" width="184" height="14" rx="2" fill="var(--svg-paper)"/>
   <text x="116" y="258" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">退件 reject (Reason +信)</text>
   <rect x="344" y="247" width="96" height="14" rx="2" fill="var(--svg-paper)"/>
   <text x="392" y="258" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">POST resubmit</text>
   <rect x="382" y="159" width="172" height="14" rx="2" fill="var(--svg-paper)"/>
   <text x="468" y="170" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">直接停用 suspend (斷路)</text>
-  <rect x="516" y="213" width="200" height="14" rx="2" fill="var(--svg-paper)"/>
-  <text x="616" y="224" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">恢復 activate (舊憑證不復原)</text>
+  <rect x="518" y="213" width="196" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="616" y="224" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">activate (擁有者須 Active)</text>
   <rect x="716" y="173" width="184" height="14" rx="2" fill="var(--svg-paper)"/>
   <text x="808" y="184" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">緊急斷路 suspend (全作廢)</text>
   <circle cx="48" cy="180" r="6" fill="var(--ink)"/>

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 348" role="img" aria-labelledby="sm10-title sm10-desc" style="min-width:920px;width:100%;height:auto;display:block">
   <title id="sm10-title">二階段驗證登入挑戰狀態機</title>
-  <desc id="sm10-desc">密碼通過後僅發待驗證票證；第二因子正確建立 Session，密碼登入停用時票證作廢，票證逾時須重新輸入密碼</desc>
+  <desc id="sm10-desc">密碼通過後僅發待驗證票證；第二因子正確建立 Session，密碼登入停用、第二步暫停、換發新票、2FA 全解除、停權或員工帳號管理時票證作廢，票證逾時須重新輸入密碼</desc>
   <defs>
     <marker id="sm10-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
       <polygon points="0 0, 8 3, 0 6" fill="var(--svg-stroke)"/>
@@ -21,14 +21,14 @@
   <path d="M 460,160 H 548 Q 556,160 556,152 V 84 Q 556,76 564,76 H 700" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm10-arrow)"/>
   <path d="M 460,176 H 700" fill="none" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#sm10-arrow-accent)"/>
   <path d="M 460,192 H 548 Q 556,192 556,200 V 268 Q 556,276 564,276 H 700" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm10-arrow)"/>
-  <rect x="113" y="155" width="88" height="14" rx="2" fill="var(--svg-paper)"/>
-  <text x="157" y="166" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">密碼驗證通過</text>
+  <rect x="93" y="155" width="128" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="157" y="166" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">密碼或社群登入通過</text>
   <rect x="290" y="91" width="140" height="14" rx="2" fill="var(--svg-paper)"/>
   <text x="360" y="102" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">驗證錯誤：退避與累計</text>
   <rect x="588" y="55" width="88" height="14" rx="2" fill="var(--svg-paper)"/>
   <text x="632" y="66" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">第二因子正確</text>
-  <rect x="594" y="155" width="76" height="14" rx="2" fill="var(--svg-paper)"/>
-  <text x="632" y="166" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">停用或暫停</text>
+  <rect x="552" y="155" width="144" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="624" y="166" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">停用 / 換票 / 停權等</text>
   <rect x="600" y="255" width="64" height="14" rx="2" fill="var(--svg-paper)"/>
   <text x="632" y="266" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">票證逾時</text>
   <circle cx="48" cy="176" r="6" fill="var(--ink)"/>

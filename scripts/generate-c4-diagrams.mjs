@@ -351,7 +351,7 @@ function buildDynamic() {
 // 05 部署（docker compose）
 // ---------------------------------------------------------------------------
 function buildDeployment() {
-  const d = new Diagram('c405', 1016, 596, 'docker compose 部署圖（C4 Deployment）', '使用者瀏覽器連到三個 nginx 前端與三個 .NET API，資料落在 PostgreSQL 與 Docker Volume，郵件與簡訊走 mailpit 與 smspit；openldap 為員工目錄，identity-api 尚未連接');
+  const d = new Diagram('c405', 1016, 596, 'docker compose 部署圖（C4 Deployment）', '使用者瀏覽器連到三個 nginx 前端與三個 .NET API，資料落在 PostgreSQL 與 Docker Volume，郵件與簡訊走 mailpit 與 smspit；openldap 為員工目錄，identity-api 以 LDAPS 連接');
   d.zone(16, 112, 984, 436, 'Docker Host（docker compose）', 150);
   d.node('browser', 24, 24, 968, 44, '使用者瀏覽器', '三個 SPA', 'external');
   d.node('devweb', 24, 148, 132, 52, 'developer-web', 'nginx :8092');
@@ -364,7 +364,7 @@ function buildDeployment() {
   d.node('vol', 376, 404, 120, 52, 'Volumes', '金鑰與資料');
   d.node('mailpit', 520, 404, 120, 52, 'mailpit', ':1025 / :8025');
   d.node('smspit', 664, 404, 120, 52, 'smspit', ':8026');
-  d.node('openldap', 798, 404, 112, 52, 'openldap', '尚未連接', 'external');
+  d.node('openldap', 798, 404, 112, 52, 'openldap', '員工目錄');
 
   d.edge([[90, 68], [90, 148]], { label: 'HTTP' });
   d.edge([[508, 68], [508, 148]], { label: 'HTTP' });
@@ -376,6 +376,7 @@ function buildDeployment() {
   d.edge([[436, 332], [436, 404]], { label: '金鑰' });
   d.edge([[580, 332], [580, 404]], { label: 'SMTP', dashed: true });
   d.edge([[724, 332], [724, 404]], { label: 'HTTP', dashed: true });
+  d.edge([[770, 332], [770, 368], [854, 368], [854, 404]], { label: 'LDAPS', seg: 1 });
   d.edge([[90, 332], [90, 430], [232, 430]], { label: 'Npgsql', seg: 2, lx: 161 });
   d.edge([[926, 332], [926, 500], [292, 500], [292, 456]], { label: 'Npgsql', lx: 600 });
   d.legend(LEGEND.concat([{ label: '授權中心（焦點）', accent: true }]));

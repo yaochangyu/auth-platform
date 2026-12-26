@@ -46,7 +46,7 @@
 | 服務模組 | 容器名稱 | 本機存取網址 / 埠號 | 技術棧 | 職責與邊界 |
 |---|---|---|---|---|
 | **核心資料庫** | `postgres` | 內部網路 `5432` | PostgreSQL 16 Alpine | 單一共享實體資料庫，各微服務維護獨立 `DbContext` 與 Migration 歷程表；`audit_logs` 內建防篡改觸發器 |
-| **員工目錄** | `openldap` | 內部網路 `636`（LDAPS，不對主機開 port） | OpenLDAP（tools/openldap） | 員工帳號的密碼存放處與密碼政策；#120 已完成部署，`identity-api` 尚未連接 |
+| **員工目錄** | `openldap` | 內部網路 `636`（LDAPS，不對主機開 port） | OpenLDAP（tools/openldap） | 員工帳號的密碼存放處與密碼政策；`identity-api` 以 LDAPS 連接（登入、改密碼、重設密碼、員工帳號管理） |
 | **虛擬郵件截獲** | `mailpit` | SMTP `1025` / Web UI `:8025` | Mailpit | 本機與 E2E 驗收環境取代真實 SMTP，攔截註冊驗證信與密碼重設信供檢視與自動化讀取 |
 | **虛擬簡訊截獲** | `smspit` | HTTP `:8026` | Node.js (tools/smspit) | 模擬台灣三竹簡訊（Mitake SMS）閘道，攔截 6 碼 SMS OTP 供測試撈取 |
 | **會員中心 API** | `identity-api` | 經 `member-web` Nginx 代理 | .NET 10 Web API | 自然人註冊、Email/SMS 驗證、登入退避、密碼重設、簽發 `.1111.com.tw` Cookie、雙軌鑑權個人檔案 |
@@ -143,6 +143,7 @@ flowchart TB
     AK[("auth-keys RSA 簽章金鑰")]
     MP["mailpit :8025 (SMTP 1025)"]
     SP["smspit :8026 (虛擬三竹閘道)"]
+    LDAP[("openldap :636 (員工目錄)")]
   end
 
   Browser -->|".1111.com.tw Cookie"| MW
@@ -168,6 +169,7 @@ flowchart TB
   AS -.->|"RS256 簽章 / JWKS"| AK
 
   MA -->|"Outbox SMTP"| MP
+  MA -->|"LDAPS"| LDAP
   MA -->|"Mitake HTTP"| SP
 ```
 
@@ -542,10 +544,10 @@ sequenceDiagram
 - **前置條件**：第一位超級管理員於首次啟動以啟動權杖在 `admin-web` 初始設定頁建立（`POST /api/v1/setup/admin`，寫入稽核 `admin.bootstrap`，須先啟用二階段驗證才能使用管理功能），之後由超級管理員在「管理員管理」指派／撤銷其他管理員；管理員透過 `admin-web` 登入取得含 `admin_api` scope 的 Token（`identity-api`（OAuth 端點） 於換票當下讀取最新 `role` claim，因此若管理員被降級，下次換票立即失去權限）。
 - **狀態轉換與斷路拆解**：
   1. **應用四狀態審核工作流（已對齊 `fcaf367`）**：新應用專案起始為 `PendingReview`（並寫入 OAuth Client 屬性 `pending_approval = true`，開發者編輯與重送全面鎖定回 `409`）；管理員可選擇：
-     - **核准（`Active`）**：清除 `pending_approval` 與 `suspended`，記錄 `application.approve` 稽核日誌並寄發核准通知信（**僅 `Active` 狀態可發行 Client Secret 與 API Key**）；
+     - **核准（`Active`）**：擁有者須為 `Active`（否則 `409 owner-suspended`）；清除 `pending_approval` 與 `suspended`，記錄 `application.approve` 稽核日誌並寄發核准通知信（**僅 `Active` 狀態可發行 Client Secret 與 API Key**）；
      - **退件（`Rejected`）**：必須填寫退件原因（`Reason`），維持 `pending_approval = true`，記錄 `application.reject` 稽核日誌並寄發退件通知信；開發者可於 `Rejected` 狀態修改應用／OAuth 設定後呼叫 `POST /api/v1/applications/{id}/resubmit` 清空前次 `ReviewComment` 回到 `PendingReview`；
-     - **停用／斷路（`Suspended`）**：從 `PendingReview` 或 `Active` 切換為 `Suspended`（必填 `Reason`）時觸發緊急斷路器（`application.suspend`）；從 `Suspended` 恢復為 `Active` 時寫入 `application.activate`。注意：**管理員無法將專案改回 `PendingReview`（`400`），亦不可從 `Rejected` 直接切換為其他狀態（`409`）**。
-  2. **一鍵緊急斷路器（Circuit Breaker）**：當呼叫 `PUT /api/v1/admin/applications/{id}/status` 設為 `Suspended` 時，`ApplicationStatusService` 在**單一資料庫交易**內以 `SELECT ... FOR UPDATE` 鎖定應用列並整批執行：
+     - **停用／斷路（`Suspended`）**：從 `PendingReview` 或 `Active` 切換為 `Suspended`（必填 `Reason`）時觸發緊急斷路器（`application.suspend`）；從 `Suspended` 恢復為 `Active`（擁有者同樣須 `Active`，否則 `409 owner-suspended`）時寫入 `application.activate`。注意：**管理員無法將專案改回 `PendingReview`（`400`），亦不可從 `Rejected` 直接切換為其他狀態（`409`）**。
+  2. **一鍵緊急斷路器（Circuit Breaker）**：當呼叫 `PUT /api/v1/admin/applications/{id}/status` 設為 `Suspended` 時，`ApplicationStatusService` 在**單一資料庫交易**內先鎖擁有者會員列（`FOR SHARE`）、再以 `SELECT ... FOR UPDATE` 鎖定應用列並整批執行：
      - 標記 OpenIddict Client 屬性 `suspended = true`（拒絕所有新授權、新換票與 `client_credentials`）；
      - 撤銷該應用底下的**所有有效 API Key**；
      - 撤銷所有**既有授權紀錄（Authorizations）與所有已發行 Token（Tokens）**；
@@ -562,12 +564,12 @@ sequenceDiagram
 ```mermaid
 stateDiagram-v2
   [*] --> PendingReview: 開發者建立應用專案 (pending_approval=true)
-  PendingReview --> Active: 管理員核准 (application.approve + 核准信)
+  PendingReview --> Active: 管理員核准 (擁有者須 Active；application.approve + 核准信)
   PendingReview --> Rejected: 管理員退件 (application.reject + Reason + 退件信)
   Rejected --> PendingReview: 開發者修正重送 (POST .../resubmit)
   PendingReview --> Suspended: 管理員直接停用 (application.suspend + 觸發斷路)
   Active --> Suspended: 緊急斷路 (單交易作廢全部 API Key / Authorizations / Tokens)
-  Suspended --> Active: 管理員解除停用 (application.activate，舊憑證不復原)
+  Suspended --> Active: 管理員解除停用 (擁有者須 Active；application.activate，舊憑證不復原)
 ```
 
 <!-- diagram: 10-admin-circuit-breaker-audit | 一鍵緊急斷路器與不可篡改 Audit Log -->
@@ -585,7 +587,7 @@ sequenceDiagram
 
   rect rgba(184, 92, 62, 0.1)
     Note over AA,DB: 單一 ACID 交易執行緊急斷路
-    AA->>DB: 1. 列級鎖定 Application 並改為 Suspended
+    AA->>DB: 1. 鎖擁有者會員列與 Application 列，改為 Suspended
     AA->>DB: 2. 整批作廢該 App 全部 API Keys
     AA->>DB: 3. 整批撤銷 OpenIddict Authorizations 與 Tokens
     AA->>DB: 4. 標記 OAuth Client Properties["suspended"] = true
@@ -665,7 +667,7 @@ flowchart TD
 ### 6.1 啟動全套服務與驗收
 
 ```bash
-# 1. 啟動 10 個容器（含 PostgreSQL、Mailpit、SMSpit、4 後端、3 前端）
+# 1. 啟動 10 個容器（含 PostgreSQL、Mailpit、SMSpit、OpenLDAP、3 後端、3 前端）
 docker compose up -d --build
 docker compose ps
 

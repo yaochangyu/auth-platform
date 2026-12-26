@@ -282,11 +282,11 @@ function genApplicationReviewSvg(id) {
 
   const labels = [
     arrowLabel(119, 170, 'POST applications'),
-    arrowLabel(404, 58, '核准 application.approve (+寄信)'),
+    arrowLabel(404, 58, '核准 approve (擁有者須 Active)'),
     arrowLabel(116, 258, '退件 reject (Reason +信)'),
     arrowLabel(392, 258, 'POST resubmit'),
     arrowLabel(468, 170, '直接停用 suspend (斷路)', true),
-    arrowLabel(616, 224, '恢復 activate (舊憑證不復原)'),
+    arrowLabel(616, 224, 'activate (擁有者須 Active)'),
     arrowLabel(808, 184, '緊急斷路 suspend (全作廢)', true),
   ].join('\n  ');
 
@@ -337,11 +337,11 @@ function genSm05() {
     arrowLabel(115, 119, '簽發 Code / RT'),
     arrowLabel(392, 64, '換票 / RTR 輪替'),
     arrowLabel(384, 206, '逾 expiration_date'),
-    arrowLabel(524, 125, '主動撤銷 / 改密 / 斷路', true),
+    arrowLabel(524, 125, '撤銷 / 改密 / 帳號管理 / 斷路', true),
     arrowLabel(732, 125, '同家族 valid 全撤', true),
     arrowLabel(748, 254, '重用已兌換 RT (ReuseLeeway=0)', true),
     arrowLabel(117, 339, 'Implicit / Consent'),
-    arrowLabel(520, 339, 'RTR 家族撤銷 / 緊急斷路', true),
+    arrowLabel(520, 339, 'RTR / 解除連結 / 停權等 / 斷路', true),
   ].join('\n  ');
 
   const nodes = [
@@ -580,10 +580,10 @@ function genSm10() {
   ].join('\n  ');
 
   const labels = [
-    arrowLabel(157, 166, '密碼驗證通過'),
+    arrowLabel(157, 166, '密碼或社群登入通過'),
     arrowLabel(360, 102, '驗證錯誤：退避與累計'),
     arrowLabel(632, 66, '第二因子正確'),
-    arrowLabel(632, 166, '停用或暫停', true),
+    arrowLabel(624, 166, '停用 / 換票 / 停權等', true),
     arrowLabel(632, 266, '票證逾時'),
   ].join('\n  ');
 
@@ -600,7 +600,7 @@ function genSm10() {
     920,
     348,
     '二階段驗證登入挑戰狀態機',
-    '密碼通過後僅發待驗證票證；第二因子正確建立 Session，密碼登入停用時票證作廢，票證逾時須重新輸入密碼',
+    '密碼通過後僅發待驗證票證；第二因子正確建立 Session，密碼登入停用、第二步暫停、換發新票、2FA 全解除、停權或員工帳號管理時票證作廢，票證逾時須重新輸入密碼',
     [zones, arrows, labels, nodes].join('\n  ')
   );
 }
