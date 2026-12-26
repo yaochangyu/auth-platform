@@ -380,23 +380,11 @@ public class AdminSteps(AdminApiTestBase testBase)
         Assert.Equal(0, message.AttemptCount);
         Assert.Equal(5, message.MaxRetries);
         Assert.Contains("https://developer.test/apps", message.Body);
-        Assert.Equal("Auth Platform 審查中心", FromName(message.Id));
+        Assert.Equal("Auth Platform 審查中心", message.FromName);
     }
 
     [Then("不應寄出任何審核通知信")]
     public void Then不寄通知信() => Assert.Empty(testBase.OutboxMessages());
-
-    // 以 SQL 讀欄位，不依賴尚未存在的實體屬性。
-    private static string? FromName(Guid messageId)
-    {
-        using var connection = new NpgsqlConnection(TestRunHooks.ConnectionString);
-        connection.Open();
-        using var command = new NpgsqlCommand("SELECT from_name FROM outbox_messages WHERE id = $1", connection)
-        {
-            Parameters = { new NpgsqlParameter { Value = messageId } },
-        };
-        return command.ExecuteScalar() as string;
-    }
 
     // ---- 驗證：斷路器 ----
 

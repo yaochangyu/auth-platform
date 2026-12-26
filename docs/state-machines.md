@@ -122,7 +122,7 @@ stateDiagram-v2
 | `[*]` | `POST /api/v1/applications/{id}/api-keys` | 所屬應用狀態必須為 `Active`（`PendingReview`/`Rejected`/`Suspended` 皆禁止） | `Active` | 寫入 `developer_api_keys`（含 Secret Hash 與可選 `ExpiresAt`），明文 Secret 僅回應一次 | `apps/developer-api/Controllers/ApiKeysController.cs:39-65` |
 | `Active` | 時間推移（若有設 `ExpiresAt`） | `RevokedAt == null && ExpiresAt <= now` | `Expired` | API 回應衍生狀態 `"Expired"`；`FindActiveByApiKeyAsync` 查詢自動排除 | `apps/developer-api/Contracts/ApiKeyContracts.cs:18-27`, `ApiKeyRepository.cs:56-68` |
 | `Active` | `DELETE /api/v1/applications/{id}/api-keys/{keyId}` | 金鑰尚未撤銷且屬於該開發者應用 | `Revoked` | 寫入 `RevokedAt = now`（不可逆） | `apps/developer-api/Controllers/ApiKeysController.cs:67-88` |
-| `Active` | `PUT /api/v1/admin/applications/{id}/status`（`Suspended`） | 管理員觸發緊急斷路器 | `Revoked` | `ApplicationStatusService.TripAsync` 在同一交易批次將該應用所有未撤銷 Key 寫入 `RevokedAt` | `apps/admin-api/Services/ApplicationStatusService.cs:177-179` |
+| `Active` | `PUT /api/v1/admin/applications/{id}/status`（`Suspended`） | 管理員觸發緊急斷路器 | `Revoked` | `ApplicationCircuitBreaker.TripAsync` 在同一交易批次將該應用所有未撤銷 Key 寫入 `RevokedAt` | `apps/admin-api/Services/ApplicationStatusService.cs:99-105` |
 
 ---
 
@@ -154,8 +154,8 @@ stateDiagram-v2
 | `PendingReview` | `PUT /api/v1/admin/applications/{id}/status`（`Active`） | 管理員（`admin_api` + `role=admin` 或 `super_admin`）；非同狀態 | `Active` (`0`) | 清除 `pending_approval`/`suspended`；寫 `ReviewComment`/`ReviewedAt`、`audit_logs`（`application.approve`），同交易將核准信寫入 `outbox_messages` | `apps/admin-api/Services/ApplicationStatusService.cs:35-187` |
 | `PendingReview` | `PUT /api/v1/admin/applications/{id}/status`（`Rejected`） | `Reason` 必填（400）；限 `PendingReview`（他態轉入回 409） | `Rejected` (`3`) | 維持 `pending_approval=true`；寫 `ReviewComment`/`ReviewedAt`、`audit_logs`（`application.reject`），同交易將退件信寫入 `outbox_messages` | `apps/admin-api/Services/ApplicationStatusService.cs:78-187`, `StatusChangeRequestValidator.cs:9-22` |
 | `Rejected` | `POST /api/v1/applications/{id}/resubmit` | 僅限 `Rejected` 狀態且應用歸屬該開發者（他態回 409） | `PendingReview` (`1`) | 清空前次 `ReviewComment`、更新 OAuth Client 設定並維持 `pending_approval = true` | `apps/developer-api/Controllers/ApplicationsController.cs:115-149` |
-| `PendingReview` / `Active` | `PUT /api/v1/admin/applications/{id}/status`（`Suspended`） | `Reason` 必填（400） | `Suspended` (`2`) | `SELECT ... FOR UPDATE` 鎖列執行 `TripAsync`：撤銷全 `developer_api_keys`、`openiddict_authorizations`、`openiddict_tokens`，設 `suspended=true`，寫 `application.suspend` | `apps/admin-api/Services/ApplicationStatusService.cs:147-236` |
-| `Suspended` | `PUT /api/v1/admin/applications/{id}/status`（`Active`） | 不可由 `Rejected` 切出（409）；不可設為 `PendingReview`（400） | `Active` (`0`) | 清除 `pending_approval` 與 `suspended`，寫 `audit_logs`（`application.activate`）；**舊金鑰與 Token 不復原** | `apps/admin-api/Services/ApplicationStatusService.cs:55-145` |
+| `PendingReview` / `Active` | `PUT /api/v1/admin/applications/{id}/status`（`Suspended`） | `Reason` 必填（400） | `Suspended` (`2`) | `SELECT ... FOR UPDATE` 鎖列執行 `TripAsync`：撤銷全 `developer_api_keys`、`openiddict_authorizations`、`openiddict_tokens`，設 `suspended=true`，寫 `application.suspend` | `apps/admin-api/Services/ApplicationStatusService.cs:99-163` |
+| `Suspended` | `PUT /api/v1/admin/applications/{id}/status`（`Active`） | 不可由 `Rejected` 切出（409）；不可設為 `PendingReview`（400） | `Active` (`0`) | 清除 `pending_approval` 與 `suspended`，寫 `audit_logs`（`application.activate`）；**舊金鑰與 Token 不復原** | `apps/admin-api/Services/ApplicationStatusService.cs:55-163` |
 
 ---
 
@@ -195,7 +195,7 @@ stateDiagram-v2
 | `openiddict_tokens` | `"valid"` | 會員變更 / 重設密碼 | `ChangePasswordHandler` / `ResetPasswordHandler` | `"revoked"` | 呼叫 `RevokeAllTokensForMemberAsync` 批次 SQL 撤銷該會員全裝置 Token | `apps/identity-api/Repositories/MemberRepository.cs:90-103` |
 | `openiddict_authorizations` | `[*]` | 隱式授權或 Consent 核准 | 第一方建 `AdHoc`，第三方建 `Permanent` | `"valid"` | 保存會員對特定 Client 之核准 scopes | `apps/auth-server/Infrastructure/AuthorizationManagerExtensions.cs:8-27`, `ConsentController.cs:81-89` |
 | 雙表家族連動 | `"redeemed"`（重放）+ `"valid"` | 攻擊者或競態重複送出已輪替 Refresh Token | `ReuseLeeway = TimeSpan.Zero` | Authorization ＋同家族全 `valid` Token → `"revoked"` | 家族所有裝置被迫重新登入授權（原已 `redeemed` 者維持 `redeemed`） | `apps/auth-server/Program.cs:92-93` |
-| 雙表應用連動 | `"valid"` | 管理員觸發緊急斷路 `TripAsync` | 應用切換至 `Suspended` | 該應用全部 Token & Auth → `"revoked"` | 呼叫 `RevokeByApplicationIdAsync` 單交易清場 | `apps/admin-api/Services/ApplicationStatusService.cs:187-188` |
+| 雙表應用連動 | `"valid"` | 管理員觸發緊急斷路 `TripAsync` | 應用切換至 `Suspended` | 該應用全部 Token & Auth → `"revoked"` | 呼叫 `RevokeByApplicationIdAsync` 單交易清場 | `apps/admin-api/Services/ApplicationStatusService.cs:99-105` |
 
 ---
 

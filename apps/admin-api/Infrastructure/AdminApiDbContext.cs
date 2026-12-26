@@ -4,9 +4,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AdminApi.Infrastructure;
 
-// 單一 DbContext 涵蓋斷路器要動到的所有表（developer 專案與 API Key、OpenIddict、稽核紀錄），
+// 單一 DbContext 涵蓋審核與斷路器要動到的所有表（developer 專案與 API Key、OpenIddict、稽核紀錄、outbox_messages），
 // 才能在同一個資料庫交易內完成「停用、撤銷、寫稽核」，任何一步失敗就全部回復。
-// 只有 audit_logs 由 admin-api 的 migration 建立；其餘表屬於 developer-api 與 auth-server，從 migration 排除。
+// 只有 audit_logs 由 admin-api 的 migration 建立；其餘表屬於 developer-api 與 identity-api，從 migration 排除。
 public class AdminApiDbContext : OpenIddictStoreDbContext
 {
     public const string MigrationsHistoryTable = "__ef_migrations_history_admin_api";
