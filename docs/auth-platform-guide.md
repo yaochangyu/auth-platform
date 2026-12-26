@@ -18,7 +18,7 @@
 | **身分核心** | `MemberId`（特定自然人） | `ClientId` 或 `ApiKeyId`（機器 / 應用身分） |
 | **認證與授權機制** | 主網域 Session Cookie ＋ OAuth 2.1 Authorization Code + PKCE (`S256`) | Client Credentials Grant 或 API Key + HMAC-SHA256 請求簽章 |
 | **憑證壽命與特性** | Access Token 15 分鐘（RS256 JWT）；Refresh Token 30 天滑動輪替 | Access Token 15 分鐘（無 Refresh Token）；API Key 雙金鑰平滑輪替 |
-| **存取權限控制** | Scopes（`openid`, `profile`, `email`, `offline_access`, `profile:write`）＋ Consent 同意 | Service Scopes（`m2m:profile` 等）與開發者應用管理隔離 |
+| **存取權限控制** | Scopes（`openid`, `profile`, `email`, `offline_access`）＋ Consent 同意 | Service Scopes（`m2m:profile` 等）與開發者應用管理隔離 |
 | **核心防禦機制** | 強制 302 重定向隔離憑據、Security Stamp 秒級失效、RTR 重放撤銷 | 固定時間比對防時序攻擊、±5 分鐘 Timestamp 防重放、緊急斷路器 |
 
 ### 1.2 關鍵技術指標速覽
@@ -395,7 +395,7 @@ sequenceDiagram
   1. **雙軌鑑權分流（`DualScheme`）**：`identity-api` 自動檢查 `Authorization: Bearer <JWT>` 標頭：有則走 JWT Bearer 透過 `identity-api`（OAuth 端點） 的 JWKS 驗簽；無則走 `.AspNetCore.Cookies` 驗證瀏覽器 Session。
   2. **三級策略授權邊界**：
      - `ProfileAccess`（`GET /api/v1/member/profile`）：Cookie 或具 `profile` scope 的 Bearer Token 皆可讀取。
-     - `ProfileWriteAccess`（`PATCH /api/v1/member/profile`）：Cookie 或具 `profile:write` / `profile` scope 的 Bearer Token 可增量補填（支援僅傳部分欄位，未傳欄位保持不動）。
+     - `ProfileWriteAccess`（`PATCH /api/v1/member/profile`）：第一方 Cookie 或第一方 Client 具 `profile` scope 的 Bearer Token 可增量補填（支援僅傳部分欄位，未傳欄位保持不動）；第三方 Client Token 一律回 `403 Forbidden`。
      - `FirstPartyOnly`（`PUT /api/v1/member/password`、`GET/DELETE /api/v1/member/connected-apps`）：高敏感帳號治理操作**嚴格限定第一方 Cookie 會話**，任何 Bearer Token 呼叫一律回 `403 Forbidden`。
   3. **欄位可變性策略（Write-Once 防弊）**：如 `displayName`、聯絡資料等常態欄位可重複更新；防弊特徵欄位 **`birthday`（生日）採 Write-Once 原則**——首次未填時可補寫，一旦已有值後再次試圖修改，後端回傳 `409 Conflict`（`attribute-conflict`）。
 - **對應 API 端點**：
@@ -411,7 +411,7 @@ sequenceDiagram
   participant MA as identity-api (DualScheme)
   participant DB as PostgreSQL
 
-  Note over Mobile,MA: 1. Native App 透過 PKCE 取得 Access Token (scope: openid profile profile:write)
+  Note over Mobile,MA: 1. Native App 透過 PKCE 取得 Access Token (scope: openid profile)
   Mobile->>MA: GET /api/v1/member/profile (Authorization: Bearer JWT)
   MA->>MA: DualScheme 分流 -> JWT 驗簽 (JWKS) -> ProfileAccess 通過
   MA->>DB: 讀取會員個人檔案

@@ -1468,14 +1468,12 @@ paths:
         支援增量屬性補填與欄位級可變性策略防護（Field Mutability Policies）：
         - 自由流動欄位（最高學歷、通訊地址、職稱）：可隨時自主更新。
         - 防弊特徵欄位（生日）：採 Write-Once（填寫後鎖定）原則，未填寫時允許首次補填，已存在值時嘗試覆寫將回傳 409 Conflict。
-        支援第一方瀏覽器會話 Cookie 或攜帶 profile/profile:write scope 之 Bearer Token 雙軌鑑權調用。
+        支援第一方瀏覽器會話 Cookie 或第一方 Client 攜帶 profile scope 之 Bearer Token 雙軌鑑權調用；第三方 Client Token 一律回傳 403。
       operationId: updateMemberProfile
       security:
         - Member_SessionCookieAuth: []
         - Member_OAuth2BearerAuth:
             - profile
-        - Member_OAuth2BearerAuth:
-            - profile:write
       requestBody:
         required: true
         content:
@@ -1502,7 +1500,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Member_ProblemDetails'
         '403':
-          description: 權限不足，Bearer Token 缺少必要的 profile 存取範疇 (Scope)
+          description: 權限不足，非第一方來源或 Bearer Token 缺少必要的 profile 存取範疇 (Scope)
           content:
             application/problem+json:
               schema:
