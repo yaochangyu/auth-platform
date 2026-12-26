@@ -288,7 +288,7 @@ public class ForgotPasswordEnumerationSteps(PostgreSqlTestBase testBase)
         this._lockRaceStatuses = (forgotRes.StatusCode, secondRes.StatusCode);
     }
 
-    private static async Task DrainResponseAsync(Task<HttpResponseMessage> task)
+    internal static async Task DrainResponseAsync(Task<HttpResponseMessage> task)
     {
         try
         {

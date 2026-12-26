@@ -230,3 +230,20 @@ Feature: 變更登入 Email
   Scenario: 權杖不外洩：資料庫只存雜湊
     Given 會員 "old-mail@example.com" 以密碼 "P@ssw0rd2026!" 申請將 Email 變更為 "hash-check@example.com"
     Then 資料庫中不應有任何權杖欄位等於寄到 "hash-check@example.com" 的信中的權杖
+
+  # #176：確認請求在登出所有裝置提交前已讀到有效權杖，仍不得在登出作廢權杖後把 Email 改掉。
+  Scenario: 登出所有裝置與確認 Email 變更並行時，已作廢的變更權杖不得生效
+    Given 會員 "old-mail@example.com" 以密碼 "P@ssw0rd2026!" 申請將 Email 變更為 "logout-race@example.com"
+    When 鎖住會員 "old-mail@example.com" 的變更權杖列後依序送出"登出所有裝置"與確認 Email 變更並放鎖
+    Then 並行的"登出所有裝置"應回應 200，確認 Email 變更應回應 410
+    And 會員 "old-mail@example.com" 目前的登入 Email 仍為 "old-mail@example.com"
+    And "old-mail@example.com" 應收到 0 封主旨為 "您的登入 Email 已變更" 的信
+
+  # #176：確認 Email 變更先完成時，並行登出所有裝置的通知應寄到新 Email。
+  Scenario: 確認 Email 變更先完成時，並行登出所有裝置的通知應寄到新 Email
+    Given 會員 "old-mail@example.com" 以密碼 "P@ssw0rd2026!" 申請將 Email 變更為 "logout-race@example.com"
+    When 鎖住會員 "old-mail@example.com" 的會員列後依序送出確認 Email 變更與"登出所有裝置"並放鎖
+    Then 並行的"登出所有裝置"應回應 200，確認 Email 變更應回應 200
+    And 會員 "old-mail@example.com" 目前的登入 Email 應為 "logout-race@example.com"
+    And "logout-race@example.com" 應收到 1 封主旨為 "您已登出所有其他裝置" 的信
+    And "old-mail@example.com" 應收到 0 封主旨為 "您已登出所有其他裝置" 的信

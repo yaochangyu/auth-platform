@@ -193,14 +193,41 @@ public partial class IdentityEditSteps
     [Then("^新的復原碼與舊復原碼沒有任何重複$")]
     public void Then新舊復原碼不重複() => Assert.Empty(this._lastRecoveryCodes.Intersect(this._oldRecoveryByEmail.Values.Single()));
 
-    private (HttpStatusCode Enable, HttpStatusCode Confirm, string ConfirmBody) _enableConfirmRace;
+    private (string Operation, HttpStatusCode OpStatus, HttpStatusCode ConfirmStatus, string OpBody, string ConfirmBody) _emailChangeRace;
 
-    // #176：固定交錯順序。先鎖住變更權杖列，讓綁定停在作廢權杖（交易未提交），此時送出的確認仍讀得到有效權杖；
-    // 放鎖後綁定先提交，確認才寫入。不假設修法：確認改成先鎖會員列時，一樣是被綁定擋住。
-    [When("^鎖住會員 \"([^\"]*)\" 的變更權杖列後依序送出 Email 驗證碼綁定與確認 Email 變更並放鎖$")]
-    public async Task When綁定與確認並行(string email)
+    // #176：固定「操作先」交錯順序：先鎖變更權杖列讓操作停在提交前，再送確認使其讀到有效權杖後排隊；放鎖後操作先提交。
+    [When("^鎖住會員 \"([^\"]*)\" 的變更權杖列後依序送出\"([^\"]*)\"與確認 Email 變更並放鎖$")]
+    public Task When操作先與確認並行(string email, string operation) =>
+        this.RunEmailChangeRaceAsync(email, operation, confirmFirst: false);
+
+    // #176：固定「確認先」交錯順序：先鎖會員列讓確認等待，再送操作並等到入鎖或提前完成後放鎖。
+    [When("^鎖住會員 \"([^\"]*)\" 的會員列後依序送出確認 Email 變更與\"([^\"]*)\"並放鎖$")]
+    public Task When確認先與操作並行(string email, string operation) =>
+        this.RunEmailChangeRaceAsync(email, operation, confirmFirst: true);
+
+    [Then("^並行的\"([^\"]*)\"應回應 (\\d+)，確認 Email 變更應回應 (\\d+)$")]
+    public void Then並行操作與確認結果(string operation, int expectedOpStatus, int expectedConfirmStatus)
     {
-        var code = await this.RecentEmailCodeAsync(email);
+        Assert.Equal(operation, this._emailChangeRace.Operation);
+        Assert.Equal((HttpStatusCode)expectedOpStatus, this._emailChangeRace.OpStatus);
+        Assert.Equal((HttpStatusCode)expectedConfirmStatus, this._emailChangeRace.ConfirmStatus);
+        if (expectedConfirmStatus == 410)
+        {
+            Assert.Contains("https://auth.1111.com.tw/errors/verification-token-expired", this._emailChangeRace.ConfirmBody);
+        }
+
+        if (expectedOpStatus == 400 && operation == "綁定 Email 驗證碼")
+        {
+            Assert.Contains("https://auth.1111.com.tw/errors/invalid-two-factor-code", this._emailChangeRace.OpBody);
+        }
+    }
+
+    private async Task RunEmailChangeRaceAsync(string email, string operation, bool confirmFirst)
+    {
+        var sendOp = await this.PrepareRaceOperationAsync(email, operation);
+        Func<Task<HttpResponseMessage>> sendConfirm = () =>
+            testBase.Client.PostAsJsonAsync("/api/v1/auth/confirm-email-change", new { verificationToken = this._tokenByMember[email] });
+
         string connectionString;
         using (var scope = testBase.Factory.Services.CreateScope())
         {
@@ -211,36 +238,148 @@ public partial class IdentityEditSteps
         await lockConn.OpenAsync();
         await using var pollConn = new NpgsqlConnection(connectionString);
         await pollConn.OpenAsync();
-        // 斷言失敗時交易隨 dispose 回滾，背景請求自行結束。
         await using var lockTx = await lockConn.BeginTransactionAsync();
-        await using (var lockCmd = new NpgsqlCommand(
-            "SELECT 1 FROM verification_tokens WHERE token_hash = @hash AND used_at IS NULL FOR UPDATE", lockConn, lockTx))
+
+        if (confirmFirst)
         {
+            await using var lockCmd = new NpgsqlCommand("SELECT 1 FROM members WHERE lower(email) = lower(@email) FOR UPDATE", lockConn, lockTx);
+            lockCmd.Parameters.AddWithValue("email", this.A(email));
+            Assert.NotNull(await lockCmd.ExecuteScalarAsync());
+        }
+        else
+        {
+            await using var lockCmd = new NpgsqlCommand(
+                "SELECT 1 FROM verification_tokens WHERE token_hash = @hash AND used_at IS NULL FOR UPDATE", lockConn, lockTx);
             lockCmd.Parameters.AddWithValue("hash", VerificationTokenHasher.Hash(this._tokenByMember[email]));
             Assert.NotNull(await lockCmd.ExecuteScalarAsync());
         }
 
-        using var enableRequest = new HttpRequestMessage(HttpMethod.Post, $"{TwoFactorBase}/email-otp/enable") { Content = JsonContent.Create(new { code }) };
-        enableRequest.Headers.Add("Cookie", this._cookieByEmail[email]);
-        var enableTask = testBase.Client.SendAsync(enableRequest);
-        var enablePid = await ForgotPasswordEnumerationSteps.WaitForBlockedPidAsync(pollConn, lockConn.ProcessID, enableTask, "綁定請求未進入資料庫列鎖等待");
+        Task<HttpResponseMessage>? firstTask = null;
+        Task<HttpResponseMessage>? secondTask = null;
+        try
+        {
+            if (confirmFirst)
+            {
+                firstTask = sendConfirm();
+                var confirmPid = await ForgotPasswordEnumerationSteps.WaitForBlockedPidAsync(
+                    pollConn, lockConn.ProcessID, firstTask, "確認請求未進入資料庫列鎖等待");
+                secondTask = sendOp();
+                await WaitForSecondBlockedOrDoneAsync(
+                    pollConn, lockConn.ProcessID, confirmPid, secondTask, "操作請求未進入資料庫列鎖等待或完成");
+            }
+            else
+            {
+                firstTask = sendOp();
+                var opPid = await ForgotPasswordEnumerationSteps.WaitForBlockedPidAsync(
+                    pollConn, lockConn.ProcessID, firstTask, "操作請求未進入資料庫列鎖等待");
+                secondTask = sendConfirm();
+                await ForgotPasswordEnumerationSteps.WaitForBlockedPidAsync(
+                    pollConn, opPid, secondTask, "確認請求未進入資料庫列鎖等待");
+            }
 
-        var confirmTask = testBase.Client.PostAsJsonAsync("/api/v1/auth/confirm-email-change", new { verificationToken = this._tokenByMember[email] });
-        await ForgotPasswordEnumerationSteps.WaitForBlockedPidAsync(pollConn, enablePid, confirmTask, "確認請求未進入資料庫列鎖等待");
+            await lockTx.CommitAsync();
+        }
+        catch
+        {
+            try
+            {
+                await lockTx.RollbackAsync();
+            }
+            catch
+            {
+                // 放鎖失敗仍須嘗試回收背景請求，保留原始斷言例外。
+            }
 
-        await lockTx.CommitAsync();
+            if (firstTask is not null)
+            {
+                await ForgotPasswordEnumerationSteps.DrainResponseAsync(firstTask);
+            }
 
-        using var enableResponse = await enableTask;
-        using var confirmResponse = await confirmTask;
-        this._enableConfirmRace = (enableResponse.StatusCode, confirmResponse.StatusCode, await confirmResponse.Content.ReadAsStringAsync());
+            if (secondTask is not null)
+            {
+                await ForgotPasswordEnumerationSteps.DrainResponseAsync(secondTask);
+            }
+
+            throw;
+        }
+
+        using var opResponse = await (confirmFirst ? secondTask : firstTask);
+        using var confirmResponse = await (confirmFirst ? firstTask : secondTask);
+        this._emailChangeRace = (
+            operation,
+            opResponse.StatusCode,
+            confirmResponse.StatusCode,
+            await opResponse.Content.ReadAsStringAsync(),
+            await confirmResponse.Content.ReadAsStringAsync());
     }
 
-    [Then("^並行的綁定應回應 200，確認 Email 變更應回應 410 權杖失效$")]
-    public void Then並行綁定與確認結果()
+    private async Task<Func<Task<HttpResponseMessage>>> PrepareRaceOperationAsync(string email, string operation)
     {
-        Assert.Equal(HttpStatusCode.OK, this._enableConfirmRace.Enable);
-        Assert.Equal(HttpStatusCode.Gone, this._enableConfirmRace.Confirm);
-        Assert.Contains("https://auth.1111.com.tw/errors/verification-token-expired", this._enableConfirmRace.ConfirmBody);
+        var cookie = this._cookieByEmail[email];
+        switch (operation)
+        {
+            case "綁定 Email 驗證碼":
+            {
+                var code = await this.RecentEmailCodeAsync(email);
+                return () => this.SendPostWithCookieAsync($"{TwoFactorBase}/email-otp/enable", new { code }, cookie);
+            }
+            case "啟用 Authenticator":
+            {
+                var code = this.CodeNow(email);
+                return () => this.SendPostWithCookieAsync($"{TwoFactorBase}/totp/enable", new { code }, cookie);
+            }
+            case "登出所有裝置":
+                // shortcut: 競態測試情境皆使用標準密碼 P@ssw0rd2026!，若未來有異再參數化。
+                return () => this.SendPostWithCookieAsync("/api/v1/member/sessions/logout-all", new { currentPassword = "P@ssw0rd2026!" }, cookie);
+            default:
+                throw new ArgumentOutOfRangeException(nameof(operation), operation, null);
+        }
+    }
+
+    private async Task<HttpResponseMessage> SendPostWithCookieAsync(string path, object payload, string cookie)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(payload) };
+        req.Headers.Add("Cookie", cookie);
+        return await testBase.Client.SendAsync(req);
+    }
+
+    private static async Task WaitForSecondBlockedOrDoneAsync(
+        NpgsqlConnection pollConn,
+        int lockPid,
+        int confirmPid,
+        Task<HttpResponseMessage> opTask,
+        string failMessage)
+    {
+        await using var waitCmd = new NpgsqlCommand(
+            """
+            SELECT pid FROM pg_stat_activity
+            WHERE datname = current_database()
+              AND pid <> @confirmPid
+              AND (@lockPid = ANY(pg_blocking_pids(pid)) OR @confirmPid = ANY(pg_blocking_pids(pid)))
+            LIMIT 1
+            """,
+            pollConn);
+        waitCmd.Parameters.AddWithValue("lockPid", lockPid);
+        waitCmd.Parameters.AddWithValue("confirmPid", confirmPid);
+
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (opTask.IsCompleted)
+            {
+                return;
+            }
+
+            var blockedPid = await waitCmd.ExecuteScalarAsync();
+            if (blockedPid is not null and not DBNull)
+            {
+                return;
+            }
+
+            await Task.Delay(25);
+        }
+
+        Assert.Fail($"{failMessage}（lockPid={lockPid}, confirmPid={confirmPid}）");
     }
 
     // ---- 內部 ----

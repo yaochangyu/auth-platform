@@ -478,7 +478,17 @@ Feature: Email 驗證碼作為第二因子
   Scenario: 綁定 Email 驗證碼與確認 Email 變更並行時，已作廢的變更權杖不得生效
     Given 會員 "eotp@example.com" 以密碼 "P@ssw0rd2026!" 申請將 Email 變更為 "eotp-new@example.com"
     And 會員 "eotp@example.com" 以密碼 "P@ssw0rd2026!" 寄出 "啟用" 用的 Email 驗證碼
-    When 鎖住會員 "eotp@example.com" 的變更權杖列後依序送出 Email 驗證碼綁定與確認 Email 變更並放鎖
-    Then 並行的綁定應回應 200，確認 Email 變更應回應 410 權杖失效
+    When 鎖住會員 "eotp@example.com" 的變更權杖列後依序送出"綁定 Email 驗證碼"與確認 Email 變更並放鎖
+    Then 並行的"綁定 Email 驗證碼"應回應 200，確認 Email 變更應回應 410
     And 會員 "eotp@example.com" 目前的登入 Email 仍為 "eotp@example.com"
     And "eotp@example.com" 應收到 0 封主旨為 "您的登入 Email 已變更" 的信
+    And 會員 "eotp@example.com" 的二階段驗證狀態應為 Authenticator "未綁定"、Email 驗證碼 "已綁定"、只綁 Email 驗證碼 "是"、剩餘 10 組復原碼
+
+  # #176：確認 Email 變更先完成時，並行的綁定不得使用寄到舊信箱的驗證碼，也不得互鎖。
+  Scenario: 確認 Email 變更先完成時，並行綁定 Email 驗證碼不得使用舊信箱驗證碼且不得互鎖
+    Given 會員 "eotp@example.com" 以密碼 "P@ssw0rd2026!" 申請將 Email 變更為 "eotp-new@example.com"
+    And 會員 "eotp@example.com" 以密碼 "P@ssw0rd2026!" 寄出 "啟用" 用的 Email 驗證碼
+    When 鎖住會員 "eotp@example.com" 的會員列後依序送出確認 Email 變更與"綁定 Email 驗證碼"並放鎖
+    Then 並行的"綁定 Email 驗證碼"應回應 400，確認 Email 變更應回應 200
+    And 會員 "eotp@example.com" 目前的登入 Email 應為 "eotp-new@example.com"
+    And 會員 "eotp@example.com" 的二階段驗證狀態應為 Authenticator "未綁定"、Email 驗證碼 "未綁定"、只綁 Email 驗證碼 "否"、剩餘 0 組復原碼

@@ -325,3 +325,22 @@ Feature: 二階段驗證：Authenticator（TOTP）與復原碼
       | POST /api/v1/member/two-factor/totp/enable     | profile |
       | POST /api/v1/member/two-factor/recovery-codes  | profile |
       | POST /api/v1/member/two-factor/disable         | openid  |
+
+  # #176：確認請求在啟用提交前已讀到有效權杖，仍不得在啟用作廢權杖後把 Email 改掉。
+  Scenario: 啟用 Authenticator 與確認 Email 變更並行時，已作廢的變更權杖不得生效
+    Given 會員 "tfa-user@example.com" 以密碼 "P@ssw0rd2026!" 申請將 Email 變更為 "tfa-new@example.com"
+    And 會員 "tfa-user@example.com" 已以密碼 "P@ssw0rd2026!" 開始綁定 Authenticator
+    When 鎖住會員 "tfa-user@example.com" 的變更權杖列後依序送出"啟用 Authenticator"與確認 Email 變更並放鎖
+    Then 並行的"啟用 Authenticator"應回應 200，確認 Email 變更應回應 410
+    And 會員 "tfa-user@example.com" 目前的登入 Email 仍為 "tfa-user@example.com"
+    And "tfa-user@example.com" 應收到 0 封主旨為 "您的登入 Email 已變更" 的信
+
+  # #176：確認 Email 變更先完成時，並行啟用 Authenticator 的通知應寄到新 Email。
+  Scenario: 確認 Email 變更先完成時，並行啟用 Authenticator 的通知應寄到新 Email
+    Given 會員 "tfa-user@example.com" 以密碼 "P@ssw0rd2026!" 申請將 Email 變更為 "tfa-new@example.com"
+    And 會員 "tfa-user@example.com" 已以密碼 "P@ssw0rd2026!" 開始綁定 Authenticator
+    When 鎖住會員 "tfa-user@example.com" 的會員列後依序送出確認 Email 變更與"啟用 Authenticator"並放鎖
+    Then 並行的"啟用 Authenticator"應回應 200，確認 Email 變更應回應 200
+    And 會員 "tfa-user@example.com" 目前的登入 Email 應為 "tfa-new@example.com"
+    And "tfa-new@example.com" 應收到 1 封主旨為 "已啟用二階段驗證" 的信
+    And "tfa-user@example.com" 應收到 0 封主旨為 "已啟用二階段驗證" 的信
