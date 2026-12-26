@@ -374,6 +374,27 @@ public sealed class LdapDriftReconciliationSteps(
         await this.WhenAdvanceClockAndWait(minutes);
     }
 
+    [When("記錄 {string} 目前的 SecurityStamp，不建立新的 Session")]
+    public async Task WhenRecordStampWithoutSession(string email)
+    {
+        var info = this._employees[email];
+        await using var scope = testBase.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        Assert.False(await db.Sessions.AnyAsync(s => s.MemberId == info.Id && s.RevokedAt == null));
+        var stamp = await db.Members.Where(m => m.Id == info.Id).Select(m => m.SecurityStamp).SingleAsync();
+        this._employees[email] = (info.Id, stamp, info.SessionId, info.MirrorChangedAt);
+    }
+
+    [Then("定期比對後 {string} 的 SecurityStamp 應已再度輪替")]
+    public async Task ThenSecurityStampRotatedAgain(string email)
+    {
+        var info = this._employees[email];
+        await using var scope = testBase.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var currentStamp = (await db.Members.AsNoTracking().SingleAsync(m => m.Id == info.Id)).SecurityStamp;
+        Assert.NotEqual(info.Stamp, currentStamp);
+    }
+
     [When("記錄 {string} 目前的 SecurityStamp 並建立新的登入 Session")]
     public async Task WhenRecordStampAndAddSession(string email)
     {

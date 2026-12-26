@@ -7797,10 +7797,14 @@ components:
         - id
         - occurredAt
         - actorMemberId
+        - actorEmail
+        - actorAuthSource
         - clientIp
         - action
         - targetType
         - targetId
+        - targetEmail
+        - targetAuthSource
       properties:
         id:
           type: integer
@@ -7821,6 +7825,7 @@ components:
           enum:
             - database
             - ldap
+            - null
           nullable: true
           description: 操作人帳號類型（database 或 ldap）；系統操作或查無會員時為 null
         clientIp:
@@ -7843,6 +7848,7 @@ components:
           enum:
             - database
             - ldap
+            - null
           nullable: true
           description: 目標會員帳號類型（database 或 ldap；僅 targetType 為 member 且查得到會員時有值）
         before:

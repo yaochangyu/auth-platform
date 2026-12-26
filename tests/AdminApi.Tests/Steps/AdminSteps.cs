@@ -23,7 +23,13 @@ public class AdminSteps(AdminApiTestBase testBase)
     private const string AuditLogsUrl = "/api/v1/admin/audit-logs";
 
     private readonly Dictionary<string, (int Authorizations, int Tokens)> _oauthSeeds = [];
+    private readonly Dictionary<string, Guid> _memberIdsByEmail = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<(string? ActorEmail, string? ActorAuthSource, string? TargetEmail, string? TargetAuthSource)> _expectedCombos = [];
+    private readonly List<System.Text.Json.JsonElement> _actualComboItems = [];
     private string _auditProject = string.Empty;
+    private string _missingTargetId = string.Empty;
+    private int _oneItemCommandCount;
+    private int _twentyItemsCommandCount;
     private bool _databaseRejected;
 
     // ---- 存取控制 ----
@@ -273,6 +279,7 @@ public class AdminSteps(AdminApiTestBase testBase)
     [Given("管理員 \"([^\"]*)\" 已將專案 \"([^\"]*)\" 停用")]
     public async Task Given已停用(string admin, string project)
     {
+        this._auditProject = project;
         await this.When變更狀態(admin, project, "Suspended", "測試用停用");
         Assert.Equal(200, (int)testBase.LastResponse!.StatusCode);
     }
@@ -535,11 +542,16 @@ public class AdminSteps(AdminApiTestBase testBase)
     {
         testBase.SeedMember(name1, email1, authSource1);
         testBase.SeedMember(name2, email2, authSource2);
+        this._memberIdsByEmail[email1] = testBase.MemberId(name1);
+        this._memberIdsByEmail[email2] = testBase.MemberId(name2);
     }
 
     [Given("平台上有一般會員 \"([^\"]*)\"（Email \"([^\"]*)\"，帳號類型 \"([^\"]*)\"）")]
-    public void Given一位會員(string name, string email, string authSource) =>
+    public void Given一位會員(string name, string email, string authSource)
+    {
         testBase.SeedMember(name, email, authSource);
+        this._memberIdsByEmail[email] = testBase.MemberId(name);
+    }
 
     [Given("資料庫已有操作人 \"([^\"]*)\" 對會員 \"([^\"]*)\" 的 \"([^\"]*)\" 稽核紀錄")]
     public async Task Given會員稽核紀錄(string actor, string target, string action)
@@ -549,8 +561,11 @@ public class AdminSteps(AdminApiTestBase testBase)
     }
 
     [Given("資料庫已有系統操作對不存在會員的 \"([^\"]*)\" 稽核紀錄")]
-    public Task Given系統對不存在會員稽核紀錄(string action) =>
-        this.InsertAuditLogAsync(Guid.Empty, "system", action, "member", Guid.NewGuid().ToString("D"));
+    public Task Given系統對不存在會員稽核紀錄(string action)
+    {
+        this._missingTargetId = Guid.NewGuid().ToString("D");
+        return this.InsertAuditLogAsync(Guid.Empty, "system", action, "member", this._missingTargetId);
+    }
 
     [When("^(?:超級)?管理員 \"([^\"]*)\" 查詢所有稽核紀錄$")]
     public Task When查詢所有稽核(string admin) =>
@@ -559,7 +574,7 @@ public class AdminSteps(AdminApiTestBase testBase)
     [Then("動作為 \"([^\"]*)\" 的稽核紀錄應包含操作人 \"([^\"]*)\" 的 Email 與帳號類型 \"([^\"]*)\"，且目標 Email 與目標帳號類型為空")]
     public void Then稽核紀錄操作人含類型且目標為空(string action, string actor, string actorAuthSource)
     {
-        var item = this.FindAuditItem(action);
+        var item = this.FindAuditItem(action, testBase.Applications[this._auditProject].Id.ToString());
         var expectedActorEmail = $"{testBase.MemberId(actor):N}@admin.test";
         Assert.True(item.TryGetProperty("actorEmail", out var actorEmailProp), "回應缺少 actorEmail 欄位");
         Assert.Equal(expectedActorEmail, actorEmailProp.GetString());
@@ -574,7 +589,7 @@ public class AdminSteps(AdminApiTestBase testBase)
     [Then("動作為 \"([^\"]*)\" 的稽核紀錄應包含操作人 \"([^\"]*)\" 的 Email 與帳號類型 \"([^\"]*)\"，且目標 Email 為 \"([^\"]*)\"、目標帳號類型為 \"([^\"]*)\"")]
     public void Then稽核紀錄操作人與目標皆含類型(string action, string actor, string actorAuthSource, string targetEmail, string targetAuthSource)
     {
-        var item = this.FindAuditItem(action);
+        var item = this.FindAuditItem(action, this._memberIdsByEmail[targetEmail].ToString("D"));
         var expectedActorEmail = $"{testBase.MemberId(actor):N}@admin.test";
         Assert.True(item.TryGetProperty("actorEmail", out var actorEmailProp), "回應缺少 actorEmail 欄位");
         Assert.Equal(expectedActorEmail, actorEmailProp.GetString());
@@ -589,12 +604,91 @@ public class AdminSteps(AdminApiTestBase testBase)
     [Then("動作為 \"([^\"]*)\" 的稽核紀錄操作人 Email、操作人帳號類型、目標 Email 與目標帳號類型皆應為空")]
     public void Then稽核紀錄查無會員皆為空(string action)
     {
-        var item = this.FindAuditItem(action);
+        var item = this.FindAuditItem(action, this._missingTargetId);
         foreach (var field in new[] { "actorEmail", "actorAuthSource", "targetEmail", "targetAuthSource" })
         {
             Assert.True(item.TryGetProperty(field, out var prop), $"回應缺少 {field} 欄位");
             Assert.Equal(System.Text.Json.JsonValueKind.Null, prop.ValueKind);
         }
+    }
+
+    [When("寫入並逐筆查詢操作人與目標的各種組合")]
+    public async Task When寫入並逐筆查詢各種組合()
+    {
+        var bobId = testBase.MemberId("BobInd");
+        var eveId = testBase.MemberId("EveInd");
+        var missingMemberId = Guid.NewGuid();
+        const string bobEmail = "bob-ind@1111.com.tw";
+        const string eveEmail = "eve-ind@1111.com.tw";
+
+        var cases = new (Guid ActorId, string TargetType, string TargetId, (string? ActorEmail, string? ActorAuthSource, string? TargetEmail, string? TargetAuthSource) Expected)[]
+        {
+            (eveId, "member", bobId.ToString("D"), (eveEmail, "ldap", bobEmail, "database")),
+            (Guid.Empty, "member", eveId.ToString("D"), (null, null, eveEmail, "ldap")),
+            (eveId, "member", missingMemberId.ToString("D"), (eveEmail, "ldap", null, null)),
+            (eveId, "application", bobId.ToString("D"), (eveEmail, "ldap", null, null)),
+        };
+
+        var adminToken = testBase.AdminToken("Root");
+        foreach (var (actorId, targetType, targetId, expected) in cases)
+        {
+            var action = $"t{Guid.NewGuid():N}"[..20];
+            await this.InsertAuditLogAsync(actorId, "system", action, targetType, targetId);
+            await testBase.SendAsync(HttpMethod.Get, $"{AuditLogsUrl}?action={action}", adminToken);
+            Assert.Equal(200, (int)testBase.LastResponse!.StatusCode);
+            this._actualComboItems.Add(testBase.LastBody.GetProperty("items")[0].Clone());
+            this._expectedCombos.Add(expected);
+        }
+    }
+
+    [Then("各組合的 Email 與帳號類型皆正確")]
+    public void Then各組合欄位正確()
+    {
+        foreach (var (item, expected) in this._actualComboItems.Zip(this._expectedCombos))
+        {
+            Assert.Equal(
+                expected,
+                (
+                    item.GetProperty("actorEmail").GetString(),
+                    item.GetProperty("actorAuthSource").GetString(),
+                    item.GetProperty("targetEmail").GetString(),
+                    item.GetProperty("targetAuthSource").GetString()));
+        }
+    }
+
+    [When("分別查詢 1 筆與 20 筆不同操作人與目標會員的稽核紀錄")]
+    public async Task When分別查詢不同筆數並計算資料庫指令數()
+    {
+        var action = $"t{Guid.NewGuid():N}"[..20];
+        var token = testBase.AdminToken("Root");
+        for (var i = 0; i < 20; i++)
+        {
+            var actorKey = $"BatchActor{i}";
+            var targetKey = $"BatchTarget{i}";
+            testBase.SeedMember(actorKey, $"{Guid.NewGuid():N}@q.test", "database");
+            testBase.SeedMember(targetKey, $"{Guid.NewGuid():N}@q.test", "database");
+            await this.InsertAuditLogAsync(testBase.MemberId(actorKey), "system", action, "member", testBase.MemberId(targetKey).ToString("D"));
+        }
+
+        async Task<int> QueryAndCountAsync(int pageSize)
+        {
+            testBase.Factory.Commands.Reset();
+            await testBase.SendAsync(HttpMethod.Get, $"{AuditLogsUrl}?action={action}&pageSize={pageSize}", token);
+            Assert.Equal(200, (int)testBase.LastResponse!.StatusCode);
+            Assert.Equal(pageSize, testBase.LastBody.GetProperty("items").GetArrayLength());
+            return testBase.Factory.Commands.Count;
+        }
+
+        await QueryAndCountAsync(1);
+        this._oneItemCommandCount = await QueryAndCountAsync(1);
+        this._twentyItemsCommandCount = await QueryAndCountAsync(20);
+    }
+
+    [Then("兩次查詢的資料庫指令數應相同")]
+    public void Then兩次查詢資料庫指令數相同()
+    {
+        Assert.True(this._oneItemCommandCount > 0);
+        Assert.Equal(this._oneItemCommandCount, this._twentyItemsCommandCount);
     }
 
     // ---- 輔助 ----
@@ -615,8 +709,11 @@ public class AdminSteps(AdminApiTestBase testBase)
         await dbContext.SaveChangesAsync();
     }
 
-    private System.Text.Json.JsonElement FindAuditItem(string action) =>
-        testBase.LastBody.GetProperty("items").EnumerateArray().First(item => item.GetProperty("action").GetString() == action);
+    private System.Text.Json.JsonElement FindAuditItem(string action, string targetId) =>
+        Assert.Single(
+            testBase.LastBody.GetProperty("items").EnumerateArray(),
+            item => item.GetProperty("action").GetString() == action
+                && item.GetProperty("targetId").GetString() == targetId);
 
     private Task QueryAuditAsync(string admin, string project, string extraQuery)
     {
