@@ -279,7 +279,19 @@ Feature: LDAP 員工帳號登入、改密碼與故障行為
     When 使用者以 Email "staff-blackhole@1111.com.tw" 密碼 "Ld@pPass2026!" 呼叫登入 API
     Then 回應狀態碼應為 503
     And 應用程式應在設定期限內返回
+    And 代理應停在第一條連線的 bind
     And 先前逾時的 LDAP 連線應已完成關閉
+
+  # #183：健康檢查的 bind 不經登入路徑；卡住時下一次檢查會一直被擋，LDAP 恢復後仍須回到 Healthy。
+  @isolated
+  Scenario: LDAP 對 bind 一直不回應後恢復時，健康檢查回到 Healthy
+    Given 測試行程未設定 LDAPTIMEOUT，且經由收到 BindRequest 後永不回應的 TCP 代理連接 OpenLDAP
+    When 使用者呼叫 GET /health 端點
+    Then 回應內容的 checks 應包含名稱為 "OpenLDAP" 且 status 為 "Unhealthy" 的檢測項目
+    And 代理應停在第一條連線的 bind
+    When 等待 5 秒後 TCP 代理恢復轉送新連線
+    And 使用者呼叫 GET /health 端點
+    Then 回應內容的 checks 應包含名稱為 "OpenLDAP" 且 status 為 "Healthy" 的檢測項目
 
   Scenario: 送出 LDAP 改密碼後用戶端立即斷線（取消請求），LDAP 密碼與資料庫交易仍須雙邊提交
     Given 已存在一名 Active 的 LDAP 員工 "staff-cancel@1111.com.tw"，LDAP 密碼為 "Ld@pPass2026!"

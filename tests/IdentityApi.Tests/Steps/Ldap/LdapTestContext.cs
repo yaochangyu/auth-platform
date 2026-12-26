@@ -222,7 +222,7 @@ public sealed class HangingTcpProxy : IAsyncDisposable
     private int _openConnections;
     private int _hasHung;
     private volatile bool _hangSecondAfterBind;
-    private bool _blackHoleAtBind;
+    private volatile bool _blackHoleAtBind;
     private Task? _acceptLoop;
 
     public int Port => ((IPEndPoint)this._listener.LocalEndpoint).Port;
@@ -254,6 +254,7 @@ public sealed class HangingTcpProxy : IAsyncDisposable
     public void Resume()
     {
         this._hangSecondAfterBind = false;
+        this._blackHoleAtBind = false;
         this._resumeTcs.TrySetResult();
     }
 

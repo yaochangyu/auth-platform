@@ -941,6 +941,20 @@ public sealed class LdapLoginSteps(
         });
     }
 
+    [Then("代理應停在第一條連線的 bind")]
+    public void Then代理停在第一條連線的Bind()
+    {
+        Assert.True(ldap.Proxy!.HasHung);
+        Assert.Equal(1, ldap.Proxy.ConnectionCount);
+    }
+
+    [When("等待 {int} 秒後 TCP 代理恢復轉送新連線")]
+    public async Task When等待後代理恢復(int seconds)
+    {
+        await Task.Delay(TimeSpan.FromSeconds(seconds));
+        ldap.Proxy!.Resume();
+    }
+
     [When("TCP 代理恢復正常轉送並再次以 Email {string} 密碼 {string} 呼叫登入 API")]
     public async Task When代理恢復正常再次登入(string email, string password)
     {
