@@ -38,9 +38,10 @@ public class DeveloperApiTestBase
 
     public string TokenFor(string name) => TestJwtIssuer.Create(this.MemberId(name));
 
-    public void Start()
+    public void Start(Action<DeveloperApiWebApplicationFactory>? configure = null)
     {
         this._factory = new DeveloperApiWebApplicationFactory(TestRunHooks.ConnectionString);
+        configure?.Invoke(this._factory);
         this.Client = this._factory.CreateClient();
     }
 
