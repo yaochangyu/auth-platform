@@ -50,6 +50,9 @@ public class IdentityApiWebApplicationFactory(string connectionString) : WebAppl
     // 供韌性測試注入 EF Core 攔截器（例如模擬資料庫短暫例外）。
     public List<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor> DbInterceptors { get; } = [];
 
+    // 同上，掛在授權伺服器的 AuthServerDbContext（啟動時同步內建 Client）。
+    public List<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor> AuthDbInterceptors { get; } = [];
+
     public ConcurrentQueue<(EventId Id, string Message, LogLevel Level)> Logs { get; } = new();
 
     private int _passwordVerifications;
@@ -134,7 +137,12 @@ public class IdentityApiWebApplicationFactory(string connectionString) : WebAppl
             if (this.DbInterceptors.Count > 0)
             {
                 services.AddSingleton<Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptionsConfiguration<IdentityApi.Infrastructure.Persistence.IdentityApiDbContext>>(
-                    new InterceptorDbContextOptionsConfiguration(this.DbInterceptors));
+                    new InterceptorDbContextOptionsConfiguration<IdentityApi.Infrastructure.Persistence.IdentityApiDbContext>(this.DbInterceptors));
+            }
+            if (this.AuthDbInterceptors.Count > 0)
+            {
+                services.AddSingleton<Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptionsConfiguration<IdentityApi.OAuth.AuthServerDbContext>>(
+                    new InterceptorDbContextOptionsConfiguration<IdentityApi.OAuth.AuthServerDbContext>(this.AuthDbInterceptors));
             }
             services.PostConfigure<Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerOptions>(
                 Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerDefaults.AuthenticationScheme,
@@ -193,8 +201,9 @@ public class IdentityApiWebApplicationFactory(string connectionString) : WebAppl
         };
     }
 
-    private sealed class InterceptorDbContextOptionsConfiguration(IEnumerable<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor> interceptors)
-        : Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptionsConfiguration<IdentityApi.Infrastructure.Persistence.IdentityApiDbContext>
+    private sealed class InterceptorDbContextOptionsConfiguration<TContext>(IEnumerable<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor> interceptors)
+        : Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptionsConfiguration<TContext>
+        where TContext : Microsoft.EntityFrameworkCore.DbContext
     {
         public void Configure(IServiceProvider serviceProvider, Microsoft.EntityFrameworkCore.DbContextOptionsBuilder optionsBuilder) =>
             optionsBuilder.AddInterceptors(interceptors);

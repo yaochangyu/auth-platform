@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using OpenIddict.Abstractions;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
@@ -111,7 +112,8 @@ public static class ClientSeeder
                 await applications.CreateAsync(descriptor);
             }
         }
-        catch (Exception ex) when (ex is DbUpdateException or OpenIddictExceptions.ValidationException or OpenIddictExceptions.ConcurrencyException)
+        catch (Exception ex) when (ex is DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } }
+            or OpenIddictExceptions.ValidationException or OpenIddictExceptions.ConcurrencyException)
         {
             // 多個實例同時啟動時，另一個實例已寫入或更新同一 Client，視為已種子完成。
         }

@@ -4,6 +4,7 @@ using IdentityApi.Repositories;
 using IdentityApi.Security;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace IdentityApi.Handlers;
 
@@ -174,7 +175,17 @@ public class EmailChangeHandler(
         {
             await memberRepository.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException)
+        catch (DbUpdateConcurrencyException)
+        {
+            // 驗證碼列被並行刪除：可能是另一個請求用掉了權杖，也可能只是清除 Worker，以資料庫現況區分。
+            if (!await memberRepository.IsVerificationTokenUsedAsync(token.Id, cancellationToken))
+            {
+                throw;
+            }
+
+            return (ConfirmEmailChangeOutcome.TokenExpiredOrUsed, null);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         {
             // 並行確認同一個新 Email：唯一索引擋下後到者。
             return (ConfirmEmailChangeOutcome.EmailInUse, null);

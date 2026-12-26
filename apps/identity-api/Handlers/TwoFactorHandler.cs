@@ -7,6 +7,7 @@ using IdentityApi.Security;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace IdentityApi.Handlers;
 
@@ -236,7 +237,7 @@ public class TwoFactorHandler(
         {
             await dbContext.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException)
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         {
             // 並行的另一個綁定請求先完成了。
             return new(TwoFactorOutcome.AlreadyEnabled);

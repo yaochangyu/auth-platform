@@ -4,6 +4,7 @@ using IdentityApi.Entities;
 using IdentityApi.Infrastructure.Persistence;
 using IdentityApi.Repositories;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace IdentityApi.Handlers;
 
@@ -49,7 +50,7 @@ public class EmailOtpHandler(IdentityApiDbContext dbContext, IMemberRepository m
             {
                 await dbContext.SaveChangesAsync(cancellationToken);
             }
-            catch (DbUpdateException)
+            catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
             {
                 // 並行的另一個請求剛好先建立了第一筆。
                 return (int)ResendInterval.TotalSeconds;
