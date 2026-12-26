@@ -21,8 +21,8 @@
   <path d="M 460,160 H 548 Q 556,160 556,152 V 84 Q 556,76 564,76 H 700" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm10-arrow)"/>
   <path d="M 460,176 H 700" fill="none" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#sm10-arrow-accent)"/>
   <path d="M 460,192 H 548 Q 556,192 556,200 V 268 Q 556,276 564,276 H 700" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#sm10-arrow)"/>
-  <rect x="113" y="155" width="88" height="14" rx="2" fill="var(--svg-paper)"/>
-  <text x="157" y="166" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">密碼驗證通過</text>
+  <rect x="93" y="155" width="128" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="157" y="166" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">密碼或社群登入通過</text>
   <rect x="290" y="91" width="140" height="14" rx="2" fill="var(--svg-paper)"/>
   <text x="360" y="102" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">驗證錯誤：退避與累計</text>
   <rect x="588" y="55" width="88" height="14" rx="2" fill="var(--svg-paper)"/>

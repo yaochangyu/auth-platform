@@ -233,7 +233,7 @@ function mergeOpenApiSpecs(loadedServices, apiScenariosDescription) {
     }
   }
 
-  // 統一保留一份 /health 規格（對應四個微服務各自的 /health）
+  // 統一保留一份 /health 規格（對應各後端服務的 /health）
   merged.components.schemas.Shared_HealthResponse = {
     type: 'object',
     required: ['status'],
@@ -246,7 +246,7 @@ function mergeOpenApiSpecs(loadedServices, apiScenariosDescription) {
       tags: ['[System] Health'],
       summary: '微服務健康檢查 (/health)',
       description: [
-        '4 個後端微服務皆獨立提供 `GET /health` 端點供 Docker Compose / Load Balancer 探測：',
+        '3 個後端服務皆獨立提供 `GET /health` 端點供 Docker Compose / Load Balancer 探測：',
         ...healthServers,
       ].join('\n'),
       operationId: 'checkPlatformServiceHealth',
@@ -505,7 +505,7 @@ function buildTldrHeroHtml({ docTitle, docSummaryHtml, diagramCount, embeddedDia
       <div class="tldr-metrics">
         <div class="metric-cell metric-primary">
           <div class="metric-val">10</div>
-          <div class="metric-label">Docker 編排容器（4 API / 3 Web / PG16 / Mailpit / SMSpit）</div>
+          <div class="metric-label">Docker 編排容器（3 API / 3 Web / PG16 / OpenLDAP / Mailpit / SMSpit）</div>
         </div>
         <div class="metric-cell">
           <div class="metric-val">9 / ${diagramCount}</div>

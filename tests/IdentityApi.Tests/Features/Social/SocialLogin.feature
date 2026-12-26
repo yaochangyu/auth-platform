@@ -7,7 +7,7 @@ Feature: 社群登入：Google 首次登入自動建立會員
   # 提供者以測試行程內的「假 OIDC 提供者」取代：它提供 Discovery、JWKS、Token 端點，簽發真實簽章的 id_token，
   # 所以 state、nonce、PKCE、簽章與 audience 驗證都走真實流程。
   # 登入頁位置沿用 Auth:MemberLoginUrl（測試環境為 https://member.1111.com.tw/login）。
-  # 本張只涵蓋「查無會員、提供者有回 email 且已驗證」的建立情境；回訪登入、自動綁定、2FA、補填 Email 等見後續工單。
+  # 本張只涵蓋「查無會員、提供者有回 email 且已驗證」的建立情境；回訪登入、自動綁定、2FA、補填 Email 等見同目錄的其他 SocialLogin*.feature。
   # 實作前提：OpenIddict Client 須同時啟用 redirection endpoint passthrough 與 error passthrough，
   # 失敗情境（state、nonce、簽章、audience、綁定 Cookie、使用者取消）才會由控制器統一導回登入頁。
   # 「換一個瀏覽器回呼被拒」與「登入紀錄記提供者」在後續的回訪登入工單（#98）會以回訪情境再驗證一次，這裡保留首次登入版本。

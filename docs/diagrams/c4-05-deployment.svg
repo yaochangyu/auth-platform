@@ -97,7 +97,7 @@
   <text x="724" y="427" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">smspit</text>
   <text x="724" y="442" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">:8026</text>
   <rect x="798" y="404" width="112" height="52" rx="6" fill="var(--svg-paper)"/>
-  <rect x="798" y="404" width="112" height="52" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3"/>
+  <rect x="798" y="404" width="112" height="52" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
   <text x="854" y="427" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">openldap</text>
   <text x="854" y="442" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">員工目錄</text>
   <rect x="24" y="568" width="24" height="12" rx="3" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>

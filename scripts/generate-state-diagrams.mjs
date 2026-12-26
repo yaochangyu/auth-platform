@@ -337,7 +337,7 @@ function genSm05() {
     arrowLabel(115, 119, '簽發 Code / RT'),
     arrowLabel(392, 64, '換票 / RTR 輪替'),
     arrowLabel(384, 206, '逾 expiration_date'),
-    arrowLabel(524, 125, '主動撤銷 / 改密 / 斷路', true),
+    arrowLabel(524, 125, '撤銷 / 改密 / 帳號管理 / 斷路', true),
     arrowLabel(732, 125, '同家族 valid 全撤', true),
     arrowLabel(748, 254, '重用已兌換 RT (ReuseLeeway=0)', true),
     arrowLabel(117, 339, 'Implicit / Consent'),
@@ -580,7 +580,7 @@ function genSm10() {
   ].join('\n  ');
 
   const labels = [
-    arrowLabel(157, 166, '密碼驗證通過'),
+    arrowLabel(157, 166, '密碼或社群登入通過'),
     arrowLabel(360, 102, '驗證錯誤：退避與累計'),
     arrowLabel(632, 66, '第二因子正確'),
     arrowLabel(624, 166, '停用 / 換票 / 停權等', true),

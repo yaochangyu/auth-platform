@@ -159,7 +159,7 @@
 |---|---|---|---|---|
 | 1 | `GET /api/v1/admin/applications` | Admin API | Bearer JWT（`admin_api` + `admin`／`super_admin`） | 篩選待審核（`PendingReview`）、營運中（`Active`）、退件或停用之全平台應用清單 |
 | 2 | `GET /api/v1/admin/applications/{applicationId}` | Admin API | Bearer JWT（`admin_api` + `admin`／`super_admin`） | 檢視應用詳情、OAuth Client 設定與歷史審核紀錄 |
-| 3 | `PUT /api/v1/admin/applications/{applicationId}/status` | Admin API | Bearer JWT（`admin_api` + `admin`／`super_admin`） | **核准 (`Active`)** 寄核准信並寫 `application.approve`；**退件 (`Rejected`)** 必填 `reason` 寄退件信並寫 `application.reject`；**緊急斷路 (`Suspended`)** 以 `SELECT ... FOR UPDATE` 單交易整批作廢所有 API Key、OpenIddict Authorizations 與 Tokens；**復原 (`Active`)** 不復原舊憑證 |
+| 3 | `PUT /api/v1/admin/applications/{applicationId}/status` | Admin API | Bearer JWT（`admin_api` + `admin`／`super_admin`） | **核准 (`Active`)** 寄核准信並寫 `application.approve`；**退件 (`Rejected`)** 必填 `reason` 寄退件信並寫 `application.reject`；**緊急斷路 (`Suspended`)** 鎖擁有者會員列與應用列後單交易整批作廢所有 API Key、OpenIddict Authorizations 與 Tokens；**復原 (`Active`)** 不復原舊憑證；核准與復原都要求擁有者 `Active`（否則 `409 owner-suspended`） |
 | 4 | `GET /api/v1/admin/audit-logs` | Admin API | Bearer JWT（`admin_api` + `admin`／`super_admin`） | 查詢含操作者 ID、動作、前後狀態、原因、作廢統計與真實 IP 之不可篡改稽核日誌（DB Trigger 阻擋修改刪除） |
 
 ---
@@ -167,7 +167,7 @@
 #### 場景 9｜微服務健康檢查探測
 
 - **適用對象**：Docker Compose Healthcheck、Kubernetes Probe 或負載平衡器
-- **API 呼叫**：`GET /health`（免認證）於 4 個後端各自獨立提供 ASP.NET Core Health Checks 回應（`200 Healthy` / `503 Unhealthy`）。
+- **API 呼叫**：`GET /health`（免認證）於 3 個後端各自獨立提供 ASP.NET Core Health Checks 回應（`200 Healthy` / `503 Unhealthy`）。
 
 ---
 

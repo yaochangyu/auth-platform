@@ -19,7 +19,7 @@
 | **九** | 登入會話 | `sessions`（`Session`） | `Active` / `Revoked` / `Expired` | 每次請求查詢未撤銷；滑動 14 天、絕對上限 30 天；行動端以 `sid` 對應 | 第三方 Token 同樣綁定 Session（ADR 0018） |
 | **十一** | 社群身分與補填票證 | `external_identities` + `social_signup_tickets` | 身分：`Linked` / `Unlinked`；票證：`Issued` / `CodeSent` / `Used` / `Expired` | 身分以（提供者, sub）為準；解除採軟刪除，已解除的社群帳號不得自動綁回；票證 15 分鐘單次且綁定發起瀏覽器；驗證碼錯 5 次作廢 | 解除需目前密碼；已登入會員可重新啟用或轉移已解除的身分 |
 | **十二** | 平台角色 | `members.role` | `member` / `employee` / `admin` / `super_admin` | 角色異動時刷新 `SecurityStamp` 並撤銷全部 Session；併發時至少保留一位啟用中的超級管理員 | 可反覆升降；異動前的 Token 不會恢復 |
-| **十** | 2FA 登入挑戰 | 待驗證票證 | `Challenge Pending` / `Session Issued` / `Voided` / `Expired` | 密碼通過前後皆不發登入狀態；第二因子失敗與密碼失敗共用退避與累計 | 同一會員同時只有一張有效票證；改密碼／重設密碼本身不作廢票證 |
+| **十** | 2FA 登入挑戰 | 待驗證票證 | `Challenge Pending` / `Session Issued` / `Voided` / `Expired` | 密碼通過前後皆不發登入狀態；第二因子失敗與密碼失敗共用退避與累計 | 同一會員同時只有一張有效票證；會員自行改／重設密碼不作廢票證，管理員重設員工密碼則會 |
 
 ---
 
@@ -122,7 +122,7 @@ stateDiagram-v2
 | `[*]` | `POST /api/v1/applications/{id}/api-keys` | 所屬應用狀態必須為 `Active`（`PendingReview`/`Rejected`/`Suspended` 皆禁止） | `Active` | 寫入 `developer_api_keys`（含 Secret Hash 與可選 `ExpiresAt`），明文 Secret 僅回應一次 | `apps/developer-api/Controllers/ApiKeysController.cs` |
 | `Active` | 時間推移（若有設 `ExpiresAt`） | `RevokedAt == null && ExpiresAt <= now` | `Expired` | API 回應衍生狀態 `"Expired"`；`FindActiveByApiKeyAsync` 查詢自動排除 | `apps/developer-api/Contracts/ApiKeyContracts.cs`, `ApiKeyRepository.cs` |
 | `Active` | `DELETE /api/v1/applications/{id}/api-keys/{keyId}` | 金鑰尚未撤銷且屬於該開發者應用 | `Revoked` | 寫入 `RevokedAt = now`（不可逆） | `apps/developer-api/Controllers/ApiKeysController.cs` |
-| `Active` | `PUT /api/v1/admin/applications/{id}/status`（`Suspended`） | 管理員觸發緊急斷路器 | `Revoked` | `ApplicationCircuitBreaker.TripAsync` 在同一交易批次將該應用所有未撤銷 Key 寫入 `RevokedAt` | `apps/auth-shared/ApplicationCircuitBreaker.cs` `TripAsync` |
+| `Active` | `PUT /api/v1/admin/applications/{id}/status`（`Suspended`），或擁有者被停權（`POST /api/v1/admin/members/suspensions`） | 緊急斷路器 | `Revoked` | `ApplicationCircuitBreaker.TripAsync` 在同一交易批次將該應用所有未撤銷 Key 寫入 `RevokedAt` | `apps/auth-shared/ApplicationCircuitBreaker.cs` `TripAsync` |
 
 ---
 
@@ -155,6 +155,7 @@ stateDiagram-v2
 | `PendingReview` | `PUT /api/v1/admin/applications/{id}/status`（`Rejected`） | `Reason` 必填（400）；限 `PendingReview`（他態轉入回 409） | `Rejected` (`3`) | 維持 `pending_approval=true`；寫 `ReviewComment`/`ReviewedAt`、`audit_logs`（`application.reject`），同交易將退件信寫入 `outbox_messages` | `apps/admin-api/Services/ApplicationStatusService.cs` `ChangeAsync`, `StatusChangeRequestValidator.cs` |
 | `Rejected` | `POST /api/v1/applications/{id}/resubmit` | 僅限 `Rejected` 狀態且應用歸屬該開發者（他態回 409） | `PendingReview` (`1`) | 清空前次 `ReviewComment`、更新 OAuth Client 設定並維持 `pending_approval = true` | `apps/developer-api/Controllers/ApplicationsController.cs` |
 | `PendingReview` / `Active` | `PUT /api/v1/admin/applications/{id}/status`（`Suspended`） | `Reason` 必填（400） | `Suspended` (`2`) | 鎖擁有者會員列（`FOR SHARE`）→ 應用列（`FOR UPDATE`）後執行 `TripAsync`：撤銷全 `developer_api_keys`、`openiddict_authorizations`、`openiddict_tokens`，設 `suspended=true`，寫 `application.suspend` | `apps/admin-api/Services/ApplicationStatusService.cs` `ChangeAsync`, `apps/auth-shared/ApplicationCircuitBreaker.cs` `TripAsync` |
+| `Active` | `POST /api/v1/admin/members/suspensions`（擁有者停權） | 僅擁有者的 `Active` 應用 | `Suspended` (`2`) | 鎖擁有者會員列 → 應用列（`FOR UPDATE`）後執行 `TripAsync`，寫 `application.suspend` | `apps/identity-api/Handlers/MemberSuspensionHandler.cs` |
 | `Suspended` | `PUT /api/v1/admin/applications/{id}/status`（`Active`） | 不可由 `Rejected` 切出（409）；不可設為 `PendingReview`（400）；擁有者須 `Active`（否則 `409`） | `Active` (`0`) | 清除 `pending_approval` 與 `suspended`，寫 `audit_logs`（`application.activate`）；**舊金鑰與 Token 不復原** | `apps/admin-api/Services/ApplicationStatusService.cs` `ChangeAsync` |
 
 ---
@@ -192,11 +193,11 @@ stateDiagram-v2
 | `openiddict_tokens` | `"valid"` | AuthCode 換票或 Refresh Token 輪替（RTR） | 原 Token 尚未過期且未撤銷 | `"redeemed"` | 寫入 `redemption_date`；若為 RT 則同時簽發一把新的 `"valid"` Refresh Token | `apps/identity-api/OAuth/OAuthServerExtensions.cs`（Token 效期設定）, `TokenController.cs` |
 | `openiddict_tokens` | `"valid"` | 超過 `expiration_date` | AuthCode 逾 1m / RT 逾 30d | `"expired"` | OpenIddict 驗票拒絕並定時清理 | `apps/identity-api/OAuth/OAuthServerExtensions.cs`（Token 效期設定） |
 | `openiddict_tokens` | `"valid"` | `POST /connect/revocation`（RFC 7009） | 提供有效 Client 驗證與 Token | `"revoked"` | 單筆或依規範撤銷對應 Refresh Token | `apps/identity-api/OAuth/OAuthServerExtensions.cs` `SetRevocationEndpointUris` |
-| `openiddict_tokens` | `"valid"` | 會員變更 / 重設密碼 | `ChangePasswordHandler` / `ResetPasswordHandler` → `PasswordChanger` | `"revoked"` | 呼叫 `RevokeAllTokensAsync` 經 OpenIddict Manager 撤銷該會員全裝置 Token | `apps/identity-api/Security/PasswordChanger.cs`, `apps/identity-api/Repositories/ConnectedAppRepository.cs` |
+| `openiddict_tokens` | `"valid"` | 會員變更 / 重設密碼、到期變更密碼、無密碼會員設定密碼 | `ChangePasswordHandler` / `ResetPasswordHandler` / `ExpiredPasswordHandler` / `SetPasswordHandler` → `PasswordChanger` | `"revoked"` | 呼叫 `RevokeAllTokensAsync` 經 OpenIddict Manager 撤銷該會員全裝置 Token | `apps/identity-api/Security/PasswordChanger.cs`, `apps/identity-api/Repositories/ConnectedAppRepository.cs` |
 | `openiddict_authorizations` | `[*]` | 隱式授權或 Consent 核准 | 第一方建 `AdHoc`，第三方建 `Permanent` | `"valid"` | 保存會員對特定 Client 之核准 scopes | `apps/identity-api/OAuth/AuthorizationManagerExtensions.cs` `CreateForMemberAsync`, `apps/identity-api/OAuth/Controllers/ConsentController.cs` `Post` |
 | 雙表家族連動 | `"redeemed"`（重放）+ `"valid"` | 攻擊者或競態重複送出已輪替 Refresh Token | `ReuseLeeway = TimeSpan.Zero` | Authorization ＋同家族全 `valid` Token → `"revoked"` | 家族所有裝置被迫重新登入授權（原已 `redeemed` 者維持 `redeemed`） | `apps/identity-api/OAuth/OAuthServerExtensions.cs` `SetRefreshTokenReuseLeeway` |
 | `openiddict_authorizations` ＋ Token | `"valid"` | 會員解除已連結應用（單一授權） | `DELETE /api/v1/member/connected-apps/{appId}` | `"revoked"` | 撤銷該授權與其下 Token | `apps/identity-api/Repositories/ConnectedAppRepository.cs` `RevokeGrantAsync` |
-| `openiddict_authorizations` ＋ Token | `"valid"` | 登出所有裝置；建立員工帳號時作廢占用同 Email 的帳號 | 該會員全部授權 | `"revoked"` | 呼叫 `RevokeAllGrantsAsync` | `apps/identity-api/Handlers/LogoutAllDevicesHandler.cs`, `CreateEmployeeHandler.cs` |
+| `openiddict_authorizations` ＋ Token | `"valid"` | 登出所有裝置；建立員工帳號或變更員工 Email 時，作廢占用該 Email 的帳號 | 該會員全部授權 | `"revoked"` | 呼叫 `RevokeAllGrantsAsync` | `apps/identity-api/Handlers/LogoutAllDevicesHandler.cs`, `CreateEmployeeHandler.cs`, `EmployeeManagementHandler.cs` |
 | `openiddict_authorizations` ＋ Token | `"valid"` | 會員停權 | `POST /api/v1/admin/members/suspensions` | `"revoked"` | `RevokeBySubjectAsync` 撤銷該會員全部授權與 Token；其 `Active` 應用另行斷路 | `apps/identity-api/Handlers/MemberSuspensionHandler.cs` |
 | `openiddict_tokens` | `"valid"` | 員工帳號重設密碼／改 Email、LDAP 同步或定期比對發現異動 | 僅撤銷 Token，授權保留 | `"revoked"` | 呼叫 `RevokeAllTokensAsync` | `apps/identity-api/Handlers/EmployeeManagementHandler.cs`, `Security/LdapMirrorSync.cs`, `Workers/LdapReconciliationWorker.cs` |
 | 雙表應用連動 | `"valid"` | 管理員觸發緊急斷路 `TripAsync` | 應用切換至 `Suspended` | 該應用全部 Token & Auth → `"revoked"` | 呼叫 `RevokeByApplicationIdAsync` 單交易清場 | `apps/auth-shared/ApplicationCircuitBreaker.cs` `TripAsync` |
@@ -351,9 +352,9 @@ stateDiagram-v2
 | `Active` | 單機登出 | 會員本人於第一方 Cookie 操作 | `Revoked` | 寫入撤銷時間；該 Session 下一次請求立即被拒 |
 | `Active` | 同一瀏覽器登入另一個帳號 | 新登入完全成功，且請求帶著另一位會員的有效 Session Cookie | `Revoked` | 撤銷舊 Session，其授權的第一方與第三方 Token 一併失效 |
 | `Active` | 登出所有裝置 | 重新輸入密碼；保留目前這台 | `Revoked` | 撤銷其他 Session、撤銷該會員全部 OAuth 授權與 Token、清除信任裝置 |
-| `Active` | 改密碼 | 保留目前這台 | `Revoked` | 輪替 Security Stamp，撤銷其他 Session |
-| `Active` | 重設密碼 | — | `Revoked` | 輪替 Security Stamp，撤銷全部 Session（含目前這台與行動端） |
-| `Active` | 停權、角色異動、首次啟動升級既有會員、員工帳號管理（重設密碼、改 Email、建立時作廢占用同 Email 的帳號）、LDAP 同步或定期比對發現異動 | — | `Revoked` | 撤銷全部 Session |
+| `Active` | 改密碼、無密碼會員設定密碼 | 保留目前這台 | `Revoked` | 輪替 Security Stamp，撤銷其他 Session |
+| `Active` | 重設密碼、到期變更密碼 | — | `Revoked` | 輪替 Security Stamp，撤銷全部 Session（含目前這台與行動端；到期變更密碼成功後另建新 Session） |
+| `Active` | 停權、角色異動、首次啟動升級既有會員、員工帳號管理（重設密碼、改 Email；建立或改 Email 時作廢占用該 Email 的帳號）、LDAP 同步或定期比對發現異動 | — | `Revoked` | 撤銷全部 Session |
 | `Active` | 閒置 14 天或距建立滿 30 天 | — | `Expired` | 請求被拒，需重新登入；紀錄保留供裝置清單與稽核 |
 
 ---
@@ -365,7 +366,7 @@ stateDiagram-v2
 <!-- diagram: sm-10-two-factor-challenge | 二階段驗證登入挑戰狀態機 -->
 ```mermaid
 stateDiagram-v2
-  [*] --> ChallengePending: 密碼驗證通過，發待驗證票證
+  [*] --> ChallengePending: 密碼或社群登入通過，發待驗證票證
   ChallengePending --> ChallengePending: 錯誤，計入退避與累計
   ChallengePending --> SessionIssued: 第二因子正確
   ChallengePending --> Voided: 密碼登入停用、第二步暫停、換發新票證、2FA 全部解除、停權或員工帳號管理
@@ -376,13 +377,13 @@ stateDiagram-v2
 
 | 起點狀態 | 觸發事件 | 前置條件 | 目標狀態 | 副作用 |
 |---|---|---|---|---|
-| `[*]` | 密碼驗證通過 | 會員已啟用 2FA 且該裝置不在信任名單 | `Challenge Pending` | 發短效、單次、綁定會員與回跳目標的票證；不建立 Session |
+| `[*]` | 密碼或社群登入通過 | 會員已啟用 2FA 且該裝置不在信任名單 | `Challenge Pending` | 發短效、單次、綁定會員與回跳目標的票證；不建立 Session |
 | `Challenge Pending` | 第二因子錯誤 | 未達停用門檻 | `Challenge Pending` | 計入帳號＋IP 退避與帳號累計（不因重登歸零） |
 | `Challenge Pending` | 第二因子正確（TOTP、Email 驗證碼或復原碼） | 驗證碼未過期、未重複使用 | `Session Issued` | 建立 Session；若勾選信任裝置則寫入伺服器端記錄；復原碼用過即作廢 |
 | `Challenge Pending` | 密碼登入停用 | 跨 IP 累計達門檻 | `Voided` | 票證作廢，見第一組狀態機 |
 | `Challenge Pending` | 第二步暫停 | 停用期間第二步失敗滿 10 次 | `Voided` | 全部票證作廢，直到重設密碼 |
-| `Challenge Pending` | 同一會員再次通過第一步（密碼或社群登入） | — | `Voided` | 舊票證作廢，只留新的一張 |
-| `Challenge Pending` | 解除最後一種第二因子；停權；員工帳號重設密碼、改 Email、建立時作廢占用同 Email 的帳號 | — | `Voided` | 票證作廢 |
+| `Challenge Pending` | 同一會員再次通過第一步（密碼或社群登入） | 該次登入需要第二因子（非信任裝置），因而發出新票證 | `Voided` | 舊票證作廢，只留新的一張 |
+| `Challenge Pending` | 解除最後一種第二因子；停權；員工帳號重設密碼、改 Email；建立員工或改 Email 時作廢占用該 Email 的帳號 | — | `Voided` | 票證作廢 |
 | `Challenge Pending` | 票證逾時 | — | `Expired` | 須重新輸入密碼取得新票證 |
 
 ---

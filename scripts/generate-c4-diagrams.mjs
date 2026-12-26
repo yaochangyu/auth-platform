@@ -364,7 +364,7 @@ function buildDeployment() {
   d.node('vol', 376, 404, 120, 52, 'Volumes', '金鑰與資料');
   d.node('mailpit', 520, 404, 120, 52, 'mailpit', ':1025 / :8025');
   d.node('smspit', 664, 404, 120, 52, 'smspit', ':8026');
-  d.node('openldap', 798, 404, 112, 52, 'openldap', '員工目錄', 'external');
+  d.node('openldap', 798, 404, 112, 52, 'openldap', '員工目錄');
 
   d.edge([[90, 68], [90, 148]], { label: 'HTTP' });
   d.edge([[508, 68], [508, 148]], { label: 'HTTP' });
