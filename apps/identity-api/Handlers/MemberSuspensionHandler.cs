@@ -370,6 +370,7 @@ public class MemberSuspensionHandler(
             Subject = SuspendedSubject,
             Body = $"您的會員帳號已於 {now:yyyy-MM-dd HH:mm:ss} (UTC) 停權。如有疑問請聯繫平台客服。{appsNotice}",
             CreatedAt = now,
+            MaxRetries = OutboxMessage.NotificationMaxRetries,
         };
     }
 
@@ -380,6 +381,7 @@ public class MemberSuspensionHandler(
         Subject = ReinstatedSubject,
         Body = $"您的會員帳號已於 {now:yyyy-MM-dd HH:mm:ss} (UTC) 恢復使用。",
         CreatedAt = now,
+        MaxRetries = OutboxMessage.NotificationMaxRetries,
     };
 
     private sealed record DeveloperAppRow(Guid Id, string Name, string ClientId);

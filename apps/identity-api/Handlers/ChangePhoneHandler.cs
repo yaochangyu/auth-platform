@@ -78,6 +78,7 @@ public class ChangePhoneHandler(
             Subject = NotificationSubject,
             Body = $"您的帳號已綁定新的手機號碼 {Mask(request.PhoneNumber)}。若不是您本人操作，請立即變更密碼並聯絡客服。",
             CreatedAt = now,
+            MaxRetries = OutboxMessage.NotificationMaxRetries,
         });
 
         try

@@ -177,6 +177,7 @@ public class AdministratorHandler(
             Body = $"{actor} {actorEmail} 於 {now:yyyy-MM-dd HH:mm} (UTC) {action}。"
                 + "您的所有登入已失效，請重新登入。若您認為這是誤操作，請聯絡其他平台管理員。",
             CreatedAt = now,
+            MaxRetries = OutboxMessage.NotificationMaxRetries,
         };
     }
 }

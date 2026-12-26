@@ -115,5 +115,6 @@ public class RegisterMemberHandler(
             Subject = "您已有帳號",
             Body = $"您已於本平台擁有帳號，請前往登入：{publicBaseUrl}/login 。若忘記密碼，請前往重設：{publicBaseUrl}/forgot-password 。",
             CreatedAt = createdAt,
+            MaxRetries = OutboxMessage.NotificationMaxRetries,
         };
 }

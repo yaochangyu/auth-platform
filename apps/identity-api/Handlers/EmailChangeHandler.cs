@@ -169,6 +169,7 @@ public class EmailChangeHandler(
             Subject = ChangedNotificationSubject,
             Body = $"您的登入 Email 已變更為 {Mask(newEmail)}。若不是您本人操作，請立即在仍登入的裝置變更密碼，並聯絡客服。",
             CreatedAt = now,
+            MaxRetries = OutboxMessage.NotificationMaxRetries,
         });
 
         try

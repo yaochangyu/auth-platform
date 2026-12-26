@@ -98,6 +98,7 @@ public class LoginTwoFactorHandler(
                 Subject = RecoveryUsedSubject,
                 Body = $"您的帳號剛剛使用復原碼完成登入，剩餘 {remaining} 組復原碼。若不是您本人操作，請立即變更密碼並重新產生復原碼。",
                 CreatedAt = now,
+                MaxRetries = OutboxMessage.NotificationMaxRetries,
             });
         }
 

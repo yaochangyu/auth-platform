@@ -13,6 +13,7 @@ export const router = createRouter({
     { path: '/applications/:applicationId', component: () => import('@/views/ApplicationDetailView.vue'), meta: { requiresAuth: true } },
     { path: '/members', component: () => import('@/views/MembersView.vue'), meta: { requiresAuth: true } },
     { path: '/administrators', component: () => import('@/views/AdministratorsView.vue'), meta: { requiresAuth: true, requiresSuperAdmin: true } },
+    { path: '/failed-emails', component: () => import('@/views/FailedEmailsView.vue'), meta: { requiresAuth: true } },
     { path: '/audit-logs', component: () => import('@/views/AuditLogsView.vue'), meta: { requiresAuth: true } },
   ],
 })

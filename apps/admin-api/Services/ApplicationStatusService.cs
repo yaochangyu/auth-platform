@@ -183,6 +183,7 @@ public class ApplicationStatusService(
             Body = body,
             FromName = ReviewEmailMessages.FromName,
             CreatedAt = now,
+            MaxRetries = ManagedOutboxMessage.NotificationMaxRetries,
         });
     }
 

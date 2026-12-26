@@ -74,6 +74,7 @@ public class ForgotPasswordHandler(
                 Subject = "重設您的密碼",
                 Body = "員工帳號非密碼到期狀態不開放自助重設密碼，請洽管理員重設。",
                 CreatedAt = now,
+                MaxRetries = OutboxMessage.NotificationMaxRetries,
             });
             await memberRepository.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
