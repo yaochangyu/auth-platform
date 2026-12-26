@@ -12,6 +12,94 @@ public class DatabaseFaultSteps(PostgreSqlTestBase testBase)
     private readonly FaultInterceptor _fault = new();
     private int _racedRows;
     private Exception? _startupError;
+    private string? _isolatedDatabase;
+    private string? _isolatedConnectionString;
+
+    private string ConnectionString => this._isolatedConnectionString ?? TestRunHooks.ConnectionString;
+
+    [Given("^一個獨立的空資料庫$")]
+    public async Task Given獨立資料庫()
+    {
+        this._isolatedDatabase = $"swallowed_{Guid.NewGuid():N}";
+        this._isolatedConnectionString = await TestRunHooks.CreateIsolatedDatabaseAsync(this._isolatedDatabase);
+    }
+
+    [Given("^一個獨立的資料庫，內建 Client 已同步完成$")]
+    public async Task Given已同步()
+    {
+        await this.Given獨立資料庫();
+        await this.StartServerAsync();
+        Assert.Null(this._startupError);
+    }
+
+    [AfterScenario]
+    public async Task Drop獨立資料庫()
+    {
+        if (this._isolatedDatabase is { } database)
+        {
+            await TestRunHooks.DropIsolatedDatabaseAsync(database, this._isolatedConnectionString);
+        }
+    }
+
+    [When("^伺服器以該獨立資料庫啟動$")]
+    public Task When獨立啟動() => this.StartServerAsync();
+
+    [When("^另一台伺服器以追加回呼網址 \"([^\"]*)\" 啟動$")]
+    public Task When追加回呼網址(string uri) => this.StartServerAsync(new()
+    {
+        ["Auth:RequireHttps"] = "false",
+        ["Auth:SeedRedirectUris:member-web-spa:0"] = uri,
+    });
+
+    [Given("^建立第一個內建 Client 之前，另一個實例搶先寫入 \"([^\"]*)\"$")]
+    public void Given搶先寫入(string clientId) => this._fault.Arm("INSERT INTO openiddict_applications", () =>
+    {
+        this._fault.Disarm();
+        using var connection = new NpgsqlConnection(this.ConnectionString);
+        connection.Open();
+        using var command = new NpgsqlCommand("INSERT INTO openiddict_applications (id, client_id) VALUES (gen_random_uuid()::text, @clientId)", connection);
+        command.Parameters.AddWithValue("clientId", clientId);
+        this._racedRows = command.ExecuteNonQuery();
+    });
+
+    [Then("^內建 Client \"([^\"]*)\" 的回呼網址不應包含 \"([^\"]*)\"$")]
+    public async Task Then回呼網址不含(string clientId, string text) => Assert.DoesNotContain(text, await this.QueryAsync(
+        "SELECT redirect_uris FROM openiddict_applications WHERE client_id = @value", clientId));
+
+    [Then("^資料庫應有內建 Client \"([^\"]*)\"$")]
+    public async Task Then應有Client(string clientIds) => Assert.Equal(
+        string.Join('、', clientIds.Split('、').Order(StringComparer.Ordinal)),
+        string.Join('、', (await this.QueryAsync("SELECT string_agg(client_id, '、') FROM openiddict_applications WHERE client_id = ANY(@value)", clientIds.Split('、')))
+            .Split('、').Order(StringComparer.Ordinal)));
+
+    // 兩個請求都走到寫入就一起放行；若修法讓後到者卡在資料列鎖而到不了這裡，逾時後放行先到者。
+    [Given("^兩個確認請求盡量同時寫入（最多等 5 秒）$")]
+    public void Given並行閘門()
+    {
+        var barrier = new Barrier(2);
+        this._fault.Arm("UPDATE members", () => barrier.SignalAndWait(TimeSpan.FromSeconds(5)));
+    }
+
+    private async Task<string> QueryAsync(string sql, object value)
+    {
+        await using var connection = new NpgsqlConnection(this.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.AddWithValue("value", value);
+        return (string)(await command.ExecuteScalarAsync())!;
+    }
+
+    private async Task StartServerAsync(Dictionary<string, string>? settings = null)
+    {
+        await using var factory = new IdentityApiWebApplicationFactory(this.ConnectionString);
+        factory.AuthDbInterceptors.Add(this._fault);
+        foreach (var (key, value) in settings ?? [])
+        {
+            factory.Settings[key] = value;
+        }
+
+        this._startupError = Record.Exception(() => factory.CreateClient().Dispose());
+    }
 
     [Given("^初始化可模擬資料庫錯誤的測試伺服器$")]
     public Task Given初始化() => testBase.StartAsync(factory => factory.DbInterceptors.Add(this._fault));
@@ -61,12 +149,7 @@ public class DatabaseFaultSteps(PostgreSqlTestBase testBase)
     }
 
     [When("^另一台伺服器啟動並同步內建 Client$")]
-    public async Task When另一台伺服器啟動()
-    {
-        await using var factory = new IdentityApiWebApplicationFactory(TestRunHooks.ConnectionString);
-        factory.AuthDbInterceptors.Add(this._fault);
-        this._startupError = Record.Exception(() => factory.CreateClient().Dispose());
-    }
+    public Task When另一台伺服器啟動() => this.StartServerAsync();
 
     [Then("^該伺服器應啟動失敗$")]
     public void Then啟動失敗() => Assert.NotNull(this._startupError);

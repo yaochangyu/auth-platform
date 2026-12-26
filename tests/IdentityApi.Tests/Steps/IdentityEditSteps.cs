@@ -243,6 +243,22 @@ public partial class IdentityEditSteps(PostgreSqlTestBase testBase)
     [When("^使用者以寄給會員 \"([^\"]*)\" 的權杖確認 Email 變更$")]
     public Task When以會員權杖確認(string email) => this.ConfirmAsync(this._tokenByMember[email]);
 
+    private int[] _concurrentStatuses = [];
+
+    [When("^使用者同時以寄到 \"([^\"]*)\" 的權杖送出兩次 Email 變更確認$")]
+    public async Task When同時確認(string recipient)
+    {
+        var token = this._tokenByRecipient[this.A(recipient)];
+        this._concurrentStatuses = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => Task.Run(async () =>
+        {
+            using var response = await testBase.Client.PostAsJsonAsync("/api/v1/auth/confirm-email-change", new { verificationToken = token });
+            return (int)response.StatusCode;
+        })));
+    }
+
+    [Then("^兩次確認的狀態碼應為一個 200、一個 410$")]
+    public void Then一成一敗() => Assert.Equal([200, 410], this._concurrentStatuses.Order());
+
     [When("^使用者再次使用同一個權杖確認 Email 變更$")]
     public Task When再次確認() => this.ConfirmAsync(this._lastToken);
 
