@@ -20,25 +20,29 @@ public class FailedEmailSteps(AdminApiTestBase testBase)
 {
     private const string Url = "/api/v1/admin/failed-emails";
 
+    // 跨情境遞增（不重置）且在未來：後寫入的列必定最新，排在共用資料庫的第一頁。截到微秒以便比對 PostgreSQL 回傳值。
+    private static DateTimeOffset _nextCreatedAt = new(
+        DateTimeOffset.UtcNow.AddHours(1).Ticks / TimeSpan.TicksPerMicrosecond * TimeSpan.TicksPerMicrosecond, TimeSpan.Zero);
+
     private readonly Dictionary<string, string> _recipients = [];
+    private readonly Dictionary<string, DateTimeOffset> _createdAt = [];
     private bool _sent;
 
     [Given("outbox 有下列信件")]
     public void Given信件(Table table)
     {
         using var dbContext = Db(TestRunHooks.ConnectionString);
-        // 未來時間讓本情境的列排在共用資料庫的最前面（第一頁）。
-        var createdAt = DateTimeOffset.UtcNow.AddHours(1);
         foreach (var row in table.Rows)
         {
             var email = $"{Guid.NewGuid():N}@failed.test";
             this._recipients[row["代號"]] = email;
-            createdAt = createdAt.AddSeconds(1);
+            var createdAt = _nextCreatedAt = _nextCreatedAt.AddSeconds(1);
+            this._createdAt[row["代號"]] = createdAt;
             dbContext.OutboxMessages.Add(new OutboxMessage
             {
                 Id = Guid.NewGuid(),
                 ToEmail = email,
-                Subject = "主旨",
+                Subject = $"主旨-{row["代號"]}",
                 Body = "body-secret",
                 CreatedAt = createdAt,
                 ProcessedAt = row["已寄出"] == "是" ? createdAt : null,
@@ -76,6 +80,25 @@ public class FailedEmailSteps(AdminApiTestBase testBase)
         Assert.Equal(max, item.GetProperty("maxRetries").GetInt32());
     }
 
+    [Then("清單中 \"([^\"]*)\" 的主旨、建立時間與最後嘗試時間應與寫入的相同")]
+    public void Then值(string code)
+    {
+        var item = this.Item(code);
+        Assert.Equal($"主旨-{code}", item.GetProperty("subject").GetString());
+        Assert.Equal(this._createdAt[code], item.GetProperty("createdAt").GetDateTimeOffset());
+        Assert.Equal(this._createdAt[code], item.GetProperty("lastAttemptAt").GetDateTimeOffset());
+    }
+
+    [Then("寄送失敗清單第 (\\d+) 頁（每頁 (\\d+) 筆）應只有 \"([^\"]*)\"")]
+    public void Then頁內容(int page, int pageSize, string code)
+    {
+        var item = Assert.Single(this.Items());
+        Assert.Equal(this._recipients[code], item.GetProperty("toEmail").GetString());
+        Assert.Equal(page, testBase.LastBody.GetProperty("page").GetInt32());
+        Assert.Equal(pageSize, testBase.LastBody.GetProperty("pageSize").GetInt32());
+        Assert.True(testBase.LastBody.GetProperty("total").GetInt32() >= 2);
+    }
+
     [Then("清單不應包含 \"([^\"]*)\"")]
     public void Then不包含(string code) =>
         Assert.DoesNotContain(this.Items(), item => item.GetProperty("toEmail").GetString() == this._recipients[code]);
@@ -94,13 +117,6 @@ public class FailedEmailSteps(AdminApiTestBase testBase)
         Assert.Contains(this._recipients[first], emails);
         Assert.Contains(this._recipients[second], emails);
         Assert.True(emails.IndexOf(this._recipients[first]) < emails.IndexOf(this._recipients[second]));
-    }
-
-    [Then("寄送失敗清單應回 (\\d+) 筆，總數至少 (\\d+)")]
-    public void Then筆數(int count, int minTotal)
-    {
-        Assert.Equal(count, this.Items().Count);
-        Assert.True(testBase.LastBody.GetProperty("total").GetInt32() >= minTotal);
     }
 
     // 把審核交易寫入的那一列搬到獨立資料庫，交給 identity-api 的 worker 派送，避免影響共用資料庫的其他情境。
@@ -141,7 +157,11 @@ public class FailedEmailSteps(AdminApiTestBase testBase)
         }
         finally
         {
-            NpgsqlConnection.ClearAllPools();
+            await using (var pooled = new NpgsqlConnection(connectionString))
+            {
+                NpgsqlConnection.ClearPool(pooled);
+            }
+
             await ExecuteAsync($"drop database {database} with (force)");
         }
     }

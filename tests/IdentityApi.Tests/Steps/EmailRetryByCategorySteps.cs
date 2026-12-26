@@ -13,26 +13,29 @@ using Reqnroll;
 namespace IdentityApi.Tests.Steps;
 
 [Binding]
-public class EmailRetryByCategorySteps(PostgreSqlTestBase testBase)
+public class EmailRetryByCategorySteps(PostgreSqlTestBase testBase, IdentityEditSteps identity, ScenarioContext scenarioContext)
 {
     private int _sendCount;
     private bool _sent;
     private OutboxMessage? _result;
 
     // 把真實流程寫入的那一列搬到獨立資料庫，交給 worker 以假時間派送，避免影響共用資料庫的其他情境。
-    [When("主旨 \"([^\"]*)\" 的信件在郵件服務中斷 (\\d+) 小時期間派送")]
-    public async Task When中斷期間派送(string subject, int hours)
+    [When("主旨 \"([^\"]*)\"、收件者為該會員的信件在郵件服務中斷 (\\d+) 小時期間派送")]
+    public Task When該會員中斷期間派送(string subject, int hours) =>
+        this.When中斷期間派送(subject, scenarioContext.Get<string>("email"), hours);
+
+    // 資料庫由平行情境共用，主旨也會跨類別重複：一定要以收件者鎖定本情境的那一列。
+    [When("主旨 \"([^\"]*)\"、收件者 \"([^\"]*)\" 的信件在郵件服務中斷 (\\d+) 小時期間派送")]
+    public async Task When中斷期間派送(string subject, string recipient, int hours)
     {
         OutboxMessage message;
         using (var scope = testBase.Factory.Services.CreateScope())
         {
             var source = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
-            var found = await source.OutboxMessages.AsNoTracking()
-                .Where(row => row.Subject == subject)
-                .OrderByDescending(row => row.CreatedAt)
-                .FirstOrDefaultAsync();
-            Assert.True(found is not null, $"前置流程應寫入主旨為「{subject}」的信件");
-            message = found!;
+            // 部分步驟類別會為 Email 加情境後綴，兩種寫法都比對。
+            var suffixed = identity.A(recipient);
+            message = await source.OutboxMessages.AsNoTracking()
+                .SingleAsync(row => row.Subject == subject && (row.ToEmail == recipient || row.ToEmail == suffixed));
         }
 
         var start = DateTimeOffset.UtcNow;
@@ -83,7 +86,11 @@ public class EmailRetryByCategorySteps(PostgreSqlTestBase testBase)
         }
         finally
         {
-            NpgsqlConnection.ClearAllPools();
+            await using (var pooled = new NpgsqlConnection(connectionString))
+            {
+                NpgsqlConnection.ClearPool(pooled);
+            }
+
             await ExecuteAsync($"drop database {database} with (force)");
         }
     }
@@ -100,6 +107,9 @@ public class EmailRetryByCategorySteps(PostgreSqlTestBase testBase)
     {
         Assert.False(this._sent, "中斷 72 小時後不應再寄出");
         Assert.True(this._sendCount > minimum, $"總嘗試次數只有 {this._sendCount}");
+        // 終態：已放棄（與清單契約的 Exhausted 一致），不是只把退避拉得很長。
+        Assert.Null(this._result!.ProcessedAt);
+        Assert.True(this._result.AttemptCount >= this._result.MaxRetries, $"尚未放棄：{this._result.AttemptCount}/{this._result.MaxRetries}");
     }
 
     [Then("該信件應只嘗試 (\\d+) 次即放棄")]

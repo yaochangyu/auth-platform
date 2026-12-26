@@ -17,6 +17,7 @@ Feature: 寄送失敗的信件清單
       | 中斷用盡 | 否     | 5        | 0        | 5    |              |
       | 重試成功 | 是     | 3        | 2        | 5    |              |
       | 尚未寄送 | 否     | 0        | 0        | 5    |              |
+      | 寄送中   | 否     | 1        | 0        | 5    |              |
     When 管理員 "Root" 查詢寄送失敗清單
     Then 回應狀態碼應為 200
     And 清單中 "重試中" 的狀態應為 "Retrying"，嘗試次數 2，上限 20
@@ -24,6 +25,7 @@ Feature: 寄送失敗的信件清單
     And 清單中 "中斷用盡" 的狀態應為 "Exhausted"，嘗試次數 5，上限 5
     And 清單不應包含 "重試成功"
     And 清單不應包含 "尚未寄送"
+    And 清單不應包含 "寄送中"
 
   Scenario: 回應只含約定欄位，不含信件內文與錯誤訊息
     Given outbox 有下列信件
@@ -32,6 +34,7 @@ Feature: 寄送失敗的信件清單
     When 管理員 "Root" 查詢寄送失敗清單
     Then 回應狀態碼應為 200
     And 清單中 "已放棄" 的欄位應只有 "id,toEmail,subject,status,attemptCount,maxRetries,createdAt,lastAttemptAt"
+    And 清單中 "已放棄" 的主旨、建立時間與最後嘗試時間應與寫入的相同
     And 回應內容不應包含 "body-secret"
     And 回應內容不應包含 "smtp-secret"
 
@@ -43,8 +46,9 @@ Feature: 寄送失敗的信件清單
     When 管理員 "Root" 查詢寄送失敗清單
     Then 清單中 "較新" 應排在 "較舊" 之前
     When 管理員 "Root" 查詢寄送失敗清單第 1 頁，每頁 1 筆
-    Then 回應狀態碼應為 200
-    And 寄送失敗清單應回 1 筆，總數至少 2
+    Then 寄送失敗清單第 1 頁（每頁 1 筆）應只有 "較新"
+    When 管理員 "Root" 查詢寄送失敗清單第 2 頁，每頁 1 筆
+    Then 寄送失敗清單第 2 頁（每頁 1 筆）應只有 "較舊"
 
   Scenario Outline: 只有管理員能查詢寄送失敗清單
     When 以 <身分> 查詢寄送失敗清單
