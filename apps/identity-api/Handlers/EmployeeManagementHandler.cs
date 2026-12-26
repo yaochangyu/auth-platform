@@ -188,7 +188,7 @@ public sealed class EmployeeManagementHandler(
             {
                 await createEmployeeHandler.VoidEmailAsync(actorId, existing, "employee_email_change", now, cancellationToken);
             }
-            catch (DbException)
+            catch (AuditUnavailableException)
             {
                 return new(EmployeeManagementOutcome.AuditNotReady);
             }

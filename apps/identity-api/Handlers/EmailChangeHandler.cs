@@ -1,5 +1,6 @@
 using IdentityApi.Contracts;
 using IdentityApi.Entities;
+using IdentityApi.Infrastructure.Persistence;
 using IdentityApi.Repositories;
 using IdentityApi.Security;
 using Microsoft.AspNetCore.Identity;
@@ -14,6 +15,7 @@ public enum ConfirmEmailChangeOutcome { Confirmed, TokenNotFound, TokenExpiredOr
 
 public class EmailChangeHandler(
     IMemberRepository memberRepository,
+    IdentityApiDbContext dbContext,
     IPasswordHasher<Member> passwordHasher,
     TimeProvider timeProvider,
     IConfiguration configuration,
@@ -128,8 +130,24 @@ public class EmailChangeHandler(
 
     public async Task<(ConfirmEmailChangeOutcome Outcome, ConfirmEmailChangeResponse? Response)> ConfirmAsync(string rawToken, CancellationToken cancellationToken)
     {
-        var token = await memberRepository.FindVerificationTokenByHashAsync(VerificationTokenHasher.Hash(rawToken), cancellationToken);
-        if (token is null || token.Purpose != VerificationTokenPurpose.EmailChange || token.Payload is null)
+        var tokenHash = VerificationTokenHasher.Hash(rawToken);
+        var tokenMeta = await dbContext.VerificationTokens
+            .AsNoTracking()
+            .Where(t => t.TokenHash == tokenHash)
+            .Select(t => new { t.MemberId, t.Purpose })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (tokenMeta is null || tokenMeta.Purpose != VerificationTokenPurpose.EmailChange)
+        {
+            return (ConfirmEmailChangeOutcome.TokenNotFound, null);
+        }
+
+        // 鎖住會員列後才讀權杖：並行確認的後到者要看到前一個的結果。
+        // 用 no key update：啟用 Email 驗證碼先鎖 email_otps 再新增參照會員的列，for update 會擋外鍵檢查而互鎖。
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await dbContext.Database.ExecuteSqlAsync($"select 1 from members where id = {tokenMeta.MemberId} for no key update", cancellationToken);
+
+        var token = await memberRepository.FindVerificationTokenByHashAsync(tokenHash, cancellationToken);
+        if (token?.Payload is null)
         {
             return (ConfirmEmailChangeOutcome.TokenNotFound, null);
         }
@@ -175,6 +193,7 @@ public class EmailChangeHandler(
         try
         {
             await memberRepository.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
         }
         catch (DbUpdateConcurrencyException)
         {
