@@ -125,7 +125,7 @@ Feature: super_admin 重設員工密碼、修改員工 Email 與停權／復權�
 
   # ---- 員工停權與復權同步 OpenLDAP（§5.7） ----
 
-  Scenario: 停權 LDAP 員工時寫入 OpenLDAP pwdEndTime 使 LDAP bind 失敗，復權時先清除 pwdEndTime 並恢復 bind
+  Scenario: 停權 LDAP 員工時寫入 OpenLDAP pwdEndTime 使 LDAP bind 失敗，復權時清除 pwdEndTime 並恢復 bind
     Given 隔離環境已存在 Active LDAP 員工 "susp.sync@1111.com.tw"，LDAP 密碼為 "Ld@pPass2026!"
     When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 停權員工 "susp.sync@1111.com.tw"，原因為 "離職停用"
     Then 隔離環境回應狀態碼應為 200
