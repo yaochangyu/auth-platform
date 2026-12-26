@@ -258,7 +258,7 @@ stateDiagram-v2
 - 當 `RetryCount` 或 `AttemptCount` 任一達到上限 `MaxRetries` 時進入 `Exhausted` 終態，Worker 查詢條件不再撈取該筆任務。
 - `MaxRetries` 依信件類別在寫入時決定：通知類 35 次（合計約 24 小時），時效類（含驗證碼或一次性連結）5 次（預設值）。上線前已寫入的列沿用原上限。
 - Worker 依 `MaxRetries`、`CreatedAt` 由小到大寄送，時效類先寄。
-- 管理員可在管理後台「寄送失敗」查詢重試中與已放棄的信件（`GET /api/v1/admin/failed-emails`），沒有重寄功能。
+- 管理員可在管理後台「寄送失敗」查詢有失敗紀錄（`RetryCount > 0`）或次數已用盡的信件（`GET /api/v1/admin/failed-emails`），沒有重寄功能；寄出後寫回失敗者，次數用盡前不列出。
 - 正常停機取消寄送時退回 `AttemptCount`（保留 `LastAttemptAt`），不消耗寄送額度；程序被強制終止時照樣計次。
 - 以 SQL 人工重寄時，`retry_count` 與 `attempt_count` 要一起歸零。
 

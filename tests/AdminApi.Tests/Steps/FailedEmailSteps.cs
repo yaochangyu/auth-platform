@@ -99,6 +99,9 @@ public class FailedEmailSteps(AdminApiTestBase testBase)
         Assert.True(testBase.LastBody.GetProperty("total").GetInt32() >= 2);
     }
 
+    [Then("寄送失敗清單應為空")]
+    public void Then空清單() => Assert.Empty(this.Items());
+
     [Then("清單不應包含 \"([^\"]*)\"")]
     public void Then不包含(string code) =>
         Assert.DoesNotContain(this.Items(), item => item.GetProperty("toEmail").GetString() == this._recipients[code]);

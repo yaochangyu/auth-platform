@@ -31,7 +31,7 @@ public class FailedEmailsController(AdminApiDbContext dbContext) : ControllerBas
         // 只投影契約欄位：內文與錯誤訊息不讀出；identity-api 寫入的 from_name 為 NULL，也不能讀整個實體
         var items = await query
             .OrderByDescending(message => message.CreatedAt).ThenByDescending(message => message.Id)
-            .Skip((page - 1) * pageSize).Take(pageSize)
+            .Skip((int)Math.Min((page - 1L) * pageSize, int.MaxValue)).Take(pageSize)
             .Select(message => new FailedEmailResponse(
                 message.Id,
                 message.ToEmail,

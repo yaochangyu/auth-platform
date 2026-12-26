@@ -15,8 +15,9 @@ namespace IdentityApi.Tests.Steps;
 [Binding]
 public class EmailRetryByCategorySteps(PostgreSqlTestBase testBase, IdentityEditSteps identity, ScenarioContext scenarioContext)
 {
-    private int _sendCount;
     private bool _sent;
+    private List<DateTimeOffset> _attempts = [];
+    private TimeSpan _step;
     private OutboxMessage? _result;
 
     // 把真實流程寫入的那一列搬到獨立資料庫，交給 worker 以假時間派送，避免影響共用資料庫的其他情境。
@@ -70,7 +71,7 @@ public class EmailRetryByCategorySteps(PostgreSqlTestBase testBase, IdentityEdit
                 services.GetRequiredService<IServiceScopeFactory>(), time, NullLogger<EmailDispatchWorker>.Instance);
             await worker.StartAsync(CancellationToken.None);
             // 超長中斷以 5 分鐘為步距，避免輪詢次數過多。
-            var step = TimeSpan.FromMinutes(hours > 24 ? 5 : 1);
+            var step = this._step = TimeSpan.FromMinutes(hours > 24 ? 5 : 1);
             while (!sender.Sent && time.GetUtcNow() < recoverAt.AddHours(2))
             {
                 Assert.True(await time.WaitForPollAsync(), "等待 worker 輪詢逾時");
@@ -79,7 +80,7 @@ public class EmailRetryByCategorySteps(PostgreSqlTestBase testBase, IdentityEdit
 
             await worker.StopAsync(CancellationToken.None);
             this._sent = sender.Sent;
-            this._sendCount = sender.Count;
+            this._attempts = sender.Attempts;
             using var resultScope = services.CreateScope();
             this._result = await resultScope.ServiceProvider.GetRequiredService<IdentityApiDbContext>()
                 .OutboxMessages.AsNoTracking().SingleAsync();
@@ -98,7 +99,7 @@ public class EmailRetryByCategorySteps(PostgreSqlTestBase testBase, IdentityEdit
     [Then("該信件應在服務恢復後寄出")]
     public void Then寄出()
     {
-        Assert.True(this._sent, $"郵件服務恢復後 2 小時內仍未寄出（嘗試 {this._sendCount} 次後放棄）");
+        Assert.True(this._sent, $"郵件服務恢復後 2 小時內仍未寄出（嘗試 {this._attempts.Count} 次後放棄）");
         Assert.NotNull(this._result!.ProcessedAt);
     }
 
@@ -106,7 +107,11 @@ public class EmailRetryByCategorySteps(PostgreSqlTestBase testBase, IdentityEdit
     public void Then放棄(int minimum)
     {
         Assert.False(this._sent, "中斷 72 小時後不應再寄出");
-        Assert.True(this._sendCount > minimum, $"總嘗試次數只有 {this._sendCount}");
+        Assert.True(this._attempts.Count > minimum, $"總嘗試次數只有 {this._attempts.Count}");
+        // 使用者定案：合計約 24 小時、單次間隔上限 1 小時（容許一個輪詢步距的誤差）。
+        Assert.InRange(this._attempts[^1] - this._attempts[0], TimeSpan.FromHours(23), TimeSpan.FromHours(25));
+        Assert.All(this._attempts.Zip(this._attempts.Skip(1)), pair =>
+            Assert.True(pair.Second - pair.First <= TimeSpan.FromHours(1) + this._step, $"間隔過長：{pair.Second - pair.First}"));
         // 終態：已放棄（與清單契約的 Exhausted 一致），不是只把退避拉得很長。
         Assert.Null(this._result!.ProcessedAt);
         Assert.True(this._result.AttemptCount >= this._result.MaxRetries, $"尚未放棄：{this._result.AttemptCount}/{this._result.MaxRetries}");
@@ -116,7 +121,7 @@ public class EmailRetryByCategorySteps(PostgreSqlTestBase testBase, IdentityEdit
     public void Then只嘗試(int attempts)
     {
         Assert.False(this._sent);
-        Assert.Equal(attempts, this._sendCount);
+        Assert.Equal(attempts, this._attempts.Count);
     }
 
     private static async Task ExecuteAsync(string sql)
@@ -130,11 +135,11 @@ public class EmailRetryByCategorySteps(PostgreSqlTestBase testBase, IdentityEdit
     private sealed class OutageSender(TimeProvider time, DateTimeOffset recoverAt) : IEmailSender
     {
         public volatile bool Sent;
-        public int Count;
+        public List<DateTimeOffset> Attempts { get; } = [];
 
         public Task SendAsync(string toEmail, string subject, string body, CancellationToken cancellationToken = default)
         {
-            this.Count++;
+            this.Attempts.Add(time.GetUtcNow());
             if (time.GetUtcNow() < recoverAt)
             {
                 return Task.FromException(new IOException("SMTP 中斷"));
