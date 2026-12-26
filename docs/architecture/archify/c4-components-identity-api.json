@@ -47,9 +47,9 @@
     { "id": "seam-db", "from": "seam", "to": "db", "label": "查詢" },
     { "id": "outbox-db", "from": "outbox", "to": "db", "label": "讀取待發訊息" },
     { "id": "outbox-mail", "from": "outbox", "to": "mail", "label": "SMTP／HTTP", "variant": "dashed" },
-    { "id": "h-dir", "from": "handlers", "to": "directory", "label": "員工認證" },
-    { "id": "lw-dir", "from": "ldapworker", "to": "directory", "label": "讀取條目" },
-    { "id": "lw-db", "from": "ldapworker", "to": "db", "label": "比對會員" },
+    { "id": "h-dir", "from": "handlers", "to": "directory", "label": "認證與帳號管理" },
+    { "id": "lw-dir", "from": "ldapworker", "to": "directory", "label": "讀寫條目" },
+    { "id": "lw-db", "from": "ldapworker", "to": "db", "label": "比對、撤銷 Session" },
     { "id": "dir-ldap", "from": "directory", "to": "openldap", "label": "LDAPS", "variant": "security" }
   ],
   "cards": [

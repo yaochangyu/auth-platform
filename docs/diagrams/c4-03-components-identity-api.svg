@@ -31,6 +31,7 @@
   <path d="M 868,387 L 902,387 Q 910,387 910,395 L 910,464 Q 910,472 918,472 L 952,472" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#c403-arrow)"/>
   <path d="M 562,60 L 562,52 Q 562,44 570,44 L 666,44 Q 674,44 674,52 L 674,512 Q 674,520 682,520 L 786,520 Q 794,520 794,528 L 794,540" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#c403-arrow)"/>
   <path d="M 636,568 L 720,568" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#c403-arrow)"/>
+  <path d="M 562,596 L 562,616 Q 562,624 570,624 L 1104,624 Q 1112,624 1112,616 L 1112,286 Q 1112,280 1106,280 L 1100,280" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#c403-arrow)"/>
   <path d="M 868,568 L 952,568" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#c403-arrow)"/>
   <rect x="198" y="66" width="32" height="16" rx="2" fill="var(--svg-paper)"/>
   <text x="214" y="78" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">API</text>
@@ -62,10 +63,12 @@
   <text x="947" y="355" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Outbox</text>
   <rect x="918" y="422" width="40" height="16" rx="2" fill="var(--svg-paper)"/>
   <text x="938" y="434" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">SMTP</text>
-  <rect x="598" y="22" width="40" height="16" rx="2" fill="var(--svg-paper)"/>
-  <text x="618" y="34" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">LDAP</text>
-  <rect x="658" y="546" width="40" height="16" rx="2" fill="var(--svg-paper)"/>
-  <text x="678" y="558" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">比對</text>
+  <rect x="602" y="512" width="64" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="634" y="524" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">員工帳號</text>
+  <rect x="646" y="546" width="64" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="678" y="558" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">讀寫條目</text>
+  <rect x="769" y="630" width="136" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="837" y="642" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">比對、撤銷 Session</text>
   <rect x="888" y="546" width="44" height="16" rx="2" fill="var(--svg-paper)"/>
   <text x="910" y="558" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">LDAPS</text>
   <rect x="24" y="60" width="148" height="56" rx="6" fill="var(--svg-paper)"/>
@@ -141,7 +144,7 @@
   <text x="794" y="565" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">LdapDirectory</text>
   <text x="794" y="581" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">認證、帳號管理</text>
   <rect x="952" y="540" width="148" height="56" rx="6" fill="var(--svg-paper)"/>
-  <rect x="952" y="540" width="148" height="56" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3"/>
+  <rect x="952" y="540" width="148" height="56" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
   <text x="1026" y="565" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">openldap</text>
   <text x="1026" y="581" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">員工目錄</text>
   <rect x="24" y="652" width="24" height="12" rx="3" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>

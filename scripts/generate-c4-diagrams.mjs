@@ -264,7 +264,7 @@ function buildComponents() {
   d.node('mail', cx[4], ry[4], W, H, 'SMTP／簡訊', 'Mailpit、三竹', 'external');
   d.node('ldapWorker', cx[2], 540, W, H, 'LdapWorker', '定期比對目錄');
   d.node('directory', cx[3], 540, W, H, 'LdapDirectory', '認證、帳號管理');
-  d.node('openldap', cx[4], 540, W, H, 'openldap', '員工目錄', 'external');
+  d.node('openldap', cx[4], 540, W, H, 'openldap', '員工目錄');
 
   d.edge([d.R('web', 0.5), d.L('ctl', 0.5)], { label: 'API' });
   d.edge([d.R('web', 0.75), [214, 102], [214, 184], d.L('consent', 0.5)], { label: '同意', seg: 2 });
@@ -282,8 +282,9 @@ function buildComponents() {
   d.edge([d.R('seam', 0.75), d.L('db', 0.75)], { label: '查詢', lx: 880 });
   d.edge([d.R('outbox', 0.3), [1026, 365], d.B('db', 0.5)], { label: 'Outbox', seg: 1 });
   d.edge([d.R('outbox', 0.7), [910, 387], [910, 472], d.L('mail', 0.5)], { label: 'SMTP', dashed: true, seg: 2 });
-  d.edge([d.T('handlers', 0.5), [562, 44], [674, 44], [674, 520], [794, 520], d.T('directory', 0.5)], { label: 'LDAP', seg: 2 });
-  d.edge([d.R('ldapWorker', 0.5), d.L('directory', 0.5)], { label: '比對' });
+  d.edge([d.T('handlers', 0.5), [562, 44], [674, 44], [674, 520], [794, 520], d.T('directory', 0.5)], { label: '員工帳號', seg: 3, ly: 520, labelSide: 'left' });
+  d.edge([d.R('ldapWorker', 0.5), d.L('directory', 0.5)], { label: '讀寫條目' });
+  d.edge([d.B('ldapWorker', 0.5), [562, 624], [1112, 624], [1112, 280], d.R('db', 0.5)], { label: '比對、撤銷 Session', seg: 2, lx: 837, labelSide: 'below' });
   d.edge([d.R('directory', 0.5), d.L('openldap', 0.5)], { label: 'LDAPS' });
   d.legend(LEGEND.concat([{ label: '金鑰（焦點）', accent: true }]));
   return d;
@@ -381,13 +382,13 @@ function buildDeployment() {
   d.edge([[508, 200], [508, 268]], { label: 'API／OAuth', accent: true });
   d.edge([[926, 200], [926, 268]], { label: 'API' });
   d.edge([[292, 332], [292, 404]], { label: 'Npgsql' });
-  d.edge([[436, 332], [436, 404]], { label: '金鑰' });
+  d.edge([[436, 332], [436, 404]], { label: '金鑰、CA' });
   d.edge([[580, 332], [580, 404]], { label: 'SMTP', dashed: true });
   d.edge([[724, 332], [724, 404]], { label: 'HTTP', dashed: true });
   d.edge([[770, 332], [770, 368], [854, 368], [854, 404]], { label: 'LDAPS', seg: 1 });
-  d.edge([[854, 456], [854, 480], [436, 480], [436, 456]], { label: 'ldap-*', seg: 1 });
+  d.edge([[854, 456], [854, 470], [436, 470], [436, 456]], { label: 'ldap-*', seg: 1 });
   d.edge([[90, 332], [90, 430], [232, 430]], { label: 'Npgsql', seg: 2, lx: 161 });
-  d.edge([[926, 332], [926, 500], [292, 500], [292, 456]], { label: 'Npgsql', lx: 600 });
+  d.edge([[926, 332], [926, 500], [292, 500], [292, 456]], { label: 'Npgsql', lx: 600, labelSide: 'below' });
   d.legend(LEGEND.concat([{ label: '授權中心（焦點）', accent: true }]));
   return d;
 }

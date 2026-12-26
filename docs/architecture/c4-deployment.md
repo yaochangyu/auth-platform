@@ -51,6 +51,8 @@ C4Deployment
   Rel(spa, adminApi, "API", "HTTP")
   Rel(identityApi, db, "讀寫", "Npgsql")
   Rel(identityApi, ldap, "員工認證與帳號管理", "LDAPS")
+  Rel(identityApi, keys, "讀金鑰、CA 與服務密碼")
+  Rel(ldap, keys, "目錄與憑證")
   Rel(developerApi, db, "讀寫", "Npgsql")
   Rel(adminApi, db, "讀寫", "Npgsql")
   Rel(identityApi, mailpit, "寄信", "SMTP")
