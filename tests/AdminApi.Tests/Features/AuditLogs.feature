@@ -84,3 +84,14 @@ Feature: 不可篡改的稽核紀錄
       | UPDATE   |
       | DELETE   |
       | TRUNCATE |
+
+  Scenario Outline: 稽核紀錄頁碼超大時回空清單，不因整數溢位而出錯或錯頁
+    Given 管理員 "Root" 已將專案 "A1" 停用
+    When 管理員 "Root" 查詢專案 "A1" 的稽核紀錄，每頁 <每頁> 筆、第 <頁碼> 頁
+    Then 回應狀態碼應為 200
+    And 目前頁面應有 0 筆稽核紀錄
+
+    Examples:
+      | 每頁 | 頁碼       |
+      | 50   | 2147483647 |
+      | 32   | 134217729  |

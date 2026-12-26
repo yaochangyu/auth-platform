@@ -214,3 +214,15 @@ test('稽核「動作」可篩選 ldap.drift', async ({ page, browser, mailpit }
   await admin.searchLogs('member.ldap_create', staffMemberId)
   await expect(page.getByText('沒有符合條件的稽核紀錄。')).toBeVisible()
 })
+
+test('稽核紀錄讀取連線失敗時顯示錯誤，不可顯示成沒有稽核紀錄', async ({ page, mailpit }) => {
+  await signIn(page, mailpit, true)
+  await page.route('**/api/v1/admin/audit-logs*', (route) => route.abort())
+
+  const admin = new AdminPage(page)
+  await admin.gotoAuditLogs()
+
+  await expect(page.getByText('載入中...')).toBeHidden()
+  await expect(page.getByRole('alert')).toContainText('無法連線到伺服器')
+  await expect(page.getByText('沒有符合條件的稽核紀錄。')).toHaveCount(0)
+})
