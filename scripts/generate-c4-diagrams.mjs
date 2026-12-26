@@ -240,12 +240,12 @@ function buildContainers() {
 // 03 元件（identity-api）
 // ---------------------------------------------------------------------------
 function buildComponents() {
-  const d = new Diagram('c403', 1124, 584, 'identity-api 元件圖（C4 Level 3）', 'identity-api 內的控制器、用例、OpenIddict 授權端點、Consent 票據、金鑰與背景寄信 Worker，以及它們對 PostgreSQL 與郵件閘道的存取');
+  const d = new Diagram('c403', 1124, 680, 'identity-api 元件圖（C4 Level 3）', 'identity-api 內的控制器、用例、OpenIddict 授權端點、Consent 票據、金鑰、背景寄信與 LDAP 比對 Worker，以及它們對 PostgreSQL、郵件閘道與 openldap 員工目錄的存取');
   const W = 148;
   const H = 56;
   const cx = [24, 256, 488, 720, 952];
   const ry = [60, 156, 252, 348, 444];
-  d.zone(240, 24, 644, 492, 'identity-api（單一程序 :8080 / :8091）');
+  d.zone(240, 24, 644, 588, 'identity-api（單一程序 :8080 / :8091）');
   d.node('web', cx[0], ry[0], W, H, 'member-web', '會員中心 SPA');
   d.node('client', cx[0], ry[3], W, H, 'OAuth Client', '第三方／後台', 'external');
   d.node('ctl', cx[1], ry[0], W, H, 'Controllers', 'Auth／Member');
@@ -262,6 +262,9 @@ function buildComponents() {
   d.node('outbox', cx[3], ry[3], W, H, 'EmailWorker', 'Outbox 非同步寄信');
   d.node('db', cx[4], ry[2], W, H, 'PostgreSQL', '兩個 DbContext');
   d.node('mail', cx[4], ry[4], W, H, 'SMTP／簡訊', 'Mailpit、三竹', 'external');
+  d.node('ldapWorker', cx[2], 540, W, H, 'LdapWorker', '定期比對目錄');
+  d.node('directory', cx[3], 540, W, H, 'LdapDirectory', '認證、帳號管理');
+  d.node('openldap', cx[4], 540, W, H, 'openldap', '員工目錄', 'external');
 
   d.edge([d.R('web', 0.5), d.L('ctl', 0.5)], { label: 'API' });
   d.edge([d.R('web', 0.75), [214, 102], [214, 184], d.L('consent', 0.5)], { label: '同意', seg: 2 });
@@ -269,7 +272,7 @@ function buildComponents() {
   d.edge([d.R('client', 0.25), [204, 362], [204, 280], d.L('authz', 0.5)], { label: '授權', accent: true, seg: 2 });
   d.edge([d.R('client', 0.75), [204, 390], [204, 472], d.L('token', 0.5)], { label: '換票', seg: 2 });
   d.edge([d.R('ctl', 0.5), d.L('handlers', 0.5)], { label: '委派' });
-  d.edge([d.R('handlers', 0.25), d.L('domain', 0.25)], { label: '規則' });
+  d.edge([d.R('handlers', 0.25), d.L('domain', 0.25)], { label: '規則', lx: 700 });
   d.edge([d.R('handlers', 0.5), [690, 88], [690, 184], d.L('geo', 0.5)]);
   d.edge([d.R('handlers', 0.75), [658, 102], [658, 266], d.L('db', 0.25)], { label: '讀寫會員', lx: 805 });
   d.edge([d.R('consent', 1 / 3), d.L('ticket', 1 / 3)], { label: '消耗' });
@@ -279,6 +282,9 @@ function buildComponents() {
   d.edge([d.R('seam', 0.75), d.L('db', 0.75)], { label: '查詢', lx: 880 });
   d.edge([d.R('outbox', 0.3), [1026, 365], d.B('db', 0.5)], { label: 'Outbox', seg: 1 });
   d.edge([d.R('outbox', 0.7), [910, 387], [910, 472], d.L('mail', 0.5)], { label: 'SMTP', dashed: true, seg: 2 });
+  d.edge([d.T('handlers', 0.5), [562, 44], [674, 44], [674, 520], [794, 520], d.T('directory', 0.5)], { label: 'LDAP', seg: 2 });
+  d.edge([d.R('ldapWorker', 0.5), d.L('directory', 0.5)], { label: '比對' });
+  d.edge([d.R('directory', 0.5), d.L('openldap', 0.5)], { label: 'LDAPS' });
   d.legend(LEGEND.concat([{ label: '金鑰（焦點）', accent: true }]));
   return d;
 }
@@ -363,7 +369,7 @@ function buildDeployment() {
   d.node('identity', 232, 268, 552, 64, 'identity-api', '.NET 10 · :8080 會員 API / :8091 OAuth', 'accent');
   d.node('adminapi', 860, 268, 132, 64, 'admin-api', '.NET 10');
   d.node('pg', 232, 404, 120, 52, 'postgres', '16-alpine');
-  d.node('vol', 376, 404, 120, 52, 'Volumes', '金鑰與資料');
+  d.node('vol', 376, 404, 120, 52, 'Volumes', '金鑰、資料、LDAP');
   d.node('mailpit', 520, 404, 120, 52, 'mailpit', ':1025 / :8025');
   d.node('smspit', 664, 404, 120, 52, 'smspit', ':8026');
   d.node('openldap', 798, 404, 112, 52, 'openldap', '員工目錄');
@@ -379,6 +385,7 @@ function buildDeployment() {
   d.edge([[580, 332], [580, 404]], { label: 'SMTP', dashed: true });
   d.edge([[724, 332], [724, 404]], { label: 'HTTP', dashed: true });
   d.edge([[770, 332], [770, 368], [854, 368], [854, 404]], { label: 'LDAPS', seg: 1 });
+  d.edge([[854, 456], [854, 480], [436, 480], [436, 456]], { label: 'ldap-*', seg: 1 });
   d.edge([[90, 332], [90, 430], [232, 430]], { label: 'Npgsql', seg: 2, lx: 161 });
   d.edge([[926, 332], [926, 500], [292, 500], [292, 456]], { label: 'Npgsql', lx: 600 });
   d.legend(LEGEND.concat([{ label: '授權中心（焦點）', accent: true }]));

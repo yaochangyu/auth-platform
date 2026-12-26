@@ -14,10 +14,12 @@
     { "id": "postgres", "type": "database", "label": "postgres", "sublabel": "postgres:16-alpine" },
     { "id": "volumes", "type": "database", "label": "Volumes", "sublabel": "dp-keys · auth-keys · postgres-data" },
     { "id": "mailpit", "type": "cloud", "label": "mailpit", "sublabel": ":1025 / :8025" },
-    { "id": "smspit", "type": "cloud", "label": "smspit", "sublabel": ":8026 虛擬簡訊閘道" }
+    { "id": "smspit", "type": "cloud", "label": "smspit", "sublabel": ":8026 虛擬簡訊閘道" },
+    { "id": "openldap", "type": "database", "label": "openldap", "sublabel": "slapd :636 員工目錄" },
+    { "id": "ldapvol", "type": "database", "label": "LDAP Volumes", "sublabel": "ldap-config · data · pki · client" }
   ],
   "boundaries": [
-    { "kind": "region", "label": "Docker Host（docker compose）", "wraps": ["memberweb", "devweb", "adminweb", "identity", "devapi", "adminapi", "postgres", "volumes", "mailpit", "smspit"] }
+    { "kind": "region", "label": "Docker Host（docker compose）", "wraps": ["memberweb", "devweb", "adminweb", "identity", "devapi", "adminapi", "postgres", "volumes", "mailpit", "smspit", "openldap", "ldapvol"] }
   ],
   "connections": [
     { "id": "b-member", "from": "browser", "to": "memberweb", "label": "HTTP" },
@@ -31,7 +33,10 @@
     { "id": "a-pg", "from": "adminapi", "to": "postgres", "label": "Npgsql" },
     { "id": "id-vol", "from": "identity", "to": "volumes", "label": "簽章與 DP 金鑰", "variant": "security" },
     { "id": "id-mail", "from": "identity", "to": "mailpit", "label": "SMTP", "variant": "dashed" },
-    { "id": "id-sms", "from": "identity", "to": "smspit", "label": "HTTP", "variant": "dashed" }
+    { "id": "id-sms", "from": "identity", "to": "smspit", "label": "HTTP", "variant": "dashed" },
+    { "id": "id-ldap", "from": "identity", "to": "openldap", "label": "LDAPS", "variant": "security" },
+    { "id": "ldap-vol", "from": "openldap", "to": "ldapvol", "label": "目錄與憑證" },
+    { "id": "id-ldapvol", "from": "identity", "to": "ldapvol", "label": "讀 CA／服務密碼", "variant": "security" }
   ],
   "cards": [
     { "dot": "cyan", "title": "啟動順序", "items": ["postgres → identity-api（healthy）", "→ developer-api / admin-api → 各自的 web"] }

@@ -20,10 +20,13 @@
     { "id": "outbox", "type": "messagebus", "label": "EmailDispatchWorker", "sublabel": "Outbox 非同步寄信" },
     { "id": "geo", "type": "cloud", "label": "MaxMindGeoIpLookup", "sublabel": "IP → 地點" },
     { "id": "db", "type": "database", "label": "PostgreSQL", "sublabel": "MemberApiDb + AuthServerDb" },
-    { "id": "mail", "type": "cloud", "label": "SMTP／簡訊", "sublabel": "Mailpit／三竹" }
+    { "id": "mail", "type": "cloud", "label": "SMTP／簡訊", "sublabel": "Mailpit／三竹" },
+    { "id": "directory", "type": "security", "label": "OpenLdapDirectoryService", "sublabel": "員工認證與帳號管理" },
+    { "id": "ldapworker", "type": "backend", "label": "LdapReconciliationWorker", "sublabel": "每 5 分鐘比對" },
+    { "id": "openldap", "type": "database", "label": "openldap", "sublabel": "員工目錄" }
   ],
   "boundaries": [
-    { "kind": "region", "label": "identity-api（單一程序 :8080 / :8091）", "wraps": ["authctl", "memberctl", "handlers", "domain", "authz", "consent", "ticket", "token", "userinfo", "keys", "seam", "outbox", "geo"] }
+    { "kind": "region", "label": "identity-api（單一程序 :8080 / :8091）", "wraps": ["authctl", "memberctl", "handlers", "domain", "authz", "consent", "ticket", "token", "userinfo", "keys", "seam", "outbox", "geo", "directory", "ldapworker"] }
   ],
   "connections": [
     { "id": "web-auth", "from": "memberweb", "to": "authctl", "label": "登入／註冊" },
@@ -43,7 +46,11 @@
     { "id": "token-keys", "from": "token", "to": "keys", "label": "以私鑰簽 JWT", "variant": "security" },
     { "id": "seam-db", "from": "seam", "to": "db", "label": "查詢" },
     { "id": "outbox-db", "from": "outbox", "to": "db", "label": "讀取待發訊息" },
-    { "id": "outbox-mail", "from": "outbox", "to": "mail", "label": "SMTP／HTTP", "variant": "dashed" }
+    { "id": "outbox-mail", "from": "outbox", "to": "mail", "label": "SMTP／HTTP", "variant": "dashed" },
+    { "id": "h-dir", "from": "handlers", "to": "directory", "label": "員工認證" },
+    { "id": "lw-dir", "from": "ldapworker", "to": "directory", "label": "讀取條目" },
+    { "id": "lw-db", "from": "ldapworker", "to": "db", "label": "比對會員" },
+    { "id": "dir-ldap", "from": "directory", "to": "openldap", "label": "LDAPS", "variant": "security" }
   ],
   "cards": [
     { "dot": "violet", "title": "授權端點", "items": ["OpenIddict 提供 /authorize、/token、/userinfo", "Consent 以加密票據封裝授權上下文"] },

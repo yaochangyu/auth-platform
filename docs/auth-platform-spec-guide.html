@@ -5156,9 +5156,9 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs</code>）分為 <code>Active</
       <button type="button" class="btn-subtle" data-diagram-source="c4-3">檢視 Mermaid</button>
     </div>
   </div>
-  <div class="diagram-svg-host" id="diagram-svg-c4-3"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1124 584" role="img" aria-labelledby="c403-title c403-desc" style="min-width:1124px;width:100%;height:auto;display:block">
+  <div class="diagram-svg-host" id="diagram-svg-c4-3"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1124 680" role="img" aria-labelledby="c403-title c403-desc" style="min-width:1124px;width:100%;height:auto;display:block">
   <title id="c403-title">identity-api 元件圖（C4 Level 3）</title>
-  <desc id="c403-desc">identity-api 內的控制器、用例、OpenIddict 授權端點、Consent 票據、金鑰與背景寄信 Worker，以及它們對 PostgreSQL 與郵件閘道的存取</desc>
+  <desc id="c403-desc">identity-api 內的控制器、用例、OpenIddict 授權端點、Consent 票據、金鑰、背景寄信與 LDAP 比對 Worker，以及它們對 PostgreSQL、郵件閘道與 openldap 員工目錄的存取</desc>
   <defs>
     <marker id="c403-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
       <polygon points="0 0, 8 3, 0 6" fill="var(--svg-stroke)"/>
@@ -5167,8 +5167,8 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs</code>）分為 <code>Active</
       <polygon points="0 0, 8 3, 0 6" fill="var(--svg-accent)"/>
     </marker>
   </defs>
-  <rect x="0" y="0" width="1124" height="584" rx="8" fill="var(--svg-paper)"/>
-  <rect x="240" y="24" width="644" height="492" rx="8" fill="var(--raised)" fill-opacity="0.45" stroke="var(--rule-strong)" stroke-width="1" stroke-dasharray="4,3"/>
+  <rect x="0" y="0" width="1124" height="680" rx="8" fill="var(--svg-paper)"/>
+  <rect x="240" y="24" width="644" height="588" rx="8" fill="var(--raised)" fill-opacity="0.45" stroke="var(--rule-strong)" stroke-width="1" stroke-dasharray="4,3"/>
   <rect x="252" y="28" width="236" height="16" rx="2" fill="var(--svg-paper)"/>
   <text x="370" y="40" fill="var(--muted)" font-size="10" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">identity-api（單一程序 :8080 / :8091）</text>
   <path d="M 172,88 L 256,88" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#c403-arrow)"/>
@@ -5187,6 +5187,9 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs</code>）分為 <code>Active</
   <path d="M 636,294 L 952,294" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#c403-arrow)"/>
   <path d="M 868,365 L 1018,365 Q 1026,365 1026,357 L 1026,308" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#c403-arrow)"/>
   <path d="M 868,387 L 902,387 Q 910,387 910,395 L 910,464 Q 910,472 918,472 L 952,472" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#c403-arrow)"/>
+  <path d="M 562,60 L 562,52 Q 562,44 570,44 L 666,44 Q 674,44 674,52 L 674,512 Q 674,520 682,520 L 786,520 Q 794,520 794,528 L 794,540" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#c403-arrow)"/>
+  <path d="M 636,568 L 720,568" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#c403-arrow)"/>
+  <path d="M 868,568 L 952,568" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#c403-arrow)"/>
   <rect x="198" y="66" width="32" height="16" rx="2" fill="var(--svg-paper)"/>
   <text x="214" y="78" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">API</text>
   <rect x="222" y="135" width="40" height="16" rx="2" fill="var(--svg-paper)"/>
@@ -5199,8 +5202,8 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs</code>）分為 <code>Active</
   <text x="232" y="435" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">換票</text>
   <rect x="426" y="66" width="40" height="16" rx="2" fill="var(--svg-paper)"/>
   <text x="446" y="78" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">委派</text>
-  <rect x="658" y="52" width="40" height="16" rx="2" fill="var(--svg-paper)"/>
-  <text x="678" y="64" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">規則</text>
+  <rect x="680" y="52" width="40" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="700" y="64" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">規則</text>
   <rect x="773" y="244" width="64" height="16" rx="2" fill="var(--svg-paper)"/>
   <text x="805" y="256" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">讀寫會員</text>
   <rect x="426" y="153" width="40" height="16" rx="2" fill="var(--svg-paper)"/>
@@ -5217,6 +5220,12 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs</code>）分為 <code>Active</
   <text x="947" y="355" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Outbox</text>
   <rect x="918" y="422" width="40" height="16" rx="2" fill="var(--svg-paper)"/>
   <text x="938" y="434" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">SMTP</text>
+  <rect x="598" y="22" width="40" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="618" y="34" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">LDAP</text>
+  <rect x="658" y="546" width="40" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="678" y="558" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">比對</text>
+  <rect x="888" y="546" width="44" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="910" y="558" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">LDAPS</text>
   <rect x="24" y="60" width="148" height="56" rx="6" fill="var(--svg-paper)"/>
   <rect x="24" y="60" width="148" height="56" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
   <text x="98" y="85" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">member-web</text>
@@ -5281,12 +5290,24 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs</code>）分為 <code>Active</
   <rect x="952" y="444" width="148" height="56" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3"/>
   <text x="1026" y="469" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">SMTP／簡訊</text>
   <text x="1026" y="485" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Mailpit、三竹</text>
-  <rect x="24" y="556" width="24" height="12" rx="3" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
-  <text x="56" y="566" fill="var(--muted)" font-size="11" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif">人員／本系統元件</text>
-  <rect x="176" y="556" width="24" height="12" rx="3" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3"/>
-  <text x="208" y="566" fill="var(--muted)" font-size="11" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif">外部系統</text>
-  <rect x="284" y="556" width="24" height="12" rx="3" fill="var(--svg-accent-fill)" stroke="var(--svg-accent)" stroke-width="1.2"/>
-  <text x="316" y="566" fill="var(--muted)" font-size="11" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif">金鑰（焦點）</text>
+  <rect x="488" y="540" width="148" height="56" rx="6" fill="var(--svg-paper)"/>
+  <rect x="488" y="540" width="148" height="56" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="562" y="565" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">LdapWorker</text>
+  <text x="562" y="581" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">定期比對目錄</text>
+  <rect x="720" y="540" width="148" height="56" rx="6" fill="var(--svg-paper)"/>
+  <rect x="720" y="540" width="148" height="56" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="794" y="565" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">LdapDirectory</text>
+  <text x="794" y="581" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">認證、帳號管理</text>
+  <rect x="952" y="540" width="148" height="56" rx="6" fill="var(--svg-paper)"/>
+  <rect x="952" y="540" width="148" height="56" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3"/>
+  <text x="1026" y="565" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">openldap</text>
+  <text x="1026" y="581" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">員工目錄</text>
+  <rect x="24" y="652" width="24" height="12" rx="3" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="56" y="662" fill="var(--muted)" font-size="11" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif">人員／本系統元件</text>
+  <rect x="176" y="652" width="24" height="12" rx="3" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3"/>
+  <text x="208" y="662" fill="var(--muted)" font-size="11" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif">外部系統</text>
+  <rect x="284" y="652" width="24" height="12" rx="3" fill="var(--svg-accent-fill)" stroke="var(--svg-accent)" stroke-width="1.2"/>
+  <text x="316" y="662" fill="var(--muted)" font-size="11" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif">金鑰（焦點）</text>
 </svg></div>
   <pre class="mermaid-src" id="mermaid-src-c4-3" hidden>C4Component
   title Component Diagram - identity-api
@@ -5295,6 +5316,8 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs</code>）分為 <code>Active</
   Container_Ext(client, &quot;OAuth Client&quot;, &quot;第三方 / developer-web / admin-web&quot;)
   ContainerDb(db, &quot;PostgreSQL&quot;, &quot;PostgreSQL&quot;, &quot;members, sessions, openiddict_*&quot;)
   Container_Ext(mail, &quot;SMTP / 簡訊&quot;, &quot;Mailpit / Mitake&quot;, &quot;&quot;)
+
+  ContainerDb(ldap, &quot;openldap&quot;, &quot;OpenLDAP&quot;, &quot;員工密碼與密碼政策&quot;)
 
   Container_Boundary(api, &quot;identity-api&quot;) {
     Component(authCtl, &quot;AuthController&quot;, &quot;ASP.NET Controller&quot;, &quot;註冊、登入、驗證、重設密碼、2FA&quot;)
@@ -5315,6 +5338,8 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs</code>）分為 <code>Active</
     Component(geo, &quot;MaxMindGeoIpLookup&quot;, &quot;MaxMind.GeoIP2&quot;, &quot;IP → 國家／城市&quot;)
     Component(email, &quot;IEmailSender / ISmsSender&quot;, &quot;SMTP / Mitake&quot;, &quot;通知發送&quot;)
     Component(dbCtx, &quot;MemberApiDbContext + AuthServerDbContext&quot;, &quot;EF Core&quot;, &quot;兩個 DbContext，各自 Migration&quot;)
+    Component(directory, &quot;OpenLdapDirectoryService&quot;, &quot;LDAPS&quot;, &quot;員工認證與帳號管理&quot;)
+    Component(ldapWorker, &quot;LdapReconciliationWorker&quot;, &quot;BackgroundService&quot;, &quot;每 5 分鐘比對資料庫與目錄&quot;)
   }
 
   Rel(memberWeb, authCtl, &quot;登入／註冊&quot;, &quot;JSON/HTTPS&quot;)
@@ -5338,7 +5363,11 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs</code>）分為 <code>Active</
   Rel(outbox, dbCtx, &quot;讀取待發訊息&quot;)
   Rel(outbox, email, &quot;寄送&quot;)
   Rel(email, mail, &quot;SMTP / HTTP&quot;)
-  Rel(purge, dbCtx, &quot;刪除過期資料&quot;)</pre>
+  Rel(purge, dbCtx, &quot;刪除過期資料&quot;)
+  Rel(handlers, directory, &quot;員工認證與帳號管理&quot;)
+  Rel(ldapWorker, directory, &quot;讀取條目、補寫差異&quot;)
+  Rel(ldapWorker, dbCtx, &quot;比對會員、撤銷 Session&quot;)
+  Rel(directory, ldap, &quot;bind／讀寫&quot;, &quot;LDAPS&quot;)</pre>
 </figure>
 <h2 id="c4-c4-dynamic第三方應用取得會員-email-nickname"><a class="anchor-link" href="#c4-c4-dynamic第三方應用取得會員-email-nickname" aria-label="章節連結">#</a>C4 Dynamic：第三方應用取得會員 email / nickname</h2>
 <figure class="diagram-figure" data-diagram-id="c4-4" data-diagram-mode="inline-svg">
@@ -5459,6 +5488,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs</code>）分為 <code>Active</
   <path d="M 580,332 L 580,404" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#c405-arrow)"/>
   <path d="M 724,332 L 724,404" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#c405-arrow)"/>
   <path d="M 770,332 L 770,360 Q 770,368 778,368 L 846,368 Q 854,368 854,376 L 854,404" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#c405-arrow)"/>
+  <path d="M 854,456 L 854,472 Q 854,480 846,480 L 444,480 Q 436,480 436,472 L 436,456" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#c405-arrow)"/>
   <path d="M 90,332 L 90,422 Q 90,430 98,430 L 232,430" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#c405-arrow)"/>
   <path d="M 926,332 L 926,492 Q 926,500 918,500 L 300,500 Q 292,500 292,492 L 292,456" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#c405-arrow)"/>
   <rect x="98" y="100" width="40" height="16" rx="2" fill="var(--svg-paper)"/>
@@ -5483,6 +5513,8 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs</code>）分為 <code>Active</
   <text x="752" y="372" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">HTTP</text>
   <rect x="778" y="342" width="44" height="16" rx="2" fill="var(--svg-paper)"/>
   <text x="800" y="354" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">LDAPS</text>
+  <rect x="862" y="460" width="52" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="888" y="472" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">ldap-*</text>
   <rect x="135" y="408" width="52" height="16" rx="2" fill="var(--svg-paper)"/>
   <text x="161" y="420" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Npgsql</text>
   <rect x="574" y="478" width="52" height="16" rx="2" fill="var(--svg-paper)"/>
@@ -5522,7 +5554,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs</code>）分為 <code>Active</
   <rect x="376" y="404" width="120" height="52" rx="6" fill="var(--svg-paper)"/>
   <rect x="376" y="404" width="120" height="52" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
   <text x="436" y="427" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">Volumes</text>
-  <text x="436" y="442" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">金鑰與資料</text>
+  <text x="436" y="442" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">金鑰、資料、LDAP</text>
   <rect x="520" y="404" width="120" height="52" rx="6" fill="var(--svg-paper)"/>
   <rect x="520" y="404" width="120" height="52" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
   <text x="580" y="427" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">mailpit</text>
