@@ -39,7 +39,7 @@ public partial class IdentityEditSteps(PostgreSqlTestBase testBase)
             ? "09" + (BitConverter.ToUInt32(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(this._suffix + phone))) % 100_000_000).ToString("D8")
             : phone;
 
-    private string A(string email)
+    internal string A(string email)
     {
         var at = email.IndexOf('@');
         return at < 0 ? email : $"{email[..at]}-{this._suffix}{email[at..]}";

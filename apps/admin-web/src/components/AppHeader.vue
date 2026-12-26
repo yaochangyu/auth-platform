@@ -14,6 +14,7 @@ const auth = useAuthStore()
         <RouterLink to="/members" class="text-sm text-muted-foreground hover:text-foreground">會員</RouterLink>
         <RouterLink v-if="auth.isSuperAdmin" to="/administrators" class="text-sm text-muted-foreground hover:text-foreground">管理員</RouterLink>
         <RouterLink to="/audit-logs" class="text-sm text-muted-foreground hover:text-foreground">稽核紀錄</RouterLink>
+        <RouterLink to="/failed-emails" class="text-sm text-muted-foreground hover:text-foreground">寄送失敗</RouterLink>
       </div>
 
       <div v-if="auth.isAuthenticated" class="flex items-center gap-3">

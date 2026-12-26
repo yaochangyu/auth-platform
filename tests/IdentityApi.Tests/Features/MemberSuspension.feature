@@ -341,7 +341,8 @@ Feature: 會員停權、復權與連帶緊急斷路
     Given 會員 "bob@1111.com.tw" 的狀態改為 "Suspended"
     And 稽核資料表拒絕新增
     When 管理員 "amy@1111.com.tw" 以密碼 "P@ssw0rd2026!" 復權 "bob@1111.com.tw"，原因 "測試"
-    Then 回應狀態碼應為 500
+    Then 回應狀態碼應為 503
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/audit-not-ready"
     And 會員 "bob@1111.com.tw" 的狀態應為 "Suspended"
     And 不應寄出任何停權或復權通知信
 
@@ -383,6 +384,15 @@ Feature: 會員停權、復權與連帶緊急斷路
     And 錯誤類型應為 "https://auth.1111.com.tw/errors/audit-not-ready"
     And 會員 "bob@1111.com.tw" 的狀態應為 "Active"
 
+  # #175：沒有應用專案時，唯一的稽核寫入是 member.disable。
+  Scenario: 停權沒有應用專案的會員時稽核寫入失敗，回傳 503 且維持 Active
+    Given 稽核資料表拒絕新增
+    When 管理員 "amy@1111.com.tw" 以密碼 "P@ssw0rd2026!" 停權 "bob@1111.com.tw"，原因 "測試"
+    Then 回應狀態碼應為 503
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/audit-not-ready"
+    And 會員 "bob@1111.com.tw" 的狀態應為 "Active"
+    And 不應寄出任何停權通知信
+
   Scenario: 停權時若稽核寫入失敗，整個交易回滾（含連帶斷路、OpenIddict 與信任裝置）
     Given 會員 "bob@1111.com.tw" 已啟用 Authenticator 二階段驗證
     And 會員 "bob@1111.com.tw" 已以密碼 "P@ssw0rd2026!" 與第二因子登入並設為信任裝置
@@ -390,9 +400,34 @@ Feature: 會員停權、復權與連帶緊急斷路
     And 會員 "bob@1111.com.tw" 擁有應用專案 "Bob-Active-1"，狀態 "Active"，含 1 把 API Key、1 個 OAuth Client 與其他會員的 1 筆授權及 1 個 Token
     And 稽核資料表拒絕新增
     When 管理員 "amy@1111.com.tw" 以密碼 "P@ssw0rd2026!" 停權 "bob@1111.com.tw"，原因 "測試"
-    Then 回應狀態碼應為 500
+    Then 回應狀態碼應為 503
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/audit-not-ready"
     And 會員 "bob@1111.com.tw" 的狀態應為 "Active"
     And 會員 "bob@1111.com.tw" 的登入與信任裝置仍然有效
     And 會員 "bob@1111.com.tw" 的第三方授權與 Token 仍然有效
     And 應用專案 "Bob-Active-1" 的狀態應仍為 "Active"、API Key 與他人授權及 Token 仍然有效，且 OAuth Client 未被標記為停用
     And 不應寄出任何停權通知信
+
+  # #175：只有稽核寫不進去才算稽核未就緒，其他資料庫錯誤照實回 500。
+  Scenario: 停權連帶斷路時發生與稽核無關的資料庫錯誤，回傳 500 且整個交易回滾
+    Given 會員 "bob@1111.com.tw" 擁有應用專案 "Bob-Active-1"，狀態 "Active"
+    And 應用專案資料表拒絕更新
+    When 管理員 "amy@1111.com.tw" 以密碼 "P@ssw0rd2026!" 停權 "bob@1111.com.tw"，原因 "測試"
+    Then 回應狀態碼應為 500
+    And 會員 "bob@1111.com.tw" 的狀態應為 "Active"
+    And 稽核紀錄應有 0 筆
+    And 不應寄出任何停權通知信
+
+  Scenario Outline: 停權或復權提交時發生與稽核無關的資料庫錯誤，回傳 500 且整個交易回滾
+    Given 會員 "bob@1111.com.tw" 的狀態改為 "<原狀態>"
+    And 會員異動在交易提交時被資料庫拒絕
+    When 管理員 "amy@1111.com.tw" 以密碼 "P@ssw0rd2026!" <動作> "bob@1111.com.tw"，原因 "測試"
+    Then 回應狀態碼應為 500
+    And 會員 "bob@1111.com.tw" 的狀態應為 "<原狀態>"
+    And 稽核紀錄應有 0 筆
+    And 不應寄出任何停權或復權通知信
+
+    Examples:
+      | 動作 | 原狀態    |
+      | 停權 | Active    |
+      | 復權 | Suspended |

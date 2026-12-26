@@ -76,6 +76,14 @@ public class AdministratorSteps(PostgreSqlTestBase testBase, FirstAdminSetupStep
         create trigger reject_audit before insert on audit_logs for each row execute function reject_audit();
         """);
 
+    // 延後到 COMMIT 才觸發：稽核已寫入成功，提交直接拋 PostgresException（不會被包成 DbUpdateException）。
+    [Given("會員異動在交易提交時被資料庫拒絕")]
+    public Task Given提交時失敗() => FirstAdminSetupSteps.ExecuteAsync(setup.ConnectionString, """
+        create function reject_member_commit() returns trigger language plpgsql as $$ begin raise exception 'member commit rejected'; end $$;
+        create constraint trigger reject_member_commit after update of role, status on members
+            deferrable initially deferred for each row execute function reject_member_commit();
+        """);
+
     [Given("稽核資料表已不存在")]
     public Task Given稽核表不存在() => FirstAdminSetupSteps.ExecuteAsync(setup.ConnectionString, "drop table audit_logs");
 

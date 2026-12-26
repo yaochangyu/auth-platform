@@ -431,7 +431,7 @@ function genSm06() {
 function genSm07() {
   const id = 'sm07';
   const zones = [
-    drawZone(24, 20, 872, 288, 'EmailDispatchWorker 非同步寄信狀態機 (輪詢週期 5 秒 · MaxRetries = 5 · 指數退避 2^n 秒 · 寄信前先存次數)'),
+    drawZone(24, 20, 872, 288, 'EmailDispatchWorker 非同步寄信狀態機 (輪詢週期 5 秒 · 通知類 35 次／時效類 5 次 · 退避 2^n 秒、上限 1 小時 · 寄信前先存次數)'),
   ].join('\n  ');
 
   const arrows = [
@@ -449,15 +449,15 @@ function genSm07() {
     arrowLabel(340, 224, '寄信或寫回失敗'),
     arrowLabel(522, 282, '再失敗 (退避 2^n 秒)'),
     arrowLabel(644, 146, '重試寄信成功'),
-    arrowLabel(656, 194, '達 5 次上限', true),
+    arrowLabel(656, 194, '達次數上限', true),
   ].join('\n  ');
 
   const nodes = [
     drawStartDot(48, 136),
     drawNode(180, 108, 172, 56, 'Pending', 'Retry=0, Attempt=0'),
-    drawNode(436, 176, 172, 56, 'Retrying / Backoff', '未完成且次數 < 5'),
+    drawNode(436, 176, 172, 56, 'Retrying / Backoff', '未完成且次數未達上限'),
     drawNode(684, 56, 188, 56, 'Processed', 'ProcessedAt != null'),
-    drawNode(704, 176, 172, 56, 'Exhausted', '任一次數達 5', { accent: true }),
+    drawNode(704, 176, 172, 56, 'Exhausted', '任一次數達上限', { accent: true }),
   ].join('\n  ');
 
   return svgWrap(
@@ -465,7 +465,7 @@ function genSm07() {
     920,
     328,
     'Transactional Outbox 寄信任務狀態機',
-    '寄信任務隨註冊、忘記密碼或審核結果同交易寫入 outbox_messages，經 EmailDispatchWorker 最多 5 次指數退避重試，成功轉 Processed 或耗盡轉 Exhausted',
+    '寄信任務隨註冊、忘記密碼或審核結果同交易寫入 outbox_messages，經 EmailDispatchWorker 指數退避重試（通知類 35 次、時效類 5 次），成功轉 Processed 或耗盡轉 Exhausted',
     [zones, arrows, labels, nodes].join('\n  ')
   );
 }

@@ -336,7 +336,8 @@ Feature: 管理員指派與撤銷
     And 稽核資料表拒絕新增
     And 會員 "<對象>" 已以密碼 "P@ssw0rd2026!" 在兩台裝置登入
     When 管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" <動作> "<對象>"
-    Then 回應狀態碼應為 500
+    Then 回應狀態碼應為 503
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/audit-not-ready"
     And 會員 "<對象>" 的角色應為 "<角色>"
     And 兩台裝置的登入仍有效
     And 不應寄出任何管理員通知信
@@ -345,6 +346,15 @@ Feature: 管理員指派與撤銷
       | 動作 | 對象               | 角色   |
       | 指派 | amy@1111.com.tw    | member |
       | 撤銷 | second@1111.com.tw | admin  |
+
+  # #175：只有稽核寫不進去才算稽核未就緒，其他資料庫錯誤照實回 500（四個動作共用同一段程式，以指派代表）。
+  Scenario: 指派提交時發生與稽核無關的資料庫錯誤，回傳 500 且整個操作回滾
+    Given 會員異動在交易提交時被資料庫拒絕
+    When 管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 指派 "amy@1111.com.tw"
+    Then 回應狀態碼應為 500
+    And 會員 "amy@1111.com.tw" 的角色應為 "member"
+    And 稽核紀錄應有 0 筆
+    And 不應寄出任何管理員通知信
 
   Scenario: 稽核資料表尚未建立時不做任何變更
     Given 稽核資料表已不存在

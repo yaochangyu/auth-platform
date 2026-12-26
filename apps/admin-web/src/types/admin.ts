@@ -130,3 +130,21 @@ export interface ChangeEmployeeEmailResponse {
   member: Administrator
   directorySynced: boolean
 }
+
+export interface FailedEmail {
+  id: string
+  toEmail: string
+  subject: string
+  status: 'Retrying' | 'Exhausted'
+  attemptCount: number
+  maxRetries: number
+  createdAt: string
+  lastAttemptAt: string | null
+}
+
+export interface FailedEmailList {
+  items: FailedEmail[]
+  total: number
+  page: number
+  pageSize: number
+}
