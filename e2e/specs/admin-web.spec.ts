@@ -8,6 +8,14 @@ import { newEmail, registerAndActivate, login, seedAdmin } from '../support/memb
 import { promoteToAdmin, setApplicationStatus, backdatePasswordChangedAt } from '../support/db-helper'
 import { seedLdapEmployee } from '../support/ldap-helper'
 
+/** 驗證審核結果通知信帶有台北時間格式且與當下時間誤差在 ±2 分鐘內 */
+function expectReviewTimestamp(text: string) {
+  const match = text.match(/審核時間：(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})（台北時間）/)
+  expect(match).not.toBeNull()
+  const parsed = Date.parse(`${match![1].replace(' ', 'T')}+08:00`)
+  expect(Math.abs(Date.now() - parsed)).toBeLessThan(120_000)
+}
+
 /** 註冊啟用會員（可選升級為管理員）並登入 */
 async function signIn(page: Page, mailpit: MailpitClient, admin: boolean) {
   const email = newEmail()
@@ -65,7 +73,7 @@ test('待審核應用核准上線', async ({ page, mailpit }) => {
   const mail = await mailpit.waitForMessage(email, '核准通知')
   expect(mail.From.Name).toBe('Auth Platform 審查中心')
   expect(mail.Text).toContain('http://developer.1111.com.tw:8092/apps')
-  expect(mail.Text).toMatch(/審核時間：\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}（台北時間）/)
+  expectReviewTimestamp(mail.Text)
 })
 
 test('待審核應用退件：顯示退件原因並允許開發者修改後重新送出審核', async ({ page, mailpit }) => {
@@ -88,7 +96,7 @@ test('待審核應用退件：顯示退件原因並允許開發者修改後重�
   const mail = await mailpit.waitForMessage(email, '退件通知')
   expect(mail.From.Name).toBe('Auth Platform 審查中心')
   expect(mail.Text).toContain(`退件原因：${rejectReason}`)
-  expect(mail.Text).toMatch(/審核時間：\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}（台北時間）/)
+  expectReviewTimestamp(mail.Text)
 
   // 清單頁可依「已退件」篩選查到該應用
   await admin.gotoApplications()

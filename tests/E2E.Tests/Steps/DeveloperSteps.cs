@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using E2E.Tests.Support;
 using Npgsql;
@@ -150,15 +151,20 @@ public sealed class DeveloperSteps(E2EWorld world)
     [When("管理員 \"([^\"]*)\" 停權專案 \"([^\"]*)\"，原因 \"([^\"]*)\"")]
     public Task When停權(string admin, string app, string reason) => this.SetStatusAsync(admin, app, "Suspended", reason);
 
-    private Task SetStatusAsync(string admin, string app, string status, string? reason) =>
-        world.SendAsync(world.AdminClient, HttpMethod.Put, $"/api/v1/admin/applications/{App(app).Id}/status", Dev(admin).Bearer, json: new { status, reason });
+    private DateTimeOffset? _lastReviewAt;
+
+    private async Task SetStatusAsync(string admin, string app, string status, string? reason)
+    {
+        this._lastReviewAt = world.Time.GetUtcNow();
+        await world.SendAsync(world.AdminClient, HttpMethod.Put, $"/api/v1/admin/applications/{App(app).Id}/status", Dev(admin).Bearer, json: new { status, reason });
+    }
 
     [Then("開發者 \"([^\"]*)\" 應收到專案 \"([^\"]*)\" 的核准通知信")]
     public async Task Then核准信(string dev, string app)
     {
         var mail = await world.WaitForEmailAsync(mail => mail.ToEmail == Dev(dev).Email && mail.Subject.StartsWith("【核准通知】") && mail.Subject.Contains(app));
         Assert.Contains(App(app).ClientId, mail.Body);
-        Assert.Matches(@"審核時間：\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}（台北時間）", mail.Body);
+        AssertReviewTimestamp(mail.Body);
         Assert.Equal("Auth Platform 審查中心", mail.FromName);
     }
 
@@ -167,8 +173,14 @@ public sealed class DeveloperSteps(E2EWorld world)
     {
         var mail = await world.WaitForEmailAsync(mail => mail.ToEmail == Dev(dev).Email && mail.Subject.StartsWith("【退件通知】") && mail.Subject.Contains(app));
         Assert.Contains(reason, mail.Body);
-        Assert.Matches(@"審核時間：\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}（台北時間）", mail.Body);
+        AssertReviewTimestamp(mail.Body);
         Assert.Equal("Auth Platform 審查中心", mail.FromName);
+    }
+
+    private void AssertReviewTimestamp(string body)
+    {
+        var expected = this._lastReviewAt!.Value.ToOffset(TimeSpan.FromHours(8)).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+        Assert.Contains($"審核時間：{expected}（台北時間）", body);
     }
 
     [When("會員 \"([^\"]*)\" 申請忘記密碼")]

@@ -1,5 +1,6 @@
 extern alias identity;
 
+using System.Globalization;
 using System.Security.Cryptography;
 using AdminApi.Entities;
 using AdminApi.Infrastructure;
@@ -382,12 +383,36 @@ public class AdminSteps(AdminApiTestBase testBase)
         Assert.Equal("Auth Platform 審查中心", message.FromName);
     }
 
+    [Given("測試時鐘設定為 UTC \"([^\"]*)\"")]
+    public void Given測試時鐘設定為Utc(string isoUtc)
+    {
+        var target = DateTimeOffset.Parse(isoUtc, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal);
+        var subSecondOffset = testBase.Factory.TimeProvider.GetUtcNow().Ticks % TimeSpan.TicksPerSecond;
+        testBase.Factory.TimeProvider.SetUtcNow(target.AddTicks(subSecondOffset));
+    }
+
     [Then("通知信內容應包含審核時間")]
     public void Then通知信包含審核時間()
     {
         var message = Assert.Single(testBase.OutboxMessages());
-        var expected = testBase.Factory.TimeProvider.GetUtcNow().ToOffset(TimeSpan.FromHours(8)).ToString("yyyy-MM-dd HH:mm:ss");
+        var reviewedAt = testBase.LastBody.GetProperty("application").GetProperty("reviewedAt").GetDateTimeOffset();
+        Assert.Equal(message.CreatedAt, reviewedAt);
+        var expected = reviewedAt.ToOffset(TimeSpan.FromHours(8)).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
         Assert.Contains($"審核時間：{expected}（台北時間）", message.Body);
+    }
+
+    [Then("通知信內容應包含 \"([^\"]*)\"")]
+    public void Then通知信內容應包含(string expected)
+    {
+        var message = Assert.Single(testBase.OutboxMessages());
+        Assert.Contains(expected, message.Body);
+    }
+
+    [Then("通知信內容不應包含 \"([^\"]*)\"")]
+    public void Then通知信內容不應包含(string unexpected)
+    {
+        var message = Assert.Single(testBase.OutboxMessages());
+        Assert.DoesNotContain(unexpected, message.Body);
     }
 
     [Then("不應寄出任何審核通知信")]

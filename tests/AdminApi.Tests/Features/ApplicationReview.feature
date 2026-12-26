@@ -51,6 +51,24 @@ Feature: 全平台應用程式審核與緊急斷路器
     And 應寄出 退件 通知信給 "dev@example.com"，主旨應用為 "B1"，內容包含 "缺少隱私權政策連結"
     And 通知信內容應包含審核時間
 
+  Scenario: 審核通過不填備註時通知信仍包含審核時間且不含審核備註
+    Given 平台上有應用專案 "B1"，擁有者 "Bob"，狀態 "PendingReview"
+    And 專案 "B1" 已建立待審核 OAuth Client，Redirect URI "https://b1.example.com/cb"、範疇 "openid"
+    When 管理員 "Root" 將專案 "B1" 的狀態改為 "Active"，原因 ""
+    Then 回應狀態碼應為 200
+    And 應寄出 核准 通知信給 "dev@example.com"，主旨應用為 "B1"，內容包含 "B1"
+    And 通知信內容應包含審核時間
+    And 通知信內容不應包含 "審核備註："
+
+  Scenario: UTC 跨日換算台北時間時審核結果通知信顯示正確日期與時間
+    Given 測試時鐘設定為 UTC "2026-12-26T16:30:00Z"
+    And 平台上有應用專案 "B1"，擁有者 "Bob"，狀態 "PendingReview"
+    And 專案 "B1" 已建立待審核 OAuth Client，Redirect URI "https://b1.example.com/cb"、範疇 "openid"
+    When 管理員 "Root" 將專案 "B1" 的狀態改為 "Active"，原因 ""
+    Then 回應狀態碼應為 200
+    And 通知信內容應包含審核時間
+    And 通知信內容應包含 "審核時間：2026-12-27 00:30:00（台北時間）"
+
   Scenario Outline: 狀態變更的欄位不合法時拒絕
     Given 平台上有應用專案 "A1"，擁有者 "Alice"，狀態 "<初始狀態>"
     When 管理員 "Root" 將專案 "A1" 的狀態改為 "<狀態>"，原因 "<原因>"
@@ -97,6 +115,7 @@ Feature: 全平台應用程式審核與緊急斷路器
     And 專案 "A1" 的所有 API Key 都已撤銷
     And 專案 "A1" 的所有授權與 Token 都已撤銷
     And 專案 "A1" 的 OAuth Client 已被標記為停用
+    And 不應寄出任何審核通知信
 
   Scenario: 停用只影響該專案，不影響其他專案
     Given 平台上有應用專案 "A1"，擁有者 "Alice"，狀態 "Active"

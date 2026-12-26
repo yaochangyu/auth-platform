@@ -52,8 +52,10 @@ Feature: 旅程一：開發者申請串接會員登入
     Then 回應狀態碼應為 409
     When 開發者 "Alice" 以完整申請單（官網改為 "https://shop.example.com"）重新送審專案 "Alice-Shop"
     Then 專案 "Alice-Shop" 的狀態應為 "PendingReview"
-    When 管理員 "Root" 核准專案 "Alice-Shop"
-    And 會員 "Mary" 以專案 "Alice-Shop" 的 Client 及合法的 PKCE 參數發起授權請求
+    When 時間經過 1 小時
+    And 管理員 "Root" 核准專案 "Alice-Shop"
+    Then 開發者 "Alice" 應收到專案 "Alice-Shop" 的核准通知信
+    When 會員 "Mary" 以專案 "Alice-Shop" 的 Client 及合法的 PKCE 參數發起授權請求
     Then 授權請求應導向同意頁並帶有 consent_id
 
   Scenario: 核准後調整回呼網址與範疇，會同步到授權中心且舊設定立即失效
