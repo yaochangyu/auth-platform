@@ -5,6 +5,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
+    <!-- #179：LdapConnection.Timeout 的捨去只在最佳化後的程式碼穩定重現；關閉分層編譯，讓測試等同已暖機的正式行程。 -->
+    <TieredCompilation>false</TieredCompilation>
   </PropertyGroup>
 
   <ItemGroup>
