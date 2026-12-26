@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { test, expect } from '../support/test-fixtures'
 import { MemberPage } from '../pages/member-page'
-import { seedAdmin } from '../support/member-flow'
+import { newEmail, seedAdmin } from '../support/member-flow'
 import { MAILPIT_URL } from '../support/mailpit-client'
 import { SMSPIT_URL } from '../support/smspit-client'
 
@@ -41,4 +41,18 @@ test('Mailpit 與 Smspit REST API 正常回應', async ({ request, mailpit, smsp
   expect((await request.get(`${SMSPIT_URL}/messages`)).ok()).toBe(true)
   expect(mailpit.clearMessages).toBeInstanceOf(Function)
   expect(smspit.clearMessages).toBeInstanceOf(Function)
+})
+
+// #145：signInAdmin 連續取兩個 Email 幾乎都落在同一毫秒，亂數相同時會重複註冊、拿到已用過的權杖
+test('同一毫秒且亂數相同時 newEmail 仍不重複', () => {
+  const { now } = Date
+  const { random } = Math
+  Date.now = () => 1
+  Math.random = () => 0.5
+  try {
+    expect(newEmail()).not.toBe(newEmail())
+  } finally {
+    Date.now = now
+    Math.random = random
+  }
 })
