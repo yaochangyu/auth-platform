@@ -34,7 +34,7 @@ public class AdminApplicationsController(
         var query = dbContext.Applications.AsNoTracking().Where(application => status == null || application.Status == status);
         var total = await query.CountAsync(cancellationToken);
         var items = await query.OrderByDescending(application => application.CreatedAt).ThenBy(application => application.Id)
-            .Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(cancellationToken);
+            .Skip((int)Math.Min((page - 1L) * pageSize, int.MaxValue)).Take(pageSize).ToListAsync(cancellationToken);
 
         var clientIds = items.Select(item => item.ClientId).ToList();
         var clientTypeMap = await dbContext.Set<OpenIddictEntityFrameworkCoreApplication>()

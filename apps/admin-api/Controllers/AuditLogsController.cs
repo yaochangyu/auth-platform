@@ -33,7 +33,7 @@ public class AuditLogsController(AdminApiDbContext dbContext) : ControllerBase
             .Where(log => actorMemberId == null || log.ActorMemberId == actorMemberId);
 
         var total = await query.CountAsync(cancellationToken);
-        var items = await query.OrderByDescending(log => log.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(cancellationToken);
+        var items = await query.OrderByDescending(log => log.Id).Skip((int)Math.Min((page - 1L) * pageSize, int.MaxValue)).Take(pageSize).ToListAsync(cancellationToken);
 
         return this.Ok(new AuditLogListResponse([.. items.Select(AuditLogResponse.From)], total, page, pageSize));
     }

@@ -27,6 +27,9 @@ export function useAuditLogs() {
       } else {
         error.value = await problemOf(response)
       }
+    } catch {
+      // 斷網或回應不是 JSON：不可讓稽核頁顯示成「沒有稽核紀錄」
+      error.value = { title: '無法連線到伺服器，請稍後再試。', status: 0 }
     } finally {
       isLoading.value = false
     }
