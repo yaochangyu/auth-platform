@@ -74,15 +74,15 @@ orca-ide terminal read --terminal <handle> --screen </dev/null
 
 > 你只負責這一步，不要做其他步驟、不要開 Orca tab。不 push、不併回 main、不關單。commit 訊息最後一行是 Bundle: #125，不可有 Co-authored-by。流程外發現的既有問題或缺口寫進回報，不要自行開單。完成後把實際執行的指令、結果（失敗、略過照實寫）、commit 與待決事項寫到 .scratch/<回報檔>.tmp，最後才 mv 成 .scratch/<回報檔>。
 
-樣板中的 `<完整測試>` 換成「跑完整測試（dotnet test AuthPlatform.slnx 含 E2E.Tests，以及 npm run test:e2e）」，`<隔離環境>` 換成「隔離環境：」加第 5 節的 export 內容（`N`、`S` 先換成實際數字）與「，用完清掉」。
+樣板中的 `<完整測試>` 換成「跑完整測試（dotnet test AuthPlatform.slnx 含 E2E.Tests，以及 npm run test:e2e）」，`<隔離環境>` 換成「隔離環境：」加第 5 節的 export 內容（`N`、`S` 先換成實際數字）與「，用完清掉」。完整測試只在併回前跑一次（回報檔 `merge.md`）；步驟 3 與修正的 `<相關測試>` 換成「只跑本單相關的測試（相關的測試專案、feature 與 e2e spec），回報寫明跑了哪些」。
 
 | 步驟 | 回報檔 | 指令 |
 |---|---|---|
 | 1 | `step1.md` | `先讀 CLAUDE.md 與 gh issue view 125 --comments，為 #125 撰寫 BDD 測試案例：後端用 .feature，前端行為用 e2e/ 的 Playwright；API 有變更時先更新 OpenAPI 規格。不寫產品程式。實跑確認每個新案例都因功能未實作而紅燈，不是編譯、環境或步驟錯誤；斷言「不顯示」前先等頁面載入完成，避免假綠。<隔離環境>。` |
 | 2 | `step2.md` | `先讀 CLAUDE.md、gh issue view 125 --comments 與 .scratch/step1.md，唯讀審查 #125 的 BDD 案例：對照驗收條件、規格、ADR，找漏測、假綠、假紅與無法落地的步驟。每個問題直接裁定怎麼改；屬於 CLAUDE.md「決策」中須問使用者的，另列並附選項。` |
-| 3 | `step3.md` | `/implement-spec 只做 #125，不做其他單。以目前分支為整合分支，不另開整合分支、不開 PR；子代理的 worktree 完成後併回本分支並清除。略過內建的 code-review（第 7 步）。撰寫程式碼必須使用 /ponytail。先讀 CLAUDE.md、gh issue view 125 --comments、.scratch/step1.md 與 .scratch/step2.md。完成後<完整測試>。<隔離環境>；子代理共用這一套，不可同時起兩套。` |
+| 3 | `step3.md` | `/implement-spec 只做 #125，不做其他單。以目前分支為整合分支，不另開整合分支、不開 PR；子代理的 worktree 完成後併回本分支並清除。略過內建的 code-review（第 7 步）。撰寫程式碼必須使用 /ponytail。先讀 CLAUDE.md、gh issue view 125 --comments、.scratch/step1.md 與 .scratch/step2.md。完成後<相關測試>。<隔離環境>；子代理共用這一套，不可同時起兩套。` |
 | 4 | `step4.md` | `使用 Skill 工具執行 code-review skill（Matt Pocock 的雙軸審查），固定點為 main，規格為 gh issue view 125 --comments 與其連結的規格文件。只審查，不改程式。把發現分成「明確缺陷」與「涉及決策」；技術作法直接裁定，屬於 CLAUDE.md「決策」中須問使用者的附選項。` |
-| 修正 | `fix1.md`、`fix2.md`… | `讀 .scratch/<來源回報檔>，修正其中的 <項目>，使用 /ponytail，<完整測試>。<隔離環境>。` |
+| 修正 | `fix1.md`、`fix2.md`… | `讀 .scratch/<來源回報檔>，修正其中的 <項目>，使用 /ponytail，<相關測試>。<隔離環境>。` |
 | 仲裁 | `arbitrate1.md`… | `先讀 CLAUDE.md 與 <相關檔案>，針對 <問題> 裁定作法並說明理由，不改檔案。屬於 CLAUDE.md「決策」中須問使用者的，改列選項與建議。` |
 
 ### 派審查子代理（步驟 2、4）
@@ -103,7 +103,7 @@ timeout 3600 bash -c 'until [ -s "$1" ]; do sleep 15; done' _ <worktree>/.scratc
 
 逾時（結束碼 124）時用 `terminal read --screen` **讀畫面判斷**是還在執行、等待輸入，還是額度用完；不要用 `quota` 之類的關鍵字比對，程式碼與訊息裡也會出現。額度用完就依第 3 節「額度不足時換工具」處理。
 
-讀回報時對照 `git log main..HEAD` 與測試輸出；沒寫實際指令與結果的，退回補跑。步驟 3、修正與第 6 節合併後重跑的回報，還須逐一列出 `IdentityApi.Tests`、`DeveloperApi.Tests`、`AdminApi.Tests`、`E2E.Tests` 與 `npm run test:e2e` 的結果，缺一即退回補跑（步驟 1 依步驟 2 意見只改測試時除外）。
+讀回報時對照 `git log main..HEAD` 與測試輸出；沒寫實際指令與結果的，退回補跑。併回前完整測試的回報，還須逐一列出 `IdentityApi.Tests`、`DeveloperApi.Tests`、`AdminApi.Tests`、`E2E.Tests` 與 `npm run test:e2e` 的結果，缺一即退回補跑（步驟 1 依步驟 2 意見只改測試時除外）。
 
 ## 5. 隔離環境
 
@@ -128,7 +128,7 @@ export LDAP_TEST_NET_PREFIX_1=10.202.$S LDAP_TEST_NET_PREFIX_2=10.203.$S LDAP_TE
 
 ## 6. 併入最新的 `main`
 
-步驟 3 開始前，以及併回前 `main` 有前進時執行：
+步驟 3 開始前，以及併回前執行（`main` 沒前進時合併不會有動作）：
 
 ```bash
 set -euo pipefail
@@ -137,7 +137,7 @@ ROOT=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
 git -C "$ROOT/$N-$SLUG" merge main -m "🔀 chore(git)(#$N): 合併 main" -m "Bundle: #$N"
 ```
 
-衝突時執行 `git -C <worktree> merge --abort`，改請該單最近使用的 tab（步驟 3 開始前是步驟 1 的 tab）合併並解衝突。併回前才併入 `main` 的，合併後要由實作 tab 重跑完整測試，通過才繼續。
+衝突時執行 `git -C <worktree> merge --abort`，改請該單最近使用的 tab（步驟 3 開始前是步驟 1 的 tab）合併並解衝突。併回前由實作 tab 在合併後跑完整測試（不論 `main` 有沒有前進），通過才繼續。
 
 ## 7. 併回、清除、關單
 
