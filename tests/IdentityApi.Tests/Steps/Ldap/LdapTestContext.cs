@@ -222,6 +222,7 @@ public sealed class HangingTcpProxy : IAsyncDisposable
     private int _openConnections;
     private int _hasHung;
     private volatile bool _hangSecondAfterBind;
+    private bool _blackHoleAtBind;
     private Task? _acceptLoop;
 
     public int Port => ((IPEndPoint)this._listener.LocalEndpoint).Port;
@@ -241,6 +242,13 @@ public sealed class HangingTcpProxy : IAsyncDisposable
     {
         this._hangSecondAfterBind = hangSecondAfterBind;
         this._acceptLoop = Task.Run(this.AcceptLoopAsync);
+    }
+
+    /// <summary>每條連線的 BindRequest 起全部丟棄且永不回應；仍持續讀取，客戶端關閉連線時看得到。</summary>
+    public void StartBlackHoleAtBind()
+    {
+        this._blackHoleAtBind = true;
+        this.Start(hangSecondAfterBind: false);
     }
 
     public void Resume()
@@ -328,6 +336,12 @@ public sealed class HangingTcpProxy : IAsyncDisposable
                         var count = Interlocked.Increment(ref clientAppDataCount);
                         // TLS 1.2：第 1 筆 0x17 為 BindRequest、第 2 筆起為 SearchRequest；TLS 1.3：第 1 筆為 Finished、第 2 筆為 BindRequest、第 3 筆起為 SearchRequest。
                         var hangThreshold = Volatile.Read(ref isTls13) != 0 ? 3 : 2;
+                        if (this._blackHoleAtBind && count >= hangThreshold - 1)
+                        {
+                            Volatile.Write(ref this._hasHung, 1);
+                            continue;
+                        }
+
                         if (hangMode && count >= hangThreshold)
                         {
                             Volatile.Write(ref this._hasHung, 1);

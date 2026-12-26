@@ -927,6 +927,20 @@ public sealed class LdapLoginSteps(
         });
     }
 
+    [Given("測試行程未設定 LDAPTIMEOUT，且經由收到 BindRequest 後永不回應的 TCP 代理連接 OpenLDAP")]
+    public async Task Given經由不回應Bind的代理連接OpenLdap()
+    {
+        Assert.Null(Environment.GetEnvironmentVariable("LDAPTIMEOUT"));
+        ldap.Proxy = new HangingTcpProxy(ldap.Server.Port);
+        ldap.Proxy.StartBlackHoleAtBind();
+        await testBase.StopAsync();
+        await testBase.StartAsync(factory =>
+        {
+            ldap.ApplyLdapSettings(factory, overrideUrl: $"ldaps://127.0.0.1:{ldap.Proxy.Port}");
+            factory.Settings["Ldap:TimeoutSeconds"] = "2";
+        });
+    }
+
     [When("TCP 代理恢復正常轉送並再次以 Email {string} 密碼 {string} 呼叫登入 API")]
     public async Task When代理恢復正常再次登入(string email, string password)
     {

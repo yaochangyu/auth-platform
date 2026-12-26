@@ -271,6 +271,16 @@ Feature: LDAP 員工帳號登入、改密碼與故障行為
     Then 回應狀態碼應為 200
     And 先前逾時的 LDAP 連線應已完成關閉
 
+  # #183：bind 走同步呼叫，不受 LdapConnection.Timeout 限制；伺服器一直不回應時，背景執行緒與連線仍須自行釋放。
+  @isolated
+  Scenario: LDAP 對 bind 一直不回應時，逾時後背景連線自行釋放
+    Given 已存在一名 Active 的 LDAP 員工 "staff-blackhole@1111.com.tw"，LDAP 密碼為 "Ld@pPass2026!"
+    And 測試行程未設定 LDAPTIMEOUT，且經由收到 BindRequest 後永不回應的 TCP 代理連接 OpenLDAP
+    When 使用者以 Email "staff-blackhole@1111.com.tw" 密碼 "Ld@pPass2026!" 呼叫登入 API
+    Then 回應狀態碼應為 503
+    And 應用程式應在設定期限內返回
+    And 先前逾時的 LDAP 連線應已完成關閉
+
   Scenario: 送出 LDAP 改密碼後用戶端立即斷線（取消請求），LDAP 密碼與資料庫交易仍須雙邊提交
     Given 已存在一名 Active 的 LDAP 員工 "staff-cancel@1111.com.tw"，LDAP 密碼為 "Ld@pPass2026!"
     When 送出 LDAP 改密碼為 "NewCancel@2026!" 後立即取消請求的 CancellationToken
