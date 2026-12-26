@@ -29,3 +29,31 @@ Feature: 並行申請 Email 變更
     When 會員 "twice@example.com" 申請變更為 "newer@example.com" 並同時確認寄到 "earlier@example.com" 的舊權杖
     Then 重新申請應回應 202 且確認舊權杖應回應 410
     And 會員 "twice@example.com" 目前的登入 Email 仍為 "twice@example.com"
+
+  # #182 (1)：申請通過舊密碼驗證後、取得會員鎖前，改密碼先提交時，申請不得寫入有效權杖。
+  Scenario: 申請通過舊密碼驗證後改密碼先提交時，申請不得寫入有效權杖
+    When 會員 "twice@example.com" 申請將 Email 變更為 "after-pw@example.com" 並於取得會員鎖前由改密碼先提交
+    Then 延後提交的 Email 變更申請應回應 401
+    And 會員 "twice@example.com" 應只有 0 個有效的 Email 變更權杖
+    And "after-pw@example.com" 應收到 0 封主旨為 "請確認您的新 Email" 的信
+
+  # #182 (2)：申請通過無 2FA 檢查後、取得會員鎖前，啟用 Authenticator 先提交時，申請應要求第二因子（#174 保護）。
+  Scenario: 申請通過無 2FA 檢查後啟用 Authenticator 先提交時，申請應要求第二因子
+    Given 會員 "twice@example.com" 已以密碼 "P@ssw0rd2026!" 開始綁定 Authenticator
+    When 會員 "twice@example.com" 申請將 Email 變更為 "bypass-2fa@example.com" 並於取得會員鎖前由啟用 Authenticator 先提交
+    Then 延後提交的 Email 變更申請應回應 400
+    And 會員 "twice@example.com" 應只有 0 個有效的 Email 變更權杖
+    And "bypass-2fa@example.com" 應收到 0 封主旨為 "請確認您的新 Email" 的信
+
+  # #182 (2)：申請先寫入權杖並提交時，並行的啟用 Authenticator 應作廢剛寫入的權杖（#176 保護）。
+  Scenario: 申請 Email 變更與啟用 Authenticator 並行且申請先提交時，權杖應被作廢
+    Given 會員 "twice@example.com" 已以密碼 "P@ssw0rd2026!" 開始綁定 Authenticator
+    When 會員 "twice@example.com" 申請將 Email 變更為 "totp-after-req@example.com" 並於寫入權杖前同時啟用 Authenticator
+    Then 申請與並行操作應分別回應 202 與 200
+    And 會員 "twice@example.com" 應只有 0 個有效的 Email 變更權杖
+
+  # #182 (3)：申請先寫入權杖並提交時，並行的登出所有裝置應作廢剛寫入的權杖（#176 保護）。
+  Scenario: 申請 Email 變更與登出所有裝置並行且申請先提交時，權杖應被作廢
+    When 會員 "twice@example.com" 申請將 Email 變更為 "logout-after-req@example.com" 並於寫入權杖前同時登出所有裝置
+    Then 申請與並行操作應分別回應 202 與 200
+    And 會員 "twice@example.com" 應只有 0 個有效的 Email 變更權杖
