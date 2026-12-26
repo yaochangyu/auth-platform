@@ -209,6 +209,25 @@ public sealed class LdapEmployeeManagementSteps(
         await db.Database.ExecuteSqlRawAsync("DROP TABLE IF EXISTS audit_logs CASCADE;");
     }
 
+    [Given("隔離環境資料庫設定在刪除信任裝置時失敗")]
+    public async Task Given刪除信任裝置失敗()
+    {
+        await using var conn = new NpgsqlConnection(this._connectionString);
+        await conn.OpenAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            CREATE FUNCTION fail_trusted_device_delete() RETURNS trigger AS $$
+            BEGIN
+                RAISE EXCEPTION 'simulated database error' USING ERRCODE = '42501';
+            END;
+            $$ LANGUAGE plpgsql;
+            CREATE TRIGGER trg_fail_trusted_device_delete
+            BEFORE DELETE ON trusted_devices
+            FOR EACH STATEMENT EXECUTE FUNCTION fail_trusted_device_delete();
+            """;
+        await cmd.ExecuteNonQueryAsync();
+    }
+
     private AdminApiDbContext CreateAdminDbContext() =>
         new(new DbContextOptionsBuilder<AdminApiDbContext>()
             .UseNpgsql(this._connectionString, n => n.MigrationsHistoryTable(AdminApiDbContext.MigrationsHistoryTable))
