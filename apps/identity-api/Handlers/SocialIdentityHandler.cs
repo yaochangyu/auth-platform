@@ -60,7 +60,7 @@ public class SocialIdentityHandler(IdentityApiDbContext dbContext, TimeProvider 
             });
             await dbContext.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException)
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         {
             return LinkSocialOutcome.AlreadyLinked;
         }

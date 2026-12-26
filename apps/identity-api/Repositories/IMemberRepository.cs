@@ -15,6 +15,9 @@ public interface IMemberRepository
 
     Task<VerificationToken?> FindVerificationTokenByHashAsync(string tokenHash, CancellationToken cancellationToken);
 
+    /// <summary>直接查資料庫，不受追蹤中實體的記憶體值影響。</summary>
+    Task<bool> IsVerificationTokenUsedAsync(Guid tokenId, CancellationToken cancellationToken);
+
     Task<List<VerificationToken>> FindActiveVerificationTokensAsync(Guid memberId, VerificationTokenPurpose purpose, CancellationToken cancellationToken);
 
     /// <summary>不分大小寫查會員：完全相符優先；沒有完全相符且只有一筆僅大小寫不同時採用該筆。</summary>

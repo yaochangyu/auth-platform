@@ -51,6 +51,11 @@ public class MemberRepository(IdentityApiDbContext dbContext) : IMemberRepositor
             .SingleOrDefaultAsync(verificationToken => verificationToken.TokenHash == tokenHash, cancellationToken);
     }
 
+    public Task<bool> IsVerificationTokenUsedAsync(Guid tokenId, CancellationToken cancellationToken)
+    {
+        return dbContext.VerificationTokens.AnyAsync(verificationToken => verificationToken.Id == tokenId && verificationToken.UsedAt != null, cancellationToken);
+    }
+
     public Task<List<VerificationToken>> FindActiveVerificationTokensAsync(Guid memberId, VerificationTokenPurpose purpose, CancellationToken cancellationToken)
     {
         return dbContext.VerificationTokens

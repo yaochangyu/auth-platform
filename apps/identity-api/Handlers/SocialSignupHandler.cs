@@ -4,6 +4,7 @@ using IdentityApi.Entities;
 using IdentityApi.Infrastructure.Persistence;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace IdentityApi.Handlers;
 
@@ -223,7 +224,7 @@ public class SocialSignupHandler(IdentityApiDbContext dbContext, TimeProvider ti
             await dbContext.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
-        catch (DbUpdateException)
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         {
             return new SocialSignupResult(SocialSignupOutcome.EmailTaken);
         }
