@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1016 596" role="img" aria-labelledby="c405-title c405-desc" style="min-width:1016px;width:100%;height:auto;display:block">
   <title id="c405-title">docker compose 部署圖（C4 Deployment）</title>
-  <desc id="c405-desc">使用者瀏覽器連到三個 nginx 前端與三個 .NET API，資料落在 PostgreSQL 與 Docker Volume，郵件與簡訊走 mailpit 與 smspit；openldap 為員工目錄，identity-api 尚未連接</desc>
+  <desc id="c405-desc">使用者瀏覽器連到三個 nginx 前端與三個 .NET API，資料落在 PostgreSQL 與 Docker Volume，郵件與簡訊走 mailpit 與 smspit；openldap 為員工目錄，identity-api 以 LDAPS 連接</desc>
   <defs>
     <marker id="c405-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
       <polygon points="0 0, 8 3, 0 6" fill="var(--svg-stroke)"/>
@@ -23,6 +23,7 @@
   <path d="M 436,332 L 436,404" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#c405-arrow)"/>
   <path d="M 580,332 L 580,404" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#c405-arrow)"/>
   <path d="M 724,332 L 724,404" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#c405-arrow)"/>
+  <path d="M 770,332 L 770,360 Q 770,368 778,368 L 846,368 Q 854,368 854,376 L 854,404" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#c405-arrow)"/>
   <path d="M 90,332 L 90,422 Q 90,430 98,430 L 232,430" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#c405-arrow)"/>
   <path d="M 926,332 L 926,492 Q 926,500 918,500 L 300,500 Q 292,500 292,492 L 292,456" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#c405-arrow)"/>
   <rect x="98" y="100" width="40" height="16" rx="2" fill="var(--svg-paper)"/>
@@ -45,6 +46,8 @@
   <text x="608" y="372" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">SMTP</text>
   <rect x="732" y="360" width="40" height="16" rx="2" fill="var(--svg-paper)"/>
   <text x="752" y="372" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">HTTP</text>
+  <rect x="778" y="342" width="44" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="800" y="354" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">LDAPS</text>
   <rect x="135" y="408" width="52" height="16" rx="2" fill="var(--svg-paper)"/>
   <text x="161" y="420" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Npgsql</text>
   <rect x="574" y="478" width="52" height="16" rx="2" fill="var(--svg-paper)"/>
@@ -96,7 +99,7 @@
   <rect x="798" y="404" width="112" height="52" rx="6" fill="var(--svg-paper)"/>
   <rect x="798" y="404" width="112" height="52" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3"/>
   <text x="854" y="427" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">openldap</text>
-  <text x="854" y="442" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">尚未連接</text>
+  <text x="854" y="442" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">員工目錄</text>
   <rect x="24" y="568" width="24" height="12" rx="3" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
   <text x="56" y="578" fill="var(--muted)" font-size="11" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif">人員／本系統元件</text>
   <rect x="176" y="568" width="24" height="12" rx="3" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3"/>

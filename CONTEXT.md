@@ -181,7 +181,7 @@ _避免使用_: TenantBinding (租戶綁定), AppUser (應用使用者)
 _避免使用_: History (歷史), OperationTrace (操作追蹤), EventHistory (事件歷史)
 
 **Administrator (平台管理員)**:
-`members.role` 為 `admin` 的會員，可在管理後台審核所有應用專案並觸發斷路；不能指派或撤銷管理員。由超級管理員對啟用中的會員**指派**或**撤銷**（須重新輸入自己的密碼；不能撤銷自己；對象的所有登入立即失效並收到通知信）。auth-server 只在授權範疇含 `admin_api` 時，於換票當下讀取最新角色寫入 Access Token 的 `role` claim。#119 起另可停權員工與一般會員（尚未實作）。
+`members.role` 為 `admin` 的會員，可在管理後台審核所有應用專案並觸發斷路；不能指派或撤銷管理員。由超級管理員對啟用中的會員**指派**或**撤銷**（須重新輸入自己的密碼；不能撤銷自己；對象的所有登入立即失效並收到通知信）。auth-server 只在授權範疇含 `admin_api` 時，於換票當下讀取最新角色寫入 Access Token 的 `role` claim。另可停權與復權非管理員帳號（員工與一般會員，#119）。
 _避免使用_: SuperUser (超級使用者), Root (根使用者), Operator (操作員)
 
 **Super Administrator (超級管理員，#123)**:

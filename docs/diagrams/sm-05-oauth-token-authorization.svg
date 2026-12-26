@@ -41,8 +41,8 @@
   <text x="748" y="254" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">重用已兌換 RT (ReuseLeeway=0)</text>
   <rect x="55" y="328" width="124" height="14" rx="2" fill="var(--svg-paper)"/>
   <text x="117" y="339" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Implicit / Consent</text>
-  <rect x="438" y="328" width="164" height="14" rx="2" fill="var(--svg-paper)"/>
-  <text x="520" y="339" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">RTR 家族撤銷 / 緊急斷路</text>
+  <rect x="420" y="328" width="200" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="520" y="339" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">RTR / 解除連結 / 停權等 / 斷路</text>
   <circle cx="48" cy="129" r="6" fill="var(--ink)"/>
   
   <rect x="176" y="102" width="148" height="54" rx="8" fill="var(--svg-paper)"/>

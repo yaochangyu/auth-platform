@@ -840,7 +840,7 @@
 <td><code>openldap</code></td>
 <td>內部網路 <code>636</code>（LDAPS，不對主機開 port）</td>
 <td>OpenLDAP（tools/openldap）</td>
-<td>員工帳號的密碼存放處與密碼政策；#120 已完成部署，<code>identity-api</code> 尚未連接</td>
+<td>員工帳號的密碼存放處與密碼政策；<code>identity-api</code> 以 LDAPS 連接（登入、改密碼、重設密碼、員工帳號管理）</td>
 </tr>
 <tr>
 <td><strong>虛擬郵件截獲</strong></td>
@@ -1106,7 +1106,7 @@
   </div>
   <div class="diagram-svg-host" id="diagram-svg-guide-1"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 664" role="img" aria-labelledby="d01-title d01-desc" style="min-width:920px;width:100%;height:auto;display:block">
   <title id="d01-title">系統全景與 10 容器服務拓撲</title>
-  <desc id="d01-desc">展示前端入口、.NET 10 微服務與 PostgreSQL、dp-keys、Mailpit/SMSpit 邊界</desc>
+  <desc id="d01-desc">展示前端入口、.NET 10 微服務與 PostgreSQL、dp-keys、Mailpit/SMSpit、openldap 邊界</desc>
   <defs>
     <marker id="d01-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
       <polygon points="0 0, 8 3, 0 6" fill="var(--svg-stroke)"/>
@@ -1144,6 +1144,7 @@
   <path d="M 124,364 V 484" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#d01-arrow)"/>
   <path d="M 184,364 V 388 Q 184,396 192,396 H 304 Q 312,396 312,404 V 484" fill="none" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#d01-arrow-accent)"/>
   <path d="M 216,364 V 420 Q 216,428 224,428 H 712 Q 720,428 720,436 V 484" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d01-arrow)"/>
+  <path d="M 56,336 H 30 Q 22,336 22,344 V 584 Q 22,592 30,592 H 72" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d01-arrow)"/>
   <path d="M 516,364 V 388 Q 516,396 508,396 H 404 Q 396,396 396,404 V 484" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#d01-arrow)"/>
   <path d="M 616,364 V 396 Q 616,404 624,404 H 740 Q 748,404 748,412 V 484" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d01-arrow)"/>
   <path d="M 776,364 V 484" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#d01-arrow)"/>
@@ -1213,10 +1214,10 @@
   <rect x="692" y="484" width="172" height="56" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
   <text x="778" y="509" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">postgres :5432</text>
   <text x="778" y="525" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">PostgreSQL 16 + Trigger</text>
-  <rect x="56" y="564" width="188" height="56" rx="6" fill="var(--svg-paper)"/>
-  <rect x="56" y="564" width="188" height="56" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3"/>
-  <text x="150" y="589" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">openldap 員工目錄</text>
-  <text x="150" y="605" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">LDAPS :636（尚未連接）</text>
+  <rect x="72" y="564" width="172" height="56" rx="6" fill="var(--svg-paper)"/>
+  <rect x="72" y="564" width="172" height="56" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+  <text x="158" y="589" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">openldap 員工目錄</text>
+  <text x="158" y="605" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">LDAPS :636</text>
 </svg></div>
   <pre class="mermaid-src" id="mermaid-src-guide-1" hidden>flowchart TB
   Browser[&quot;使用者瀏覽器 / 原生 App&quot;]
@@ -2264,15 +2265,15 @@
   <rect x="59" y="159" width="120" height="14" rx="2" fill="var(--svg-paper)"/>
   <text x="119" y="170" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">POST applications</text>
   <rect x="304" y="47" width="200" height="14" rx="2" fill="var(--svg-paper)"/>
-  <text x="404" y="58" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">核准 application.approve (+寄信)</text>
+  <text x="404" y="58" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">核准 approve (擁有者須 Active)</text>
   <rect x="24" y="247" width="184" height="14" rx="2" fill="var(--svg-paper)"/>
   <text x="116" y="258" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">退件 reject (Reason +信)</text>
   <rect x="344" y="247" width="96" height="14" rx="2" fill="var(--svg-paper)"/>
   <text x="392" y="258" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">POST resubmit</text>
   <rect x="382" y="159" width="172" height="14" rx="2" fill="var(--svg-paper)"/>
   <text x="468" y="170" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">直接停用 suspend (斷路)</text>
-  <rect x="516" y="213" width="200" height="14" rx="2" fill="var(--svg-paper)"/>
-  <text x="616" y="224" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">恢復 activate (舊憑證不復原)</text>
+  <rect x="518" y="213" width="196" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="616" y="224" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">activate (擁有者須 Active)</text>
   <rect x="716" y="173" width="184" height="14" rx="2" fill="var(--svg-paper)"/>
   <text x="808" y="184" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">緊急斷路 suspend (全作廢)</text>
   <circle cx="48" cy="180" r="6" fill="var(--ink)"/>
@@ -2566,7 +2567,7 @@
     <span class="code-lang">bash</span>
     <button type="button" class="btn-subtle" data-copy-code>複製</button>
   </div>
-  <pre><code class="language-bash"># 1. 啟動 10 個容器（含 PostgreSQL、Mailpit、SMSpit、4 後端、3 前端）
+  <pre><code class="language-bash"># 1. 啟動 10 個容器（含 PostgreSQL、Mailpit、SMSpit、OpenLDAP、3 後端、3 前端）
 docker compose up -d --build
 docker compose ps
 
@@ -2701,7 +2702,7 @@ node scripts/build-docs.mjs --theme nord</code></pre>
 <td><code>members</code>（<code>MemberStatus</code>）、<code>login_throttles</code>、<code>login_backoffs</code></td>
 <td><code>Pending</code> / <code>Active</code> / <code>Suspended</code>；<code>Normal</code> / <code>Counting</code> / <code>Waiting</code> / <code>Disabled</code></td>
 <td>第 4 次起退避（<code>429</code>）；累計 100 次停用密碼登入（<code>403</code>）</td>
-<td></td>
+<td><code>Pending</code> 僅為 #117 以前的存量帳號</td>
 </tr>
 <tr>
 <td><strong>二</strong></td>
@@ -2789,7 +2790,7 @@ node scripts/build-docs.mjs --theme nord</code></pre>
 <td>待驗證票證</td>
 <td><code>Challenge Pending</code> / <code>Session Issued</code> / <code>Voided</code> / <code>Expired</code></td>
 <td>密碼通過前後皆不發登入狀態；第二因子失敗與密碼失敗共用退避與累計</td>
-<td></td>
+<td>同一會員同時只有一張有效票證；改密碼／重設密碼本身不作廢票證</td>
 </tr>
 </tbody></table>
 </div>
@@ -3300,7 +3301,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs</code>）分為 <code>Active</
 <li><strong>新建即待審（<code>PendingReview</code>）</strong>：建立應用同時建立 OAuth Client 並寫入 <code>pending_approval = true</code>，開發者端編輯與管理操作全面鎖定（回 <code>409 Conflict</code>），<code>identity-api</code>（OAuth 端點） 亦拒絕所有授權與換票請求。</li>
 <li><strong>退件可修重送（<code>Rejected</code>）</strong>：管理員退件（必填 <code>Reason</code>）維持 <code>pending_approval = true</code> 並由 identity-api 寄送退件通知信；開發者收到退件後可編輯應用基本資料與 OAuth 設定，再呼叫 <code>POST .../resubmit</code> 清空前次 <code>ReviewComment</code> 重新送審。</li>
 <li><strong>只有 <code>Active</code> 可發行金鑰</strong>：無論 OAuth Client Secret 或 S2S API Key，皆強制要求 <code>ApplicationStatus.Active</code>。</li>
-<li><strong>緊急斷路不可逆作廢（<code>Suspended</code>）</strong>：從 <code>PendingReview</code> 或 <code>Active</code> 切換為 <code>Suspended</code> 時，<code>TripAsync</code> 以 <code>SELECT ... FOR UPDATE</code> 鎖定應用列，於單一 ACID 交易作廢全部 API Key、OpenIddict Authorizations 與 Tokens；日後即使復原為 <code>Active</code>，已作廢憑證<strong>不會復原</strong>。</li>
+<li><strong>緊急斷路不可逆作廢（<code>Suspended</code>）</strong>：從 <code>PendingReview</code> 或 <code>Active</code> 切換為 <code>Suspended</code> 時，呼叫端在交易內先鎖擁有者會員列、再以 <code>SELECT ... FOR UPDATE</code> 鎖應用列，然後由 <code>TripAsync</code>（本身不鎖列）於同一交易作廢全部 API Key、OpenIddict Authorizations 與 Tokens；日後即使復原為 <code>Active</code>，已作廢憑證<strong>不會復原</strong>。</li>
 </ul>
 <figure class="diagram-figure" data-diagram-id="sm-4" data-diagram-mode="inline-svg">
   <div class="diagram-toolbar">
@@ -3338,15 +3339,15 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs</code>）分為 <code>Active</
   <rect x="59" y="159" width="120" height="14" rx="2" fill="var(--svg-paper)"/>
   <text x="119" y="170" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">POST applications</text>
   <rect x="304" y="47" width="200" height="14" rx="2" fill="var(--svg-paper)"/>
-  <text x="404" y="58" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">核准 application.approve (+寄信)</text>
+  <text x="404" y="58" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">核准 approve (擁有者須 Active)</text>
   <rect x="24" y="247" width="184" height="14" rx="2" fill="var(--svg-paper)"/>
   <text x="116" y="258" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">退件 reject (Reason +信)</text>
   <rect x="344" y="247" width="96" height="14" rx="2" fill="var(--svg-paper)"/>
   <text x="392" y="258" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">POST resubmit</text>
   <rect x="382" y="159" width="172" height="14" rx="2" fill="var(--svg-paper)"/>
   <text x="468" y="170" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">直接停用 suspend (斷路)</text>
-  <rect x="516" y="213" width="200" height="14" rx="2" fill="var(--svg-paper)"/>
-  <text x="616" y="224" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">恢復 activate (舊憑證不復原)</text>
+  <rect x="518" y="213" width="196" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="616" y="224" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">activate (擁有者須 Active)</text>
   <rect x="716" y="173" width="184" height="14" rx="2" fill="var(--svg-paper)"/>
   <text x="808" y="184" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">緊急斷路 suspend (全作廢)</text>
   <circle cx="48" cy="180" r="6" fill="var(--ink)"/>
@@ -3370,12 +3371,12 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs</code>）分為 <code>Active</
 </svg></div>
   <pre class="mermaid-src" id="mermaid-src-sm-4" hidden>stateDiagram-v2
   [*] --&gt; PendingReview: POST /api/v1/applications (設 pending_approval=true)
-  PendingReview --&gt; Active: PUT status=Active (application.approve + 核准信)
+  PendingReview --&gt; Active: PUT status=Active (擁有者須 Active；application.approve + 核准信)
   PendingReview --&gt; Rejected: PUT status=Rejected (Reason 必填 + 退件信)
   Rejected --&gt; PendingReview: POST /api/v1/applications/{id}/resubmit (清空 ReviewComment)
   PendingReview --&gt; Suspended: PUT status=Suspended (Reason 必填 + 觸發斷路)
   Active --&gt; Suspended: PUT status=Suspended (單交易作廢全憑證)
-  Suspended --&gt; Active: PUT status=Active (application.activate, 舊憑證不復原)</pre>
+  Suspended --&gt; Active: PUT status=Active (擁有者須 Active；application.activate, 舊憑證不復原)</pre>
 </figure>
 <h3 id="sm-狀態轉換表-3"><a class="anchor-link" href="#sm-狀態轉換表-3" aria-label="章節連結">#</a>狀態轉換表</h3>
 <div class="table-wrap">
@@ -3401,7 +3402,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs</code>）分為 <code>Active</
 <tr>
 <td><code>PendingReview</code></td>
 <td><code>PUT /api/v1/admin/applications/{id}/status</code>（<code>Active</code>）</td>
-<td>管理員（<code>admin_api</code> + <code>role=admin</code> 或 <code>super_admin</code>）；非同狀態</td>
+<td>管理員（<code>admin_api</code> + <code>role=admin</code> 或 <code>super_admin</code>）；非同狀態；擁有者須 <code>Active</code>（否則 <code>409</code>）</td>
 <td><code>Active</code> (<code>0</code>)</td>
 <td>清除 <code>pending_approval</code>/<code>suspended</code>；寫 <code>ReviewComment</code>/<code>ReviewedAt</code>、<code>audit_logs</code>（<code>application.approve</code>），同交易將核准信寫入 <code>outbox_messages</code></td>
 <td><code>apps/admin-api/Services/ApplicationStatusService.cs</code> <code>ChangeAsync</code></td>
@@ -3427,13 +3428,13 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs</code>）分為 <code>Active</
 <td><code>PUT /api/v1/admin/applications/{id}/status</code>（<code>Suspended</code>）</td>
 <td><code>Reason</code> 必填（400）</td>
 <td><code>Suspended</code> (<code>2</code>)</td>
-<td><code>SELECT ... FOR UPDATE</code> 鎖列執行 <code>TripAsync</code>：撤銷全 <code>developer_api_keys</code>、<code>openiddict_authorizations</code>、<code>openiddict_tokens</code>，設 <code>suspended=true</code>，寫 <code>application.suspend</code></td>
+<td>鎖擁有者會員列（<code>FOR SHARE</code>）→ 應用列（<code>FOR UPDATE</code>）後執行 <code>TripAsync</code>：撤銷全 <code>developer_api_keys</code>、<code>openiddict_authorizations</code>、<code>openiddict_tokens</code>，設 <code>suspended=true</code>，寫 <code>application.suspend</code></td>
 <td><code>apps/admin-api/Services/ApplicationStatusService.cs</code> <code>ChangeAsync</code>, <code>apps/auth-shared/ApplicationCircuitBreaker.cs</code> <code>TripAsync</code></td>
 </tr>
 <tr>
 <td><code>Suspended</code></td>
 <td><code>PUT /api/v1/admin/applications/{id}/status</code>（<code>Active</code>）</td>
-<td>不可由 <code>Rejected</code> 切出（409）；不可設為 <code>PendingReview</code>（400）</td>
+<td>不可由 <code>Rejected</code> 切出（409）；不可設為 <code>PendingReview</code>（400）；擁有者須 <code>Active</code>（否則 <code>409</code>）</td>
 <td><code>Active</code> (<code>0</code>)</td>
 <td>清除 <code>pending_approval</code> 與 <code>suspended</code>，寫 <code>audit_logs</code>（<code>application.activate</code>）；<strong>舊金鑰與 Token 不復原</strong></td>
 <td><code>apps/admin-api/Services/ApplicationStatusService.cs</code> <code>ChangeAsync</code></td>
@@ -3500,8 +3501,8 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs</code>）分為 <code>Active</
   <text x="748" y="254" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">重用已兌換 RT (ReuseLeeway=0)</text>
   <rect x="55" y="328" width="124" height="14" rx="2" fill="var(--svg-paper)"/>
   <text x="117" y="339" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Implicit / Consent</text>
-  <rect x="438" y="328" width="164" height="14" rx="2" fill="var(--svg-paper)"/>
-  <text x="520" y="339" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">RTR 家族撤銷 / 緊急斷路</text>
+  <rect x="420" y="328" width="200" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="520" y="339" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">RTR / 解除連結 / 停權等 / 斷路</text>
   <circle cx="48" cy="129" r="6" fill="var(--ink)"/>
   
   <rect x="176" y="102" width="148" height="54" rx="8" fill="var(--svg-paper)"/>
@@ -3536,13 +3537,13 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs</code>）分為 <code>Active</
     [*] --&gt; valid: /connect/authorize 或 /connect/token 簽發
     valid --&gt; redeemed: Code 換票或 RTR 輪替發新 RT
     valid --&gt; expired: 時間超過 expiration_date
-    valid --&gt; revoked: /connect/revocation、密碼異動或緊急斷路
+    valid --&gt; revoked: /connect/revocation、密碼異動、帳號管理、撤銷授權或緊急斷路
     redeemed --&gt; revoked: 重用已兌換 RT (ReuseLeeway=0) → 同家族 valid Token 全撤
   }
 
   state &quot;OpenIddict Authorization (AdHoc / Permanent)&quot; as Auth {
     [*] --&gt; auth_valid: Implicit 授權或 Consent 核准建立
-    auth_valid --&gt; auth_revoked: RTR 重放家族撤銷 或 管理員緊急斷路
+    auth_valid --&gt; auth_revoked: RTR 重放、解除已連結應用、登出所有裝置、停權、作廢占用 Email 的帳號、緊急斷路
   }</pre>
 </figure>
 <h3 id="sm-狀態轉換表-4"><a class="anchor-link" href="#sm-狀態轉換表-4" aria-label="章節連結">#</a>狀態轉換表</h3>
@@ -3621,6 +3622,42 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs</code>）分為 <code>Active</
 <td>Authorization ＋同家族全 <code>valid</code> Token → <code>&quot;revoked&quot;</code></td>
 <td>家族所有裝置被迫重新登入授權（原已 <code>redeemed</code> 者維持 <code>redeemed</code>）</td>
 <td><code>apps/identity-api/OAuth/OAuthServerExtensions.cs</code> <code>SetRefreshTokenReuseLeeway</code></td>
+</tr>
+<tr>
+<td><code>openiddict_authorizations</code> ＋ Token</td>
+<td><code>&quot;valid&quot;</code></td>
+<td>會員解除已連結應用（單一授權）</td>
+<td><code>DELETE /api/v1/member/connected-apps/{appId}</code></td>
+<td><code>&quot;revoked&quot;</code></td>
+<td>撤銷該授權與其下 Token</td>
+<td><code>apps/identity-api/Repositories/ConnectedAppRepository.cs</code> <code>RevokeGrantAsync</code></td>
+</tr>
+<tr>
+<td><code>openiddict_authorizations</code> ＋ Token</td>
+<td><code>&quot;valid&quot;</code></td>
+<td>登出所有裝置；建立員工帳號時作廢占用同 Email 的帳號</td>
+<td>該會員全部授權</td>
+<td><code>&quot;revoked&quot;</code></td>
+<td>呼叫 <code>RevokeAllGrantsAsync</code></td>
+<td><code>apps/identity-api/Handlers/LogoutAllDevicesHandler.cs</code>, <code>CreateEmployeeHandler.cs</code></td>
+</tr>
+<tr>
+<td><code>openiddict_authorizations</code> ＋ Token</td>
+<td><code>&quot;valid&quot;</code></td>
+<td>會員停權</td>
+<td><code>POST /api/v1/admin/members/suspensions</code></td>
+<td><code>&quot;revoked&quot;</code></td>
+<td><code>RevokeBySubjectAsync</code> 撤銷該會員全部授權與 Token；其 <code>Active</code> 應用另行斷路</td>
+<td><code>apps/identity-api/Handlers/MemberSuspensionHandler.cs</code></td>
+</tr>
+<tr>
+<td><code>openiddict_tokens</code></td>
+<td><code>&quot;valid&quot;</code></td>
+<td>員工帳號重設密碼／改 Email、LDAP 同步或定期比對發現異動</td>
+<td>僅撤銷 Token，授權保留</td>
+<td><code>&quot;revoked&quot;</code></td>
+<td>呼叫 <code>RevokeAllTokensAsync</code></td>
+<td><code>apps/identity-api/Handlers/EmployeeManagementHandler.cs</code>, <code>Security/LdapMirrorSync.cs</code>, <code>Workers/LdapReconciliationWorker.cs</code></td>
 </tr>
 <tr>
 <td>雙表應用連動</td>
@@ -4361,7 +4398,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs</code>）分為 <code>Active</
   </div>
   <div class="diagram-svg-host" id="diagram-svg-sm-10"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 348" role="img" aria-labelledby="sm10-title sm10-desc" style="min-width:920px;width:100%;height:auto;display:block">
   <title id="sm10-title">二階段驗證登入挑戰狀態機</title>
-  <desc id="sm10-desc">密碼通過後僅發待驗證票證；第二因子正確建立 Session，密碼登入停用時票證作廢，票證逾時須重新輸入密碼</desc>
+  <desc id="sm10-desc">密碼通過後僅發待驗證票證；第二因子正確建立 Session，密碼登入停用、第二步暫停、換發新票、2FA 全解除、停權或員工帳號管理時票證作廢，票證逾時須重新輸入密碼</desc>
   <defs>
     <marker id="sm10-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
       <polygon points="0 0, 8 3, 0 6" fill="var(--svg-stroke)"/>
@@ -4388,8 +4425,8 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs</code>）分為 <code>Active</
   <text x="360" y="102" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">驗證錯誤：退避與累計</text>
   <rect x="588" y="55" width="88" height="14" rx="2" fill="var(--svg-paper)"/>
   <text x="632" y="66" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">第二因子正確</text>
-  <rect x="594" y="155" width="76" height="14" rx="2" fill="var(--svg-paper)"/>
-  <text x="632" y="166" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">停用或暫停</text>
+  <rect x="552" y="155" width="144" height="14" rx="2" fill="var(--svg-paper)"/>
+  <text x="624" y="166" fill="var(--svg-accent)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">停用 / 換票 / 停權等</text>
   <rect x="600" y="255" width="64" height="14" rx="2" fill="var(--svg-paper)"/>
   <text x="632" y="266" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">票證逾時</text>
   <circle cx="48" cy="176" r="6" fill="var(--ink)"/>
@@ -4415,7 +4452,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs</code>）分為 <code>Active</
   [*] --&gt; ChallengePending: 密碼驗證通過，發待驗證票證
   ChallengePending --&gt; ChallengePending: 錯誤，計入退避與累計
   ChallengePending --&gt; SessionIssued: 第二因子正確
-  ChallengePending --&gt; Voided: 密碼登入停用或第二步暫停
+  ChallengePending --&gt; Voided: 密碼登入停用、第二步暫停、換發新票證、2FA 全部解除、停權或員工帳號管理
   ChallengePending --&gt; Expired: 票證逾時</pre>
 </figure>
 <h3 id="sm-狀態轉換表-9"><a class="anchor-link" href="#sm-狀態轉換表-9" aria-label="章節連結">#</a>狀態轉換表</h3>
@@ -4457,6 +4494,27 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs</code>）分為 <code>Active</
 <td>跨 IP 累計達門檻</td>
 <td><code>Voided</code></td>
 <td>票證作廢，見第一組狀態機</td>
+</tr>
+<tr>
+<td><code>Challenge Pending</code></td>
+<td>第二步暫停</td>
+<td>停用期間第二步失敗滿 10 次</td>
+<td><code>Voided</code></td>
+<td>全部票證作廢，直到重設密碼</td>
+</tr>
+<tr>
+<td><code>Challenge Pending</code></td>
+<td>同一會員再次通過第一步（密碼或社群登入）</td>
+<td>—</td>
+<td><code>Voided</code></td>
+<td>舊票證作廢，只留新的一張</td>
+</tr>
+<tr>
+<td><code>Challenge Pending</code></td>
+<td>解除最後一種第二因子；停權；員工帳號重設密碼、改 Email、建立時作廢占用同 Email 的帳號</td>
+<td>—</td>
+<td><code>Voided</code></td>
+<td>票證作廢</td>
 </tr>
 <tr>
 <td><code>Challenge Pending</code></td>
@@ -5358,7 +5416,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs</code>）分為 <code>Active</
   </div>
   <div class="diagram-svg-host" id="diagram-svg-c4-5"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1016 596" role="img" aria-labelledby="c405-title c405-desc" style="min-width:1016px;width:100%;height:auto;display:block">
   <title id="c405-title">docker compose 部署圖（C4 Deployment）</title>
-  <desc id="c405-desc">使用者瀏覽器連到三個 nginx 前端與三個 .NET API，資料落在 PostgreSQL 與 Docker Volume，郵件與簡訊走 mailpit 與 smspit；openldap 為員工目錄，identity-api 尚未連接</desc>
+  <desc id="c405-desc">使用者瀏覽器連到三個 nginx 前端與三個 .NET API，資料落在 PostgreSQL 與 Docker Volume，郵件與簡訊走 mailpit 與 smspit；openldap 為員工目錄，identity-api 以 LDAPS 連接</desc>
   <defs>
     <marker id="c405-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
       <polygon points="0 0, 8 3, 0 6" fill="var(--svg-stroke)"/>
@@ -5381,6 +5439,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs</code>）分為 <code>Active</
   <path d="M 436,332 L 436,404" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#c405-arrow)"/>
   <path d="M 580,332 L 580,404" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#c405-arrow)"/>
   <path d="M 724,332 L 724,404" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#c405-arrow)"/>
+  <path d="M 770,332 L 770,360 Q 770,368 778,368 L 846,368 Q 854,368 854,376 L 854,404" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#c405-arrow)"/>
   <path d="M 90,332 L 90,422 Q 90,430 98,430 L 232,430" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#c405-arrow)"/>
   <path d="M 926,332 L 926,492 Q 926,500 918,500 L 300,500 Q 292,500 292,492 L 292,456" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#c405-arrow)"/>
   <rect x="98" y="100" width="40" height="16" rx="2" fill="var(--svg-paper)"/>
@@ -5403,6 +5462,8 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs</code>）分為 <code>Active</
   <text x="608" y="372" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">SMTP</text>
   <rect x="732" y="360" width="40" height="16" rx="2" fill="var(--svg-paper)"/>
   <text x="752" y="372" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">HTTP</text>
+  <rect x="778" y="342" width="44" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="800" y="354" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">LDAPS</text>
   <rect x="135" y="408" width="52" height="16" rx="2" fill="var(--svg-paper)"/>
   <text x="161" y="420" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">Npgsql</text>
   <rect x="574" y="478" width="52" height="16" rx="2" fill="var(--svg-paper)"/>
@@ -5454,7 +5515,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs</code>）分為 <code>Active</
   <rect x="798" y="404" width="112" height="52" rx="6" fill="var(--svg-paper)"/>
   <rect x="798" y="404" width="112" height="52" rx="6" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3"/>
   <text x="854" y="427" fill="var(--ink)" font-size="12" font-weight="600" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">openldap</text>
-  <text x="854" y="442" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">尚未連接</text>
+  <text x="854" y="442" fill="var(--muted)" font-size="10" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">員工目錄</text>
   <rect x="24" y="568" width="24" height="12" rx="3" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
   <text x="56" y="578" fill="var(--muted)" font-size="11" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif">人員／本系統元件</text>
   <rect x="176" y="568" width="24" height="12" rx="3" fill="var(--svg-node)" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3"/>
@@ -5495,7 +5556,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs</code>）分為 <code>Active</
       Container(keys, &quot;金鑰與資料&quot;, &quot;Docker volume&quot;, &quot;&quot;)
     }
     Deployment_Node(nLdap, &quot;openldap&quot;, &quot;slapd :636（不對主機開 port）&quot;) {
-      ContainerDb(ldap, &quot;員工目錄&quot;, &quot;OpenLDAP&quot;, &quot;identity-api 尚未連接&quot;)
+      ContainerDb(ldap, &quot;員工目錄&quot;, &quot;OpenLDAP&quot;, &quot;員工密碼與密碼政策&quot;)
     }
     Deployment_Node(nMail, &quot;mailpit&quot;, &quot;:1025 / :8025&quot;) {
       Container(mailpit, &quot;Mailpit&quot;, &quot;axllent/mailpit&quot;, &quot;開發用 SMTP&quot;)
@@ -5510,6 +5571,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs</code>）分為 <code>Active</
   Rel(spa, developerApi, &quot;API&quot;, &quot;HTTP&quot;)
   Rel(spa, adminApi, &quot;API&quot;, &quot;HTTP&quot;)
   Rel(identityApi, db, &quot;讀寫&quot;, &quot;Npgsql&quot;)
+  Rel(identityApi, ldap, &quot;員工認證與帳號管理&quot;, &quot;LDAPS&quot;)
   Rel(developerApi, db, &quot;讀寫&quot;, &quot;Npgsql&quot;)
   Rel(adminApi, db, &quot;讀寫&quot;, &quot;Npgsql&quot;)
   Rel(identityApi, mailpit, &quot;寄信&quot;, &quot;SMTP&quot;)

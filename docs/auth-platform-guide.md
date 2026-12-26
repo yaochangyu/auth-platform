@@ -46,7 +46,7 @@
 | 服務模組 | 容器名稱 | 本機存取網址 / 埠號 | 技術棧 | 職責與邊界 |
 |---|---|---|---|---|
 | **核心資料庫** | `postgres` | 內部網路 `5432` | PostgreSQL 16 Alpine | 單一共享實體資料庫，各微服務維護獨立 `DbContext` 與 Migration 歷程表；`audit_logs` 內建防篡改觸發器 |
-| **員工目錄** | `openldap` | 內部網路 `636`（LDAPS，不對主機開 port） | OpenLDAP（tools/openldap） | 員工帳號的密碼存放處與密碼政策；#120 已完成部署，`identity-api` 尚未連接 |
+| **員工目錄** | `openldap` | 內部網路 `636`（LDAPS，不對主機開 port） | OpenLDAP（tools/openldap） | 員工帳號的密碼存放處與密碼政策；`identity-api` 以 LDAPS 連接（登入、改密碼、重設密碼、員工帳號管理） |
 | **虛擬郵件截獲** | `mailpit` | SMTP `1025` / Web UI `:8025` | Mailpit | 本機與 E2E 驗收環境取代真實 SMTP，攔截註冊驗證信與密碼重設信供檢視與自動化讀取 |
 | **虛擬簡訊截獲** | `smspit` | HTTP `:8026` | Node.js (tools/smspit) | 模擬台灣三竹簡訊（Mitake SMS）閘道，攔截 6 碼 SMS OTP 供測試撈取 |
 | **會員中心 API** | `identity-api` | 經 `member-web` Nginx 代理 | .NET 10 Web API | 自然人註冊、Email/SMS 驗證、登入退避、密碼重設、簽發 `.1111.com.tw` Cookie、雙軌鑑權個人檔案 |
@@ -665,7 +665,7 @@ flowchart TD
 ### 6.1 啟動全套服務與驗收
 
 ```bash
-# 1. 啟動 10 個容器（含 PostgreSQL、Mailpit、SMSpit、4 後端、3 前端）
+# 1. 啟動 10 個容器（含 PostgreSQL、Mailpit、SMSpit、OpenLDAP、3 後端、3 前端）
 docker compose up -d --build
 docker compose ps
 

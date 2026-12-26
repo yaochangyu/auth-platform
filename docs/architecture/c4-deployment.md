@@ -35,7 +35,7 @@ C4Deployment
       Container(keys, "金鑰與資料", "Docker volume", "")
     }
     Deployment_Node(nLdap, "openldap", "slapd :636（不對主機開 port）") {
-      ContainerDb(ldap, "員工目錄", "OpenLDAP", "identity-api 尚未連接")
+      ContainerDb(ldap, "員工目錄", "OpenLDAP", "員工密碼與密碼政策")
     }
     Deployment_Node(nMail, "mailpit", ":1025 / :8025") {
       Container(mailpit, "Mailpit", "axllent/mailpit", "開發用 SMTP")
@@ -50,6 +50,7 @@ C4Deployment
   Rel(spa, developerApi, "API", "HTTP")
   Rel(spa, adminApi, "API", "HTTP")
   Rel(identityApi, db, "讀寫", "Npgsql")
+  Rel(identityApi, ldap, "員工認證與帳號管理", "LDAPS")
   Rel(developerApi, db, "讀寫", "Npgsql")
   Rel(adminApi, db, "讀寫", "Npgsql")
   Rel(identityApi, mailpit, "寄信", "SMTP")

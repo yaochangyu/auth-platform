@@ -5,7 +5,7 @@ Feature: 登出所有裝置
 
   # 「有效 Session」的定義同 Sessions.feature。
   # OAuth 資料表（openiddict_tokens、openiddict_authorizations）由測試執行前套用授權伺服器的 migration 建立。
-  # 待辦：信任裝置的清除（規格 Story 17）隨 2FA 工單（#76）一併補上，本工單不涵蓋。
+  # 登出所有裝置也清除信任裝置（規格 Story 17），情境見 TrustedDevice.feature。
 
   Background:
     Given 初始化測試伺服器
