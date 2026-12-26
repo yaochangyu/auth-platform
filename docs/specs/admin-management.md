@@ -77,7 +77,7 @@ Access Token 效期 15 分鐘，只看 `role` claim 會讓被撤銷者在到期�
 | 升級：狀態非 `Active` | `409 member-not-active` |
 | 降級：不是超級管理員 | `409 not-super-administrator` |
 
-8. `audit_logs` 尚未建立（admin-api 未就緒）→ `503 audit-not-ready`，不做任何變更（比照 #107 的 `setup-not-ready`）。
+8. `audit_logs` 尚未建立（admin-api 未就緒）或稽核紀錄寫入被拒 → `503 audit-not-ready`，不做任何變更（比照 #107 的 `setup-not-ready`）。
 9. 同一交易寫入下列全部，任一步失敗整個回滾（非預期錯誤回 500）。
 
 密碼驗證一定在查對象之前：密碼錯誤時不透露對象是否存在。

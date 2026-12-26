@@ -2569,7 +2569,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '503':
-          description: 稽核資料表尚未建立（errors/audit-not-ready），或操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
+          description: 稽核資料表尚未建立或稽核紀錄寫入被拒（errors/audit-not-ready），或操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -2671,7 +2671,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '503':
-          description: 稽核資料表尚未建立（errors/audit-not-ready），或操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
+          description: 稽核資料表尚未建立或稽核紀錄寫入被拒（errors/audit-not-ready），或操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -2734,7 +2734,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '503':
-          description: 稽核資料表尚未建立（errors/audit-not-ready），或操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
+          description: 稽核資料表尚未建立或稽核紀錄寫入被拒（errors/audit-not-ready），或操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -2794,7 +2794,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '503':
-          description: 稽核資料表尚未建立（errors/audit-not-ready），或操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
+          description: 稽核資料表尚未建立或稽核紀錄寫入被拒（errors/audit-not-ready），或操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -2900,7 +2900,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '503':
-          description: 稽核資料表尚未建立（errors/audit-not-ready），或操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
+          description: 稽核資料表尚未建立或稽核紀錄寫入被拒（errors/audit-not-ready），或操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -2965,7 +2965,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
         '503':
-          description: 稽核資料表尚未建立（errors/audit-not-ready）、操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），或對象為 LDAP 員工且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
+          description: 稽核資料表尚未建立或稽核紀錄寫入被拒（errors/audit-not-ready）、操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），或對象為 LDAP 員工且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何變更
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }

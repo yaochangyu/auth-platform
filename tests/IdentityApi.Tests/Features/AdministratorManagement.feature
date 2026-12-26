@@ -336,7 +336,8 @@ Feature: 管理員指派與撤銷
     And 稽核資料表拒絕新增
     And 會員 "<對象>" 已以密碼 "P@ssw0rd2026!" 在兩台裝置登入
     When 管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" <動作> "<對象>"
-    Then 回應狀態碼應為 500
+    Then 回應狀態碼應為 503
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/audit-not-ready"
     And 會員 "<對象>" 的角色應為 "<角色>"
     And 兩台裝置的登入仍有效
     And 不應寄出任何管理員通知信

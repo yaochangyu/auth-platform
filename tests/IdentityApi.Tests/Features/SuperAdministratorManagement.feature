@@ -105,7 +105,8 @@ Feature: 超級管理員的升級與降級
     Given 有超級管理員 "second@1111.com.tw"，密碼為 "P@ssw0rd2026!"
     And 稽核資料表拒絕新增
     When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" <動作> "<對象>"
-    Then 回應狀態碼應為 500
+    Then 回應狀態碼應為 503
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/audit-not-ready"
     And 會員 "<對象>" 的角色應為 "<角色>"
     And 不應寄出任何管理員通知信
 
