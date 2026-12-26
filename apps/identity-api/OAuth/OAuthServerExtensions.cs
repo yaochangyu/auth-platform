@@ -99,7 +99,7 @@ public static class OAuthServerExtensions
             await dbContext.Database.ExecuteSqlAsync($"select pg_advisory_lock({SeedLockKey})");
             try
             {
-                await ClientSeeder.SeedAsync(services.GetRequiredService<IOpenIddictApplicationManager>(), configuration["Auth:DemoClientSecret"], configuration);
+                await ClientSeeder.SeedAsync(services.GetRequiredService<IOpenIddictApplicationManager>(), dbContext, configuration["Auth:DemoClientSecret"], configuration);
             }
             finally
             {

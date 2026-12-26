@@ -1,6 +1,6 @@
 namespace AdminApi.Entities;
 
-// outbox_messages 屬於 identity-api（由其 migration 建立、EmailDispatchWorker 寄送），admin-api 只做 INSERT。
+// outbox_messages 屬於 identity-api（由其 migration 建立、EmailDispatchWorker 寄送），admin-api 只做 INSERT 與查詢寄送失敗清單。
 public class ManagedOutboxMessage
 {
     public Guid Id { get; set; }
@@ -20,6 +20,9 @@ public class ManagedOutboxMessage
     public int RetryCount { get; set; }
 
     public int AttemptCount { get; set; }
+
+    // 通知類信件的上限，需與 identity-api 的 OutboxMessage.NotificationMaxRetries 一致
+    public const int NotificationMaxRetries = 35;
 
     public int MaxRetries { get; set; } = 5;
 

@@ -340,6 +340,25 @@ public sealed class LdapCreateEmployeeSteps(
         await cmd.ExecuteNonQueryAsync();
     }
 
+    [Given("資料庫設定在刪除信任裝置時失敗")]
+    public async Task Given刪除信任裝置失敗()
+    {
+        await using var conn = new NpgsqlConnection(this._connectionString);
+        await conn.OpenAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            CREATE FUNCTION fail_trusted_device_delete() RETURNS trigger AS $$
+            BEGIN
+                RAISE EXCEPTION 'simulated database error';
+            END;
+            $$ LANGUAGE plpgsql;
+            CREATE TRIGGER trg_fail_trusted_device_delete
+            BEFORE DELETE ON trusted_devices
+            FOR EACH STATEMENT EXECUTE FUNCTION fail_trusted_device_delete();
+            """;
+        await cmd.ExecuteNonQueryAsync();
+    }
+
     [Given("資料庫存在未驗證的 LDAP 員工 {string} 並持有員工驗證權杖")]
     public async Task Given未驗證Ldap員工與權杖(string email)
     {

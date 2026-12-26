@@ -93,6 +93,7 @@ public sealed class EmployeeManagementHandler(
             Subject = "管理員已重設您的員工密碼",
             Body = $"系統管理員已於 {now:yyyy-MM-dd HH:mm:ss} (UTC) 重設您的員工密碼。請使用管理員提供的一次性臨時密碼登入並設定新密碼。",
             CreatedAt = now,
+            MaxRetries = OutboxMessage.NotificationMaxRetries,
         });
 
         await dbContext.SaveChangesAsync(CancellationToken.None);
@@ -187,7 +188,7 @@ public sealed class EmployeeManagementHandler(
             {
                 await createEmployeeHandler.VoidEmailAsync(actorId, existing, "employee_email_change", now, cancellationToken);
             }
-            catch (DbException)
+            catch (AuditUnavailableException)
             {
                 return new(EmployeeManagementOutcome.AuditNotReady);
             }
@@ -215,6 +216,7 @@ public sealed class EmployeeManagementHandler(
             Subject = "您的員工帳號 Email 已被管理員變更",
             Body = $"系統管理員已於 {now:yyyy-MM-dd HH:mm:ss} (UTC) 變更您的員工帳號登入 Email。原有未使用的驗證連結已失效，如有疑問請聯繫管理員。",
             CreatedAt = now,
+            MaxRetries = OutboxMessage.NotificationMaxRetries,
         });
         dbContext.OutboxMessages.Add(new OutboxMessage
         {
@@ -223,6 +225,7 @@ public sealed class EmployeeManagementHandler(
             Subject = "您的員工帳號已變更為此 Email",
             Body = $"系統管理員已於 {now:yyyy-MM-dd HH:mm:ss} (UTC) 將您的員工帳號登入 Email 變更為此信箱，請於登入後至會員中心完成 Email 驗證。",
             CreatedAt = now,
+            MaxRetries = OutboxMessage.NotificationMaxRetries,
         });
 
         try

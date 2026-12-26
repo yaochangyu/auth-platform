@@ -3028,6 +3028,11 @@ paths:
               schema: { $ref: '#/components/schemas/EmailInUseProblemDetails' }
         '429':
           $ref: '#/components/responses/TooManyAttempts'
+        '500':
+          description: 非預期錯誤，整個操作已回滾
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
         '503':
           description: 稽核資料表尚未建立（errors/audit-not-ready），或 OpenLDAP 目錄服務無法使用（`…/errors/directory-unavailable`），未留半套狀態
           content:
@@ -3152,6 +3157,11 @@ paths:
               schema: { $ref: '#/components/schemas/EmailInUseProblemDetails' }
         '429':
           $ref: '#/components/responses/TooManyAttempts'
+        '500':
+          description: 非預期錯誤，整個操作已回滾
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
         '503':
           description: 稽核資料表尚未建立（errors/audit-not-ready）
           content:

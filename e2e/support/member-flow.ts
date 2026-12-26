@@ -1,11 +1,11 @@
+import { randomUUID } from 'node:crypto'
 import { expect } from '@playwright/test'
 import type { MemberPage } from '../pages/member-page'
 import type { MailpitClient } from './mailpit-client'
 import { promoteToAdmin } from './db-helper'
 
 export const PASSWORD = 'Passw0rd!E2e#1'
-const uid = () => `${Date.now()}${Math.floor(Math.random() * 1000)}`
-export const newEmail = () => `e2e-${uid()}@1111.com.tw`
+export const newEmail = () => `e2e-${randomUUID()}@1111.com.tw`
 export const newPhone = () => `09${Math.floor(Math.random() * 1e8).toString().padStart(8, '0')}`
 
 /** 註冊並以信件 Token 完成設定密碼啟用 */
