@@ -231,7 +231,7 @@ LDAP 與 PostgreSQL 沒有共同交易。密碼異動一律：
 - 只能停用 `Active` 帳號（避免 `Pending` 帳號經「停用再啟用」跳過 Email 驗證）。
 - 端點：`GET /api/v1/admin/members?email=`、`POST /api/v1/admin/members/suspensions`、`POST /api/v1/admin/members/reinstatements`（路徑不含會員 Id，理由同 #111）。
 - 停用（兩種來源相同）：`Suspended`、輪替戳記、撤銷 Session／授權／Token／信任裝置／未用權杖、連帶斷路（§5.8）、稽核 `member.disable`、通知信。
-- 員工帳號：資料庫提交後再寫 LDAP `pwdEndTime`。LDAP 失敗時登入已被資料庫擋下，回應標示「目錄尚未同步」，由定期比對補寫。啟用時反過來：先清 `pwdEndTime`，成功才改資料庫。
+- 員工帳號：資料庫提交後再寫 LDAP `pwdEndTime`。LDAP 失敗時登入已被資料庫擋下，回應標示「目錄尚未同步」，由定期比對補寫。啟用時反過來：先在交易內改狀態並寫稽核，再清 `pwdEndTime`，成功才提交。
 - **不可用 `pwdAccountLockedTime`**：它只在 `pwdLockout = TRUE` 時生效[S1]。`pwdEndTime` 不受此限[S2]。
 - 登入 100 次失敗造成的「停用密碼登入」不是停權，不觸發斷路。
 
@@ -529,7 +529,7 @@ to * by * none
 | 同上，已登入的 LDAP 帳號 | Session、授權碼、換票照常（到期用鏡像值） |
 | 第二步（2FA）| 不需 LDAP，照常 |
 | 後台 LDAP 操作 | 503，不做任何變更（停用與改 Email 除外：資料庫先生效，LDAP 事後補寫） |
-| 稽核表無法寫入 | 密碼異動 503，LDAP 不動 |
+| 稽核表無法寫入 | 密碼異動與啟用 503，LDAP 不動 |
 
 - `LoginGuard` 在持有帳號列鎖與資料庫交易時呼叫 LDAP，故障時每個請求最多占住連線 `Ldap__TimeoutSeconds`——**前提是應用程式對整個 LDAP 操作自設期限**：函式庫的逾時管不到連線後停止回應的情況（§4.1）。LDAP 帳號數量少、有 IP 限流，暫不加斷路器。
 - 已接受故障時回 503，外部可藉此得知某 Email 是員工帳號。忘記密碼端點不受影響（§5.6）。

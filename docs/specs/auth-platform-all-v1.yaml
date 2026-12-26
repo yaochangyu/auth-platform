@@ -4038,7 +4038,7 @@ paths:
 
         **不自動恢復**停權期間被斷路或原本即為 `Suspended` 的開發者應用；回應列出該會員目前仍為 `Suspended` 的應用，提示管理者逐一取消停用。任一步失敗整個回滾；失敗的操作不寫稽核、不寄信。
 
-        若對象為 LDAP 員工（依 `auth_source = ldap` 判斷，不看角色），先清除 OpenLDAP `pwdEndTime`，成功才改資料庫；目錄服務無法使用時回傳 `503
+        若對象為 LDAP 員工（依 `auth_source = ldap` 判斷，不看角色），先在交易內改狀態並寫稽核，再清除 OpenLDAP `pwdEndTime`，成功才提交；目錄服務無法使用時回傳 `503
         …/errors/directory-unavailable`，資料庫維持 `Suspended`。
       operationId: reinstateMember
       security:
@@ -4097,16 +4097,15 @@ paths:
         '429':
           $ref: '#/components/responses/Member_TooManyAttempts'
         '500':
-          description: 非預期錯誤，整個操作已回滾
+          description: 非預期錯誤，資料庫變更已回滾；對象為 LDAP 員工且提交失敗時，OpenLDAP 的 pwdEndTime 可能已清除，由定期比對補寫
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Member_ProblemDetails'
         '503':
           description: >-
-            稽核資料表尚未建立或稽核紀錄寫入被拒（errors/audit-not-ready）、操作者為 LDAP 管理員且目錄服務無法使用（`…/errors/directory-unavailable`），或對象為
-            LDAP 員工且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何資料庫變更；對象為 LDAP 員工且稽核紀錄寫入被拒時，OpenLDAP 的 pwdEndTime
-            可能已清除，由定期比對補寫
+            稽核資料表尚未建立或稽核紀錄寫入被拒（errors/audit-not-ready），未做任何變更（含 OpenLDAP）；或操作者為 LDAP 管理員、對象為 LDAP
+            員工且目錄服務無法使用（`…/errors/directory-unavailable`），未做任何資料庫變更，但寫入逾時的情況 OpenLDAP 的 pwdEndTime 可能已清除，由定期比對補寫
           content:
             application/problem+json:
               schema:

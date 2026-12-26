@@ -269,12 +269,6 @@ public class MemberSuspensionHandler(
             return new(MemberSuspensionOutcome.AuditNotReady);
         }
 
-        // §5.7：員工復權先清除 OpenLDAP pwdEndTime，成功才改資料庫；失敗回 503（由全域例外處理對應）。
-        if (target.AuthSource == AuthSources.Ldap)
-        {
-            await directoryAccounts.SetEndTimeAsync(target.Id, suspended: false, CancellationToken.None);
-        }
-
         var now = timeProvider.GetUtcNow();
         var trimmedReason = string.IsNullOrWhiteSpace(request.Reason) ? null : request.Reason.Trim();
 
@@ -305,7 +299,14 @@ public class MemberSuspensionHandler(
         await this.InsertAuditLogAsync(
             now, actorId, clientIp, "member.enable", "member", target.Id.ToString(), before, after, details, cancellationToken);
 
-        await transaction.CommitAsync(cancellationToken);
+        // ADR-0017：稽核寫入成功後才清除 OpenLDAP pwdEndTime，最後提交；LDAP 失敗回 503（由全域例外處理對應）。
+        if (target.AuthSource == AuthSources.Ldap)
+        {
+            await directoryAccounts.SetEndTimeAsync(target.Id, suspended: false, CancellationToken.None);
+        }
+
+        // LDAP 已寫入，不因用戶端斷線而取消提交。
+        await transaction.CommitAsync(CancellationToken.None);
 
         return new(
             MemberSuspensionOutcome.Success,
