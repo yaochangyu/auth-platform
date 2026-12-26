@@ -218,6 +218,24 @@ Feature: super_admin 建立員工帳號與作廢佔用的 Email
     And 資料庫不應存在 Email 為 "audit.down@1111.com.tw" 的會員
     And OpenLDAP 不應存在 mail 為 "audit.down@1111.com.tw" 的條目
 
+  # #173：稽核資料表正常、作廢 Email 途中的其他資料庫錯誤，不得回報「稽核未就緒」。
+  Scenario: 作廢佔用者途中發生與稽核無關的資料庫錯誤時照實回 500，不得回報稽核未就緒
+    Given 資料庫存在 Pending 未驗證一般帳號 "void.fault@1111.com.tw"，密碼為 "P@ssw0rd2026!" 並持有驗證權杖
+    And 資料庫設定在刪除信任裝置時失敗
+    When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 建立員工 "void.fault@1111.com.tw"，顯示名稱 "新員工" 並指定作廢該佔用者
+    Then 回應狀態碼應為 500
+    And 該佔用者的 Email 應仍為 "void.fault@1111.com.tw" 且 SecurityStamp 未變
+    And OpenLDAP 不應存在 mail 為 "void.fault@1111.com.tw" 的條目
+    And 稽核紀錄不應有 "member.email_void"
+
+  Scenario: 寫入 member.email_void 稽核失敗時仍回稽核未就緒
+    Given 資料庫存在 Pending 未驗證一般帳號 "void.audit@1111.com.tw"，密碼為 "P@ssw0rd2026!" 並持有驗證權杖
+    And 資料庫設定在寫入 "member.email_void" 稽核時失敗
+    When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 建立員工 "void.audit@1111.com.tw"，顯示名稱 "新員工" 並指定作廢該佔用者
+    Then 回應狀態碼應為 503
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/audit-not-ready"
+    And 該佔用者的 Email 應仍為 "void.audit@1111.com.tw" 且 SecurityStamp 未變
+
   Scenario: LDAP 新增成功但寫入 member.ldap_create 稽核失敗時補償刪除 LDAP 條目並回滾作廢
     Given 資料庫存在 Pending 未驗證一般帳號 "comp.audit@1111.com.tw"，密碼為 "P@ssw0rd2026!" 並持有驗證權杖
     And 資料庫設定在寫入 "member.ldap_create" 稽核時失敗
