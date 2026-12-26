@@ -39,8 +39,7 @@ Feature: 個人檔案增量補填與欄位可變性策略防護
     Then 回應狀態碼應為 403
     And 回應內容應為符合 RFC 7807 的 Problem Details 錯誤，標題包含 "權限不足"
 
-  Scenario: 攜帶包含 profile:write 範疇之 Bearer Token 補填個人檔案成功
-    Given 授權中心已為該會員簽發包含 "profile:write" 範疇與合法 "sub" 之 RS256 Bearer Token
+  Scenario: 攜帶已移除之 profile:write 範疇之 Bearer Token 補填個人檔案應被拒絕
+    Given 授權中心已為該會員簽發僅包含 "profile:write" 但無 "profile" 範疇之 Bearer Token
     When 客戶端攜帶該 Token 呼叫補填個人檔案 API，填寫最高學歷為 "雙學士"
-    Then 回應狀態碼應為 200
-    And 回應內容應包含更新後的學歷 "雙學士"
+    Then 回應狀態碼應為 403

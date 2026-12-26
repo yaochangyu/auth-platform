@@ -5,7 +5,7 @@ Feature: 編輯顯示名稱
 
   # 顯示名稱：去除前後空白後長度 1–50（以 .NET 字元數計）。註冊目前不去除空白，這是編輯端新增的規則。
   # 欄位省略（null）代表不修改；傳空字串或全空白則是驗證失敗。
-  # 沿用 PATCH /api/v1/member/profile 與既有的寫入權限：第一方 Cookie 或具 profile 範疇的 Bearer 都可修改。
+  # 沿用 PATCH /api/v1/member/profile 與寫入權限：第一方 Cookie 或第一方 Client 具 profile 範疇的 Bearer 都可修改，第三方 Token 一律 403。
 
   Background:
     Given 初始化測試伺服器
@@ -56,10 +56,10 @@ Feature: 編輯顯示名稱
     Then 回應狀態碼應為 403
     And 會員 "name-edit@example.com" 讀取個人檔案的顯示名稱應為 "舊名字"
 
-  Scenario: 具 profile 範疇的 Bearer Token 也可修改顯示名稱
+  Scenario: 非第一方的 Bearer Token 即使具 profile 範疇也不能修改顯示名稱
     When 會員 "name-edit@example.com" 改以含 "profile" 範疇的 Bearer Token 將顯示名稱修改為 "第三方改名"
-    Then 回應狀態碼應為 200
-    And 會員 "name-edit@example.com" 讀取個人檔案的顯示名稱應為 "第三方改名"
+    Then 回應狀態碼應為 403
+    And 會員 "name-edit@example.com" 讀取個人檔案的顯示名稱應為 "舊名字"
 
   Scenario: 未登入時修改顯示名稱失敗
     When 匿名使用者將顯示名稱修改為 "路人"
