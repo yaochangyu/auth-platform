@@ -22,3 +22,10 @@ Feature: 並行申請 Email 變更
     When 會員 "twice@example.com" 同時申請將 Email 變更為 "later-a@example.com" 與 "later-b@example.com"
     Then 會員 "twice@example.com" 應只有 1 個有效的 Email 變更權杖
     And 兩次申請的回應狀態碼應為 202 與 429
+
+  Scenario: 冷卻結束後重新申請與確認舊權杖並行
+    Given 會員 "twice@example.com" 以密碼 "P@ssw0rd2026!" 申請將 Email 變更為 "earlier@example.com"
+    And 時間經過 60 秒
+    When 會員 "twice@example.com" 申請變更為 "newer@example.com" 並同時確認寄到 "earlier@example.com" 的舊權杖
+    Then 重新申請應回應 202 且確認舊權杖應回應 410
+    And 會員 "twice@example.com" 目前的登入 Email 仍為 "twice@example.com"
