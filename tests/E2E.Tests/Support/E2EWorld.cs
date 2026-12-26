@@ -61,7 +61,6 @@ public sealed class E2EWorld : IAsyncDisposable
     public HttpClient IdentityClient { get; private set; } = null!;
     public HttpClient DeveloperClient { get; private set; } = null!;
     public HttpClient AdminClient { get; private set; } = null!;
-    public InMemoryReviewEmailSender Emails => this._admin!.EmailSender;
 
     public Dictionary<string, Person> People { get; } = [];
     public Dictionary<string, AppInfo> Apps { get; } = [];
@@ -157,6 +156,23 @@ public sealed class E2EWorld : IAsyncDisposable
         var person = new Person { Name = name, Id = member.Id, Email = email, Cookie = cookie };
         this.People[name] = person;
         return person;
+    }
+
+    // 推進假時鐘讓 worker 輪詢；最多 50 次（假時間 250 秒，小於 Access Token 的 15 分鐘）。
+    public async Task<RecordingEmailSender.SentEmail> WaitForEmailAsync(Func<RecordingEmailSender.SentEmail, bool> match)
+    {
+        for (var attempt = 0; attempt < 50; attempt++)
+        {
+            if (RecordingEmailSender.Sent.FirstOrDefault(match) is { } mail)
+            {
+                return mail;
+            }
+
+            this.Time.Advance(TimeSpan.FromSeconds(5));
+            await Task.Delay(100);
+        }
+
+        throw new Xunit.Sdk.XunitException("identity-api 的 worker 沒有寄出符合條件的信");
     }
 
     public string ResolveEmail(string email) => this.EmailAliases.GetValueOrDefault(email, email);

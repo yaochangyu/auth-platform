@@ -16,6 +16,12 @@ public class OtherServicesSchemaContext(DbContextOptions<OtherServicesSchemaCont
     {
         base.OnModelCreating(modelBuilder);
         modelBuilder.Model.RemoveEntityType(typeof(AuditLog));
+        // outbox_messages 由下面的 identity-api migration 建立，這裡先建會讓 migration 失敗。
+        foreach (var outbox in modelBuilder.Model.GetEntityTypes().Where(entity => entity.GetTableName() == "outbox_messages").ToList())
+        {
+            modelBuilder.Model.RemoveEntityType(outbox);
+        }
+
         foreach (var entity in modelBuilder.Model.GetEntityTypes())
         {
             entity.SetIsTableExcludedFromMigrations(false);

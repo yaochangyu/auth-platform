@@ -27,6 +27,8 @@ Feature: 旅程一：開發者申請串接會員登入
     Then 回應狀態碼應為 200
     And 專案 "Alice-Shop" 的狀態應為 "Active"
     And 開發者 "Alice" 應收到專案 "Alice-Shop" 的核准通知信
+    When 會員 "Mary" 申請忘記密碼
+    Then 會員 "Mary" 收到的重設密碼信應使用系統預設寄件者名稱
     When 開發者 "Alice" 為專案 "Alice-Shop" 發行 Client Secret
     Then 回應狀態碼應為 201
     And 回應應包含一次性顯示的 Secret 明文

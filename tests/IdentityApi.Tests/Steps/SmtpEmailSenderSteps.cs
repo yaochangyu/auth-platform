@@ -1,10 +1,12 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
+using System.Text;
 using IdentityApi.Email;
 using MailKit.Security;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using MimeKit;
 using Reqnroll;
 using Xunit;
 
@@ -61,6 +63,80 @@ public sealed class SmtpEmailSenderSteps : IDisposable
         catch (Exception ex)
         {
             this._caughtException = ex;
+        }
+    }
+
+    private readonly StringBuilder _data = new();
+
+    [Given("一個會保存信件內容的本機 SMTP 伺服器")]
+    public void Given保存信件的Smtp伺服器()
+    {
+        this._listener = new TcpListener(IPAddress.Loopback, 0);
+        this._listener.Start();
+        this._port = ((IPEndPoint)this._listener.LocalEndpoint).Port;
+        this._acceptTask = this.CaptureAsync();
+    }
+
+    [When("透過 SmtpEmailSender 寄出內文 \"([^\"]*)\"")]
+    public Task When寄出內文(string body) => this.SendCapturedAsync(body, fromName: null);
+
+    [When("透過 SmtpEmailSender 以寄件者名稱 \"([^\"]*)\" 寄信")]
+    public Task When指定寄件者名稱寄信(string fromName) => this.SendCapturedAsync("審核通知", fromName);
+
+    [Then("收到的信件應為純文字")]
+    public void Then純文字()
+    {
+        var message = this.ReceivedMessage();
+        Assert.Null(message.HtmlBody);
+        Assert.NotNull(message.TextBody);
+    }
+
+    [Then("收到的信件寄件者名稱應為 \"([^\"]*)\"")]
+    public void Then寄件者名稱(string name) => Assert.Equal(name, this.ReceivedMessage().From.Mailboxes.Single().Name);
+
+    private Task SendCapturedAsync(string body, string? fromName)
+    {
+        IEmailSender sender = this.CreateSender();
+        return sender.SendAsync("capture@example.com", "Test Subject", body, fromName, CancellationToken.None)
+            .WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    private MimeMessage ReceivedMessage() => MimeMessage.Load(new MemoryStream(Encoding.UTF8.GetBytes(this._data.ToString())));
+
+    private async Task CaptureAsync()
+    {
+        using var client = await this._listener!.AcceptTcpClientAsync(this._serverCts.Token);
+        using var reader = new StreamReader(client.GetStream());
+        await using var writer = new StreamWriter(client.GetStream()) { AutoFlush = true, NewLine = "\r\n" };
+        await writer.WriteLineAsync("220 localhost ESMTP");
+        var inData = false;
+        while (await reader.ReadLineAsync(this._serverCts.Token) is { } line)
+        {
+            if (inData)
+            {
+                if (line != ".")
+                {
+                    this._data.Append(line).Append("\r\n");
+                    continue;
+                }
+
+                inData = false;
+                await writer.WriteLineAsync("250 OK");
+            }
+            else if (line.StartsWith("DATA", StringComparison.OrdinalIgnoreCase))
+            {
+                inData = true;
+                await writer.WriteLineAsync("354 go");
+            }
+            else if (line.StartsWith("QUIT", StringComparison.OrdinalIgnoreCase))
+            {
+                await writer.WriteLineAsync("221 bye");
+                return;
+            }
+            else
+            {
+                await writer.WriteLineAsync("250 OK");
+            }
         }
     }
 

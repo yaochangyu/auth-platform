@@ -15,3 +15,18 @@ Feature: SmtpEmailSender 寄信取消與錯誤紀錄
     When 透過 SmtpEmailSender 寄信且未觸發取消
     Then SmtpEmailSender 應拋出寄信失敗例外
     And SmtpEmailSender 應記錄 Error 日誌
+
+  Scenario: 內文夾帶 HTML 標籤的信件仍以純文字寄出
+    Given 一個會保存信件內容的本機 SMTP 伺服器
+    When 透過 SmtpEmailSender 寄出內文 "您好，應用程式「<html><b>x</b>」已通過審核"
+    Then 收到的信件應為純文字
+
+  Scenario: 指定寄件者名稱時以該名稱寄出
+    Given 一個會保存信件內容的本機 SMTP 伺服器
+    When 透過 SmtpEmailSender 以寄件者名稱 "Auth Platform 審查中心" 寄信
+    Then 收到的信件寄件者名稱應為 "Auth Platform 審查中心"
+
+  Scenario: 未指定寄件者名稱時沿用預設名稱
+    Given 一個會保存信件內容的本機 SMTP 伺服器
+    When 透過 SmtpEmailSender 寄出內文 "一般系統信"
+    Then 收到的信件寄件者名稱應為 "1111 人力銀行"

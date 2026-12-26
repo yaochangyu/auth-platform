@@ -1,53 +1,69 @@
+using System.Data.Common;
 using System.Net;
-using AdminApi.Email;
+using AdminApi.Infrastructure;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 
 namespace AdminApi.Tests.Support;
 
-public class InMemoryApplicationReviewEmailSender : IApplicationReviewEmailSender
+// 審核交易提交完成的當下中斷請求（只觸發一次），驗證「提交後請求被中斷」。
+public sealed class CommitInterceptor : DbTransactionInterceptor
 {
-    public record SentEmail(string Kind, string ToEmail, string ApplicationName, string? ClientId, string? CommentOrReason);
+    public Action? OnCommitted { get; set; }
 
-    public List<SentEmail> Sent { get; } = [];
+    public TaskCompletionSource<bool> RequestAborted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    public Task SendApprovedAsync(string toEmail, string applicationName, string clientId, string? reviewComment, CancellationToken cancellationToken)
+    public override async Task TransactionCommittedAsync(
+        DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default)
     {
-        this.Sent.Add(new SentEmail("Approved", toEmail, applicationName, clientId, reviewComment));
-        return Task.CompletedTask;
-    }
+        if (this.OnCommitted is not { } abort)
+        {
+            return;
+        }
 
-    public Task SendRejectedAsync(string toEmail, string applicationName, string rejectionReason, CancellationToken cancellationToken)
-    {
-        this.Sent.Add(new SentEmail("Rejected", toEmail, applicationName, null, rejectionReason));
-        return Task.CompletedTask;
+        this.OnCommitted = null;
+        abort();
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(5), cancellationToken);
+            this.RequestAborted.TrySetResult(false);
+        }
+        catch (OperationCanceledException)
+        {
+            this.RequestAborted.TrySetResult(true);
+        }
     }
 }
 
-// smtpPort 有值時改用正式的 SMTP 寄信器連到本機假伺服器，否則以記憶體寄信器取代。
+// smtpPort 有值時把 SMTP 設定指向本機假伺服器。
 public class AdminApiWebApplicationFactory(string connectionString, int? smtpPort = null, int smtpTimeoutMs = 2000) : WebApplicationFactory<Program>
 {
     public const string ClientIp = "203.0.113.9";
 
-    public FakeTimeProvider TimeProvider { get; } = new(DateTimeOffset.UtcNow);
+    private static int _sequence;
 
-    public InMemoryApplicationReviewEmailSender EmailSender { get; } = new();
+    // 每個 factory 的假時間唯一（整秒加流水毫秒），用來辨認本情境寫入的 outbox 列。
+    public FakeTimeProvider TimeProvider { get; } = new(
+        DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()).AddMilliseconds(Interlocked.Increment(ref _sequence)));
 
-    public RecordingLoggerProvider Logs { get; } = new();
+    public CommitInterceptor Commit { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting("hostBuilder:reloadConfigOnChange", "false");
         builder.UseSetting("ConnectionStrings:AdminApiDb", connectionString);
+
+        builder.UseSetting("Admin:DeveloperWebPublicBaseUrl", "https://developer.test");
 
         // 測試中的連線來源（203.0.113.9）視為受信任的反向代理。
         builder.UseSetting("Auth:TrustedProxies:0", ClientIp);
@@ -64,13 +80,7 @@ public class AdminApiWebApplicationFactory(string connectionString, int? smtpPor
         {
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(this.TimeProvider);
-            if (smtpPort is null)
-            {
-                services.RemoveAll<IApplicationReviewEmailSender>();
-                services.AddSingleton<IApplicationReviewEmailSender>(this.EmailSender);
-            }
-
-            services.AddSingleton<ILoggerProvider>(this.Logs);
+            services.ConfigureDbContext<AdminApiDbContext>(options => options.AddInterceptors(this.Commit));
             services.AddTransient<IStartupFilter, FixedClientIpStartupFilter>();
 
             // 以測試金鑰取代 Authority 的 OIDC Discovery / JWKS 下載，其餘驗證規則（簽章、issuer、過期）沿用正式設定。

@@ -1,12 +1,7 @@
 using System.Diagnostics;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using AdminApi.Entities;
-using AdminApi.Infrastructure;
 using AdminApi.Tests.Support;
-using AuthShared;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Reqnroll;
 
@@ -22,7 +17,7 @@ public class ReviewEmailOutboxSteps(AdminApiTestBase testBase, ScenarioContext s
     [Given("初始化使用 SMTP 寄信的 Admin API 測試伺服器，SMTP 伺服器接受連線後完全不回應")]
     public void Given靜默的Smtp伺服器()
     {
-        this._smtpServer = new FakeSmtpServer(silent: true);
+        this._smtpServer = new FakeSmtpServer();
         // SMTP 逾時刻意遠大於回應時限：同步寄信一定超時。
         testBase.Start(this._smtpServer.Port, smtpTimeoutMs: 15_000);
     }
@@ -62,24 +57,16 @@ public class ReviewEmailOutboxSteps(AdminApiTestBase testBase, ScenarioContext s
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", testBase.AdminToken(admin));
         using var abort = new CancellationTokenSource();
-        var sending = testBase.Client.SendAsync(request, abort.Token);
-
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await using var scope = testBase.Factory.Services.CreateAsyncScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<AdminApiDbContext>();
-        while (!await dbContext.Applications.AsNoTracking().AnyAsync(item => item.Id == id && item.Status == ApplicationStatus.Active, timeout.Token))
-        {
-            await Task.Delay(50, timeout.Token);
-        }
-
-        await abort.CancelAsync();
+        testBase.Factory.Commit.OnCommitted = abort.Cancel;
         try
         {
-            (await sending).Dispose();
+            (await testBase.Client.SendAsync(request, abort.Token)).Dispose();
         }
         catch (OperationCanceledException)
         {
         }
+
+        Assert.True(await testBase.Factory.Commit.RequestAborted.Task.WaitAsync(TimeSpan.FromSeconds(10)), "提交後伺服器端未收到中斷");
     }
 
     [Then("outbox 應有 (\\d+) 封待寄信給 \"([^\"]*)\"")]
