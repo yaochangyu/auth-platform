@@ -530,7 +530,93 @@ public class AdminSteps(AdminApiTestBase testBase)
     [Then("資料庫應拒絕該操作")]
     public void Then資料庫拒絕() => Assert.True(this._databaseRejected, "資料庫應以 restrict_violation 拒絕對 audit_logs 的修改");
 
+    [Given("平台上有一般會員 \"([^\"]*)\"（Email \"([^\"]*)\"，帳號類型 \"([^\"]*)\"）與員工會員 \"([^\"]*)\"（Email \"([^\"]*)\"，帳號類型 \"([^\"]*)\"）")]
+    public void Given兩位會員(string name1, string email1, string authSource1, string name2, string email2, string authSource2)
+    {
+        testBase.SeedMember(name1, email1, authSource1);
+        testBase.SeedMember(name2, email2, authSource2);
+    }
+
+    [Given("平台上有一般會員 \"([^\"]*)\"（Email \"([^\"]*)\"，帳號類型 \"([^\"]*)\"）")]
+    public void Given一位會員(string name, string email, string authSource) =>
+        testBase.SeedMember(name, email, authSource);
+
+    [Given("資料庫已有操作人 \"([^\"]*)\" 對會員 \"([^\"]*)\" 的 \"([^\"]*)\" 稽核紀錄")]
+    public async Task Given會員稽核紀錄(string actor, string target, string action)
+    {
+        testBase.SeedAdministrator(actor);
+        await this.InsertAuditLogAsync(testBase.MemberId(actor), "198.51.100.1", action, "member", testBase.MemberId(target).ToString("D"));
+    }
+
+    [Given("資料庫已有系統操作對不存在會員的 \"([^\"]*)\" 稽核紀錄")]
+    public Task Given系統對不存在會員稽核紀錄(string action) =>
+        this.InsertAuditLogAsync(Guid.Empty, "system", action, "member", Guid.NewGuid().ToString("D"));
+
+    [When("^(?:超級)?管理員 \"([^\"]*)\" 查詢所有稽核紀錄$")]
+    public Task When查詢所有稽核(string admin) =>
+        testBase.SendAsync(HttpMethod.Get, AuditLogsUrl, testBase.AdminToken(admin));
+
+    [Then("動作為 \"([^\"]*)\" 的稽核紀錄應包含操作人 \"([^\"]*)\" 的 Email 與帳號類型 \"([^\"]*)\"，且目標 Email 與目標帳號類型為空")]
+    public void Then稽核紀錄操作人含類型且目標為空(string action, string actor, string actorAuthSource)
+    {
+        var item = this.FindAuditItem(action);
+        var expectedActorEmail = $"{testBase.MemberId(actor):N}@admin.test";
+        Assert.True(item.TryGetProperty("actorEmail", out var actorEmailProp), "回應缺少 actorEmail 欄位");
+        Assert.Equal(expectedActorEmail, actorEmailProp.GetString());
+        Assert.True(item.TryGetProperty("actorAuthSource", out var actorAuthProp), "回應缺少 actorAuthSource 欄位");
+        Assert.Equal(actorAuthSource, actorAuthProp.GetString());
+        Assert.True(item.TryGetProperty("targetEmail", out var targetEmailProp), "回應缺少 targetEmail 欄位");
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, targetEmailProp.ValueKind);
+        Assert.True(item.TryGetProperty("targetAuthSource", out var targetAuthProp), "回應缺少 targetAuthSource 欄位");
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, targetAuthProp.ValueKind);
+    }
+
+    [Then("動作為 \"([^\"]*)\" 的稽核紀錄應包含操作人 \"([^\"]*)\" 的 Email 與帳號類型 \"([^\"]*)\"，且目標 Email 為 \"([^\"]*)\"、目標帳號類型為 \"([^\"]*)\"")]
+    public void Then稽核紀錄操作人與目標皆含類型(string action, string actor, string actorAuthSource, string targetEmail, string targetAuthSource)
+    {
+        var item = this.FindAuditItem(action);
+        var expectedActorEmail = $"{testBase.MemberId(actor):N}@admin.test";
+        Assert.True(item.TryGetProperty("actorEmail", out var actorEmailProp), "回應缺少 actorEmail 欄位");
+        Assert.Equal(expectedActorEmail, actorEmailProp.GetString());
+        Assert.True(item.TryGetProperty("actorAuthSource", out var actorAuthProp), "回應缺少 actorAuthSource 欄位");
+        Assert.Equal(actorAuthSource, actorAuthProp.GetString());
+        Assert.True(item.TryGetProperty("targetEmail", out var targetEmailProp), "回應缺少 targetEmail 欄位");
+        Assert.Equal(targetEmail, targetEmailProp.GetString());
+        Assert.True(item.TryGetProperty("targetAuthSource", out var targetAuthProp), "回應缺少 targetAuthSource 欄位");
+        Assert.Equal(targetAuthSource, targetAuthProp.GetString());
+    }
+
+    [Then("動作為 \"([^\"]*)\" 的稽核紀錄操作人 Email、操作人帳號類型、目標 Email 與目標帳號類型皆應為空")]
+    public void Then稽核紀錄查無會員皆為空(string action)
+    {
+        var item = this.FindAuditItem(action);
+        foreach (var field in new[] { "actorEmail", "actorAuthSource", "targetEmail", "targetAuthSource" })
+        {
+            Assert.True(item.TryGetProperty(field, out var prop), $"回應缺少 {field} 欄位");
+            Assert.Equal(System.Text.Json.JsonValueKind.Null, prop.ValueKind);
+        }
+    }
+
     // ---- 輔助 ----
+
+    private async Task InsertAuditLogAsync(Guid actorMemberId, string clientIp, string action, string targetType, string targetId)
+    {
+        await using var scope = testBase.Factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<AdminApiDbContext>();
+        dbContext.AuditLogs.Add(new AuditLog
+        {
+            OccurredAt = DateTimeOffset.UtcNow,
+            ActorMemberId = actorMemberId,
+            ClientIp = clientIp,
+            Action = action,
+            TargetType = targetType,
+            TargetId = targetId,
+        });
+        await dbContext.SaveChangesAsync();
+    }
+
+    private System.Text.Json.JsonElement FindAuditItem(string action) =>
+        testBase.LastBody.GetProperty("items").EnumerateArray().First(item => item.GetProperty("action").GetString() == action);
 
     private Task QueryAuditAsync(string admin, string project, string extraQuery)
     {

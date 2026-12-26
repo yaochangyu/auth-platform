@@ -318,6 +318,19 @@ public sealed class LdapDriftReconciliationSteps(
             $"dn: {dn}\nchangetype: modify\nreplace: userPassword\nuserPassword: {newPassword}\n-\nreplace: pwdChangedTime\npwdChangedTime: {newer}\n");
     }
 
+    [When("平台外直接於 OpenLDAP 再次修改 {string} 的密碼為 {string}（pwdChangedTime 較前次更新）")]
+    public async Task WhenOutsideChangePasswordAgain(string email, string newPassword)
+    {
+        var dn = $"uid={this._employees[email].Id:D},{LdapServer.People}";
+        var currentRaw = (await ldap.Server.AdminReadAsync(dn, "pwdChangedTime")).Single();
+        var current = DateTimeOffset.ParseExact(currentRaw, "yyyyMMddHHmmss'Z'", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal);
+        var evenNewer = (current > DateTimeOffset.UtcNow.AddMinutes(2) ? current : DateTimeOffset.UtcNow.AddMinutes(2))
+            .AddMinutes(2)
+            .ToString("yyyyMMddHHmmss'Z'", CultureInfo.InvariantCulture);
+        await ldap.Server.AdminModifyAsync(
+            $"dn: {dn}\nchangetype: modify\nreplace: userPassword\nuserPassword: {newPassword}\n-\nreplace: pwdChangedTime\npwdChangedTime: {evenNewer}\n");
+    }
+
     [When("平台外直接於 OpenLDAP 刪除 {string} 的條目")]
     public Task WhenOutsideDeleteEntry(string email)
     {
@@ -360,6 +373,20 @@ public sealed class LdapDriftReconciliationSteps(
         await this.AddSessionAsync(email, withRefreshToken: false);
         await this.WhenAdvanceClockAndWait(minutes);
     }
+
+    [When("記錄 {string} 目前的 SecurityStamp 並建立新的登入 Session")]
+    public async Task WhenRecordStampAndAddSession(string email)
+    {
+        var info = this._employees[email];
+        await using var scope = testBase.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var member = await db.Members.AsNoTracking().SingleAsync(m => m.Id == info.Id);
+        this._employees[email] = (info.Id, member.SecurityStamp, info.SessionId, info.MirrorChangedAt);
+        await this.AddSessionAsync(email, withRefreshToken: false);
+    }
+
+    [When("未再修改密碼即推進定期比對假時鐘 {int} 分鐘並等待完成")]
+    public Task WhenAdvanceWithoutPasswordChange(int minutes) => this.WhenAdvanceClockAndWait(minutes);
 
     [When("推進定期比對假時鐘 {int} 分鐘並等待完成")]
     public async Task WhenAdvanceClockAndWait(int minutes) =>
@@ -426,6 +453,7 @@ public sealed class LdapDriftReconciliationSteps(
 
     [Then("定期比對後 {string} 的舊 Session 應已失效且 SecurityStamp 已輪替")]
     [Then("定期比對後 {string} 的最新 Session 應已失效")]
+    [Then("定期比對後 {string} 的最新 Session 應已失效且 SecurityStamp 已再度輪替")]
     public async Task ThenSessionRevokedAndStampRotated(string email)
     {
         var info = this._employees[email];

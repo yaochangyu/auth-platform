@@ -106,6 +106,25 @@ public class AdminApiTestBase
         return this._sessions[name] = sessionId;
     }
 
+    public void SeedMember(string name, string email, string authSource)
+    {
+        var memberId = this.MemberId(name);
+        using var dbContext = Members();
+        dbContext.Members.Add(new Member
+        {
+            Id = memberId,
+            Email = email,
+            DisplayName = name,
+            Status = MemberStatus.Active,
+            Role = authSource == "ldap" ? "employee" : "member",
+            AuthSource = authSource,
+            LdapEntryUuid = authSource == "ldap" ? Guid.NewGuid() : null,
+            SecurityStamp = Guid.NewGuid().ToString("N"),
+            CreatedAt = DateTimeOffset.UtcNow,
+        });
+        dbContext.SaveChanges();
+    }
+
     public void ChangeAdministrator(string name, string change)
     {
         var memberId = this.MemberId(name);

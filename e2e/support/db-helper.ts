@@ -85,3 +85,9 @@ export function seedFailedEmail(email: string, subject: string, state: 'retrying
   const [attempts, max, lastAttempt] = state === 'retrying' ? [2, 20, "now() + interval '1 day'"] : [5, 5, 'now()']
   psql(`INSERT INTO outbox_messages (id, to_email, subject, body, created_at, retry_count, attempt_count, max_retries, error_message, last_attempt_at) VALUES (gen_random_uuid(), '${email}', '${subject}', 'e2e-body-secret', now(), ${attempts}, ${attempts}, ${max}, 'e2e-smtp-secret', ${lastAttempt})`)
 }
+
+/** 直接寫入一筆系統操作的 ldap.drift 稽核紀錄（target_id 為不存在的會員 UUID） */
+export function seedMissingMemberDriftAuditLog(targetMemberId: string) {
+  if (!GUID.test(targetMemberId)) throw new Error(`非法 targetMemberId：${targetMemberId}`)
+  psql(`INSERT INTO audit_logs (occurred_at, actor_member_id, client_ip, action, target_type, target_id, details_json) VALUES (now(), '00000000-0000-0000-0000-000000000000', 'system', 'ldap.drift', 'member', '${targetMemberId}', '{"reason":"entry_missing","authSource":"ldap"}'::jsonb)`)
+}

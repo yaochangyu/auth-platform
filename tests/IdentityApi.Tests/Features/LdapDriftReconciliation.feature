@@ -20,6 +20,22 @@ Feature: 定期比對發現平台外的 OpenLDAP 變更並依規格處置
     And 定期比對後應有 1 筆 "ldap.drift" 稽核紀錄，對象為 "drift.pwd@1111.com.tw" 且 reason 為 "pwd_changed_time_newer"
     And 定期比對對照組的 Session 與 SecurityStamp 應完全未受影響且無 "ldap.drift" 稽核
 
+  Scenario: 24 小時內平台外兩次修改 LDAP 密碼（不同的 pwdChangedTime）應寫入兩筆 ldap.drift 並兩次輪替 SecurityStamp，同一次變更再執行定期比對不重複記
+    Given 定期比對測試已存在 Active LDAP 員工 "drift.pwd.twice@1111.com.tw"，LDAP 密碼為 "Ld@pPass2026!"
+    And 該員工在平台持有有效登入 Session 與第三方 Refresh Token
+    When 平台外直接於 OpenLDAP 修改 "drift.pwd.twice@1111.com.tw" 的密碼為 "Outside1@2026!"
+    And 推進定期比對假時鐘 5 分鐘並等待完成
+    Then 定期比對後 "drift.pwd.twice@1111.com.tw" 的舊 Session 與第三方 Refresh Token 應已失效且 SecurityStamp 已輪替
+    And 定期比對後應有 1 筆 "ldap.drift" 稽核紀錄，對象為 "drift.pwd.twice@1111.com.tw" 且 reason 為 "pwd_changed_time_newer"
+    When 記錄 "drift.pwd.twice@1111.com.tw" 目前的 SecurityStamp 並建立新的登入 Session
+    And 未再修改密碼即推進定期比對假時鐘 5 分鐘並等待完成
+    Then 定期比對後應有 1 筆 "ldap.drift" 稽核紀錄，對象為 "drift.pwd.twice@1111.com.tw" 且 reason 為 "pwd_changed_time_newer"
+    And 定期比對後 "drift.pwd.twice@1111.com.tw" 的最新 Session 應仍有效且 SecurityStamp 未變
+    When 平台外直接於 OpenLDAP 再次修改 "drift.pwd.twice@1111.com.tw" 的密碼為 "Outside2@2026!"（pwdChangedTime 較前次更新）
+    And 推進定期比對假時鐘 5 分鐘並等待完成
+    Then 定期比對後 "drift.pwd.twice@1111.com.tw" 的最新 Session 應已失效且 SecurityStamp 已再度輪替
+    And 定期比對後應有 2 筆 "ldap.drift" 稽核紀錄，對象為 "drift.pwd.twice@1111.com.tw" 且 reason 為 "pwd_changed_time_newer"
+
   Scenario: 停權中員工的密碼被平台外變更時，定期比對仍更新鏡像、撤銷 Session 並寫入 ldap.drift 稽核，狀態維持 Suspended
     Given 定期比對測試已存在 Suspended LDAP 員工並已設 pwdEndTime："drift.susp.pwd@1111.com.tw"，LDAP 密碼為 "Ld@pPass2026!"
     And 該員工在平台持有有效登入 Session

@@ -591,6 +591,16 @@ public class MemberSuspensionSteps(PostgreSqlTestBase testBase, FirstAdminSetupS
         Assert.Equal(appCount, details.GetProperty("suspendedApplications").GetInt32());
     }
 
+    [Then("該筆 \"([^\"]*)\" 稽核紀錄的 details 應包含 authSource \"([^\"]*)\"")]
+    public async Task Then稽核紀錄Details含AuthSource(string action, string expectedAuthSource)
+    {
+        var logs = (await setup.AuditLogsAsync()).Where(l => l.Action == action).ToList();
+        Assert.Single(logs);
+        var details = JsonDocument.Parse(logs[0].DetailsJson!).RootElement;
+        Assert.True(details.TryGetProperty("authSource", out var authSourceProp), $"稽核 {action} 的 details 缺少 authSource 欄位");
+        Assert.Equal(expectedAuthSource, authSourceProp.GetString());
+    }
+
     [Then("稽核紀錄應有 (\\d+) 筆 \"([^\"]*)\"，目標為 \"([^\"]*)\" 且 details 註明因會員停權及 \"([^\"]*)\" 識別碼")]
     public async Task Then應用斷路稽核(int count, string action, string appName, string ownerEmail)
     {

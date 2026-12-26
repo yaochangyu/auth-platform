@@ -545,8 +545,8 @@ to * by * none
 
 | 差異 | 處置 |
 |---|---|
-| `pwdChangedTime` 比鏡像新 | 撤銷該會員 Session／Token、輪替戳記、更新鏡像、稽核 `ldap.drift` |
-| 條目不存在或 `entryUUID` 不符 | 撤銷、稽核；不自動停用、不自動重建 |
+| `pwdChangedTime` 比鏡像新 | 撤銷該會員 Session／Token、輪替戳記、更新鏡像、稽核 `ldap.drift`（每次新的 `pwdChangedTime` 都要寫入並輪替戳記；鏡像更新後，同一次變更不會重複記） |
+| 條目不存在或 `entryUUID` 不符 | 撤銷、稽核；不自動停用、不自動重建（與 `Active` 但有 `pwdEndTime` 等持續性差異一樣，同一會員、同一原因 24 小時內只記一次，避免每 5 分鐘一筆） |
 | 資料庫 `Suspended` 但無 `pwdEndTime` | 補寫 |
 | 資料庫 `Active` 但有 `pwdEndTime` | 撤銷、稽核；不自動清除 |
 | `mail` 與資料庫不符 | 以資料庫覆寫 |

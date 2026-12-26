@@ -5412,11 +5412,17 @@ paths:
       tags:
         - '[Admin] Audit Logs'
       summary: 查詢稽核紀錄
-      description: |
+      description: >
         只提供查詢，沒有任何修改或刪除端點。依時間由新到舊排序。
+
         會員密碼相關事件（#113，永久保存，`targetType=member`，`actorMemberId` 與 `targetId` 為該會員）：
+
         `member.login_failed`（details：`reason`、`method`）、`member.password_change`（details：`trigger`）、`member.password_reset`、`member.password_set`。
-        會員停權／復權事件（#124，`targetType=member`）：`member.disable`、`member.enable`。
+
+        會員停權／復權事件（#124／#190，`targetType=member`）：`member.disable`、`member.enable`（`details` 含 `authSource`）。
+
+        每筆紀錄另帶操作人的 `actorEmail`、`actorAuthSource`，以及目標為會員（`targetType=member`）時的
+        `targetEmail`、`targetAuthSource`；查無對應會員（例如系統操作 `Guid.Empty` 或已不存在）時欄位為 `null`。
       operationId: listAuditLogs
       parameters:
         - name: action
@@ -7805,6 +7811,18 @@ components:
         actorMemberId:
           type: string
           format: uuid
+        actorEmail:
+          type: string
+          format: email
+          nullable: true
+          description: 操作人 Email；系統操作或查無會員時為 null
+        actorAuthSource:
+          type: string
+          enum:
+            - database
+            - ldap
+          nullable: true
+          description: 操作人帳號類型（database 或 ldap）；系統操作或查無會員時為 null
         clientIp:
           type: string
         action:
@@ -7815,6 +7833,18 @@ components:
           example: application
         targetId:
           type: string
+        targetEmail:
+          type: string
+          format: email
+          nullable: true
+          description: 目標會員 Email（僅 targetType 為 member 且查得到會員時有值）
+        targetAuthSource:
+          type: string
+          enum:
+            - database
+            - ldap
+          nullable: true
+          description: 目標會員帳號類型（database 或 ldap；僅 targetType 為 member 且查得到會員時有值）
         before:
           type: object
           nullable: true
