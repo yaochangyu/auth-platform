@@ -4,6 +4,9 @@ using AuthShared;
 using AuthShared.ClientSecrets;
 using DeveloperApi.Contracts;
 using DeveloperApi.Entities;
+using DeveloperApi.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using OpenIddict.Abstractions;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
@@ -26,7 +29,12 @@ public enum IssueSecretOutcome
 // OAuth Client 設定的存取層：Client 的權威資料存在 auth-server 使用的 OpenIddict 資料表（以 ClientId 對應專案），
 // developer-api 用 OpenIddict 管理器讀寫。
 // ponytail: 兩個服務共用資料庫直接寫入（同 auth-server 讀 members 的作法）；有內部管理 API 後改為呼叫 API。
-public class OAuthClientRepository(IOpenIddictApplicationManager applications, TimeProvider timeProvider, IConfiguration configuration)
+public class OAuthClientRepository(
+    IOpenIddictApplicationManager applications,
+    DeveloperApiDbContext dbContext,
+    OpenIddictStoreContext openIddictContext,
+    TimeProvider timeProvider,
+    IConfiguration configuration)
 {
     // 開發者可申請的範疇。developer_api 是平台內部 Client 專用，不開放。
     public static readonly IReadOnlyList<string> AllowedScopes = [Scopes.OpenId, Scopes.Profile, Scopes.Email, Scopes.OfflineAccess];
@@ -53,83 +61,84 @@ public class OAuthClientRepository(IOpenIddictApplicationManager applications, T
             properties.TryGetValue(ClientSecretSet.PropertyName, out var secrets) ? ClientSecretSet.FromJson(secrets) : ClientSecretSet.Empty);
     }
 
-    public async Task SaveConfigAsync(
+    public Task SaveConfigAsync(
         DeveloperApplication project,
         OAuthClientRequest request,
         CancellationToken cancellationToken,
-        bool? setPendingApproval = null)
-    {
-        var existing = await applications.FindByClientIdAsync(project.ClientId, cancellationToken);
-        var descriptor = new OpenIddictApplicationDescriptor();
-        if (existing is not null)
+        bool? setPendingApproval = null) =>
+        this.InCurrentTransactionAsync(async () =>
         {
-            // 保留既有的 Secret 集合與（已雜湊的）client_secret，只改設定欄位。
-            await applications.PopulateAsync(descriptor, existing, cancellationToken);
-        }
+            var existing = await applications.FindByClientIdAsync(project.ClientId, cancellationToken);
+            var descriptor = new OpenIddictApplicationDescriptor();
+            if (existing is not null)
+            {
+                // 保留既有的 Secret 集合與（已雜湊的）client_secret，只改設定欄位。
+                await applications.PopulateAsync(descriptor, existing, cancellationToken);
+            }
 
-        if (setPendingApproval == true)
-        {
-            descriptor.Properties[ClientProperties.PendingApproval] = JsonSerializer.SerializeToElement(true);
-        }
-        else if (setPendingApproval == false)
-        {
-            descriptor.Properties.Remove(ClientProperties.PendingApproval);
-        }
+            if (setPendingApproval == true)
+            {
+                descriptor.Properties[ClientProperties.PendingApproval] = JsonSerializer.SerializeToElement(true);
+            }
+            else if (setPendingApproval == false)
+            {
+                descriptor.Properties.Remove(ClientProperties.PendingApproval);
+            }
 
-        descriptor.ClientId = project.ClientId;
-        descriptor.DisplayName = project.Name;
-        // 開發者建立的 Client 都是第三方，一律需要會員明確同意；免同意只保留給平台自己的第一方 Client。
-        descriptor.ConsentType = ConsentTypes.Explicit;
-        descriptor.ClientType = request.ClientType == OAuthClientType.Confidential ? ClientTypes.Confidential : ClientTypes.Public;
-        SetUris(descriptor.RedirectUris, request.RedirectUris);
-        SetUris(descriptor.PostLogoutRedirectUris, request.PostLogoutRedirectUris);
+            descriptor.ClientId = project.ClientId;
+            descriptor.DisplayName = project.Name;
+            // 開發者建立的 Client 都是第三方，一律需要會員明確同意；免同意只保留給平台自己的第一方 Client。
+            descriptor.ConsentType = ConsentTypes.Explicit;
+            descriptor.ClientType = request.ClientType == OAuthClientType.Confidential ? ClientTypes.Confidential : ClientTypes.Public;
+            SetUris(descriptor.RedirectUris, request.RedirectUris);
+            SetUris(descriptor.PostLogoutRedirectUris, request.PostLogoutRedirectUris);
 
-        descriptor.Permissions.Clear();
-        descriptor.Permissions.UnionWith([
-            Permissions.Endpoints.Authorization,
-            Permissions.Endpoints.Token,
-            Permissions.Endpoints.Revocation,
-            Permissions.GrantTypes.AuthorizationCode,
-            Permissions.ResponseTypes.Code,
-            .. request.Scopes.Select(scope => Permissions.Prefixes.Scope + scope),
-        ]);
-        if (request.Scopes.Contains(Scopes.OfflineAccess))
-        {
-            descriptor.Permissions.Add(Permissions.GrantTypes.RefreshToken);
-        }
+            descriptor.Permissions.Clear();
+            descriptor.Permissions.UnionWith([
+                Permissions.Endpoints.Authorization,
+                Permissions.Endpoints.Token,
+                Permissions.Endpoints.Revocation,
+                Permissions.GrantTypes.AuthorizationCode,
+                Permissions.ResponseTypes.Code,
+                .. request.Scopes.Select(scope => Permissions.Prefixes.Scope + scope),
+            ]);
+            if (request.Scopes.Contains(Scopes.OfflineAccess))
+            {
+                descriptor.Permissions.Add(Permissions.GrantTypes.RefreshToken);
+            }
 
-        // Confidential Client 有後端可安全保管 Secret，可直接以 client_id + client_secret 換發 M2M Access Token。
-        if (request.ClientType == OAuthClientType.Confidential)
-        {
-            descriptor.Permissions.Add(Permissions.GrantTypes.ClientCredentials);
-        }
+            // Confidential Client 有後端可安全保管 Secret，可直接以 client_id + client_secret 換發 M2M Access Token。
+            if (request.ClientType == OAuthClientType.Confidential)
+            {
+                descriptor.Permissions.Add(Permissions.GrantTypes.ClientCredentials);
+            }
 
-        descriptor.Requirements.Clear();
-        descriptor.Requirements.Add(Requirements.Features.ProofKeyForCodeExchange);
+            descriptor.Requirements.Clear();
+            descriptor.Requirements.Add(Requirements.Features.ProofKeyForCodeExchange);
 
-        if (request.ClientType == OAuthClientType.Confidential)
-        {
-            // OpenIddict 規定 Confidential Client 必須有 client_secret；這裡放一組隨機且不會被使用的佔位值。
-            // 實際驗證只看 Properties 內的 Secret 集合（見 auth-server 的 MultiSecretApplicationManager）。
-            descriptor.ClientSecret ??= Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
-            descriptor.Properties.TryAdd(ClientSecretSet.PropertyName, ClientSecretSet.Empty.ToJson());
-        }
-        else
-        {
-            // 改為 Public：不再有 Secret，既有的一併清除。
-            descriptor.ClientSecret = null;
-            descriptor.Properties.Remove(ClientSecretSet.PropertyName);
-        }
+            if (request.ClientType == OAuthClientType.Confidential)
+            {
+                // OpenIddict 規定 Confidential Client 必須有 client_secret；這裡放一組隨機且不會被使用的佔位值。
+                // 實際驗證只看 Properties 內的 Secret 集合（見 auth-server 的 MultiSecretApplicationManager）。
+                descriptor.ClientSecret ??= Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+                descriptor.Properties.TryAdd(ClientSecretSet.PropertyName, ClientSecretSet.Empty.ToJson());
+            }
+            else
+            {
+                // 改為 Public：不再有 Secret，既有的一併清除。
+                descriptor.ClientSecret = null;
+                descriptor.Properties.Remove(ClientSecretSet.PropertyName);
+            }
 
-        if (existing is null)
-        {
-            await applications.CreateAsync(descriptor, cancellationToken);
-        }
-        else
-        {
-            await applications.UpdateAsync(existing, descriptor, cancellationToken);
-        }
-    }
+            if (existing is null)
+            {
+                await applications.CreateAsync(descriptor, cancellationToken);
+            }
+            else
+            {
+                await applications.UpdateAsync(existing, descriptor, cancellationToken);
+            }
+        }, cancellationToken);
 
     public async Task<(IssueSecretOutcome Outcome, string? Plaintext, ClientSecretEntry? Entry)> IssueSecretAsync(
         string clientId, CancellationToken cancellationToken)
@@ -170,17 +179,43 @@ public class OAuthClientRepository(IOpenIddictApplicationManager applications, T
     }
 
     // 專案改名時同步顯示名稱（會員在同意畫面看到的是這個名稱）。尚未設定 OAuth Client 時不需處理。
-    public async Task RenameAsync(string clientId, string displayName, CancellationToken cancellationToken)
-    {
-        if (await applications.FindByClientIdAsync(clientId, cancellationToken) is not { } application)
+    public Task RenameAsync(string clientId, string displayName, CancellationToken cancellationToken) =>
+        this.InCurrentTransactionAsync(async () =>
         {
+            if (await applications.FindByClientIdAsync(clientId, cancellationToken) is not { } application)
+            {
+                return;
+            }
+
+            var descriptor = new OpenIddictApplicationDescriptor();
+            await applications.PopulateAsync(descriptor, application, cancellationToken);
+            descriptor.DisplayName = displayName;
+            await applications.UpdateAsync(application, descriptor, cancellationToken);
+        }, cancellationToken);
+
+    // 當呼叫端已開啟 DeveloperApiDbContext 交易時，讓 OpenIddict 寫入共用同一連線與交易（#188）。
+    private async Task InCurrentTransactionAsync(Func<Task> action, CancellationToken cancellationToken)
+    {
+        var transaction = dbContext.Database.CurrentTransaction;
+        if (transaction is null)
+        {
+            await action();
             return;
         }
 
-        var descriptor = new OpenIddictApplicationDescriptor();
-        await applications.PopulateAsync(descriptor, application, cancellationToken);
-        descriptor.DisplayName = displayName;
-        await applications.UpdateAsync(application, descriptor, cancellationToken);
+        var connectionString = openIddictContext.Database.GetConnectionString();
+        openIddictContext.Database.SetDbConnection(dbContext.Database.GetDbConnection());
+        try
+        {
+            await openIddictContext.Database.UseTransactionAsync(transaction.GetDbTransaction(), cancellationToken);
+            await action();
+        }
+        finally
+        {
+            await openIddictContext.Database.UseTransactionAsync(null, CancellationToken.None);
+            openIddictContext.Database.SetDbConnection(null);
+            openIddictContext.Database.SetConnectionString(connectionString);
+        }
     }
 
     private static void SetUris(ISet<Uri> target, IEnumerable<string> uris)

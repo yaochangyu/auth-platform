@@ -63,9 +63,11 @@ public class ApplicationsController(
             CreatedAt = now,
             UpdatedAt = now,
         };
+        await using var transaction = await repository.BeginTransactionAsync(cancellationToken);
         repository.Add(application);
         await repository.SaveChangesAsync(cancellationToken);
         await oauthClients.SaveConfigAsync(application, request.OAuthClient, cancellationToken, setPendingApproval: true);
+        await transaction.CommitAsync(cancellationToken);
 
         return this.CreatedAtAction(nameof(this.Get), new { applicationId = application.Id }, ApplicationResponse.From(application));
     }
@@ -94,6 +96,7 @@ public class ApplicationsController(
             return this.ConflictProblem("申請單審核中，鎖定無法修改。");
         }
 
+        await using var transaction = await repository.BeginTransactionAsync(cancellationToken);
         application.Name = request.Name;
         application.Description = request.Description;
         application.ContactEmail = request.ContactEmail;
@@ -104,6 +107,7 @@ public class ApplicationsController(
         application.UpdatedAt = timeProvider.GetUtcNow();
         await repository.SaveChangesAsync(cancellationToken);
         await oauthClients.RenameAsync(application.ClientId, application.Name, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         return this.Ok(ApplicationResponse.From(application));
     }
@@ -132,6 +136,7 @@ public class ApplicationsController(
             return this.ConflictProblem("只有已退件的申請單才能重新送出審核。");
         }
 
+        await using var transaction = await repository.BeginTransactionAsync(cancellationToken);
         application.Name = request.Name;
         application.Description = request.Description;
         application.ContactEmail = request.ContactEmail;
@@ -144,6 +149,7 @@ public class ApplicationsController(
         application.UpdatedAt = timeProvider.GetUtcNow();
         await repository.SaveChangesAsync(cancellationToken);
         await oauthClients.SaveConfigAsync(application, request.OAuthClient, cancellationToken, setPendingApproval: true);
+        await transaction.CommitAsync(cancellationToken);
 
         return this.Ok(ApplicationResponse.From(application));
     }
