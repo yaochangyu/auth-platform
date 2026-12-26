@@ -3,80 +3,38 @@ using System.Net.Sockets;
 
 namespace AdminApi.Tests.Support;
 
-// 收到 QUIT 後不回應，直到客戶端自己放棄連線；rejectMessage 為真時在 DATA 結尾拒收。
+// 接受連線後完全不回應的 SMTP 伺服器，只計連線數。
 public sealed class FakeSmtpServer : IDisposable
 {
     private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
-    private readonly bool _rejectMessage;
-    private int _receivedMessageCount;
-    private bool _quitReceived;
+    private TcpClient? _client;
+    private int _connectionCount;
 
-    public FakeSmtpServer(bool rejectMessage = false)
+    public FakeSmtpServer()
     {
-        this._rejectMessage = rejectMessage;
         this._listener.Start();
-        _ = this.ServeAsync();
+        _ = this.AcceptAsync();
     }
 
     public int Port => ((IPEndPoint)this._listener.LocalEndpoint).Port;
 
-    public int ReceivedMessageCount => Volatile.Read(ref this._receivedMessageCount);
+    public int ConnectionCount => Volatile.Read(ref this._connectionCount);
 
-    public bool QuitReceived => Volatile.Read(ref this._quitReceived);
+    public void Dispose()
+    {
+        this._client?.Dispose();
+        this._listener.Stop();
+    }
 
-    public void Dispose() => this._listener.Stop();
-
-    // 一個情境只寄一封信，接一條連線就夠。
-    private async Task ServeAsync()
+    // 一個情境最多寄一封信，接一條連線就夠。
+    private async Task AcceptAsync()
     {
         try
         {
-            using var client = await this._listener.AcceptTcpClientAsync();
-            using var reader = new StreamReader(client.GetStream());
-            await using var writer = new StreamWriter(client.GetStream()) { AutoFlush = true, NewLine = "\r\n" };
-            await writer.WriteLineAsync("220 localhost ESMTP");
-            var inData = false;
-            var quit = false;
-            while (await reader.ReadLineAsync() is { } line)
-            {
-                if (quit)
-                {
-                    continue;
-                }
-
-                if (inData)
-                {
-                    if (line == ".")
-                    {
-                        inData = false;
-                        if (this._rejectMessage)
-                        {
-                            await writer.WriteLineAsync("554 Transaction failed");
-                        }
-                        else
-                        {
-                            Interlocked.Increment(ref this._receivedMessageCount);
-                            await writer.WriteLineAsync("250 OK");
-                        }
-                    }
-                }
-                else if (line.StartsWith("DATA", StringComparison.OrdinalIgnoreCase))
-                {
-                    inData = true;
-                    await writer.WriteLineAsync("354 End data with <CR><LF>.<CR><LF>");
-                }
-                else if (line.StartsWith("QUIT", StringComparison.OrdinalIgnoreCase))
-                {
-                    quit = true;
-                    Volatile.Write(ref this._quitReceived, true);
-                }
-                else
-                {
-                    await writer.WriteLineAsync("250 OK");
-                }
-            }
+            this._client = await this._listener.AcceptTcpClientAsync();
+            Interlocked.Increment(ref this._connectionCount);
         }
-        catch (Exception ex) when (ex is SocketException or IOException or ObjectDisposedException)
+        catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
         {
         }
     }

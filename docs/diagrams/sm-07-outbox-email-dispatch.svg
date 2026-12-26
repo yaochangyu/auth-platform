@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 328" role="img" aria-labelledby="sm07-title sm07-desc" style="min-width:920px;width:100%;height:auto;display:block">
   <title id="sm07-title">Transactional Outbox 寄信任務狀態機</title>
-  <desc id="sm07-desc">寄信任務隨註冊或忘記密碼同交易寫入 outbox_messages，經 EmailDispatchWorker 最多 5 次指數退避重試，成功轉 Processed 或耗盡轉 Exhausted</desc>
+  <desc id="sm07-desc">寄信任務隨註冊、忘記密碼或審核結果同交易寫入 outbox_messages，經 EmailDispatchWorker 最多 5 次指數退避重試，成功轉 Processed 或耗盡轉 Exhausted</desc>
   <defs>
     <marker id="sm07-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
       <polygon points="0 0, 8 3, 0 6" fill="var(--svg-stroke)"/>

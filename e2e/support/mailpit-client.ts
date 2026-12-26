@@ -37,6 +37,17 @@ export class MailpitClient {
     }, label, timeoutMs)
   }
 
+  /** 依收件者與主旨輪詢，回傳整封信 */
+  waitForMessage(to: string, subject: string): Promise<{ From: { Name: string }; Text: string }> {
+    const query = `to:${to} subject:"${subject}"`
+    return poll(async () => {
+      const res = await fetch(`${this.base}/search?query=${encodeURIComponent(query)}`)
+      const { messages } = (await res.json()) as { messages: { ID: string }[] }
+      if (!messages?.length) return undefined
+      return (await (await fetch(`${this.base}/message/${messages[0].ID}`)).json()) as { From: { Name: string }; Text: string }
+    }, `${to} 的「${subject}」信件`)
+  }
+
   async clearMessages(): Promise<void> {
     await fetch(`${this.base}/messages`, { method: 'DELETE' })
   }

@@ -44,15 +44,7 @@ services:
     environment:
       Auth__Authority: http://localhost:${AUTH_PORT:-8091}
       Auth__InternalAuthority: http://identity-api:8091
-      Email__Provider: "Smtp"
-      Smtp__Host: "mailpit"
-      Smtp__Port: "1025"
       Admin__DeveloperWebPublicBaseUrl: "http://localhost:${DEVELOPER_PORT:-8092}"
-    depends_on:
-      developer-api:
-        condition: service_healthy
-      mailpit:
-        condition: service_started
 
   admin-web:
     build:

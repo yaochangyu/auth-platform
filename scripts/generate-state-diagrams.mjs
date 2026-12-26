@@ -465,7 +465,7 @@ function genSm07() {
     920,
     328,
     'Transactional Outbox 寄信任務狀態機',
-    '寄信任務隨註冊或忘記密碼同交易寫入 outbox_messages，經 EmailDispatchWorker 最多 5 次指數退避重試，成功轉 Processed 或耗盡轉 Exhausted',
+    '寄信任務隨註冊、忘記密碼或審核結果同交易寫入 outbox_messages，經 EmailDispatchWorker 最多 5 次指數退避重試，成功轉 Processed 或耗盡轉 Exhausted',
     [zones, arrows, labels, nodes].join('\n  ')
   );
 }

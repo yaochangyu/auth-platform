@@ -61,6 +61,10 @@ test('待審核應用核准上線', async ({ page, mailpit }) => {
 
   await admin.clickApprove()
   await expect(page.getByText('啟用中', { exact: true })).toBeVisible()
+
+  const mail = await mailpit.waitForMessage(email, '核准通知')
+  expect(mail.From.Name).toBe('Auth Platform 審查中心')
+  expect(mail.Text).toContain('http://developer.1111.com.tw:8092/apps')
 })
 
 test('待審核應用退件：顯示退件原因並允許開發者修改後重新送出審核', async ({ page, mailpit }) => {

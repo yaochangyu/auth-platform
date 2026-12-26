@@ -10,6 +10,9 @@ public class OutboxMessage
 
     public required string Body { get; set; }
 
+    // 寄件者名稱；NULL 表示用寄送端的 Smtp:FromName
+    public string? FromName { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public DateTimeOffset? ProcessedAt { get; set; }

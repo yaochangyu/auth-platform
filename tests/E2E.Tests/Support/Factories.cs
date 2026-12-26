@@ -3,7 +3,6 @@ extern alias developer;
 extern alias identity;
 
 using System.Net;
-using admin::AdminApi.Email;
 using identity::IdentityApi.OAuth;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
@@ -59,6 +58,8 @@ public class IdentityFactory(string connectionString, string keyDirectory, TimeP
             services.RemoveAll<TimeProvider>();
             services.AddSingleton(timeProvider);
             services.AddTransient<IStartupFilter, FixedClientIpStartupFilter>();
+            services.RemoveAll<identity::IdentityApi.Email.IEmailSender>();
+            services.AddSingleton<identity::IdentityApi.Email.IEmailSender, RecordingEmailSender>();
             // 對提供者的 Discovery、JWKS、換票請求，全部改由假提供者回應。
             services.PostConfigureAll<Microsoft.Extensions.Http.HttpClientFactoryOptions>(options =>
                 options.HttpMessageHandlerBuilderActions.Add(handler =>
@@ -92,8 +93,6 @@ public class DeveloperFactory(string connectionString, string keyDirectory, Time
 public class AdminFactory(string connectionString, string keyDirectory, TimeProvider timeProvider)
     : WebApplicationFactory<admin::Program>
 {
-    public InMemoryReviewEmailSender EmailSender { get; } = new();
-
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting("hostBuilder:reloadConfigOnChange", "false");
@@ -104,29 +103,25 @@ public class AdminFactory(string connectionString, string keyDirectory, TimeProv
         {
             services.RemoveAll<TimeProvider>();
             services.AddSingleton(timeProvider);
-            services.RemoveAll<IApplicationReviewEmailSender>();
-            services.AddSingleton<IApplicationReviewEmailSender>(this.EmailSender);
             services.AddTransient<IStartupFilter, FixedClientIpStartupFilter>();
             services.AddJwtValidationAgainstLocalKey(keyDirectory);
         });
     }
 }
 
-public sealed class InMemoryReviewEmailSender : IApplicationReviewEmailSender
+// identity-api worker 實際寄出的信。static：各情境共用資料庫且各有一個 worker，本情境的信可能由別的情境寄出。
+public sealed class RecordingEmailSender : identity::IdentityApi.Email.IEmailSender
 {
-    public record SentEmail(string Kind, string ToEmail, string ApplicationName, string? ClientId, string? CommentOrReason);
+    public record SentEmail(string ToEmail, string Subject, string Body, string? FromName);
 
-    public List<SentEmail> Sent { get; } = [];
+    public static System.Collections.Concurrent.ConcurrentQueue<SentEmail> Sent { get; } = new();
 
-    public Task SendApprovedAsync(string toEmail, string applicationName, string clientId, string? reviewComment, CancellationToken cancellationToken)
+    public Task SendAsync(string toEmail, string subject, string body, CancellationToken cancellationToken) =>
+        this.SendAsync(toEmail, subject, body, fromName: null, cancellationToken);
+
+    public Task SendAsync(string toEmail, string subject, string body, string? fromName, CancellationToken cancellationToken)
     {
-        this.Sent.Add(new SentEmail("Approved", toEmail, applicationName, clientId, reviewComment));
-        return Task.CompletedTask;
-    }
-
-    public Task SendRejectedAsync(string toEmail, string applicationName, string rejectionReason, CancellationToken cancellationToken)
-    {
-        this.Sent.Add(new SentEmail("Rejected", toEmail, applicationName, null, rejectionReason));
+        Sent.Enqueue(new SentEmail(toEmail, subject, body, fromName));
         return Task.CompletedTask;
     }
 }

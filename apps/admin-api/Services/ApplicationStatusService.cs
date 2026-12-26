@@ -29,8 +29,7 @@ public class ApplicationStatusService(
     IOpenIddictApplicationManager clients,
     IOpenIddictAuthorizationManager authorizations,
     IOpenIddictTokenManager tokens,
-    IApplicationReviewEmailSender emailSender,
-    ILogger<ApplicationStatusService> logger,
+    IConfiguration configuration,
     TimeProvider timeProvider)
 {
     public async Task<StatusChangeExecutionResult> ChangeAsync(
@@ -154,10 +153,14 @@ public class ApplicationStatusService(
                 }),
         });
 
+        // 審核結果通知信與狀態同一交易寫入 outbox，由 identity-api 寄送（ADR 0003）。
+        if (before == ApplicationStatus.PendingReview && newStatus is ApplicationStatus.Active or ApplicationStatus.Rejected)
+        {
+            this.EnqueueReviewEmail(application, trimmedReason, now);
+        }
+
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-
-        await this.SendReviewEmailSafelyAsync(before, newStatus, application, trimmedReason, cancellationToken);
 
         var ownerStatusText = ownerStatus switch { 0 => "Pending", 1 => "Active", _ => "Suspended" };
         return new StatusChangeExecutionResult(
@@ -165,42 +168,22 @@ public class ApplicationStatusService(
             new StatusChangeResponse(AdminApplicationResponse.From(application, ownerStatusText), breaker));
     }
 
-    private async Task SendReviewEmailSafelyAsync(
-        ApplicationStatus before,
-        ApplicationStatus newStatus,
-        ManagedApplication application,
-        string? reason,
-        CancellationToken cancellationToken)
+    private void EnqueueReviewEmail(ManagedApplication application, string? reason, DateTimeOffset now)
     {
-        if (before != ApplicationStatus.PendingReview)
-        {
-            return;
-        }
+        var developerWebBaseUrl = configuration["Admin:DeveloperWebPublicBaseUrl"] ?? "http://localhost:8092";
+        var (subject, body) = application.Status == ApplicationStatus.Active
+            ? ReviewEmailMessages.Approved(application.Name, application.ClientId, reason, developerWebBaseUrl)
+            : ReviewEmailMessages.Rejected(application.Name, reason ?? string.Empty, developerWebBaseUrl);
 
-        try
+        dbContext.OutboxMessages.Add(new ManagedOutboxMessage
         {
-            if (newStatus == ApplicationStatus.Active)
-            {
-                await emailSender.SendApprovedAsync(
-                    application.ContactEmail,
-                    application.Name,
-                    application.ClientId,
-                    reason,
-                    cancellationToken);
-            }
-            else if (newStatus == ApplicationStatus.Rejected)
-            {
-                await emailSender.SendRejectedAsync(
-                    application.ContactEmail,
-                    application.Name,
-                    reason ?? string.Empty,
-                    cancellationToken);
-            }
-        }
-        catch (Exception ex)
-        {
-            logger.LogError(ex, "審核結果已提交，但寄送通知信至 {ContactEmail} 失敗。", application.ContactEmail);
-        }
+            Id = Guid.NewGuid(),
+            ToEmail = application.ContactEmail,
+            Subject = subject,
+            Body = body,
+            FromName = ReviewEmailMessages.FromName,
+            CreatedAt = now,
+        });
     }
 
     private async Task UpdateClientPropertiesAsync(

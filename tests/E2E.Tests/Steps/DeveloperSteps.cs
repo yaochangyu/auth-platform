@@ -154,13 +154,31 @@ public sealed class DeveloperSteps(E2EWorld world)
         world.SendAsync(world.AdminClient, HttpMethod.Put, $"/api/v1/admin/applications/{App(app).Id}/status", Dev(admin).Bearer, json: new { status, reason });
 
     [Then("開發者 \"([^\"]*)\" 應收到專案 \"([^\"]*)\" 的核准通知信")]
-    public void Then核准信(string dev, string app) =>
-        Assert.Contains(world.Emails.Sent, mail => mail is { Kind: "Approved" } && mail.ToEmail == Dev(dev).Email && mail.ApplicationName == app);
+    public async Task Then核准信(string dev, string app)
+    {
+        var mail = await world.WaitForEmailAsync(mail => mail.ToEmail == Dev(dev).Email && mail.Subject.StartsWith("【核准通知】") && mail.Subject.Contains(app));
+        Assert.Contains(App(app).ClientId, mail.Body);
+        Assert.Equal("Auth Platform 審查中心", mail.FromName);
+    }
 
     [Then("開發者 \"([^\"]*)\" 應收到專案 \"([^\"]*)\" 的退件通知信，內含原因 \"([^\"]*)\"")]
-    public void Then退件信(string dev, string app, string reason) =>
-        Assert.Contains(world.Emails.Sent, mail =>
-            mail is { Kind: "Rejected" } && mail.ToEmail == Dev(dev).Email && mail.ApplicationName == app && mail.CommentOrReason == reason);
+    public async Task Then退件信(string dev, string app, string reason)
+    {
+        var mail = await world.WaitForEmailAsync(mail => mail.ToEmail == Dev(dev).Email && mail.Subject.StartsWith("【退件通知】") && mail.Subject.Contains(app));
+        Assert.Contains(reason, mail.Body);
+        Assert.Equal("Auth Platform 審查中心", mail.FromName);
+    }
+
+    [When("會員 \"([^\"]*)\" 申請忘記密碼")]
+    public Task When忘記密碼(string name) =>
+        world.SendAsync(world.IdentityClient, HttpMethod.Post, "/api/v1/auth/forgot-password", json: new { email = world.People[name].Email });
+
+    [Then("會員 \"([^\"]*)\" 收到的重設密碼信應使用系統預設寄件者名稱")]
+    public async Task Then系統信寄件者(string name)
+    {
+        var mail = await world.WaitForEmailAsync(mail => mail.ToEmail == world.People[name].Email && mail.Subject == "重設您的密碼");
+        Assert.True(mail.FromName is null or "1111 人力銀行", $"實際寄件者名稱 {mail.FromName}");
+    }
 
     [When("會員 \"([^\"]*)\" 以 admin-web 走完授權碼流程並換票")]
     public async Task When以AdminWeb換票(string name)

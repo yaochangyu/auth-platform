@@ -122,5 +122,6 @@ Feature: 全平台應用程式審核與緊急斷路器
     When 管理員 "Root" 將專案 "A1" 的狀態改為 "Active"，原因 "誤判，已確認安全"
     Then 回應狀態碼應為 200
     And 專案 "A1" 的 OAuth Client 未被標記為停用
+    And 不應寄出任何審核通知信
     And 專案 "A1" 的所有 API Key 都已撤銷
     And 專案 "A1" 的所有授權與 Token 都已撤銷

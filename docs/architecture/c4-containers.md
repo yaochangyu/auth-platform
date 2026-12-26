@@ -51,7 +51,7 @@ C4Container
 
 - developer-web、admin-web 以 OAuth 2.1 PKCE 向 `identity-api` 登入（圖中省略，見 [c4-dynamic-oauth-consent.md](c4-dynamic-oauth-consent.md)）。
 - 第三方以 HMAC-SHA256 簽章呼叫 `developer-api`（S2S）。
-- `admin-api` 也透過 SMTP 寄送審核結果信。
+- 審核結果信由 `admin-api` 寫入 `outbox_messages`，由 `identity-api` 寄送。
 - 金鑰 Volume（`dp-keys`、`auth-keys`）由三個 API 共用，見 [c4-deployment.md](c4-deployment.md)。
 - `auth-shared` 為共用函式庫，不畫成容器。
 

@@ -360,21 +360,31 @@ public class AdminSteps(AdminApiTestBase testBase)
     [Then("專案 \"([^\"]*)\" 的 OAuth Client 不應標記為待審核")]
     public async Task ThenClient非待審核(string project) => Assert.False(await this.IsClientPendingApprovalAsync(project));
 
+    // 審核通知信改寫入 outbox_messages，由 identity-api 的 EmailDispatchWorker 寄送（ADR 0003）。
     [Then("應寄出 (核准|退件) 通知信給 \"([^\"]*)\"，主旨應用為 \"([^\"]*)\"，內容包含 \"([^\"]*)\"")]
     public void Then應寄出通知信(string kind, string toEmail, string appName, string expectedText)
     {
-        var expectedKind = kind == "核准" ? "Approved" : "Rejected";
-        var sent = Assert.Single(testBase.Factory.EmailSender.Sent, m => m.Kind == expectedKind);
-        Assert.Equal(toEmail, sent.ToEmail);
-        Assert.Equal(appName, sent.ApplicationName);
-        if (!string.IsNullOrEmpty(expectedText))
+        var message = Assert.Single(testBase.OutboxMessages());
+        Assert.Equal(toEmail, message.ToEmail);
+        Assert.StartsWith($"【{kind}通知】", message.Subject);
+        Assert.Contains(appName, message.Subject);
+        Assert.Contains(expectedText, message.Body);
+        if (kind == "核准")
         {
-            Assert.Contains(expectedText, sent.CommentOrReason ?? string.Empty);
+            Assert.Contains(testBase.Applications[appName].ClientId, message.Body);
         }
+
+        // 待寄狀態：worker 只撿 processed_at 為空且次數未達 max_retries 的列。
+        Assert.Null(message.ProcessedAt);
+        Assert.Equal(0, message.RetryCount);
+        Assert.Equal(0, message.AttemptCount);
+        Assert.Equal(5, message.MaxRetries);
+        Assert.Contains("https://developer.test/apps", message.Body);
+        Assert.Equal("Auth Platform 審查中心", message.FromName);
     }
 
     [Then("不應寄出任何審核通知信")]
-    public void Then不寄通知信() => Assert.Empty(testBase.Factory.EmailSender.Sent);
+    public void Then不寄通知信() => Assert.Empty(testBase.OutboxMessages());
 
     // ---- 驗證：斷路器 ----
 

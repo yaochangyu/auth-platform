@@ -10,15 +10,21 @@ public class SmtpEmailSender(
 {
     private readonly SmtpOptions _options = options.Value;
 
-    public async Task SendAsync(string toEmail, string subject, string body, CancellationToken cancellationToken)
+    public Task SendAsync(string toEmail, string subject, string body, CancellationToken cancellationToken) =>
+        this.SendAsync(toEmail, subject, body, null, cancellationToken);
+
+    public async Task SendAsync(string toEmail, string subject, string body, string? fromName, CancellationToken cancellationToken)
     {
         var message = new MimeMessage();
-        message.From.Add(new MailboxAddress(_options.FromName, _options.FromEmail));
+        message.From.Add(new MailboxAddress(fromName ?? _options.FromName, _options.FromEmail));
         message.To.Add(MailboxAddress.Parse(toEmail));
         message.Subject = subject;
 
         var bodyBuilder = new BodyBuilder();
-        if (body.Contains("<html>", StringComparison.OrdinalIgnoreCase))
+        // 只看開頭：純文字信中夾帶的使用者輸入（例如退件原因）不能把整封信變成 HTML
+        var start = body.TrimStart();
+        if (start.StartsWith("<html", StringComparison.OrdinalIgnoreCase)
+            || start.StartsWith("<!doctype html", StringComparison.OrdinalIgnoreCase))
         {
             bodyBuilder.HtmlBody = body;
         }

@@ -59,7 +59,7 @@ public class EmailDispatchWorker(IServiceScopeFactory scopeFactory, TimeProvider
 
             try
             {
-                await emailSender.SendAsync(message.ToEmail, message.Subject, message.Body, cancellationToken);
+                await emailSender.SendAsync(message.ToEmail, message.Subject, message.Body, message.FromName, cancellationToken);
                 message.ProcessedAt = now;
                 message.ErrorMessage = null;
             }
