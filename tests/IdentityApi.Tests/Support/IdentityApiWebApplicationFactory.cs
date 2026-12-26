@@ -15,7 +15,7 @@ namespace IdentityApi.Tests.Support;
 
 public class IdentityApiWebApplicationFactory(string connectionString) : WebApplicationFactory<Program>
 {
-    // 讓 BDD 情境可直接推進時間，驗證 15 分鐘鎖定自動解除等時效邏輯，不需要真的等待。
+    // 讓 BDD 情境可直接推進時間，驗證登入退避等待期滿等時效邏輯，不需要真的等待。
     public FakeTimeProvider TimeProvider { get; } = new(DateTimeOffset.UtcNow);
 
     // 假提供者簽發 id_token 的時間，與受測主機共用同一個可推進的時鐘。

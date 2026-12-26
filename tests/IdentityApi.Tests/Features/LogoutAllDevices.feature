@@ -4,8 +4,7 @@ Feature: 登出所有裝置
   以便我在目前操作的這台裝置不必重新登入
 
   # 「有效 Session」的定義同 Sessions.feature。
-  # OAuth 資料表（openiddict_tokens、openiddict_authorizations）由測試執行前建立最小結構
-  # （id、subject、status，tokens 另有 authorization_id），欄位名稱與型別比照 auth-server 實際結構。
+  # OAuth 資料表（openiddict_tokens、openiddict_authorizations）由測試執行前套用授權伺服器的 migration 建立。
   # 待辦：信任裝置的清除（規格 Story 17）隨 2FA 工單（#76）一併補上，本工單不涵蓋。
 
   Background:

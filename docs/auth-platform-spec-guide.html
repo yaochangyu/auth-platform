@@ -2549,7 +2549,7 @@
 <tr>
 <td><strong>核心狀態機總覽</strong></td>
 <td><code>docs/state-machines.md</code></td>
-<td>10 組核心領域狀態機（8 組已實作、2 組規劃中）與實作級轉換表</td>
+<td>12 組核心領域狀態機與實作級轉換表</td>
 </tr>
 <tr>
 <td><strong>詳細功能規格</strong></td>
@@ -2655,7 +2655,7 @@ node scripts/build-docs.mjs --theme nord</code></pre>
         <div class="masthead-copy">
           <div class="masthead-kicker">領域生命週期與安全不變量</div>
           <div class="masthead-title" role="heading" aria-level="1">Auth Platform 核心狀態機總覽</div>
-          <p class="masthead-summary">本文件彙整 Auth Platform 全平台 10 組核心領域狀態機（涵蓋 12 個既有實體與憑證生命週期，另含 2 組規劃中的 Session 與 2FA 挑戰），第一至八組的狀態值、轉換條件、HTTP 錯誤碼與資料庫鎖定行為皆以現行 <code>HEAD</code> 程式碼為唯一事實基準；第九、十組為 ADR 0012 的<strong>規劃設計，尚未實作</strong>。</p>
+          <p class="masthead-summary">本文件彙整 Auth Platform 全平台 12 組核心領域狀態機的狀態值、轉換條件、HTTP 錯誤碼與資料庫鎖定行為，以現行 <code>HEAD</code> 程式碼為事實基準。</p>
         </div>
         <div class="masthead-actions">
           <button type="button" class="btn-outline" id="states-go-guide">回到導讀指南</button>
@@ -2760,12 +2760,12 @@ node scripts/build-docs.mjs --theme nord</code></pre>
 <td>撤銷已連結應用會一併撤銷該授權與其下所有 Token</td>
 </tr>
 <tr>
-<td><strong>九</strong>（規劃）</td>
+<td><strong>九</strong></td>
 <td>登入會話</td>
-<td><code>sessions</code>（<code>Session</code>，規劃新增）</td>
+<td><code>sessions</code>（<code>Session</code>）</td>
 <td><code>Active</code> / <code>Revoked</code> / <code>Expired</code></td>
 <td>每次請求查詢未撤銷；滑動 14 天、絕對上限 30 天；行動端以 <code>sid</code> 對應</td>
-<td>尚未實作，見 ADR 0012 與 <code>member-security-and-devices-spec</code></td>
+<td>第三方 Token 同樣綁定 Session（ADR 0018）</td>
 </tr>
 <tr>
 <td><strong>十一</strong></td>
@@ -3148,7 +3148,7 @@ node scripts/build-docs.mjs --theme nord</code></pre>
 <td>應用須為 <code>Active</code>、<code>ClientType == Confidential</code>、未過期有效金鑰數 <code>&lt; 2</code></td>
 <td><code>Active</code>（<code>RevokedAt=null, ExpiresAt=null</code>）</td>
 <td>產生高熵隨機明文密鑰（僅此回應顯示一次），儲存雜湊進 <code>client_secrets</code></td>
-<td><code>apps/developer-api/Controllers/OAuthClientController.cs:65-115</code></td>
+<td><code>apps/developer-api/Controllers/OAuthClientController.cs</code></td>
 </tr>
 <tr>
 <td><code>Active</code></td>
@@ -3156,7 +3156,7 @@ node scripts/build-docs.mjs --theme nord</code></pre>
 <td>既有金鑰 <code>RevokedAt == null</code> 且無 <code>ExpiresAt</code>（或晚於 <code>now + 24h</code>）</td>
 <td><code>Expiring</code></td>
 <td>自動將既有有效金鑰押上 <code>ExpiresAt = now + gracePeriod</code>，新舊雙金鑰同效</td>
-<td><code>apps/auth-shared/ClientSecrets/ClientSecretSet.cs:12-74</code></td>
+<td><code>apps/auth-shared/ClientSecrets/ClientSecretSet.cs</code></td>
 </tr>
 <tr>
 <td><code>Expiring</code></td>
@@ -3164,7 +3164,7 @@ node scripts/build-docs.mjs --theme nord</code></pre>
 <td><code>now &gt;= ExpiresAt</code></td>
 <td><code>Expired</code></td>
 <td>API 計算衍生狀態為 <code>&quot;Expired&quot;</code>；<code>MultiSecretApplicationManager</code> 拒絕驗簽</td>
-<td><code>apps/developer-api/Controllers/OAuthClientController.cs:134-136</code>, <code>MultiSecretApplicationManager.cs:40-58</code></td>
+<td><code>apps/developer-api/Controllers/OAuthClientController.cs</code>, <code>MultiSecretApplicationManager.cs</code></td>
 </tr>
 <tr>
 <td><code>Active</code> / <code>Expiring</code></td>
@@ -3172,7 +3172,7 @@ node scripts/build-docs.mjs --theme nord</code></pre>
 <td>該 Secret 所屬應用歸屬開發者本人（<code>404</code> 若不存在）</td>
 <td><code>Revoked</code></td>
 <td>寫入 <code>RevokedAt = now</code>（不可逆）；即時拒絕所有帶該舊密鑰的換票請求</td>
-<td><code>apps/developer-api/Controllers/OAuthClientController.cs:117-137</code></td>
+<td><code>apps/developer-api/Controllers/OAuthClientController.cs</code></td>
 </tr>
 <tr>
 <td>整批清除</td>
@@ -3180,14 +3180,14 @@ node scripts/build-docs.mjs --theme nord</code></pre>
 <td>將 <code>ClientType</code> 由 <code>Confidential</code> 改為 <code>Public</code>（應用不可為 <code>PendingReview</code>）</td>
 <td>屬性移除</td>
 <td>整個 <code>openiddict_applications.properties[&quot;client_secrets&quot;]</code> 遭到清除</td>
-<td><code>apps/developer-api/Repositories/OAuthClientRepository.cs:110-170</code></td>
+<td><code>apps/developer-api/Repositories/OAuthClientRepository.cs</code></td>
 </tr>
 </tbody></table>
 </div>
 <hr>
 <h2 id="sm-三s2s-api-key-生命週期api-key-lifecycle"><a class="anchor-link" href="#sm-三s2s-api-key-生命週期api-key-lifecycle" aria-label="章節連結">#</a>三、S2S API Key 生命週期（API Key Lifecycle）</h2>
 <p>針對無固定來源 IP 的伺服器對伺服器（S2S / M2M）整合，開發者可為已核准的應用申請多把 HMAC-SHA256 API Key（存放於 <code>developer_api_keys</code>）。
-API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Active</code>、<code>Expired</code> 與 <code>Revoked</code>，且於 HMAC 驗簽時除了確認金鑰本身未撤銷、未過期與請求時間戳 <code>X-Timestamp</code> 位於 <code>±5 分鐘</code> 時間窗外，還會<strong>連動檢查所屬 <code>DeveloperApplication.Status == Active</code></strong>。</p>
+API 回應衍生狀態（<code>ApiKeyContracts.cs</code>）分為 <code>Active</code>、<code>Expired</code> 與 <code>Revoked</code>，且於 HMAC 驗簽時除了確認金鑰本身未撤銷、未過期與請求時間戳 <code>X-Timestamp</code> 位於 <code>±5 分鐘</code> 時間窗外，還會<strong>連動檢查所屬 <code>DeveloperApplication.Status == Active</code></strong>。</p>
 <figure class="diagram-figure" data-diagram-id="sm-3" data-diagram-mode="inline-svg">
   <div class="diagram-toolbar">
     <span class="diagram-label">圖 3 · S2S API Key 生命週期狀態機</span>
@@ -3265,7 +3265,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
 <td>所屬應用狀態必須為 <code>Active</code>（<code>PendingReview</code>/<code>Rejected</code>/<code>Suspended</code> 皆禁止）</td>
 <td><code>Active</code></td>
 <td>寫入 <code>developer_api_keys</code>（含 Secret Hash 與可選 <code>ExpiresAt</code>），明文 Secret 僅回應一次</td>
-<td><code>apps/developer-api/Controllers/ApiKeysController.cs:39-65</code></td>
+<td><code>apps/developer-api/Controllers/ApiKeysController.cs</code></td>
 </tr>
 <tr>
 <td><code>Active</code></td>
@@ -3273,7 +3273,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
 <td><code>RevokedAt == null &amp;&amp; ExpiresAt &lt;= now</code></td>
 <td><code>Expired</code></td>
 <td>API 回應衍生狀態 <code>&quot;Expired&quot;</code>；<code>FindActiveByApiKeyAsync</code> 查詢自動排除</td>
-<td><code>apps/developer-api/Contracts/ApiKeyContracts.cs:18-27</code>, <code>ApiKeyRepository.cs:56-68</code></td>
+<td><code>apps/developer-api/Contracts/ApiKeyContracts.cs</code>, <code>ApiKeyRepository.cs</code></td>
 </tr>
 <tr>
 <td><code>Active</code></td>
@@ -3281,7 +3281,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
 <td>金鑰尚未撤銷且屬於該開發者應用</td>
 <td><code>Revoked</code></td>
 <td>寫入 <code>RevokedAt = now</code>（不可逆）</td>
-<td><code>apps/developer-api/Controllers/ApiKeysController.cs:67-88</code></td>
+<td><code>apps/developer-api/Controllers/ApiKeysController.cs</code></td>
 </tr>
 <tr>
 <td><code>Active</code></td>
@@ -3396,7 +3396,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
 <td>已登入開發者</td>
 <td><code>PendingReview</code> (<code>1</code>)</td>
 <td>同步建 <code>openiddict_applications</code> 並寫入 <code>pending_approval = true</code>；鎖定編輯</td>
-<td><code>apps/developer-api/Controllers/ApplicationsController.cs:41-95</code>, <code>OAuthClientRepository.cs:56-77</code></td>
+<td><code>apps/developer-api/Controllers/ApplicationsController.cs</code>, <code>OAuthClientRepository.cs</code></td>
 </tr>
 <tr>
 <td><code>PendingReview</code></td>
@@ -3420,7 +3420,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
 <td>僅限 <code>Rejected</code> 狀態且應用歸屬該開發者（他態回 409）</td>
 <td><code>PendingReview</code> (<code>1</code>)</td>
 <td>清空前次 <code>ReviewComment</code>、更新 OAuth Client 設定並維持 <code>pending_approval = true</code></td>
-<td><code>apps/developer-api/Controllers/ApplicationsController.cs:115-149</code></td>
+<td><code>apps/developer-api/Controllers/ApplicationsController.cs</code></td>
 </tr>
 <tr>
 <td><code>PendingReview</code> / <code>Active</code></td>
@@ -3827,7 +3827,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
 <td>同手機號同 <code>Purpose</code> <strong>60 秒</strong>冷卻保護</td>
 <td><code>Active</code>（舊碼轉 <code>Consumed</code>）</td>
 <td>呼叫 <code>Consume(now)</code> 作廢未消耗舊碼，建立 5 分鐘效期新 OTP</td>
-<td><code>apps/identity-api/Sms/SmsOtpService.cs:13-96</code>, <code>SendSmsOtpHandler.cs:25-54</code></td>
+<td><code>apps/identity-api/Sms/SmsOtpService.cs</code>, <code>SendSmsOtpHandler.cs</code></td>
 </tr>
 <tr>
 <td><code>SmsOtp</code></td>
@@ -3836,7 +3836,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
 <td>尚未過期且 <code>Attempts + 1 &lt; 5</code></td>
 <td><code>Active</code></td>
 <td><code>Attempts++</code>；達第 5 次時轉為 <code>MaxAttemptsReached</code> 並回 <code>400 sms-otp-max-attempts</code></td>
-<td><code>apps/identity-api/Entities/SmsOtp.cs:3-43</code>, <code>VerifyPhoneHandler.cs:29-78</code></td>
+<td><code>apps/identity-api/Entities/SmsOtp.cs</code>, <code>VerifyPhoneHandler.cs</code></td>
 </tr>
 <tr>
 <td><code>SmsOtp</code></td>
@@ -3845,7 +3845,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
 <td>未過期且 <code>Attempts &lt; 5</code></td>
 <td><code>Consumed</code></td>
 <td>呼叫 <code>Consume(now)</code>；若會員已登入則更新 <code>phone_number</code> 與 <code>phone_verified_at</code></td>
-<td><code>apps/identity-api/Handlers/VerifyPhoneHandler.cs:29-78</code></td>
+<td><code>apps/identity-api/Handlers/VerifyPhoneHandler.cs</code></td>
 </tr>
 <tr>
 <td><code>SmsOtp</code></td>
@@ -3854,7 +3854,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
 <td>超過 5 分鐘</td>
 <td><code>Expired</code></td>
 <td>拒絕驗證並回傳 <code>400 sms-otp-expired</code></td>
-<td><code>apps/identity-api/Entities/SmsOtp.cs:24-40</code></td>
+<td><code>apps/identity-api/Entities/SmsOtp.cs</code></td>
 </tr>
 </tbody></table>
 </div>
@@ -3971,7 +3971,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
 <td>滿足退避時間</td>
 <td>（狀態不變）</td>
 <td>寫入 <code>LastAttemptAt = now</code>、<code>AttemptCount++</code></td>
-<td><code>apps/identity-api/Workers/EmailDispatchWorker.cs:58-60</code></td>
+<td><code>apps/identity-api/Workers/EmailDispatchWorker.cs</code></td>
 </tr>
 <tr>
 <td><code>Pending</code> / <code>Retrying</code></td>
@@ -3979,7 +3979,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
 <td>SMTP 成功且寫回成功</td>
 <td><code>Processed</code></td>
 <td>寫入 <code>ProcessedAt = now</code>，清空 <code>ErrorMessage</code></td>
-<td><code>apps/identity-api/Workers/EmailDispatchWorker.cs:62-86</code></td>
+<td><code>apps/identity-api/Workers/EmailDispatchWorker.cs</code></td>
 </tr>
 <tr>
 <td><code>Pending</code> / <code>Retrying</code></td>
@@ -3987,7 +3987,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
 <td><code>RetryCount + 1 &lt; MaxRetries</code> 且 <code>AttemptCount &lt; MaxRetries</code></td>
 <td><code>Retrying / Backoff</code></td>
 <td><code>RetryCount++</code>, 寫入 <code>ErrorMessage</code></td>
-<td><code>apps/identity-api/Workers/EmailDispatchWorker.cs:79-84</code></td>
+<td><code>apps/identity-api/Workers/EmailDispatchWorker.cs</code></td>
 </tr>
 <tr>
 <td><code>Pending</code> / <code>Retrying</code></td>
@@ -3995,7 +3995,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
 <td><code>AttemptCount &lt; MaxRetries</code></td>
 <td><code>Retrying / Backoff</code>（會重寄）</td>
 <td>僅保留寄信前存的 <code>LastAttemptAt</code> 與 <code>AttemptCount</code>；該輪其餘信件延到下一輪</td>
-<td><code>apps/identity-api/Workers/EmailDispatchWorker.cs:62-86</code></td>
+<td><code>apps/identity-api/Workers/EmailDispatchWorker.cs</code></td>
 </tr>
 <tr>
 <td><code>Retrying / Backoff</code></td>
@@ -4003,7 +4003,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
 <td><code>now &gt;= LastAttemptAt + min(2^max(RetryCount, AttemptCount), 3600) 秒</code></td>
 <td>（再次寄送）</td>
 <td>同「寄信前存檔」</td>
-<td><code>apps/identity-api/Workers/EmailDispatchWorker.cs:52</code></td>
+<td><code>apps/identity-api/Workers/EmailDispatchWorker.cs</code></td>
 </tr>
 <tr>
 <td><code>Pending</code> / <code>Retrying</code></td>
@@ -4011,7 +4011,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
 <td>停機取消</td>
 <td>（狀態不變）</td>
 <td><code>AttemptCount--</code>，保留 <code>LastAttemptAt</code></td>
-<td><code>apps/identity-api/Workers/EmailDispatchWorker.cs:68-78</code></td>
+<td><code>apps/identity-api/Workers/EmailDispatchWorker.cs</code></td>
 </tr>
 <tr>
 <td><code>Retrying / Backoff</code></td>
@@ -4019,7 +4019,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs:27</code>）分為 <code>Activ
 <td><code>RetryCount &gt;= MaxRetries</code> 或 <code>AttemptCount &gt;= MaxRetries</code></td>
 <td><code>Exhausted</code></td>
 <td>Worker 篩選條件不再撈取，留存於表供維運排查</td>
-<td><code>apps/identity-api/Workers/EmailDispatchWorker.cs:37</code></td>
+<td><code>apps/identity-api/Workers/EmailDispatchWorker.cs</code></td>
 </tr>
 </tbody></table>
 </div>

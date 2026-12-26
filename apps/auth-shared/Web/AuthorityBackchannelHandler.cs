@@ -1,7 +1,7 @@
 namespace AuthShared.Web;
 
 /// <summary>
-/// 容器環境中對外 Authority（例如 http://localhost:8091）與內部容器網路位址（例如 http://auth-server:8091）不同；
+/// 容器環境中對外 Authority（例如 http://localhost:8091）與內部容器網路位址（例如 http://identity-api:8091）不同；
 /// 保留 TokenValidationParameters.ValidIssuer 的對外位址，僅將 Discovery / JWKS 背後請求轉送到內部網路。
 /// </summary>
 public sealed class AuthorityBackchannelHandler(string publicAuthority, string internalAuthority) : HttpClientHandler

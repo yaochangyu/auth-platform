@@ -4,8 +4,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace IdentityApi.Tests.Support;
 
-// 已連結應用程式來自 auth-server 的 OpenIddict 資料表（同一個資料庫）。
-// 測試資料庫只有 identity-api 的 migration，同名資料表由 TestRunHooks 在 Test Run 開始時以最小欄位建立（與 auth-server 的 InitialOpenIddict 一致）。
+// 已連結應用程式來自授權伺服器（已併入 identity-api）的 OpenIddict 資料表。
+// 資料表由 TestRunHooks 套用真正的 migration 建立，這裡直接以 SQL 塞測試資料。
 public static class ConnectedAppSeeder
 {
     public record SeededGrant(Guid Id, string TokenId);

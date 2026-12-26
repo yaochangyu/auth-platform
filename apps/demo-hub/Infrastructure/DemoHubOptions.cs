@@ -8,7 +8,7 @@ public sealed class DemoHubOptions
 
     public string AuthPublicBaseUrl { get; set; } = "http://localhost:8091";
 
-    public string AuthInternalBaseUrl { get; set; } = "http://auth-server:8091";
+    public string AuthInternalBaseUrl { get; set; } = "http://identity-api:8091";
 
     public string MemberWebPublicBaseUrl { get; set; } = "http://localhost:8080";
 

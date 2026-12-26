@@ -19,7 +19,7 @@ public class LogoutAllDevicesHandler(
 {
     public const string NotificationSubject = "您已登出所有其他裝置";
 
-    // 回傳 false 表示目前密碼不正確（不做任何撤銷）。不輪替 Security Stamp，Security Stamp 只用於改密碼與重設密碼。
+    // 回傳 false 表示目前密碼不正確（不做任何撤銷）。不輪替 Security Stamp：只撤銷其他 Session 與授權，目前這台保持登入。
     public async Task<bool> HandleAsync(Guid memberId, Guid currentSessionId, LogoutAllDevicesRequest request, CancellationToken cancellationToken)
     {
         var member = await memberRepository.FindByIdAsync(memberId, cancellationToken);
