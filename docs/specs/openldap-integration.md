@@ -135,7 +135,7 @@ public interface IDirectoryAccounts   // 只有 LDAP 帳號用
   - 連線與 TLS 階段：容器環境變數 `LDAPNETWORK_TIMEOUT`（行程啟動前設定）。
   - 等待 bind 回應：`ldap_set_option(NULL, LDAP_OPT_TIMEOUT, …)`（P/Invoke）。.NET 不公開連線 handle，只能設全域值再建立連線，兩步須上鎖。未設定時背景執行緒與連線不會釋放（[#183](https://github.com/yaochangyu/auth-platform/issues/183)）。
 - **密碼政策回應控制項**：函式庫沒有內建型別[S14]。`Bind()` 拿不到；Password Modify 被拒時可從 `DirectoryOperationException.Response.Controls` 取得（OID `1.3.6.1.4.1.42.2.27.8.5.1`）。
-- **連線後停止回應**：bind 完成後伺服器才停止回應時，`LDAPNETWORK_TIMEOUT=3` **無效**，`LdapConnection.Timeout = 3 秒` **不可靠**（超過 30 秒未返回；.NET 10 傳給 libldap 的 timeval 版面錯誤，[dotnet/runtime#136587](https://github.com/dotnet/runtime/pull/136587)，12.0 才修，在此之前 bind 之後的背景連線可能久久不釋放）；`SessionOptions.SendTimeout` 在 Linux 丟例外，`BeginSendRequest` 的逾時參數同樣無效。#125 須在應用程式對整個 LDAP 操作設期限（例如 `Task.WaitAsync`）；逾時後該呼叫仍占一條執行緒，返回前不可 `Dispose` 連線。寫入類操作逾時時結果未知（§5.1）。
+- **連線後停止回應**：bind 完成後伺服器才停止回應時，`LDAPNETWORK_TIMEOUT=3` **無效**，`LdapConnection.Timeout = 3 秒` **不可靠**（超過 30 秒未返回；.NET 10 傳給 libldap 的 timeval 版面錯誤，[dotnet/runtime#136587](https://github.com/dotnet/runtime/pull/136587)，12.0 才修，在此之前 bind 之後的背景連線可能久久不釋放）；`SessionOptions.SendTimeout` 在 Linux 丟例外，`BeginSendRequest` 的逾時參數同樣不可靠。#125 須在應用程式對整個 LDAP 操作設期限（例如 `Task.WaitAsync`）；逾時後該呼叫仍占一條執行緒，返回前不可 `Dispose` 連線。寫入類操作逾時時結果未知（§5.1）。
 - **訊號中斷**：libldap 等待回應時被訊號中斷（實測由子行程結束的 `SIGCHLD` 觸發）會丟 `LdapException` 81，但伺服器可能已完成寫入；併發壓力下約 1% 操作失敗。解法是建立第一個連線前呼叫 `ldap_set_option(NULL, LDAP_OPT_RESTART, on)`（P/Invoke；.NET 無對應選項，libldap 也不讀 `LDAPRESTART` 環境變數），設定後 9000 次操作 0 失敗。**#125 必須照做**（`tests/LdapProbe/Ldap.cs`）。
 - 改密碼被拒以控制項錯誤碼 5（強度不足）／8（歷史或沿用目前密碼）分辨原因，不比對訊息文字。`pwdReset`、`pwdChangedTime` 直接讀屬性。
 - 伺服器錯誤訊息可能含員工 DN，不可直接回給前端。
@@ -533,7 +533,7 @@ to * by * none
 | 後台 LDAP 操作 | 503，資料庫不變更；LDAP 寫入結果未知時（逾時或連線中斷）由定期比對收斂（停用與改 Email 除外：資料庫先生效，LDAP 事後補寫） |
 | 稽核表無法寫入 | 密碼異動與啟用 503，LDAP 不動 |
 
-- `LoginGuard` 在持有帳號列鎖與資料庫交易時呼叫 LDAP，故障時每個請求最多占住連線 `Ldap__TimeoutSeconds`——**前提是應用程式對整個 LDAP 操作自設期限**：函式庫的逾時管不到連線後停止回應的情況（§4.1）。LDAP 帳號數量少、有 IP 限流，暫不加斷路器。
+- `LoginGuard` 在持有帳號列鎖與資料庫交易時呼叫 LDAP，故障時每個請求最多占住連線 `Ldap__TimeoutSeconds`——**前提是應用程式對整個 LDAP 操作自設期限**：bind 之後停止回應時，函式庫的逾時不可靠（§4.1）。LDAP 帳號數量少、有 IP 限流，暫不加斷路器。
 - 已接受故障時回 503，外部可藉此得知某 Email 是員工帳號。忘記密碼端點不受影響（§5.6）。
 
 ## 9. 平台外的 LDAP 變更
@@ -695,7 +695,7 @@ to * by * none
 | 5 | 通過 | 改成目前密碼的訊息與歷史密碼不同；控制項錯誤碼同為 8 |
 | 6 | 通過 | |
 | 7 憑證、exop、錯誤碼、併發 | 通過 | 併發需 `LDAP_OPT_RESTART`（§4.1） |
-| 7 逾時（連不上、連線／TLS 階段） | 通過（替代方案） | `Timeout` 對 bind 無效，改由 `LDAPNETWORK_TIMEOUT=3`（實測 3.08 秒失敗） |
+| 7 逾時（連不上、連線／TLS 階段） | 通過（替代方案） | `Timeout` 對 bind 無效；連線與 TLS 階段改由 `LDAPNETWORK_TIMEOUT=3`（實測 3.08 秒失敗），等待 bind 回應見 §4.1 |
 | 7 逾時（連線後停止回應） | **不通過**（替代方案） | bind 之後的操作函式庫逾時不可靠；應用程式自訂期限（實測 3.0 秒） |
 | 7 回應控制項 | 部分可取得 | `Bind()` 拿不到（到期只回 49）；Password Modify 被拒時拿得到 |
 | 8 | 通過 | 匿名、空密碼、未 bind 查詢、低 SSF 的 simple bind 都被拒 |

@@ -210,7 +210,7 @@ public sealed class LdapTestContext : IAsyncDisposable
     }
 }
 
-/// <summary>在第二條連線（服務帳號 bind 完成後）停止轉送，用於驗證應用程式層逾時與連線回收（A7）。</summary>
+/// <summary>在第二條連線（服務帳號 bind 完成後）停止轉送，或自每條連線的 BindRequest 起丟棄（<see cref="StartBlackHoleAtBind"/>），用於驗證逾時與連線回收。</summary>
 public sealed class HangingTcpProxy : IAsyncDisposable
 {
     private readonly TcpListener _listener;
