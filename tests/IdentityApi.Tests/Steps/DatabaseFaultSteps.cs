@@ -1,5 +1,4 @@
 using System.Data.Common;
-using System.Net;
 using IdentityApi.Tests.Support;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
@@ -12,6 +11,7 @@ public class DatabaseFaultSteps(PostgreSqlTestBase testBase)
 {
     private readonly FaultInterceptor _fault = new();
     private int _racedRows;
+    private Exception? _startupError;
 
     [Given("^初始化可模擬資料庫錯誤的測試伺服器$")]
     public Task Given初始化() => testBase.StartAsync(factory => factory.DbInterceptors.Add(this._fault));
@@ -60,15 +60,19 @@ public class DatabaseFaultSteps(PostgreSqlTestBase testBase)
         this._racedRows = command.ExecuteNonQuery();
     }
 
-    [Then("^應回報系統錯誤：狀態碼 500，或導向帶有 code 為 \"([^\"]*)\"$")]
-    public void Then回報系統錯誤(string code)
+    [When("^另一台伺服器啟動並同步內建 Client$")]
+    public async Task When另一台伺服器啟動()
     {
-        var response = testBase.LastResponse!;
-        var location = response.Headers.Location?.ToString() ?? string.Empty;
-        Assert.True(
-            response.StatusCode == HttpStatusCode.InternalServerError || location.Contains($"code={code}", StringComparison.Ordinal),
-            $"實際：{(int)response.StatusCode} {location}");
+        await using var factory = new IdentityApiWebApplicationFactory(TestRunHooks.ConnectionString);
+        factory.AuthDbInterceptors.Add(this._fault);
+        this._startupError = Record.Exception(() => factory.CreateClient().Dispose());
     }
+
+    [Then("^該伺服器應啟動失敗$")]
+    public void Then啟動失敗() => Assert.NotNull(this._startupError);
+
+    [Then("^該伺服器應啟動成功$")]
+    public void Then啟動成功() => Assert.Null(this._startupError);
 
     private sealed class FaultInterceptor : DbCommandInterceptor
     {

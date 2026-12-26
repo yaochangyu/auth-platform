@@ -84,7 +84,7 @@ Feature: 資料庫錯誤不得誤報為衝突（#170）
     And 之後執行 "INSERT INTO external_identities" 時資料庫回報錯誤碼 "<錯誤碼>"
     When 以 Session "甲" 發起綁定 "google"，returnUrl 為 "https://member.1111.com.tw/security"，並在提供者端同意
     Then 模擬的資料庫錯誤應已發生
-    And 應回報系統錯誤：狀態碼 500，或導向帶有 code 為 "failed"
+    And 回應狀態碼應為 500
     And 提供者使用者代號為 "g-1701-<錯誤碼>" 的社群身分應有 0 筆
 
     Examples:
@@ -164,3 +164,19 @@ Feature: 資料庫錯誤不得誤報為衝突（#170）
     Then 模擬的插隊應已改到 1 筆資料
     And 回應狀態碼應為 500
     And 會員 "race-purge@example.com" 目前的登入 Email 仍為 "race-purge@example.com"
+
+  # ---------- 啟動時同步內建 Client ----------
+
+  Scenario: 更新內建 Client 時寫入失敗，服務應啟動失敗
+    Given 初始化可模擬資料庫錯誤的測試伺服器
+    And 之後執行 "UPDATE openiddict_applications" 時資料庫回報錯誤碼 "42501"
+    When 另一台伺服器啟動並同步內建 Client
+    Then 模擬的資料庫錯誤應已發生
+    And 該伺服器應啟動失敗
+
+  Scenario: 同步內建 Client 撞到唯一索引，視為別的實例已寫入，照常啟動
+    Given 初始化可模擬資料庫錯誤的測試伺服器
+    And 之後執行 "UPDATE openiddict_applications" 時資料庫回報錯誤碼 "23505"
+    When 另一台伺服器啟動並同步內建 Client
+    Then 模擬的資料庫錯誤應已發生
+    And 該伺服器應啟動成功
