@@ -112,10 +112,10 @@ _避免使用_: UserDto, MemberInfo, MemberRecord
 在同一資料庫交易中持久化儲存、供背景背景服務非同步可靠派發的領域通知事件記錄。
 _避免使用_: Job (工作), Task (任務), MailQueueItem (郵件佇列項目)
 
-**通知類信件**:
+**Notification Mail (通知類信件)**:
 不含會過期的驗證碼或一次性連結、晚到仍正確的信件（審核結果、停權／復權、帳號安全通知、「您已有帳號」、員工不開放自助重設的說明等）。判斷看內容，不看主旨。寄送失敗時重試約 24 小時。
 
-**時效類信件**:
+**Time-Limited Mail (時效類信件)**:
 含會過期的驗證碼或一次性連結的信件（註冊驗證、重設密碼、Email 驗證與變更確認、設定密碼、二階段與社群登入驗證碼）。最多嘗試 5 次；使用者可自行重新申請。
 
 **Connected App (已連結的應用程式)**:
@@ -172,12 +172,28 @@ _避免使用_: ServiceAccount (服務帳號), AppCredentials (應用憑據)
 開發者在開發者後台建立、代表其產品的管理單位，含名稱、簡介、聯絡窗口與 Logo，並對應一個唯一的 `ClientId`；OAuth Client 與 API Key 都掛在它底下。
 _避免使用_: Project (專案), Product (產品), Tenant (租戶)
 
+**Application Status (應用專案狀態)**:
+應用專案的審核與營運階段：`PendingReview` 待審核、`Active` 啟用中、`Rejected` 已退件（可修改後重新送審）、`Suspended` 已停用（由緊急斷路造成）。只有啟用中能發行憑證與取得授權。應用專案的 `Suspended` 一律稱「停用」，「停權」只用於會員。
+_避免使用_: Approval Status (審核狀態), 停權 (指會員停權)
+
 **Application Ownership (應用程式擁有權)**:
-在管理平台中將 OAuth Client 或 API Key 關聯至特定建立者會員（MemberId）的數據隔離機制，確保開發者僅能維護自身資產，唯管理員具全域審核與斷路權力。
+每個應用專案恰由一位會員擁有，即建立它的開發者；OAuth Client 與 API Key 沒有自己的擁有者，隨所屬的應用專案。開發者只能看到與維護自己擁有的應用專案，管理員可審核與停用所有應用專案。擁有者停權時，其啟用中的應用專案連帶停用。
 _避免使用_: TenantBinding (租戶綁定), AppUser (應用使用者)
 
+**Developer (開發者)**:
+在開發者後台建立並維護應用專案的會員。這是會員的一種身分用途，不是角色，不需另外申請或指派。
+_避免使用_: Developer Role (開發者角色), Partner (合作夥伴)
+
+**Developer Portal (開發者後台)**:
+開發者建立應用專案、送審，以及管理 OAuth Client 與 API Key 的網站。
+_避免使用_: 開發者中心, 開發者平台, 管理平台
+
+**Admin Console (管理後台)**:
+管理員審核與停用應用專案、處理會員停權，以及超級管理員管理管理員與員工帳號的網站。
+_避免使用_: 管理平台, 後台 (未指明是哪一個)
+
 **Audit Log (操作稽核日誌)**:
-記錄管理人員與開發人員在管理平台中針對 Client 建立、Secret 輪替、Scope 異動、停用、Token 撤銷、建立第一位超級管理員（`admin.bootstrap`）、管理員指派／撤銷（`admin.grant`、`admin.revoke`）與超級管理員升降（`super_admin.grant`、`super_admin.revoke`、升版時的 `super_admin.migrate`）等關鍵操作的不可變更軌跡記錄。
+記錄管理員與開發者在管理後台與開發者後台中針對 Client 建立、Secret 輪替、Scope 異動、停用、Token 撤銷、建立第一位超級管理員（`admin.bootstrap`）、管理員指派／撤銷（`admin.grant`、`admin.revoke`）與超級管理員升降（`super_admin.grant`、`super_admin.revoke`、升版時的 `super_admin.migrate`）等關鍵操作的不可變更軌跡記錄。
 _避免使用_: History (歷史), OperationTrace (操作追蹤), EventHistory (事件歷史)
 
 **Administrator (平台管理員)**:
@@ -193,8 +209,8 @@ _避免使用_: SuperUser (超級使用者), Root (根使用者，亦勿與 LDAP
 _避免使用_: AdminKey (管理員金鑰), InitPassword (初始密碼)
 
 **Circuit Breaker (緊急斷路)**:
-管理員將應用專案停用（Suspended）時，即時作廢它所有的授權、Token 與 API Key，並讓它的 OAuth Client 拒絕一切新的請求。取消停用只解除 Client 的停用標記，已作廢的授權、Token 與 API Key 不會復原。
-_避免使用_: Kill Switch (終止開關), Ban (封鎖), Disable (停用開關)
+應用專案被停用（`Suspended`）時，不論由管理員直接停用或因擁有者停權而連帶停用，即時作廢它所有的授權、Token 與 API Key，並讓它的 OAuth Client 拒絕一切新的請求。取消停用只解除 Client 的停用標記，已作廢的授權、Token 與 API Key 不會復原。
+_避免使用_: Kill Switch (終止開關), Ban (封鎖), Disable (停用開關；「停用」是斷路後的應用專案狀態，不是這個機制的名稱)
 
 **Public Client (公用客戶端)**:
 運作於無法安全隱藏或存放 Client Secret 之終端環境（如 iOS/Android 原生 App 或瀏覽器純 SPA）的客戶端應用。在授權中心禁止核發 Secret，強制採用 PKCE (S256) 與 Universal Links 防護。
