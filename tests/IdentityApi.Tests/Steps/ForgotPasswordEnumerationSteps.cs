@@ -300,7 +300,7 @@ public class ForgotPasswordEnumerationSteps(PostgreSqlTestBase testBase)
         }
     }
 
-    private static async Task<int> WaitForBlockedPidAsync(
+    internal static async Task<int> WaitForBlockedPidAsync(
         NpgsqlConnection pollConn,
         int blockerPid,
         Task<HttpResponseMessage> pendingTask,

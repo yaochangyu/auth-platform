@@ -1,9 +1,12 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using IdentityApi.Infrastructure.Persistence;
+using IdentityApi.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 using Reqnroll;
 
 namespace IdentityApi.Tests.Steps;
@@ -189,6 +192,56 @@ public partial class IdentityEditSteps
 
     [Then("^新的復原碼與舊復原碼沒有任何重複$")]
     public void Then新舊復原碼不重複() => Assert.Empty(this._lastRecoveryCodes.Intersect(this._oldRecoveryByEmail.Values.Single()));
+
+    private (HttpStatusCode Enable, HttpStatusCode Confirm, string ConfirmBody) _enableConfirmRace;
+
+    // #176：固定交錯順序。先鎖住變更權杖列，讓綁定停在作廢權杖（交易未提交），此時送出的確認仍讀得到有效權杖；
+    // 放鎖後綁定先提交，確認才寫入。不假設修法：確認改成先鎖會員列時，一樣是被綁定擋住。
+    [When("^鎖住會員 \"([^\"]*)\" 的變更權杖列後依序送出 Email 驗證碼綁定與確認 Email 變更並放鎖$")]
+    public async Task When綁定與確認並行(string email)
+    {
+        var code = await this.RecentEmailCodeAsync(email);
+        string connectionString;
+        using (var scope = testBase.Factory.Services.CreateScope())
+        {
+            connectionString = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>().Database.GetConnectionString()!;
+        }
+
+        await using var lockConn = new NpgsqlConnection(connectionString);
+        await lockConn.OpenAsync();
+        await using var pollConn = new NpgsqlConnection(connectionString);
+        await pollConn.OpenAsync();
+        // 斷言失敗時交易隨 dispose 回滾，背景請求自行結束。
+        await using var lockTx = await lockConn.BeginTransactionAsync();
+        await using (var lockCmd = new NpgsqlCommand(
+            "SELECT 1 FROM verification_tokens WHERE token_hash = @hash AND used_at IS NULL FOR UPDATE", lockConn, lockTx))
+        {
+            lockCmd.Parameters.AddWithValue("hash", VerificationTokenHasher.Hash(this._tokenByMember[email]));
+            Assert.NotNull(await lockCmd.ExecuteScalarAsync());
+        }
+
+        using var enableRequest = new HttpRequestMessage(HttpMethod.Post, $"{TwoFactorBase}/email-otp/enable") { Content = JsonContent.Create(new { code }) };
+        enableRequest.Headers.Add("Cookie", this._cookieByEmail[email]);
+        var enableTask = testBase.Client.SendAsync(enableRequest);
+        var enablePid = await ForgotPasswordEnumerationSteps.WaitForBlockedPidAsync(pollConn, lockConn.ProcessID, enableTask, "綁定請求未進入資料庫列鎖等待");
+
+        var confirmTask = testBase.Client.PostAsJsonAsync("/api/v1/auth/confirm-email-change", new { verificationToken = this._tokenByMember[email] });
+        await ForgotPasswordEnumerationSteps.WaitForBlockedPidAsync(pollConn, enablePid, confirmTask, "確認請求未進入資料庫列鎖等待");
+
+        await lockTx.CommitAsync();
+
+        using var enableResponse = await enableTask;
+        using var confirmResponse = await confirmTask;
+        this._enableConfirmRace = (enableResponse.StatusCode, confirmResponse.StatusCode, await confirmResponse.Content.ReadAsStringAsync());
+    }
+
+    [Then("^並行的綁定應回應 200，確認 Email 變更應回應 410 權杖失效$")]
+    public void Then並行綁定與確認結果()
+    {
+        Assert.Equal(HttpStatusCode.OK, this._enableConfirmRace.Enable);
+        Assert.Equal(HttpStatusCode.Gone, this._enableConfirmRace.Confirm);
+        Assert.Contains("https://auth.1111.com.tw/errors/verification-token-expired", this._enableConfirmRace.ConfirmBody);
+    }
 
     // ---- 內部 ----
 

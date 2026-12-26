@@ -473,3 +473,12 @@ Feature: Email 驗證碼作為第二因子
     When 使用者以票證 "" 要求寄出登入用的 Email 驗證碼
     Then 回應狀態碼應為 400
     And 回應內容應包含欄位驗證錯誤
+
+  # #176：確認請求在綁定提交前已讀到有效權杖，仍不得在綁定作廢權杖後把 Email 改掉。
+  Scenario: 綁定 Email 驗證碼與確認 Email 變更並行時，已作廢的變更權杖不得生效
+    Given 會員 "eotp@example.com" 以密碼 "P@ssw0rd2026!" 申請將 Email 變更為 "eotp-new@example.com"
+    And 會員 "eotp@example.com" 以密碼 "P@ssw0rd2026!" 寄出 "啟用" 用的 Email 驗證碼
+    When 鎖住會員 "eotp@example.com" 的變更權杖列後依序送出 Email 驗證碼綁定與確認 Email 變更並放鎖
+    Then 並行的綁定應回應 200，確認 Email 變更應回應 410 權杖失效
+    And 會員 "eotp@example.com" 目前的登入 Email 仍為 "eotp@example.com"
+    And "eotp@example.com" 應收到 0 封主旨為 "您的登入 Email 已變更" 的信
