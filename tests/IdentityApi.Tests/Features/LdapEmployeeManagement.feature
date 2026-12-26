@@ -238,7 +238,17 @@ Feature: super_admin 重設員工密碼、修改員工 Email 與停權／復權�
     When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 將員工 "emp.fault@1111.com.tw" 的 Email 改為 "fault.target@1111.com.tw" 並作廢佔用者
     Then 隔離環境回應狀態碼應為 500
     And 隔離環境員工 "emp.fault@1111.com.tw" 仍應以原密碼 "Ld@pPass2026!" 向 OpenLDAP bind 成功且 mail 未變
-    And 隔離環境應無 "member.ldap_password_reset" 與 "member.email_change" 稽核紀錄
+    And 隔離環境原佔用者的 Email 應仍為 "fault.target@1111.com.tw"
+    And 隔離環境應無 "member.email_void" 與 "member.email_change" 稽核紀錄
+
+  Scenario: 修改員工 Email 時寫入 member.email_void 稽核失敗仍回稽核未就緒
+    Given 隔離環境已存在 Active LDAP 員工 "emp.audit@1111.com.tw"，LDAP 密碼為 "Ld@pPass2026!"
+    And 隔離環境已存在 Pending 未驗證一般帳號 "audit.target@1111.com.tw"，密碼為 "P@ssw0rd2026!" 且持有未用權杖
+    And 隔離環境資料庫設定在寫入 "member.email_void" 稽核時失敗
+    When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 將員工 "emp.audit@1111.com.tw" 的 Email 改為 "audit.target@1111.com.tw" 並作廢佔用者
+    Then 隔離環境回應狀態碼應為 503
+    And 隔離環境錯誤類型應為 "https://auth.1111.com.tw/errors/audit-not-ready"
+    And 隔離環境原佔用者的 Email 應仍為 "audit.target@1111.com.tw"
 
   @isolated
   Scenario: OpenLDAP 故障時修改員工 Email 資料庫仍生效並標示目錄尚未同步

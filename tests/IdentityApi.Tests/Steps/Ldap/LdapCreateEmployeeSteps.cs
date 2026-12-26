@@ -349,7 +349,7 @@ public sealed class LdapCreateEmployeeSteps(
         cmd.CommandText = """
             CREATE FUNCTION fail_trusted_device_delete() RETURNS trigger AS $$
             BEGIN
-                RAISE EXCEPTION 'simulated database error' USING ERRCODE = '42501';
+                RAISE EXCEPTION 'simulated database error';
             END;
             $$ LANGUAGE plpgsql;
             CREATE TRIGGER trg_fail_trusted_device_delete

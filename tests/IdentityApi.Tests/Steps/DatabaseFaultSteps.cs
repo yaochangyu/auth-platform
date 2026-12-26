@@ -72,8 +72,8 @@ public class DatabaseFaultSteps(PostgreSqlTestBase testBase)
         string.Join('、', (await this.QueryAsync("SELECT string_agg(client_id, '、') FROM openiddict_applications WHERE client_id = ANY(@value)", clientIds.Split('、')))
             .Split('、').Order(StringComparer.Ordinal)));
 
-    // 兩個請求都走到寫入才放行；若修法讓後到者卡在資料列鎖而到不了這裡，逾時後放行先到者。
-    [Given("^兩個確認請求都讀完資料後才一起寫入$")]
+    // 兩個請求都走到寫入就一起放行；若修法讓後到者卡在資料列鎖而到不了這裡，逾時後放行先到者。
+    [Given("^兩個確認請求盡量同時寫入（最多等 5 秒）$")]
     public void Given並行閘門()
     {
         var barrier = new Barrier(2);

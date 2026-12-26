@@ -218,7 +218,7 @@ public sealed class LdapEmployeeManagementSteps(
         cmd.CommandText = """
             CREATE FUNCTION fail_trusted_device_delete() RETURNS trigger AS $$
             BEGIN
-                RAISE EXCEPTION 'simulated database error' USING ERRCODE = '42501';
+                RAISE EXCEPTION 'simulated database error';
             END;
             $$ LANGUAGE plpgsql;
             CREATE TRIGGER trg_fail_trusted_device_delete
@@ -226,6 +226,38 @@ public sealed class LdapEmployeeManagementSteps(
             FOR EACH STATEMENT EXECUTE FUNCTION fail_trusted_device_delete();
             """;
         await cmd.ExecuteNonQueryAsync();
+    }
+
+    [Given("隔離環境資料庫設定在寫入 {string} 稽核時失敗")]
+    public async Task GivenAuditInsert失敗(string action)
+    {
+        await using var conn = new NpgsqlConnection(this._connectionString);
+        await conn.OpenAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = $"""
+            CREATE FUNCTION fail_employee_management_audit() RETURNS trigger AS $$
+            BEGIN
+                IF NEW.action = '{action}' THEN
+                    RAISE EXCEPTION 'simulated audit failure';
+                END IF;
+                RETURN NEW;
+            END;
+            $$ LANGUAGE plpgsql;
+            CREATE TRIGGER trg_fail_employee_management_audit
+            BEFORE INSERT ON audit_logs
+            FOR EACH ROW EXECUTE FUNCTION fail_employee_management_audit();
+            """;
+        await cmd.ExecuteNonQueryAsync();
+    }
+
+    [Then("隔離環境原佔用者的 Email 應仍為 {string}")]
+    public async Task Then原佔用者Email(string email)
+    {
+        Assert.NotNull(this._occupierId);
+        await using var scope = testBase.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var occupier = await db.Members.AsNoTracking().SingleAsync(m => m.Id == this._occupierId!.Value);
+        Assert.Equal(email, occupier.Email);
     }
 
     private AdminApiDbContext CreateAdminDbContext() =>

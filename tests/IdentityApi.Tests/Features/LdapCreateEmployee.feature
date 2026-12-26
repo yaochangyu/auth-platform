@@ -224,7 +224,7 @@ Feature: super_admin 建立員工帳號與作廢佔用的 Email
     And 資料庫設定在刪除信任裝置時失敗
     When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 建立員工 "void.fault@1111.com.tw"，顯示名稱 "新員工" 並指定作廢該佔用者
     Then 回應狀態碼應為 500
-    And 會員 "void.fault@1111.com.tw" 的 Email 應仍為 "void.fault@1111.com.tw"
+    And 該佔用者的 Email 應仍為 "void.fault@1111.com.tw" 且 SecurityStamp 未變
     And OpenLDAP 不應存在 mail 為 "void.fault@1111.com.tw" 的條目
     And 稽核紀錄不應有 "member.email_void"
 
@@ -234,7 +234,7 @@ Feature: super_admin 建立員工帳號與作廢佔用的 Email
     When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 建立員工 "void.audit@1111.com.tw"，顯示名稱 "新員工" 並指定作廢該佔用者
     Then 回應狀態碼應為 503
     And 錯誤類型應為 "https://auth.1111.com.tw/errors/audit-not-ready"
-    And 會員 "void.audit@1111.com.tw" 的 Email 應仍為 "void.audit@1111.com.tw"
+    And 該佔用者的 Email 應仍為 "void.audit@1111.com.tw" 且 SecurityStamp 未變
 
   Scenario: LDAP 新增成功但寫入 member.ldap_create 稽核失敗時補償刪除 LDAP 條目並回滾作廢
     Given 資料庫存在 Pending 未驗證一般帳號 "comp.audit@1111.com.tw"，密碼為 "P@ssw0rd2026!" 並持有驗證權杖

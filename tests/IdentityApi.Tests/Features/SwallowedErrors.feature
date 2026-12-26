@@ -30,8 +30,9 @@ Feature: 錯誤不得被吞掉（#173）
     And 系統有一名狀態為 "Active" 的會員 "twice@example.com"，密碼為 "P@ssw0rd2026!"
     And 會員 "twice@example.com" 已以密碼 "P@ssw0rd2026!" 登入並持有 Session Cookie
     And 會員 "twice@example.com" 以密碼 "P@ssw0rd2026!" 申請將 Email 變更為 "twice-new@example.com"
-    And 兩個確認請求都讀完資料後才一起寫入
+    And 兩個確認請求盡量同時寫入（最多等 5 秒）
     When 使用者同時以寄到 "twice-new@example.com" 的權杖送出兩次 Email 變更確認
     Then 模擬的資料庫錯誤應已發生
     And 兩次確認的狀態碼應為一個 200、一個 410
     And "twice@example.com" 應收到 1 封主旨為 "您的登入 Email 已變更" 的信
+    And 會員 "twice@example.com" 目前的登入 Email 應為 "twice-new@example.com"
