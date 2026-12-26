@@ -14,8 +14,6 @@ public class ProfileWriteFirstPartySteps(
     AuthorizeSteps authorize,
     TokenSteps token)
 {
-    private string? _accessToken;
-
     [Given("會員已完成第三方 Client \"([^\"]*)\" 授權並取得含範疇 \"([^\"]*)\" 的 Access Token")]
     public async Task Given第三方取得Token(string clientId, string scopes)
     {
@@ -51,7 +49,6 @@ public class ProfileWriteFirstPartySteps(
         token.SetCode(code);
         await token.When正確兌換(clientId);
         Assert.Equal(200, (int)testBase.LastResponse!.StatusCode);
-        this._accessToken = token.AccessToken;
     }
 
     [When("以會員 Session Cookie 呼叫 PATCH 個人檔案 API 修改顯示名稱為 \"([^\"]*)\" 與職稱 \"([^\"]*)\"")]
@@ -68,22 +65,38 @@ public class ProfileWriteFirstPartySteps(
     [When("攜帶該 Access Token 呼叫 PATCH 個人檔案 API 修改顯示名稱為 \"([^\"]*)\" 與職稱 \"([^\"]*)\"")]
     public async Task WhenBearerPatchProfile(string displayName, string jobTitle)
     {
-        var bearer = this._accessToken ?? token.AccessToken;
         using var request = new HttpRequestMessage(HttpMethod.Patch, "/api/v1/member/profile")
         {
             Content = JsonContent.Create(new { displayName, jobTitle }),
         };
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.AccessToken);
         testBase.LastResponse = await testBase.Client.SendAsync(request);
     }
 
     [When("攜帶該 Access Token 呼叫 GET 個人檔案 API")]
     public async Task WhenBearerGetProfile()
     {
-        var bearer = this._accessToken ?? token.AccessToken;
         using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/member/profile");
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.AccessToken);
         testBase.LastResponse = await testBase.Client.SendAsync(request);
+    }
+
+    [When("攜帶該 Access Token 呼叫 POST \"([^\"]*)\"")]
+    public async Task WhenBearerPostEndpoint(string path)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, path)
+        {
+            Content = JsonContent.Create(new { }),
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.AccessToken);
+        testBase.LastResponse = await testBase.Client.SendAsync(request);
+    }
+
+    [Then("回應的錯誤 Problem 類型應為 \"([^\"]*)\"")]
+    public async Task ThenAssertProblemType(string expectedType)
+    {
+        var body = await testBase.LastResponse!.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(expectedType, body.GetProperty("type").GetString());
     }
 
     [Then("以 Session Cookie 讀取個人檔案的顯示名稱應為 \"([^\"]*)\" 且職稱應為 \"([^\"]*)\"")]

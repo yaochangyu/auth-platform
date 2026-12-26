@@ -59,7 +59,7 @@
 | 6 | `POST /api/v1/member/sessions/logout-all` | Member API | `FirstPartyCookie` | 重新輸入目前密碼後，撤銷除目前這台外的所有 Session（含行動端）與該會員的第三方 OAuth Token／Authorization，並寄 Email 通知；**不**刷新 `SecurityStamp`，目前這台維持登入 |
 | 7 | `GET /api/v1/member/sessions`、`DELETE /api/v1/member/sessions/{sessionId}` | Member API | `FirstPartyCookie` | 列出登入中的裝置（含地點與裝置、標示目前這台）；單獨登出非目前裝置，該裝置的 Cookie 或行動端 Bearer 下一次請求立即 `401`；登出目前這台回 `400`，不存在或非本人回 `404` |
 | 8 | `GET /api/v1/member/login-attempts` | Member API | `FirstPartyCookie` | 近 90 天登入紀錄（含失敗、完整 IP、地點、裝置），僅本人 |
-| 9 | `PATCH /api/v1/member/profile`（`displayName`）| Member API | 第一方 Cookie 或具寫入範圍的 Bearer | 編輯顯示名稱（1–50 字，去除前後空白後不可為空白） |
+| 9 | `PATCH /api/v1/member/profile`（`displayName`）| Member API | 第一方 Cookie，或第一方 Client 具 `profile` 範疇的 Bearer；第三方一律 `403` | 編輯顯示名稱（1–50 字，去除前後空白後不可為空白） |
 | 10 | `POST /api/v1/member/email-change`、`POST /api/v1/auth/confirm-email-change` | Member API | `FirstPartyCookie`／匿名（權杖） | 重新輸入密碼後對新 Email 寄確認信（60 秒冷卻、24 小時有效、單次）；確認前不生效，確認後換成新 Email 並通知舊 Email；新 Email 已被使用回 `409` |
 | 11 | `PUT /api/v1/member/phone` | Member API | `FirstPartyCookie` | 重新輸入密碼並通過新手機簡訊驗證後綁定／變更手機，成功後寄 Email 通知（手機只顯示末三碼）；`POST /api/v1/auth/verify-phone` 不再寫入會員資料 |
 | 12 | `GET /api/v1/member/two-factor`、`POST …/two-factor/totp/setup`、`…/totp/enable`、`…/recovery-codes`、`…/disable` | Member API | `FirstPartyCookie` | Authenticator（TOTP）綁定：設定需密碼、啟用需先輸入正確驗證碼並一次性取得 10 組復原碼；關閉需密碼＋第二因子（錯誤與密碼登入共用退避與累計）；密鑰加密儲存、復原碼只存雜湊 |
@@ -110,7 +110,7 @@
 |---|---|---|---|---|
 | 1 | `GET /.well-known/jwks.json` | Auth Server | 匿名 | 供後端資源伺服器（如 Member API）下載非對稱公鑰進行離線 RS256 JWT 驗簽 |
 | 2 | `GET /api/v1/member/profile` | Member API | **Cookie 或 Bearer JWT** | 雙軌鑑權讀取會員基本檔案（`memberId`、`email`、`displayName`、`birthday` 等） |
-| 3 | `PATCH /api/v1/member/profile` | Member API | **Cookie 或 Bearer JWT** | 增量更新個人屬性；**`birthday` 具備 Write-Once 防弊鎖定**，初次寫入後不可修改為不同日期（否則回 `409 Conflict`） |
+| 3 | `PATCH /api/v1/member/profile` | Member API | **第一方 Cookie，或第一方 Client 具 `profile` 範疇的 Bearer；第三方一律 `403`** | 增量更新個人屬性；**`birthday` 具備 Write-Once 防弊鎖定**，初次寫入後不可修改為不同日期（否則回 `409 Conflict`） |
 | 4 | `GET /api/v1/member/connected-apps` | Member API | **`FirstPartyCookie` 專用** | 查詢會員已授權之第三方應用清單；**安全隔離：持 Bearer Token 呼叫一律回 `403`** |
 | 5 | `DELETE /api/v1/member/connected-apps/{appId}` | Member API | **`FirstPartyCookie` 專用** | 撤銷該會員對此應用的 OpenIddict 授權與其下所有 Token |
 

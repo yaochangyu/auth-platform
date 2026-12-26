@@ -52,12 +52,17 @@ Feature: 編輯顯示名稱
     And 會員 "name-edit@example.com" 的職稱應為空
 
   Scenario: 只有 openid 範疇的 Bearer Token 不能修改
-    When 會員 "name-edit@example.com" 改以含 "openid" 範疇的 Bearer Token 將顯示名稱修改為 "越權"
+    When 會員 "name-edit@example.com" 改以 Client "native-mobile-app"、含 "openid" 範疇的 Bearer Token 將顯示名稱修改為 "越權"
     Then 回應狀態碼應為 403
     And 會員 "name-edit@example.com" 讀取個人檔案的顯示名稱應為 "舊名字"
 
   Scenario: 非第一方的 Bearer Token 即使具 profile 範疇也不能修改顯示名稱
-    When 會員 "name-edit@example.com" 改以含 "profile" 範疇的 Bearer Token 將顯示名稱修改為 "第三方改名"
+    When 會員 "name-edit@example.com" 改以 Client "demo-third-party-app"、含 "profile" 範疇的 Bearer Token 將顯示名稱修改為 "第三方改名"
+    Then 回應狀態碼應為 403
+    And 會員 "name-edit@example.com" 讀取個人檔案的顯示名稱應為 "舊名字"
+
+  Scenario: 無法識別 Client 的 Bearer Token 不能修改顯示名稱
+    When 會員 "name-edit@example.com" 改以含 "profile" 範疇的 Bearer Token 將顯示名稱修改為 "不明改名"
     Then 回應狀態碼應為 403
     And 會員 "name-edit@example.com" 讀取個人檔案的顯示名稱應為 "舊名字"
 

@@ -15,6 +15,10 @@ public class ClientCredentialsSteps(AuthServerTestBase testBase, TokenSteps toke
     [Given("Confidential Client \"(.*)\" 已發行 Secret，允許 Client Credentials，範疇為 \"(.*)\"")]
     public Task Given允許(string clientId, string scopes) => this.SeedAsync(clientId, scopes, clientCredentials: true);
 
+    [Given("第三方 Confidential Client \"(.*)\" 已發行 Secret，允許 Client Credentials，範疇為 \"(.*)\"")]
+    public Task Given第三方允許(string clientId, string scopes) =>
+        this.SeedAsync(clientId, scopes, clientCredentials: true, consentType: OpenIddict.Abstractions.OpenIddictConstants.ConsentTypes.Explicit);
+
     [Given("Confidential Client \"(.*)\" 已發行 Secret，允許 Client Credentials，範疇為 \"(.*)\"，且已被管理員停用")]
     public Task Given已停用(string clientId, string scopes) => this.SeedAsync(clientId, scopes, clientCredentials: true, suspended: true);
 
@@ -56,11 +60,11 @@ public class ClientCredentialsSteps(AuthServerTestBase testBase, TokenSteps toke
 
     private DateTimeOffset Now => testBase.Factory.TimeProvider.GetUtcNow();
 
-    private async Task SeedAsync(string clientId, string scopes, bool clientCredentials, bool suspended = false)
+    private async Task SeedAsync(string clientId, string scopes, bool clientCredentials, bool suspended = false, string? consentType = null)
     {
         var (set, plaintext, _) = ClientSecretSet.Empty.Issue(this.Now, GracePeriod);
         this._secret = plaintext;
-        await TestClientSeeder.SaveConfidentialAsync(testBase.Factory.Services, clientId, set, clientCredentials, suspended, scopes.Split('、'));
+        await TestClientSeeder.SaveConfidentialAsync(testBase.Factory.Services, clientId, set, clientCredentials, suspended, consentType, scopes.Split('、'));
     }
 
     private Task PostAsync(string clientId, string? secret, string scopes) =>
