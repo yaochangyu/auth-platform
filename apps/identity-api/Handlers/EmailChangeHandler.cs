@@ -21,7 +21,8 @@ public class EmailChangeHandler(
     IConfiguration configuration,
     TwoFactorHandler twoFactorHandler,
     EmailOtpHandler emailOtpHandler,
-    PasswordReentryGuard passwordGuard)
+    PasswordReentryGuard passwordGuard,
+    SessionStore sessionStore)
 {
     public const string ConfirmationSubject = "請確認您的新 Email";
     public const string ChangedNotificationSubject = "您的登入 Email 已變更";
@@ -29,7 +30,7 @@ public class EmailChangeHandler(
     private static readonly TimeSpan Cooldown = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan TokenLifetime = TimeSpan.FromHours(24);
 
-    public async Task<RequestEmailChangeOutcome> RequestAsync(Guid memberId, RequestEmailChangeRequest request, CancellationToken cancellationToken)
+    public async Task<RequestEmailChangeOutcome> RequestAsync(Guid memberId, Guid? currentSessionId, RequestEmailChangeRequest request, CancellationToken cancellationToken)
     {
         var member = await memberRepository.FindByIdAsync(memberId, cancellationToken);
         if (member is null)
@@ -97,9 +98,27 @@ public class EmailChangeHandler(
         }
 
         // 必須在密碼／第二因子驗證之後開交易（LoginGuard 自開交易且失敗計數需獨立提交），
-        // 鎖住會員列後再重查冷卻與 2FA 狀態，避免並行申請或並行確認／啟用 2FA 產生競態。
+        // 鎖住會員列後再重載會員狀態與 SecurityStamp、重查 Session、冷卻與 2FA 狀態，
+        // 避免並行申請、改密碼／重設密碼、登出所有裝置或啟用 2FA 產生競態。
+        var originalSecurityStamp = member.SecurityStamp;
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         await dbContext.Database.ExecuteSqlAsync($"select 1 from members where id = {member.Id} for no key update", cancellationToken);
+
+        await dbContext.Entry(member).ReloadAsync(cancellationToken);
+        if (member.SecurityStamp != originalSecurityStamp)
+        {
+            return RequestEmailChangeOutcome.InvalidPassword;
+        }
+
+        if (member.Status != MemberStatus.Active)
+        {
+            return RequestEmailChangeOutcome.MemberNotActive;
+        }
+
+        if (currentSessionId is { } sid && await sessionStore.CheckAsync(sid, member.Id, cancellationToken) == SessionCheck.Invalid)
+        {
+            return RequestEmailChangeOutcome.InvalidPassword;
+        }
 
         latest = await memberRepository.FindLatestVerificationTokenAsync(member.Id, VerificationTokenPurpose.EmailChange, cancellationToken);
         if (latest is not null && now - latest.CreatedAt < Cooldown)

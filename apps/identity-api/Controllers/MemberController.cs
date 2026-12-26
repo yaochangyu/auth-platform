@@ -445,7 +445,7 @@ public class MemberController(
             return this.ToValidationProblem(validationResult, "請求參數驗證失敗");
         }
 
-        var outcome = await emailChangeHandler.RequestAsync(this.CurrentMemberId(), request, cancellationToken);
+        var outcome = await emailChangeHandler.RequestAsync(this.CurrentMemberId(), this.CurrentSessionId(), request, cancellationToken);
         switch (outcome)
         {
             case RequestEmailChangeOutcome.Accepted:
