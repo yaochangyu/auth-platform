@@ -4,7 +4,7 @@
 
 ## 開發流程
 
-新功能或 bug 一律先開單，每張單一個 Orca worktree。**主對話處理工單前，必須先讀 [`docs/agents/orca-ticket-flow.md`](docs/agents/orca-ticket-flow.md)**（流程規則、指令、樣板、合併腳本）；它取代全域的 `rules/workflow.md`、`rules/mattpocock-workflow.md` 與 `rules/orca-cli-workers.md` 的派工步驟。
+新功能或 bug 一律先開單，每張單一個 Orca worktree。**主對話處理工單前，必須先讀 [`docs/agents/orca-ticket-flow.md`](docs/agents/orca-ticket-flow.md)**（流程規則、指令、樣板、合併腳本）。處理工單時，不套用全域的 `rules/workflow-v2.md` 與 `rules/orca-cli-workers.md`。
 
 1. **寫測試**：撰寫 BDD 測試案例，實跑確認紅燈。（Orca tab）
 2. **審測試**：審查 BDD 測試案例，通過才可實作。（步驟 1 的 tab 派子代理）
@@ -41,7 +41,7 @@
 - 探索需求必須使用 `/grill-with-docs`。
 - `/to-spec` 的規格發布到 GitHub Issue（標籤 `ready-for-agent`），並同步存檔 `docs/specs/{spec-name}.md` 納入版控。
 - `/to-tickets` 的工單發布到 GitHub Issue（標籤 `ready-for-agent`，並標阻擋關係），本地鏡像檔依需求記錄。
-- 非工單的多步驟工作才寫計畫書 `{project}-plan.md`：開頭標記時間與進度，執行時即時更新核取方塊，完成後封存至 `.archive/`。
+- 非工單的多步驟工作才寫計畫書，格式與封存方式依全域 `rules/workflow-v2.md` 第 6 節。
 
 ### 測試
 - 後端 API 只寫 BDD + WebApplicationFactory + Testcontainers（真實 PostgreSQL）的情境整合測試，不寫非必要的孤立單元測試。
