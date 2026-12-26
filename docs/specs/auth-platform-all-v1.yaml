@@ -419,8 +419,8 @@ info:
 
     | **`404 Not Found`** | 應用、Secret、API Key 或會員紀錄不存在（或非本人所有） |
 
-    | **`409 Conflict`** | 完成註冊時 Email 已被非 Pending 帳號使用、Write-Once `birthday` 重寫衝突、`PendingReview` 期間編輯應用、`Rejected`
-    遭管理員直接切換或未待審切換同狀態 |
+    | **`409 Conflict`** | 完成註冊時 Email 已被非 Pending 帳號使用、Write-Once `birthday` 重寫衝突、`PendingReview`
+    期間編輯應用、`PendingReview` 直接停用、`Rejected` 遭管理員直接切換或未待審切換同狀態 |
 
     | **`410 Gone`** | Email 驗證權杖（24h）或密碼重設權杖（15m）已逾效期 |
 

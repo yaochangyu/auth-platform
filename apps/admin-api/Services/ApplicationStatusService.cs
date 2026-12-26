@@ -83,6 +83,14 @@ public class ApplicationStatusService(
                 "只有待審核的申請單可以退件。");
         }
 
+        if (newStatus == ApplicationStatus.Suspended && before == ApplicationStatus.PendingReview)
+        {
+            return new StatusChangeExecutionResult(
+                StatusChangeOutcome.InvalidTransition,
+                null,
+                "待審核的應用程式不可停用，不核准請改用退件。");
+        }
+
         if (newStatus == ApplicationStatus.Active && ownerStatus != 1)
         {
             return new StatusChangeExecutionResult(

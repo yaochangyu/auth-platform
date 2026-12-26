@@ -132,7 +132,7 @@ stateDiagram-v2
 - **新建即待審（`PendingReview`）**：建立應用同時建立 OAuth Client 並寫入 `pending_approval = true`，開發者端編輯與管理操作全面鎖定（回 `409 Conflict`），`identity-api`（OAuth 端點） 亦拒絕所有授權與換票請求。
 - **退件可修重送（`Rejected`）**：管理員退件（必填 `Reason`）維持 `pending_approval = true` 並由 identity-api 寄送退件通知信；開發者收到退件後可編輯應用基本資料與 OAuth 設定，再呼叫 `POST .../resubmit` 清空前次 `ReviewComment` 重新送審。
 - **只有 `Active` 可發行金鑰**：無論 OAuth Client Secret 或 S2S API Key，皆強制要求 `ApplicationStatus.Active`。
-- **緊急斷路不可逆作廢（`Suspended`）**：從 `PendingReview` 或 `Active` 切換為 `Suspended` 時，呼叫端在交易內先鎖擁有者會員列、再以 `SELECT ... FOR UPDATE` 鎖應用列，然後由 `TripAsync`（本身不鎖列）於同一交易作廢全部 API Key、OpenIddict Authorizations 與 Tokens；日後即使復原為 `Active`，已作廢憑證**不會復原**。
+- **緊急斷路不可逆作廢（`Suspended`）**：僅可從 `Active` 切換為 `Suspended`（`PendingReview` 直接停用回 `409 Conflict`，不核准請改用退件）。呼叫端在交易內先鎖擁有者會員列、再以 `SELECT ... FOR UPDATE` 鎖應用列，然後由 `TripAsync`（本身不鎖列）於同一交易作廢全部 API Key、OpenIddict Authorizations 與 Tokens；日後即使復原為 `Active`，已作廢憑證**不會復原**。
 
 <!-- diagram: sm-04-application-review | 應用專案與審核申請單四狀態機（對齊 fcaf367） -->
 ```mermaid
@@ -141,7 +141,6 @@ stateDiagram-v2
   PendingReview --> Active: PUT status=Active (擁有者須 Active；application.approve + 核准信)
   PendingReview --> Rejected: PUT status=Rejected (Reason 必填 + 退件信)
   Rejected --> PendingReview: POST /api/v1/applications/{id}/resubmit (清空 ReviewComment)
-  PendingReview --> Suspended: PUT status=Suspended (Reason 必填 + 觸發斷路)
   Active --> Suspended: PUT status=Suspended (單交易作廢全憑證)
   Suspended --> Active: PUT status=Active (擁有者須 Active；application.activate, 舊憑證不復原)
 ```
@@ -154,7 +153,7 @@ stateDiagram-v2
 | `PendingReview` | `PUT /api/v1/admin/applications/{id}/status`（`Active`） | 管理員（`admin_api` + `role=admin` 或 `super_admin`）；非同狀態；擁有者須 `Active`（否則 `409`） | `Active` (`0`) | 清除 `pending_approval`/`suspended`；寫 `ReviewComment`/`ReviewedAt`、`audit_logs`（`application.approve`），同交易將核准信寫入 `outbox_messages` | `apps/admin-api/Services/ApplicationStatusService.cs` `ChangeAsync` |
 | `PendingReview` | `PUT /api/v1/admin/applications/{id}/status`（`Rejected`） | `Reason` 必填（400）；限 `PendingReview`（他態轉入回 409） | `Rejected` (`3`) | 維持 `pending_approval=true`；寫 `ReviewComment`/`ReviewedAt`、`audit_logs`（`application.reject`），同交易將退件信寫入 `outbox_messages` | `apps/admin-api/Services/ApplicationStatusService.cs` `ChangeAsync`, `StatusChangeRequestValidator.cs` |
 | `Rejected` | `POST /api/v1/applications/{id}/resubmit` | 僅限 `Rejected` 狀態且應用歸屬該開發者（他態回 409） | `PendingReview` (`1`) | 清空前次 `ReviewComment`、更新 OAuth Client 設定並維持 `pending_approval = true` | `apps/developer-api/Controllers/ApplicationsController.cs` |
-| `PendingReview` / `Active` | `PUT /api/v1/admin/applications/{id}/status`（`Suspended`） | `Reason` 必填（400） | `Suspended` (`2`) | 鎖擁有者會員列（`FOR SHARE`）→ 應用列（`FOR UPDATE`）後執行 `TripAsync`：撤銷全 `developer_api_keys`、`openiddict_authorizations`、`openiddict_tokens`，設 `suspended=true`，寫 `application.suspend` | `apps/admin-api/Services/ApplicationStatusService.cs` `ChangeAsync`, `apps/auth-shared/ApplicationCircuitBreaker.cs` `TripAsync` |
+| `Active` | `PUT /api/v1/admin/applications/{id}/status`（`Suspended`） | `Reason` 必填（400）；僅限 `Active`（`PendingReview` 轉入回 409） | `Suspended` (`2`) | 鎖擁有者會員列（`FOR SHARE`）→ 應用列（`FOR UPDATE`）後執行 `TripAsync`：撤銷全 `developer_api_keys`、`openiddict_authorizations`、`openiddict_tokens`，設 `suspended=true`，寫 `application.suspend` | `apps/admin-api/Services/ApplicationStatusService.cs` `ChangeAsync`, `apps/auth-shared/ApplicationCircuitBreaker.cs` `TripAsync` |
 | `Active` | `POST /api/v1/admin/members/suspensions`（擁有者停權） | 僅擁有者的 `Active` 應用 | `Suspended` (`2`) | 鎖擁有者會員列 → 應用列（`FOR UPDATE`）後執行 `TripAsync`，寫 `application.suspend` | `apps/identity-api/Handlers/MemberSuspensionHandler.cs` |
 | `Suspended` | `PUT /api/v1/admin/applications/{id}/status`（`Active`） | 不可由 `Rejected` 切出（409）；不可設為 `PendingReview`（400）；擁有者須 `Active`（否則 `409`） | `Active` (`0`) | 清除 `pending_approval` 與 `suspended`，寫 `audit_logs`（`application.activate`）；**舊金鑰與 Token 不復原** | `apps/admin-api/Services/ApplicationStatusService.cs` `ChangeAsync` |
 
