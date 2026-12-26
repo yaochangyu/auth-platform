@@ -574,7 +574,7 @@ function build08S2sHmac() {
   });
 }
 
-// 註：09-admin-status-state-machine.svg（對齊 fcaf367 四狀態）已改由 scripts/generate-state-diagrams.mjs 統一生成
+// 註：09-admin-status-state-machine.svg（四狀態）已改由 scripts/generate-state-diagrams.mjs 統一生成
 
 // =========================================================================
 // 10: 管理員一鍵緊急斷路器與不可篡改稽核日誌
