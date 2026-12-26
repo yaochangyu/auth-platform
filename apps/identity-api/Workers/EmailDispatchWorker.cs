@@ -35,6 +35,8 @@ public class EmailDispatchWorker(IServiceScopeFactory scopeFactory, TimeProvider
         var now = timeProvider.GetUtcNow();
         var pendingMessages = await dbContext.OutboxMessages
             .Where(message => message.ProcessedAt == null && message.RetryCount < message.MaxRetries && message.AttemptCount < message.MaxRetries)
+            // 時效類（上限較小）先寄，避免長時間重試中的通知信擋住驗證碼
+            .OrderBy(message => message.MaxRetries).ThenBy(message => message.CreatedAt)
             .ToListAsync(cancellationToken);
 
         foreach (var message in pendingMessages)
@@ -87,6 +89,6 @@ public class EmailDispatchWorker(IServiceScopeFactory scopeFactory, TimeProvider
 
     private static TimeSpan Backoff(int attempts)
     {
-        return TimeSpan.FromSeconds(Math.Pow(2, attempts));
+        return TimeSpan.FromSeconds(Math.Min(Math.Pow(2, attempts), TimeSpan.FromHours(1).TotalSeconds));
     }
 }

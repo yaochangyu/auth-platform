@@ -455,5 +455,5 @@ public class TwoFactorHandler(
     }
 
     private void StageNotification(Member member, string subject, string body, DateTimeOffset now) =>
-        memberRepository.AddOutboxMessage(new OutboxMessage { Id = Guid.NewGuid(), ToEmail = member.Email, Subject = subject, Body = body, CreatedAt = now });
+        memberRepository.AddOutboxMessage(new OutboxMessage { Id = Guid.NewGuid(), ToEmail = member.Email, Subject = subject, Body = body, CreatedAt = now, MaxRetries = OutboxMessage.NotificationMaxRetries });
 }

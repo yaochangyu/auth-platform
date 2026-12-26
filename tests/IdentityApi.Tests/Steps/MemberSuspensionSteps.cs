@@ -551,6 +551,12 @@ public class MemberSuspensionSteps(PostgreSqlTestBase testBase, FirstAdminSetupS
         Assert.Equal(0, await db.VerificationTokens.CountAsync(t => t.MemberId == member.Id && t.UsedAt == null));
     }
 
+    [Given("應用專案資料表拒絕更新")]
+    public Task Given應用專案拒絕更新() => FirstAdminSetupSteps.ExecuteAsync(setup.ConnectionString, """
+        create function reject_application_update() returns trigger language plpgsql as $$ begin raise exception 'application update rejected'; end $$;
+        create trigger reject_application_update before update on developer_applications for each row execute function reject_application_update();
+        """);
+
     [Then("稽核紀錄應有 (\\d+) 筆 \"([^\"]*)\"，操作者 \"([^\"]*)\"、對象 \"([^\"]*)\"、狀態由 \"([^\"]*)\" 變為 \"([^\"]*)\"、客戶端 IP 為 \"([^\"]*)\"")]
     public async Task Then稽核紀錄含IP(int count, string action, string actor, string target, string before, string after, string ip)
     {

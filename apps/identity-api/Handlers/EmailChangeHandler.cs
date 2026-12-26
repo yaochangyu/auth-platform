@@ -65,6 +65,7 @@ public class EmailChangeHandler(
 
         // 已啟用 2FA 時，除密碼外還要通過第二因子（與登入密碼錯誤、關閉 2FA 共用退避與累計）。
         // 這一步在改信箱之前，Email 驗證碼寄到「目前」信箱，所以僅憑密碼無法把驗證碼轉到他人信箱。
+        var secondFactorVerified = false;
         if (await twoFactorHandler.IsEnabledAsync(memberId, cancellationToken))
         {
             if (string.IsNullOrEmpty(request.Code) && string.IsNullOrEmpty(request.RecoveryCode) && string.IsNullOrEmpty(request.EmailCode))
@@ -79,6 +80,7 @@ public class EmailChangeHandler(
             switch (verified)
             {
                 case TwoFactorOutcome.Success:
+                    secondFactorVerified = true;
                     break;
                 case TwoFactorOutcome.InvalidCode:
                     return RequestEmailChangeOutcome.InvalidSecondFactor;
@@ -92,6 +94,22 @@ public class EmailChangeHandler(
         else if (!await passwordGuard.VerifyAsync(member, request.CurrentPassword, cancellationToken))
         {
             return RequestEmailChangeOutcome.InvalidPassword;
+        }
+
+        // 必須在密碼／第二因子驗證之後開交易（LoginGuard 自開交易且失敗計數需獨立提交），
+        // 鎖住會員列後再重查冷卻與 2FA 狀態，避免並行申請或並行確認／啟用 2FA 產生競態。
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await dbContext.Database.ExecuteSqlAsync($"select 1 from members where id = {member.Id} for no key update", cancellationToken);
+
+        latest = await memberRepository.FindLatestVerificationTokenAsync(member.Id, VerificationTokenPurpose.EmailChange, cancellationToken);
+        if (latest is not null && now - latest.CreatedAt < Cooldown)
+        {
+            return RequestEmailChangeOutcome.RateLimited;
+        }
+
+        if (!secondFactorVerified && await twoFactorHandler.IsEnabledAsync(memberId, cancellationToken))
+        {
+            return RequestEmailChangeOutcome.SecondFactorRequired;
         }
 
         if (await memberRepository.FindByEmailIgnoreCaseAsync(request.NewEmail, cancellationToken) is not null)
@@ -124,6 +142,7 @@ public class EmailChangeHandler(
             CreatedAt = now,
         });
         await memberRepository.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         return RequestEmailChangeOutcome.Accepted;
     }
@@ -187,6 +206,7 @@ public class EmailChangeHandler(
             Subject = ChangedNotificationSubject,
             Body = $"您的登入 Email 已變更為 {Mask(newEmail)}。若不是您本人操作，請立即在仍登入的裝置變更密碼，並聯絡客服。",
             CreatedAt = now,
+            MaxRetries = OutboxMessage.NotificationMaxRetries,
         });
 
         try

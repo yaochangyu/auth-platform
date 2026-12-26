@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Text.Json;
 using AuthShared;
 using IdentityApi.Contracts;
@@ -60,6 +61,20 @@ public class MemberSuspensionHandler(
     }
 
     public async Task<MemberSuspensionResult> SuspendAsync(
+        Guid actorId, MemberSuspensionRequest request, string clientIp, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await this.SuspendCoreAsync(actorId, request, clientIp, cancellationToken);
+        }
+        catch (AuditUnavailableException ex)
+        {
+            logger.LogError(ex, "會員停權稽核紀錄寫入失敗（MemberId={MemberId}）", request.MemberId);
+            return new(MemberSuspensionOutcome.AuditNotReady);
+        }
+    }
+
+    private async Task<MemberSuspensionResult> SuspendCoreAsync(
         Guid actorId, MemberSuspensionRequest request, string clientIp, CancellationToken cancellationToken)
     {
         if (request.MemberId == actorId)
@@ -204,6 +219,20 @@ public class MemberSuspensionHandler(
     public async Task<MemberSuspensionResult> ReinstateAsync(
         Guid actorId, MemberReinstatementRequest request, string clientIp, CancellationToken cancellationToken)
     {
+        try
+        {
+            return await this.ReinstateCoreAsync(actorId, request, clientIp, cancellationToken);
+        }
+        catch (AuditUnavailableException ex)
+        {
+            logger.LogError(ex, "會員復權稽核紀錄寫入失敗（MemberId={MemberId}）", request.MemberId);
+            return new(MemberSuspensionOutcome.AuditNotReady);
+        }
+    }
+
+    private async Task<MemberSuspensionResult> ReinstateCoreAsync(
+        Guid actorId, MemberReinstatementRequest request, string clientIp, CancellationToken cancellationToken)
+    {
         var actor = await dbContext.Members.SingleOrDefaultAsync(member => member.Id == actorId, cancellationToken);
         if (!await passwordGuard.VerifyAsync(actor, request.CurrentPassword!, cancellationToken))
         {
@@ -321,7 +350,7 @@ public class MemberSuspensionHandler(
             .SqlQuery<bool>($"select to_regclass('developer_applications') is not null as \"Value\"")
             .SingleAsync(cancellationToken);
 
-    private Task InsertAuditLogAsync(
+    private async Task InsertAuditLogAsync(
         DateTimeOffset now,
         Guid actorId,
         string clientIp,
@@ -331,13 +360,22 @@ public class MemberSuspensionHandler(
         string beforeJson,
         string afterJson,
         string detailsJson,
-        CancellationToken cancellationToken) =>
-        dbContext.Database.ExecuteSqlAsync(
-            $"""
-             insert into audit_logs (occurred_at, actor_member_id, client_ip, action, target_type, target_id, before_json, after_json, details_json)
-             values ({now}, {actorId}, {clientIp}, {action}, {targetType}, {targetId}, cast({beforeJson} as jsonb), cast({afterJson} as jsonb), cast({detailsJson} as jsonb))
-             """,
-            cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await dbContext.Database.ExecuteSqlAsync(
+                $"""
+                 insert into audit_logs (occurred_at, actor_member_id, client_ip, action, target_type, target_id, before_json, after_json, details_json)
+                 values ({now}, {actorId}, {clientIp}, {action}, {targetType}, {targetId}, cast({beforeJson} as jsonb), cast({afterJson} as jsonb), cast({detailsJson} as jsonb))
+                 """,
+                cancellationToken);
+        }
+        catch (DbException ex)
+        {
+            throw new AuditUnavailableException(ex);
+        }
+    }
 
     private async Task InCurrentTransactionAsync(Func<Task> action, CancellationToken cancellationToken)
     {
@@ -370,6 +408,7 @@ public class MemberSuspensionHandler(
             Subject = SuspendedSubject,
             Body = $"您的會員帳號已於 {now:yyyy-MM-dd HH:mm:ss} (UTC) 停權。如有疑問請聯繫平台客服。{appsNotice}",
             CreatedAt = now,
+            MaxRetries = OutboxMessage.NotificationMaxRetries,
         };
     }
 
@@ -380,6 +419,7 @@ public class MemberSuspensionHandler(
         Subject = ReinstatedSubject,
         Body = $"您的會員帳號已於 {now:yyyy-MM-dd HH:mm:ss} (UTC) 恢復使用。",
         CreatedAt = now,
+        MaxRetries = OutboxMessage.NotificationMaxRetries,
     };
 
     private sealed record DeveloperAppRow(Guid Id, string Name, string ClientId);

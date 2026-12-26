@@ -14,7 +14,7 @@
 | **四** | 應用專案與審核申請單 | `developer_applications` + `openiddict_applications.properties` | `PendingReview` / `Active` / `Rejected` / `Suspended` | 僅 `Active` 可發 Secret / API Key；`Suspended` 單交易全作廢 | 已對齊 `fcaf367` 四狀態（`Rejected` 可編輯重送 `resubmit`） |
 | **五** | OAuth Token & Authorization | `openiddict_tokens` + `openiddict_authorizations` | Token: `valid` / `redeemed` / `expired` / `revoked`；Auth: `valid` / `revoked` | `ReuseLeeway = 0`，重用已 `redeemed` 的 RT 立即家族全撤 | Access Token（15m）為無狀態 RS256 JWT，不寫入資料表 |
 | **六** | 一次性驗證憑證 | `verification_tokens` + `sms_otps` | Email: `Active` / `Used` / `Expired`；SMS: `Active` / `Consumed` / `MaxAttempts` / `Expired` | 發新碼先作廢同用途舊碼；60s 冷卻；SMS 錯誤 5 次鎖死 | `SmsOtpPurpose.Login` / `PasswordReset` 尚未開通驗證端點 |
-| **七** | Transactional Outbox 寄信 | `outbox_messages`（`OutboxMessage`） | `Pending` / `Retrying` / `Processed` / `Exhausted` | 與業務請求同 DB 交易原子寫入；寄信前先存次數，最多 5 次指數退避 `2^n` 秒 | `RetryCount` 或 `AttemptCount` 達 `MaxRetries = 5` 後 Worker 停止撈取，不自動刪除 |
+| **七** | Transactional Outbox 寄信 | `outbox_messages`（`OutboxMessage`） | `Pending` / `Retrying` / `Processed` / `Exhausted` | 與業務請求同 DB 交易原子寫入；寄信前先存次數，指數退避 `2^n` 秒（上限 1 小時）；通知類最多 35 次（約 24 小時）、時效類 5 次 | `RetryCount` 或 `AttemptCount` 達 `MaxRetries` 後 Worker 停止撈取，不自動刪除 |
 | **八** | Consent Ticket ＋ 已連結授權 | Data Protection + `_consumed`；`member_grants` | Ticket: `Issued` / `Approved` / `Denied` / `Expired`；Grant: `Active` / `Revoked` | Consent Ticket 效期 5 分鐘且 `TryConsume` 記憶體單次消費 | `DELETE connected-apps` 僅軟刪除 `member_grants.revoked_at`，尚未連動撤銷 OpenIddict Token |
 | **九**（規劃） | 登入會話 | `sessions`（`Session`，規劃新增） | `Active` / `Revoked` / `Expired` | 每次請求查詢未撤銷；滑動 14 天、絕對上限 30 天；行動端以 `sid` 對應 | 尚未實作，見 ADR 0012 與 `member-security-and-devices-spec` |
 | **十一** | 社群身分與補填票證 | `external_identities` + `social_signup_tickets` | 身分：`Linked` / `Unlinked`；票證：`Issued` / `CodeSent` / `Used` / `Expired` | 身分以（提供者, sub）為準；解除採軟刪除，已解除的社群帳號不得自動綁回；票證 15 分鐘單次且綁定發起瀏覽器；驗證碼錯 5 次作廢 | 解除需目前密碼；已登入會員可重新啟用或轉移已解除的身分 |
@@ -253,9 +253,12 @@ stateDiagram-v2
 
 為避免「註冊成功寫入 DB 但寄信失敗」或「寄出信件卻 DB 回滾」的雙寫不一致問題（ADR 0003），`identity-api` 將所有驗證信與密碼重設信、`admin-api` 將審核核准／退件通知信（`apps/admin-api/Services/ApplicationStatusService.cs`），與業務異動包裝於**同一資料庫交易**寫入 `outbox_messages`，交由 `identity-api` 的背景 `EmailDispatchWorker` 每 **5 秒**輪詢非同步派發：
 - `from_name` 為寄件者名稱，NULL 時用系統預設（`Smtp:FromName`）；審核結果信固定寫 `Auth Platform 審查中心`。
-- 每次寄信**前**先寫入 `LastAttemptAt` 並將 `AttemptCount++` 存檔，存檔失敗就不寄、不計次；寄出後寫回持續失敗時，重寄仍受退避與上限限制（最多 5 次）。
-- 派發失敗時不會永久丟失，而是將 `RetryCount++`、記錄 `ErrorMessage`，並套用指數退避 `2^max(RetryCount, AttemptCount)` 秒後重試。
-- 當 `RetryCount` 或 `AttemptCount` 任一達到上限 `MaxRetries = 5` 時進入 `Exhausted` 終態，Worker 查詢條件不再撈取該筆任務。
+- 每次寄信**前**先寫入 `LastAttemptAt` 並將 `AttemptCount++` 存檔，存檔失敗就不寄、不計次；寄出後寫回持續失敗時，重寄仍受退避與上限限制（最多 `MaxRetries` 次）。
+- 派發失敗時不會永久丟失，而是將 `RetryCount++`、記錄 `ErrorMessage`，並套用指數退避 `min(2^max(RetryCount, AttemptCount), 3600)` 秒後重試。
+- 當 `RetryCount` 或 `AttemptCount` 任一達到上限 `MaxRetries` 時進入 `Exhausted` 終態，Worker 查詢條件不再撈取該筆任務。
+- `MaxRetries` 依信件類別在寫入時決定：通知類 35 次（合計約 24 小時），時效類（含驗證碼或一次性連結）5 次（預設值）。上線前已寫入的列沿用原上限。
+- Worker 依 `MaxRetries`、`CreatedAt` 由小到大寄送，時效類先寄。
+- 管理員可在管理後台「寄送失敗」查詢有失敗紀錄（`RetryCount > 0`）或次數已用盡的信件（`GET /api/v1/admin/failed-emails`），沒有重寄功能；寄出後寫回失敗者，次數用盡前不列出。
 - 正常停機取消寄送時退回 `AttemptCount`（保留 `LastAttemptAt`），不消耗寄送額度；程序被強制終止時照樣計次。
 - 以 SQL 人工重寄時，`retry_count` 與 `attempt_count` 要一起歸零。
 
@@ -265,23 +268,23 @@ stateDiagram-v2
   [*] --> Pending: 註冊 / 忘記密碼 / 審核結果同 DB 交易寫入 (RetryCount=0, AttemptCount=0)
   Pending --> Processed: EmailDispatchWorker (5s 輪詢) 寄信成功
   Pending --> Retrying: 寄信失敗，或寄出後寫回失敗 (AttemptCount=1)
-  Retrying --> Retrying: 再失敗且次數 < 5 (指數退避 2^n 秒)
+  Retrying --> Retrying: 再失敗且次數 < MaxRetries (指數退避 2^n 秒，上限 1 小時)
   Retrying --> Processed: 重試寄信成功 (寫 ProcessedAt, 清空 ErrorMessage)
-  Retrying --> Exhausted: RetryCount 或 AttemptCount 達 5 (停止撈取)
+  Retrying --> Exhausted: RetryCount 或 AttemptCount 達 MaxRetries (停止撈取)
 ```
 
 ### 狀態轉換表
 
 | 起點狀態 | 觸發事件 / 背景輪詢 | 前置條件 / 退避公式 | 目標狀態 | 副作用（欄位更新） | 程式碼位置 |
 |---|---|---|---|---|---|
-| `[*]` | 申請註冊 / 忘記密碼 Handler Commit、審核核准／退件 Commit | 與權杖建立或審核狀態異動同一 DB 交易 | `Pending` | `ProcessedAt=null`, `RetryCount=0`, `AttemptCount=0`, `MaxRetries=5` | `apps/identity-api/Entities/OutboxMessage.cs`, `RegisterMemberHandler.cs`, `apps/admin-api/Services/ApplicationStatusService.cs` |
-| `Pending` / `Retrying` | 寄信前存檔 | 滿足退避時間 | （狀態不變） | 寫入 `LastAttemptAt = now`、`AttemptCount++` | `apps/identity-api/Workers/EmailDispatchWorker.cs:56-58` |
-| `Pending` / `Retrying` | `EmailDispatchWorker` 寄信成功 | SMTP 成功且寫回成功 | `Processed` | 寫入 `ProcessedAt = now`，清空 `ErrorMessage` | `apps/identity-api/Workers/EmailDispatchWorker.cs:62-84` |
-| `Pending` / `Retrying` | 寄信拋出例外 | `RetryCount + 1 < 5` 且 `AttemptCount < 5` | `Retrying / Backoff` | `RetryCount++`, 寫入 `ErrorMessage` | `apps/identity-api/Workers/EmailDispatchWorker.cs:77-82` |
-| `Pending` / `Retrying` | 寄出後寫回失敗 | `AttemptCount < 5` | `Retrying / Backoff`（會重寄） | 僅保留寄信前存的 `LastAttemptAt` 與 `AttemptCount`；該輪其餘信件延到下一輪 | `apps/identity-api/Workers/EmailDispatchWorker.cs:62-84` |
-| `Retrying / Backoff` | 下一次輪詢 | `now >= LastAttemptAt + 2^max(RetryCount, AttemptCount) 秒` | （再次寄送） | 同「寄信前存檔」 | `apps/identity-api/Workers/EmailDispatchWorker.cs:50` |
-| `Pending` / `Retrying` | 寄送中正常停機 | 停機取消 | （狀態不變） | `AttemptCount--`，保留 `LastAttemptAt` | `apps/identity-api/Workers/EmailDispatchWorker.cs:66-76` |
-| `Retrying / Backoff` | 第 5 次嘗試未成功寫回 | `RetryCount >= 5` 或 `AttemptCount >= 5` | `Exhausted` | Worker 篩選條件不再撈取，留存於表供維運排查 | `apps/identity-api/Workers/EmailDispatchWorker.cs:37` |
+| `[*]` | 申請註冊 / 忘記密碼 Handler Commit、審核核准／退件 Commit | 與權杖建立或審核狀態異動同一 DB 交易 | `Pending` | `ProcessedAt=null`, `RetryCount=0`, `AttemptCount=0`, `MaxRetries` 通知類 35、時效類 5 | `apps/identity-api/Entities/OutboxMessage.cs`, `RegisterMemberHandler.cs`, `apps/admin-api/Services/ApplicationStatusService.cs` |
+| `Pending` / `Retrying` | 寄信前存檔 | 滿足退避時間 | （狀態不變） | 寫入 `LastAttemptAt = now`、`AttemptCount++` | `apps/identity-api/Workers/EmailDispatchWorker.cs:58-60` |
+| `Pending` / `Retrying` | `EmailDispatchWorker` 寄信成功 | SMTP 成功且寫回成功 | `Processed` | 寫入 `ProcessedAt = now`，清空 `ErrorMessage` | `apps/identity-api/Workers/EmailDispatchWorker.cs:62-86` |
+| `Pending` / `Retrying` | 寄信拋出例外 | `RetryCount + 1 < MaxRetries` 且 `AttemptCount < MaxRetries` | `Retrying / Backoff` | `RetryCount++`, 寫入 `ErrorMessage` | `apps/identity-api/Workers/EmailDispatchWorker.cs:79-84` |
+| `Pending` / `Retrying` | 寄出後寫回失敗 | `AttemptCount < MaxRetries` | `Retrying / Backoff`（會重寄） | 僅保留寄信前存的 `LastAttemptAt` 與 `AttemptCount`；該輪其餘信件延到下一輪 | `apps/identity-api/Workers/EmailDispatchWorker.cs:62-86` |
+| `Retrying / Backoff` | 下一次輪詢 | `now >= LastAttemptAt + min(2^max(RetryCount, AttemptCount), 3600) 秒` | （再次寄送） | 同「寄信前存檔」 | `apps/identity-api/Workers/EmailDispatchWorker.cs:52` |
+| `Pending` / `Retrying` | 寄送中正常停機 | 停機取消 | （狀態不變） | `AttemptCount--`，保留 `LastAttemptAt` | `apps/identity-api/Workers/EmailDispatchWorker.cs:68-78` |
+| `Retrying / Backoff` | 第 `MaxRetries` 次嘗試未成功寫回 | `RetryCount >= MaxRetries` 或 `AttemptCount >= MaxRetries` | `Exhausted` | Worker 篩選條件不再撈取，留存於表供維運排查 | `apps/identity-api/Workers/EmailDispatchWorker.cs:37` |
 
 ---
 

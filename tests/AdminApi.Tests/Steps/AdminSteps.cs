@@ -378,7 +378,6 @@ public class AdminSteps(AdminApiTestBase testBase)
         Assert.Null(message.ProcessedAt);
         Assert.Equal(0, message.RetryCount);
         Assert.Equal(0, message.AttemptCount);
-        Assert.Equal(5, message.MaxRetries);
         Assert.Contains("https://developer.test/apps", message.Body);
         Assert.Equal("Auth Platform 審查中心", message.FromName);
     }

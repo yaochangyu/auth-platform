@@ -230,6 +230,7 @@ public class LoginGuard(IdentityApiDbContext dbContext, TimeProvider timeProvide
                     Body = $"您的帳號累計 {LoginBackoffPolicy.DisableThreshold} 次驗證失敗，密碼登入已停用。{recoveryInstruction}"
                         + "若這些嘗試不是您本人操作，代表有人正在猜測您的密碼，重設時請使用沒有在其他網站用過的密碼。",
                     CreatedAt = now,
+                    MaxRetries = OutboxMessage.NotificationMaxRetries,
                 });
                 await dbContext.SaveChangesAsync(cancellationToken);
             }

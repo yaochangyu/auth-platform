@@ -98,3 +98,15 @@ public record AuditLogResponse(
 }
 
 public record AuditLogListResponse(IReadOnlyList<AuditLogResponse> Items, int Total, int Page, int PageSize);
+
+public record FailedEmailResponse(
+    Guid Id,
+    string ToEmail,
+    string Subject,
+    string Status,
+    int AttemptCount,
+    int MaxRetries,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? LastAttemptAt);
+
+public record FailedEmailListResponse(IReadOnlyList<FailedEmailResponse> Items, int Total, int Page, int PageSize);

@@ -76,6 +76,7 @@ public class LoginAttemptRecorder(
                 Subject = NewLocationSubject,
                 Body = BuildNotification(now, address, location, device),
                 CreatedAt = now,
+                MaxRetries = OutboxMessage.NotificationMaxRetries,
             });
         }
 

@@ -44,6 +44,7 @@ public class LogoutAllDevicesHandler(
             Subject = NotificationSubject,
             Body = "您的帳號剛剛執行了「登出所有裝置」：除目前操作的裝置外，其他裝置的登入與第三方應用程式的授權都已失效。若不是您本人操作，請立即重設密碼。",
             CreatedAt = timeProvider.GetUtcNow(),
+            MaxRetries = OutboxMessage.NotificationMaxRetries,
         });
         await memberRepository.SaveChangesAsync(cancellationToken);
         await connectedApps.RevokeAllGrantsAsync(member.Id, cancellationToken);

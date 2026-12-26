@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Text.Json;
 using IdentityApi.Contracts;
 using IdentityApi.Entities;
@@ -41,7 +42,8 @@ public class AdministratorHandler(
     IdentityApiDbContext dbContext,
     TimeProvider timeProvider,
     SessionStore sessionStore,
-    PasswordReentryGuard passwordGuard)
+    PasswordReentryGuard passwordGuard,
+    ILogger<AdministratorHandler> logger)
 {
     public const string GrantedSubject = "您已被指派為平台管理員";
     public const string RevokedSubject = "您的平台管理員權限已撤銷";
@@ -136,12 +138,21 @@ public class AdministratorHandler(
         var beforeJson = JsonSerializer.Serialize(new { role = before });
         var afterJson = JsonSerializer.Serialize(new { role = target.Role });
         var details = JsonSerializer.Serialize(new { email = target.Email });
-        await dbContext.Database.ExecuteSqlAsync(
-            $"""
-             insert into audit_logs (occurred_at, actor_member_id, client_ip, action, target_type, target_id, before_json, after_json, details_json)
-             values ({now}, {actorId}, {clientIp}, {action}, 'member', {target.Id.ToString()}, cast({beforeJson} as jsonb), cast({afterJson} as jsonb), cast({details} as jsonb))
-             """,
-            cancellationToken);
+        try
+        {
+            await dbContext.Database.ExecuteSqlAsync(
+                $"""
+                 insert into audit_logs (occurred_at, actor_member_id, client_ip, action, target_type, target_id, before_json, after_json, details_json)
+                 values ({now}, {actorId}, {clientIp}, {action}, 'member', {target.Id.ToString()}, cast({beforeJson} as jsonb), cast({afterJson} as jsonb), cast({details} as jsonb))
+                 """,
+                cancellationToken);
+        }
+        catch (DbException ex)
+        {
+            logger.LogError(ex, "管理員角色異動稽核紀錄寫入失敗（MemberId={MemberId}，Action={Action}）", target.Id, action);
+            return new(AdministratorOutcome.AuditNotReady);
+        }
+
         await transaction.CommitAsync(cancellationToken);
 
         return new(AdministratorOutcome.Success, AdministratorResponse.From(target));
@@ -177,6 +188,7 @@ public class AdministratorHandler(
             Body = $"{actor} {actorEmail} 於 {now:yyyy-MM-dd HH:mm} (UTC) {action}。"
                 + "您的所有登入已失效，請重新登入。若您認為這是誤操作，請聯絡其他平台管理員。",
             CreatedAt = now,
+            MaxRetries = OutboxMessage.NotificationMaxRetries,
         };
     }
 }
