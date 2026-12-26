@@ -23,6 +23,19 @@ public sealed class OpenLdapDirectoryService(
     [DllImport("libldap.so.2")]
     private static extern int ldap_set_option(IntPtr ld, int option, IntPtr value);
 
+    [DllImport("libldap.so.2")]
+    private static extern int ldap_set_option(IntPtr ld, int option, in NativeTimeval value);
+
+    // struct timeval：64 位元 Linux 兩個欄位都是 C long。
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeTimeval
+    {
+        public CLong Seconds;
+        public CLong Microseconds;
+    }
+
+    private static readonly Lock GlobalTimeoutLock = new();
+
     public async Task<CredentialVerificationResult> VerifyUserAsync(
         Member member,
         string password,
@@ -594,12 +607,19 @@ public sealed class OpenLdapDirectoryService(
 
     private static LdapConnection CreateConnection(string host, int port, TimeSpan timeout, LdapOptions options)
     {
-        var connection = new LdapConnection(new LdapDirectoryIdentifier(host, port))
+        // bind 是同步呼叫，不受 LdapConnection.Timeout 限制（#183），只有 libldap 的 LDAP_OPT_TIMEOUT 管得到。
+        // .NET 不公開連線 handle，只能設全域值；建構子內的 ldap_initialize 當下複製進連線，故兩步一起上鎖。
+        LdapConnection connection;
+        var bindTimeout = new NativeTimeval { Seconds = new CLong((nint)timeout.TotalSeconds) };
+        lock (GlobalTimeoutLock)
         {
-            AuthType = AuthType.Basic,
-            AutoBind = false,
-            Timeout = timeout,
-        };
+            ldap_set_option(IntPtr.Zero, option: 0x5002, in bindTimeout);
+            connection = new LdapConnection(new LdapDirectoryIdentifier(host, port));
+        }
+
+        connection.AuthType = AuthType.Basic;
+        connection.AutoBind = false;
+        connection.Timeout = timeout;
         connection.SessionOptions.ProtocolVersion = 3;
         connection.SessionOptions.SecureSocketLayer = true;
         if (!string.IsNullOrWhiteSpace(options.TrustedCertificatesDirectory))
@@ -625,8 +645,9 @@ public sealed class OpenLdapDirectoryService(
 
         var (host, port) = ParseUrl(options.Url!);
 
-        // 連線建立後若伺服器停止回應，LDAPNETWORK_TIMEOUT 無效（#120 實測），Timeout 也不可靠（.NET 10 傳給 libldap 的
-        // timeval 版面錯誤，可能遠超過設定值）；必須由應用程式設 WaitAsync 期限，且不可在背景呼叫返回前提前 Dispose 連線。
+        // 連線建立後若伺服器停止回應，LDAPNETWORK_TIMEOUT 無效（#120 實測）。bind 由 CreateConnection 設的 LDAP_OPT_TIMEOUT
+        // 限制；bind 之後的操作靠 Timeout，但它不可靠（.NET 10 的 timeval 版面錯誤，dotnet/runtime#136587），可能遠超過設定值。
+        // 因此仍須由應用程式設 WaitAsync 期限，且不可在背景呼叫返回前提前 Dispose 連線。
         // Timeout 準時生效時只取整數秒（不足 1 秒變 0，立即逾時），故向上取整，避免早於 WaitAsync 期限（#179）。
         var connectionTimeout = TimeSpan.FromSeconds(Math.Ceiling(remaining.TotalSeconds));
         var work = Task.Run(() =>

@@ -60,7 +60,7 @@ developer-api（不使用 role、不驗密碼；應用與 API Key 會受會員�
 | identity-api | Dockerfile 加裝 `libldap2`：`mcr.microsoft.com/dotnet/aspnet:10.0` 是 Ubuntu 24.04，未內含（2026-12-24 實際執行映像確認，套件庫候選版本 2.6.10） |
 | 啟動相依 | identity-api **不可** `depends_on: openldap: service_healthy`：LDAP 掛掉時服務仍要能啟動、資料庫帳號仍要能登入 |
 | 健康檢查 | `/health` 增加 LDAP 項目，失敗回 `Degraded`（HTTP 200），不可 `Unhealthy`。由 [#125](https://github.com/yaochangyu/auth-platform/issues/125) 實作 |
-| 設定 | `Ldap__Url`、`Ldap__BaseDn`、`Ldap__ServiceDn`、`Ldap__ServicePasswordFile`（服務帳號密碼檔的路徑，compose 內為 `/ldap-client/service-password`；**使用時才讀檔**：identity-api 不等 openldap，啟動時檔案可能還不存在）、`Ldap__TimeoutSeconds`（預設 3；Linux 的 bind 不受 `LdapConnection.Timeout` 控制，連線與 TLS 階段另須容器環境變數 `LDAPNETWORK_TIMEOUT`，§4.1）。未設定 `Ldap__Url` 時，LDAP 帳號一律回 503、LDAP 管理端點回 503 |
+| 設定 | `Ldap__Url`、`Ldap__BaseDn`、`Ldap__ServiceDn`、`Ldap__ServicePasswordFile`（服務帳號密碼檔的路徑，compose 內為 `/ldap-client/service-password`；**使用時才讀檔**：identity-api 不等 openldap，啟動時檔案可能還不存在）、`Ldap__TimeoutSeconds`（預設 3；Linux 的 bind 不受 `LdapConnection.Timeout` 控制，改由程式設 libldap 的 `LDAP_OPT_TIMEOUT`（秒數取本設定），連線與 TLS 階段另須容器環境變數 `LDAPNETWORK_TIMEOUT`，§4.1）。未設定 `Ldap__Url` 時，LDAP 帳號一律回 503、LDAP 管理端點回 503 |
 | 備份 | `slapcat -n 1` 匯出（保留 `entryUUID`），與 PostgreSQL 備份同時間點。還原：清空資料 volume 後執行映像的 `restore` 指令（步驟見 README） |
 | 設定與資料 | `cn=config` 每次啟動由映像重建；政策與基礎條目只在資料 volume 為空時寫入，之後修改須另行套用 |
 
@@ -120,7 +120,7 @@ public interface IDirectoryAccounts   // 只有 LDAP 帳號用
 |---|---|
 | `LoginGuard` | `PasswordAsync` 的 `Func<bool> verify` 改為 `Func<Task<bool>>`。目錄例外往外拋，交易回復，**不計失敗、不退避** |
 | 空密碼 | 驗證前一律拒絕。帶 DN、密碼長度 0 的 simple bind 是「unauthenticated」匿名狀態，不是身分驗證[S10] |
-| 連線 | 本人 bind 每次開新連線、用完即關，不入池；`ProtocolVersion = 3`、`AuthType.Basic`、LDAPS。`LdapConnection.Timeout` 對 Linux 的 bind 無效（§4.1） |
+| 連線 | 本人 bind 每次開新連線、用完即關，不入池；`ProtocolVersion = 3`、`AuthType.Basic`、LDAPS。`LdapConnection.Timeout` 對 Linux 的 bind 無效，bind 由 `LDAP_OPT_TIMEOUT` 限制（§4.1） |
 | 比對成功後 | bind 成功後用服務帳號讀 `entryUUID`（須與資料庫相符，否則拒絕並記 `ldap.drift`）、`pwdReset`、`pwdChangedTime` |
 | 改自己密碼 | 以本人身分 bind，再送 Password Modify extended operation（RFC 3062）[S11]，經 TLS 送明文由 LDAP 雜湊。`pwdReset` 狀態的連線也允許此操作[S2] |
 | super_admin 重設 | 服務帳號以單一 Modify 同時寫 `userPassword`（明文）與 `pwdReset: TRUE`，需 `ppolicy_hash_cleartext`[S1] |
@@ -131,9 +131,11 @@ public interface IDirectoryAccounts   // 只有 LDAP 帳號用
 
 - `System.DirectoryServices.Protocols` 在 Linux 呼叫 `libldap.so.2`，找不到時退回 2.6／2.5／2.4 版本名[S12]。
 - `SecureSocketLayer = true` 時使用 `ldaps://`[S13]。
-- **逾時**：`LdapConnection.Timeout` 對 Linux 的 bind 無效。連線與 TLS 階段須由容器環境變數 `LDAPNETWORK_TIMEOUT`（行程啟動前設定）控制。
+- **逾時**：`LdapConnection.Timeout` 對 Linux 的 bind 無效（bind 是同步呼叫，不帶逾時參數）。兩個設定各管一段、分開計時，缺一不可：
+  - 連線與 TLS 階段：容器環境變數 `LDAPNETWORK_TIMEOUT`（行程啟動前設定）。
+  - 等待 bind 回應：`ldap_set_option(NULL, LDAP_OPT_TIMEOUT, …)`（P/Invoke）。.NET 不公開連線 handle，只能設全域值再建立連線，兩步須上鎖。未設定時背景執行緒與連線不會釋放（[#183](https://github.com/yaochangyu/auth-platform/issues/183)）。
 - **密碼政策回應控制項**：函式庫沒有內建型別[S14]。`Bind()` 拿不到；Password Modify 被拒時可從 `DirectoryOperationException.Response.Controls` 取得（OID `1.3.6.1.4.1.42.2.27.8.5.1`）。
-- **連線後停止回應**：bind 完成後伺服器才停止回應時，`LdapConnection.Timeout = 3 秒` 與 `LDAPNETWORK_TIMEOUT=3` 都**無效**（超過 30 秒未返回）；`SessionOptions.SendTimeout` 在 Linux 丟例外，`BeginSendRequest` 的逾時參數同樣無效。#125 須在應用程式對整個 LDAP 操作設期限（例如 `Task.WaitAsync`）；逾時後該呼叫仍占一條執行緒，返回前不可 `Dispose` 連線。寫入類操作逾時時結果未知（§5.1）。
+- **連線後停止回應**：bind 完成後伺服器才停止回應時，`LDAPNETWORK_TIMEOUT=3` **無效**，`LdapConnection.Timeout = 3 秒` **不可靠**（超過 30 秒未返回；.NET 10 傳給 libldap 的 timeval 版面錯誤，[dotnet/runtime#136587](https://github.com/dotnet/runtime/pull/136587)，12.0 才修，在此之前 bind 之後的背景連線可能久久不釋放）；`SessionOptions.SendTimeout` 在 Linux 丟例外，`BeginSendRequest` 的逾時參數同樣無效。#125 須在應用程式對整個 LDAP 操作設期限（例如 `Task.WaitAsync`）；逾時後該呼叫仍占一條執行緒，返回前不可 `Dispose` 連線。寫入類操作逾時時結果未知（§5.1）。
 - **訊號中斷**：libldap 等待回應時被訊號中斷（實測由子行程結束的 `SIGCHLD` 觸發）會丟 `LdapException` 81，但伺服器可能已完成寫入；併發壓力下約 1% 操作失敗。解法是建立第一個連線前呼叫 `ldap_set_option(NULL, LDAP_OPT_RESTART, on)`（P/Invoke；.NET 無對應選項，libldap 也不讀 `LDAPRESTART` 環境變數），設定後 9000 次操作 0 失敗。**#125 必須照做**（`tests/LdapProbe/Ldap.cs`）。
 - 改密碼被拒以控制項錯誤碼 5（強度不足）／8（歷史或沿用目前密碼）分辨原因，不比對訊息文字。`pwdReset`、`pwdChangedTime` 直接讀屬性。
 - 伺服器錯誤訊息可能含員工 DN，不可直接回給前端。
@@ -693,8 +695,8 @@ to * by * none
 | 5 | 通過 | 改成目前密碼的訊息與歷史密碼不同；控制項錯誤碼同為 8 |
 | 6 | 通過 | |
 | 7 憑證、exop、錯誤碼、併發 | 通過 | 併發需 `LDAP_OPT_RESTART`（§4.1） |
-| 7 逾時（連不上、連線／TLS 階段） | 通過（替代方案） | `Timeout` 無效，改由 `LDAPNETWORK_TIMEOUT=3`（實測 3.08 秒失敗） |
-| 7 逾時（連線後停止回應） | **不通過**（替代方案） | 函式庫層無法限時；應用程式自訂期限（實測 3.0 秒） |
+| 7 逾時（連不上、連線／TLS 階段） | 通過（替代方案） | `Timeout` 對 bind 無效，改由 `LDAPNETWORK_TIMEOUT=3`（實測 3.08 秒失敗） |
+| 7 逾時（連線後停止回應） | **不通過**（替代方案） | bind 之後的操作函式庫逾時不可靠；應用程式自訂期限（實測 3.0 秒） |
 | 7 回應控制項 | 部分可取得 | `Bind()` 拿不到（到期只回 49）；Password Modify 被拒時拿得到 |
 | 8 | 通過 | 匿名、空密碼、未 bind 查詢、低 SSF 的 simple bind 都被拒 |
 | 9 | 通過 | `entryUUID`、`pwdChangedTime`、`pwdReset`、密碼與歷史不變 |

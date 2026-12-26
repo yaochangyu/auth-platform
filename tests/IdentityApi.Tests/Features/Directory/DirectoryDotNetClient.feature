@@ -59,7 +59,7 @@ Feature: .NET on Linux 連線 OpenLDAP
     When 客戶端嘗試 bind
     Then 操作應在 5 秒內以目錄無法使用失敗
 
-  # LdapConnection.Timeout 與 LDAPNETWORK_TIMEOUT 在此情況都無效（實測超過 30 秒），期限須由應用程式控制。
+  # bind 之後的操作：LdapConnection.Timeout 不可靠（dotnet/runtime#136587，實測超過 30 秒），LDAPNETWORK_TIMEOUT 無效，期限須由應用程式控制。
   @isolated
   Scenario: 連線後伺服器停止回應時由呼叫端期限失敗
     Given LDAP 逾時設定為 3 秒

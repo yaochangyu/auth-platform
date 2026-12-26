@@ -47,8 +47,8 @@ public static class Ldap
         connection.Bind(new NetworkCredential(dn, password));
 
     /// <summary>
-    /// 連線建立後伺服器停止回應時，Timeout 與 LDAPNETWORK_TIMEOUT 都不會讓呼叫返回（#120 實測），
-    /// 只能由呼叫端設期限。逾時丟 TimeoutException；<paramref name="pending"/> 仍占著一條執行緒與連線，
+    /// 連線建立後伺服器停止回應時，Timeout 不可靠（dotnet/runtime#136587）、LDAPNETWORK_TIMEOUT 無效（#120 實測），
+    /// 須由呼叫端設期限。逾時丟 TimeoutException；<paramref name="pending"/> 仍占著一條執行緒與連線，
     /// 它結束前不可 Dispose 連線。
     /// </summary>
     public static Task<DirectoryResponse> SendWithDeadlineAsync(
