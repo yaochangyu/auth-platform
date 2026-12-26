@@ -139,6 +139,20 @@ Feature: super_admin 重設員工密碼、修改員工 Email 與停權／復權�
     And 隔離環境 OpenLDAP 中 "susp.sync@1111.com.tw" 不應有 pwdEndTime
     And 以 "susp.sync@1111.com.tw" 與密碼 "Ld@pPass2026!" 直接向隔離環境 OpenLDAP bind 應成功
 
+  Scenario: 復權 LDAP 員工時稽核寫入被拒，回 503 且 OpenLDAP pwdEndTime 不得被清除
+    Given 隔離環境已存在 Active LDAP 員工 "susp.audit@1111.com.tw"，LDAP 密碼為 "Ld@pPass2026!"
+    When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 停權員工 "susp.audit@1111.com.tw"，原因為 "離職停用"
+    Then 隔離環境回應狀態碼應為 200
+    And 隔離環境回應的 directorySynced 應為 true
+    Given 隔離環境資料庫設定在寫入 "member.enable" 稽核時失敗
+    When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 復權員工 "susp.audit@1111.com.tw"
+    Then 隔離環境回應狀態碼應為 503
+    And 隔離環境錯誤類型應為 "https://auth.1111.com.tw/errors/audit-not-ready"
+    And 隔離環境員工 "susp.audit@1111.com.tw" 在資料庫的狀態應維持 "Suspended"
+    And 隔離環境應無針對 "susp.audit@1111.com.tw" 的 "member.enable" 稽核與復權通知信
+    And 隔離環境 OpenLDAP 中 "susp.audit@1111.com.tw" 應有 pwdEndTime
+    And 以 "susp.audit@1111.com.tw" 與密碼 "Ld@pPass2026!" 直接向隔離環境 OpenLDAP bind 應因帳密錯誤 49 失敗
+
   @isolated
   Scenario: OpenLDAP 故障時停權員工仍生效並標示目錄尚未同步，復權則回 503 且維持 Suspended 無稽核與通知信；資料庫會員則不受影響
     Given 隔離環境已存在 Active LDAP 員工 "susp.503@1111.com.tw"，LDAP 密碼為 "Ld@pPass2026!"
