@@ -24,6 +24,7 @@
     <PackageReference Include="OpenIddict.AspNetCore" Version="7.5.0" />
     <PackageReference Include="OpenIddict.EntityFrameworkCore" Version="7.5.0" />
     <PackageReference Include="System.DirectoryServices.Protocols" Version="10.0.0" />
+    <!-- 勿依 NU1510 移除，否則測試專案會退回有弱點的 Xml 10.0.7 -->
     <PackageReference Include="System.Security.Cryptography.Xml" Version="10.0.16" />
   </ItemGroup>
 
