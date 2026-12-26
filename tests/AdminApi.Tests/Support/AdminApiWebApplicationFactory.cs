@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
@@ -32,13 +33,16 @@ public class InMemoryApplicationReviewEmailSender : IApplicationReviewEmailSende
     }
 }
 
-public class AdminApiWebApplicationFactory(string connectionString) : WebApplicationFactory<Program>
+// smtpPort 有值時改用正式的 SMTP 寄信器連到本機假伺服器，否則以記憶體寄信器取代。
+public class AdminApiWebApplicationFactory(string connectionString, int? smtpPort = null) : WebApplicationFactory<Program>
 {
     public const string ClientIp = "203.0.113.9";
 
     public FakeTimeProvider TimeProvider { get; } = new(DateTimeOffset.UtcNow);
 
     public InMemoryApplicationReviewEmailSender EmailSender { get; } = new();
+
+    public RecordingLoggerProvider Logs { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -48,12 +52,25 @@ public class AdminApiWebApplicationFactory(string connectionString) : WebApplica
         // 測試中的連線來源（203.0.113.9）視為受信任的反向代理。
         builder.UseSetting("Auth:TrustedProxies:0", ClientIp);
 
+        if (smtpPort is not null)
+        {
+            builder.UseSetting("Email:Provider", "Smtp");
+            builder.UseSetting("Smtp:Host", "127.0.0.1");
+            builder.UseSetting("Smtp:Port", smtpPort.Value.ToString());
+            builder.UseSetting("Smtp:TimeoutMs", "2000");
+        }
+
         builder.ConfigureTestServices(services =>
         {
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(this.TimeProvider);
-            services.RemoveAll<IApplicationReviewEmailSender>();
-            services.AddSingleton<IApplicationReviewEmailSender>(this.EmailSender);
+            if (smtpPort is null)
+            {
+                services.RemoveAll<IApplicationReviewEmailSender>();
+                services.AddSingleton<IApplicationReviewEmailSender>(this.EmailSender);
+            }
+
+            services.AddSingleton<ILoggerProvider>(this.Logs);
             services.AddTransient<IStartupFilter, FixedClientIpStartupFilter>();
 
             // 以測試金鑰取代 Authority 的 OIDC Discovery / JWKS 下載，其餘驗證規則（簽章、issuer、過期）沿用正式設定。

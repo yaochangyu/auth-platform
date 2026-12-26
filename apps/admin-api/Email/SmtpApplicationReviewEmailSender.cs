@@ -52,7 +52,7 @@ public class SmtpApplicationReviewEmailSender(
         message.Subject = subject;
         message.Body = new BodyBuilder { TextBody = body }.ToMessageBody();
 
-        using var client = new SmtpClient();
+        using var client = new SmtpClient { Timeout = this._options.TimeoutMs };
         await client.ConnectAsync(this._options.Host, this._options.Port, this._options.Security, cancellationToken);
         if (!string.IsNullOrWhiteSpace(this._options.UserName) && !string.IsNullOrWhiteSpace(this._options.Password))
         {
@@ -60,7 +60,16 @@ public class SmtpApplicationReviewEmailSender(
         }
 
         await client.SendAsync(message, cancellationToken);
-        await client.DisconnectAsync(true, cancellationToken);
+        // 信件已被 SMTP 收下，斷線失敗不影響寄送結果。
+        try
+        {
+            await client.DisconnectAsync(true, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "透過 SMTP ({Host}:{Port}) 寄信成功後斷線失敗（不影響寄信結果）。",
+                this._options.Host, this._options.Port);
+        }
 
         logger.LogInformation("已透過 SMTP ({Host}:{Port}) 寄送審核通知信至 {ToEmail}：{Subject}",
             this._options.Host, this._options.Port, toEmail, subject);
