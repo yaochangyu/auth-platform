@@ -6,7 +6,7 @@ import { MemberPage } from '../pages/member-page'
 import { DeveloperPage } from '../pages/developer-page'
 import { AdminPage } from '../pages/admin-page'
 import { AuthorizeConsentPage } from '../pages/authorize-consent-page'
-import { promoteToAdmin } from '../support/db-helper'
+import { promoteToAdmin, seedApprovedFieldConsents } from '../support/db-helper'
 import { newEmail, registerAndActivate, login, PASSWORD, seedAdmin } from '../support/member-flow'
 import type { MailpitClient } from '../support/mailpit-client'
 
@@ -93,7 +93,7 @@ async function setupApprovedThirdPartyClient(page: Page, browser: Browser, mailp
   const clientId = await dev.getClientId()
   expect(clientId).toBeTruthy()
 
-  return { clientId, clientSecret }
+  return { appId, clientId, clientSecret }
 }
 
 async function submitAndCaptureCallback(page: Page, callbackBase: string, action: () => Promise<void>) {
@@ -184,7 +184,8 @@ test.describe('個人檔案寫入端點限第一方 (#187)', () => {
   })
 
   test('第三方 Client 的 Token 即使具 profile 範疇呼叫 PATCH 個人檔案也回 403，且畫面與資料不變', async ({ page, browser, mailpit }) => {
-    const { clientId, clientSecret } = await setupApprovedThirdPartyClient(page, browser, mailpit)
+    const { appId, clientId, clientSecret } = await setupApprovedThirdPartyClient(page, browser, mailpit)
+    seedApprovedFieldConsents(appId, [{ field: 'nickname', required: false, purpose: '顯示您的暱稱' }])
     const { verifier, challenge } = createPkce()
     const state = crypto.randomUUID()
 
@@ -231,12 +232,12 @@ test.describe('個人檔案寫入端點限第一方 (#187)', () => {
       expect(tokenRes.status).toBe(200)
       const accessToken = tokenRes.body.access_token as string
 
-      // 讀取仍被允許
+      // 讀取仍被允許（第三方依欄位授權回傳 nickname）
       const getRes = await memberApiCall('GET', '/api/v1/member/profile', {
         Authorization: `Bearer ${accessToken}`,
       })
       expect(getRes.status).toBe(200)
-      expect(getRes.body.displayName).toBe('E2E 測試員')
+      expect(getRes.body.nickname).toBe('E2E 測試員')
 
       // 寫入必須回 403
       const patchRes = await memberApiCall(

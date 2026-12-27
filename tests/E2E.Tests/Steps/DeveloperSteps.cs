@@ -157,6 +157,45 @@ public sealed class DeveloperSteps(E2EWorld world)
     {
         this._lastReviewAt = world.Time.GetUtcNow();
         await world.SendAsync(world.AdminClient, HttpMethod.Put, $"/api/v1/admin/applications/{App(app).Id}/status", Dev(admin).Bearer, json: new { status, reason });
+        if (status == "Active" && world.LastResponse.IsSuccessStatusCode)
+        {
+            await SeedDefaultApprovedFieldsAsync(App(app));
+        }
+    }
+
+    private static async Task SeedDefaultApprovedFieldsAsync(AppInfo info)
+    {
+        var fields = new List<(string Field, string Purpose)>();
+        if (info.Scopes.Contains("profile"))
+        {
+            fields.Add(("nickname", "顯示您的暱稱"));
+        }
+
+        if (info.Scopes.Contains("email"))
+        {
+            fields.Add(("email", "識別您的電子郵件地址"));
+        }
+
+        if (fields.Count == 0)
+        {
+            return;
+        }
+
+        await using var connection = new NpgsqlConnection(TestRunHooks.ConnectionString);
+        await connection.OpenAsync();
+        foreach (var (field, purpose) in fields)
+        {
+            await using var cmd = connection.CreateCommand();
+            cmd.CommandText = """
+                insert into developer_application_field_consents (id, application_id, stage, field, required, purpose)
+                values (gen_random_uuid(), @appId, 'approved', @field, false, @purpose)
+                on conflict (application_id, stage, field) do nothing
+                """;
+            cmd.Parameters.AddWithValue("appId", info.Id);
+            cmd.Parameters.AddWithValue("field", field);
+            cmd.Parameters.AddWithValue("purpose", purpose);
+            await cmd.ExecuteNonQueryAsync();
+        }
     }
 
     [Then("開發者 \"([^\"]*)\" 應收到專案 \"([^\"]*)\" 的核准通知信")]
