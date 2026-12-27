@@ -1,6 +1,24 @@
 export type ApplicationStatus = 'Active' | 'PendingReview' | 'Suspended' | 'Rejected'
+export type FieldChangeStatus = 'None' | 'PendingReview' | 'Rejected'
+export type FieldChangeDecision = 'Approve' | 'Reject'
 export type MemberStatus = 'Pending' | 'Active' | 'Suspended'
 export type OAuthClientType = 'Public' | 'Confidential'
+
+export interface FieldConsentItem {
+  field: string
+  required: boolean
+  purpose: string
+}
+
+export const FIELD_CONSENT_LABELS: Record<string, string> = {
+  nickname: '暱稱',
+  email: 'Email',
+  birthday: '生日',
+  education: '學歷',
+  job_title: '職稱',
+  address: '通訊地址',
+  phone_number: '手機號碼',
+}
 
 export interface AdminApplication {
   id: string
@@ -21,6 +39,10 @@ export interface AdminApplication {
   postLogoutRedirectUris: string[]
   scopes: string[]
   status: ApplicationStatus
+  approvedFieldConsents: FieldConsentItem[]
+  pendingFieldConsents: FieldConsentItem[]
+  fieldChangeStatus: FieldChangeStatus
+  fieldChangeReviewComment: string | null
   createdAt: string
   updatedAt: string
 }

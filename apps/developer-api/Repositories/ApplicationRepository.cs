@@ -1,3 +1,5 @@
+using AuthShared;
+using DeveloperApi.Contracts;
 using DeveloperApi.Entities;
 using DeveloperApi.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -40,6 +42,55 @@ public class ApplicationRepository(DeveloperApiDbContext dbContext)
     }
 
     public void Add(DeveloperApplication application) => dbContext.Applications.Add(application);
+
+    public Task<List<DeveloperApplicationFieldConsent>> ListFieldConsentsAsync(Guid applicationId, CancellationToken cancellationToken) =>
+        dbContext.ApplicationFieldConsents
+            .AsNoTracking()
+            .Where(c => c.ApplicationId == applicationId)
+            .OrderBy(c => c.Field)
+            .ToListAsync(cancellationToken);
+
+    public async Task<Dictionary<Guid, List<DeveloperApplicationFieldConsent>>> ListFieldConsentsByApplicationIdsAsync(
+        IReadOnlyCollection<Guid> applicationIds, CancellationToken cancellationToken)
+    {
+        if (applicationIds.Count == 0)
+        {
+            return [];
+        }
+
+        var rows = await dbContext.ApplicationFieldConsents
+            .AsNoTracking()
+            .Where(c => applicationIds.Contains(c.ApplicationId))
+            .OrderBy(c => c.Field)
+            .ToListAsync(cancellationToken);
+        return rows.GroupBy(c => c.ApplicationId).ToDictionary(g => g.Key, g => g.ToList());
+    }
+
+    public async Task ReplaceStageFieldConsentsAsync(
+        Guid applicationId, string stage, IReadOnlyList<FieldConsentItem> items, CancellationToken cancellationToken)
+    {
+        await dbContext.ApplicationFieldConsents
+            .Where(c => c.ApplicationId == applicationId && c.Stage == stage)
+            .ExecuteDeleteAsync(cancellationToken);
+
+        foreach (var item in items)
+        {
+            dbContext.ApplicationFieldConsents.Add(new DeveloperApplicationFieldConsent
+            {
+                Id = Guid.NewGuid(),
+                ApplicationId = applicationId,
+                Stage = stage,
+                Field = item.Field,
+                Required = item.Required,
+                Purpose = item.Purpose.Trim(),
+            });
+        }
+    }
+
+    public Task DeleteStageFieldConsentsAsync(Guid applicationId, string stage, CancellationToken cancellationToken) =>
+        dbContext.ApplicationFieldConsents
+            .Where(c => c.ApplicationId == applicationId && c.Stage == stage)
+            .ExecuteDeleteAsync(cancellationToken);
 
     public Task SaveChangesAsync(CancellationToken cancellationToken) => dbContext.SaveChangesAsync(cancellationToken);
 }

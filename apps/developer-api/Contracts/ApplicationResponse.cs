@@ -16,24 +16,46 @@ public record ApplicationResponse(
     string? ReviewComment,
     DateTimeOffset? ReviewedAt,
     ApplicationStatus Status,
+    IReadOnlyList<FieldConsentItem> ApprovedFieldConsents,
+    IReadOnlyList<FieldConsentItem> PendingFieldConsents,
+    FieldChangeStatus FieldChangeStatus,
+    string? FieldChangeReviewComment,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt)
 {
-    public static ApplicationResponse From(DeveloperApplication application) => new(
-        application.Id,
-        application.ClientId,
-        application.Name,
-        application.Description,
-        application.ContactEmail,
-        application.LogoUrl,
-        application.HomepageUrl,
-        application.Purpose,
-        application.OrganizationName,
-        application.ReviewComment,
-        application.ReviewedAt,
-        application.Status,
-        application.CreatedAt,
-        application.UpdatedAt);
+    public static ApplicationResponse From(
+        DeveloperApplication application,
+        IReadOnlyList<DeveloperApplicationFieldConsent>? consents = null)
+    {
+        var approved = consents?
+            .Where(c => c.Stage == MemberConsentFields.StageApproved)
+            .Select(c => new FieldConsentItem(c.Field, c.Required, c.Purpose))
+            .ToList() ?? [];
+        var pending = consents?
+            .Where(c => c.Stage == MemberConsentFields.StagePending)
+            .Select(c => new FieldConsentItem(c.Field, c.Required, c.Purpose))
+            .ToList() ?? [];
+
+        return new(
+            application.Id,
+            application.ClientId,
+            application.Name,
+            application.Description,
+            application.ContactEmail,
+            application.LogoUrl,
+            application.HomepageUrl,
+            application.Purpose,
+            application.OrganizationName,
+            application.ReviewComment,
+            application.ReviewedAt,
+            application.Status,
+            approved,
+            pending,
+            application.FieldChangeStatus,
+            application.FieldChangeReviewComment,
+            application.CreatedAt,
+            application.UpdatedAt);
+    }
 }
 
 public record ApplicationListResponse(IReadOnlyList<ApplicationResponse> Items);

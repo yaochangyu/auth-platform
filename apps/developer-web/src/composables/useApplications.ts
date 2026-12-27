@@ -5,6 +5,7 @@ import type {
   ApplicationListResponse,
   ApplicationRequest,
   CreateApplicationRequest,
+  FieldConsentItem,
   ProblemDetails,
 } from '@/types/application'
 
@@ -87,5 +88,34 @@ export function useApplications() {
     }
   }
 
-  return { isLoading, isSaving, error, applications, application, fetchList, fetchOne, create, update, resubmit }
+  async function updateFieldConsents(applicationId: string, fieldConsents: FieldConsentItem[]): Promise<boolean> {
+    isSaving.value = true
+    try {
+      const updated = await load<ApplicationDto>(
+        `/api/v1/applications/${encodeURIComponent(applicationId)}/field-consents`,
+        { method: 'PUT', body: JSON.stringify({ fieldConsents }) },
+      )
+      if (updated) {
+        application.value = updated
+      }
+
+      return updated !== null
+    } finally {
+      isSaving.value = false
+    }
+  }
+
+  return {
+    isLoading,
+    isSaving,
+    error,
+    applications,
+    application,
+    fetchList,
+    fetchOne,
+    create,
+    update,
+    resubmit,
+    updateFieldConsents,
+  }
 }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import ErrorNotice from '@/components/ErrorNotice.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
@@ -18,10 +18,20 @@ import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { useAdminApplications } from '@/composables/useAdminApplications'
+import { FIELD_CONSENT_LABELS } from '@/types/admin'
 
 const applicationId = String(useRoute().params.applicationId)
-const { isLoading, isSaving, error, application, lastChange, fetchOne, changeStatus } = useAdminApplications()
+const { isLoading, isSaving, error, application, lastChange, fetchOne, changeStatus, reviewFieldChanges } = useAdminApplications()
 const reason = ref('')
+const fieldChangeReason = ref('')
+const fieldChangeNotice = ref('')
+
+const displayFieldConsents = computed(() => {
+  if (!application.value) return []
+  return application.value.status === 'PendingReview' || application.value.status === 'Rejected'
+    ? application.value.pendingFieldConsents
+    : application.value.approvedFieldConsents
+})
 
 onMounted(() => fetchOne(applicationId))
 
@@ -43,6 +53,22 @@ async function reject() {
   if (await changeStatus(applicationId, 'Rejected', reason.value)) {
     reason.value = ''
     await fetchOne(applicationId)
+  }
+}
+
+async function approveFieldChanges() {
+  fieldChangeNotice.value = ''
+  if (await reviewFieldChanges(applicationId, 'Approve', fieldChangeReason.value)) {
+    fieldChangeReason.value = ''
+    fieldChangeNotice.value = '已核准欄位變更'
+  }
+}
+
+async function rejectFieldChanges() {
+  fieldChangeNotice.value = ''
+  if (await reviewFieldChanges(applicationId, 'Reject', fieldChangeReason.value)) {
+    fieldChangeReason.value = ''
+    fieldChangeNotice.value = '已退件欄位變更'
   }
 }
 </script>
@@ -138,6 +164,75 @@ async function reject() {
           </dl>
         </div>
       </div>
+
+      <section aria-label="申請的會員資料欄位" class="space-y-3 rounded-lg border bg-card p-4 text-sm">
+        <h2 class="font-medium text-card-foreground">
+          {{ application.status === 'PendingReview' || application.status === 'Rejected' ? '申請的會員資料欄位' : '目前生效的會員資料欄位' }}
+        </h2>
+        <p v-if="displayFieldConsents.length === 0" class="text-muted-foreground">（未申請會員資料欄位）</p>
+        <ul v-else class="space-y-2">
+          <li
+            v-for="item in displayFieldConsents"
+            :key="item.field"
+            class="flex flex-wrap items-center justify-between gap-2 rounded border p-2.5"
+          >
+            <div class="flex items-center gap-2">
+              <span class="font-medium">{{ FIELD_CONSENT_LABELS[item.field] ?? item.field }}</span>
+              <span
+                class="rounded px-1.5 py-0.5 text-xs"
+                :class="item.required ? 'bg-rose-100 text-rose-800' : 'bg-muted text-muted-foreground'"
+              >
+                {{ item.required ? '必要' : '選填' }}
+              </span>
+            </div>
+            <span class="text-muted-foreground">{{ item.purpose }}</span>
+          </li>
+        </ul>
+      </section>
+
+      <p v-if="fieldChangeNotice" class="text-sm text-emerald-700">{{ fieldChangeNotice }}</p>
+
+      <section
+        v-if="application.status === 'Active' && application.fieldChangeStatus === 'PendingReview'"
+        aria-label="待審欄位變更"
+        class="space-y-4 rounded-lg border border-amber-300 bg-amber-50/50 p-4 text-sm"
+      >
+        <h2 class="text-base font-semibold text-foreground">待審欄位變更（變更前後對比）</h2>
+
+        <div class="grid gap-4 sm:grid-cols-2">
+          <div class="space-y-2 rounded border bg-card p-3">
+            <p class="font-medium text-muted-foreground">變更前（生效中）</p>
+            <p v-if="application.approvedFieldConsents.length === 0" class="text-xs text-muted-foreground">（無）</p>
+            <ul v-else class="space-y-1.5 text-xs">
+              <li v-for="item in application.approvedFieldConsents" :key="`before-${item.field}`">
+                <span class="font-medium">{{ FIELD_CONSENT_LABELS[item.field] ?? item.field }}</span>
+                （{{ item.required ? '必要' : '選填' }}）：{{ item.purpose }}
+              </li>
+            </ul>
+          </div>
+
+          <div class="space-y-2 rounded border bg-card p-3">
+            <p class="font-medium text-amber-900">變更後（待審申請）</p>
+            <p v-if="application.pendingFieldConsents.length === 0" class="text-xs text-muted-foreground">（無）</p>
+            <ul v-else class="space-y-1.5 text-xs">
+              <li v-for="item in application.pendingFieldConsents" :key="`after-${item.field}`">
+                <span class="font-medium">{{ FIELD_CONSENT_LABELS[item.field] ?? item.field }}</span>
+                （{{ item.required ? '必要' : '選填' }}）：{{ item.purpose }}
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="space-y-2">
+          <Label for="fieldChangeReason">欄位變更審核意見（退件必填，核准選填）</Label>
+          <Textarea id="fieldChangeReason" v-model="fieldChangeReason" maxlength="500" />
+        </div>
+
+        <div class="flex flex-wrap gap-2">
+          <Button type="button" :disabled="isSaving" @click="approveFieldChanges">核准欄位變更</Button>
+          <Button type="button" variant="destructive" :disabled="isSaving" @click="rejectFieldChanges">退件欄位變更</Button>
+        </div>
+      </section>
 
       <section class="space-y-3 rounded-lg border p-4">
         <h2 class="text-lg font-semibold text-foreground">審核與緊急斷路</h2>

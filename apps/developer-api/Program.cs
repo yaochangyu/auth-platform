@@ -22,6 +22,7 @@ builder.Services.AddPlatformHealthChecks<DeveloperApiDbContext>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<IValidator<ApplicationRequest>, ApplicationRequestValidator>();
 builder.Services.AddScoped<IValidator<CreateApplicationRequest>, CreateApplicationRequestValidator>();
+builder.Services.AddScoped<IValidator<FieldConsentsUpdateRequest>, FieldConsentsUpdateRequestValidator>();
 builder.Services.AddScoped<IValidator<OAuthClientRequest>, OAuthClientRequestValidator>();
 builder.Services.AddScoped<ApplicationRepository>();
 builder.Services.AddScoped<OAuthClientRepository>();

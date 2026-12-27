@@ -21,3 +21,16 @@ public class StatusChangeRequestValidator : AbstractValidator<StatusChangeReques
             .When(request => request.Status == ApplicationStatus.Rejected);
     }
 }
+
+public class FieldChangeReviewRequestValidator : AbstractValidator<FieldChangeReviewRequest>
+{
+    public FieldChangeReviewRequestValidator()
+    {
+        this.RuleFor(request => request.Decision).IsInEnum();
+        this.RuleFor(request => request.Reason).MaximumLength(500);
+        this.RuleFor(request => request.Reason)
+            .Must(r => !string.IsNullOrWhiteSpace(r))
+            .WithMessage("退件欄位變更必須填寫原因，供開發者修改後重新送審。")
+            .When(request => request.Decision == FieldChangeDecision.Reject);
+    }
+}

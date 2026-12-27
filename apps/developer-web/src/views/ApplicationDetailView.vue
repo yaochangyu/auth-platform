@@ -4,16 +4,24 @@ import { useRoute } from 'vue-router'
 import ApplicationForm from '@/components/ApplicationForm.vue'
 import ApplicationStatusBadge from '@/components/ApplicationStatusBadge.vue'
 import ApplicationSubmissionForm from '@/components/ApplicationSubmissionForm.vue'
+import FieldConsentsEditor from '@/components/FieldConsentsEditor.vue'
 import { useApplications } from '@/composables/useApplications'
 import { useOAuthClient } from '@/composables/useOAuthClient'
-import type { ApplicationRequest, CreateApplicationRequest } from '@/types/application'
+import type { ApplicationRequest, CreateApplicationRequest, FieldConsentItem } from '@/types/application'
 
 const applicationId = String(useRoute().params.applicationId)
-const { isLoading, isSaving, error, application, fetchOne, update, resubmit } = useApplications()
+const { isLoading, isSaving, error, application, fetchOne, update, resubmit, updateFieldConsents } = useApplications()
 const { client, error: clientError, fetchClient } = useOAuthClient(applicationId)
 const saved = ref(false)
 const resubmitted = ref(false)
+const fieldsSaved = ref(false)
 const displayError = computed(() => error.value ?? (clientError.value?.status === 0 ? clientError.value : null))
+const activeFieldConsentDraft = computed(() => {
+  if (!application.value) return []
+  return application.value.fieldChangeStatus !== 'None'
+    ? application.value.pendingFieldConsents
+    : application.value.approvedFieldConsents
+})
 
 onMounted(async () => {
   await Promise.all([fetchOne(applicationId), fetchClient()])
@@ -21,15 +29,23 @@ onMounted(async () => {
 
 async function onSubmitUpdate(request: ApplicationRequest) {
   resubmitted.value = false
+  fieldsSaved.value = false
   saved.value = await update(applicationId, request)
 }
 
 async function onSubmitResubmit(request: CreateApplicationRequest) {
   saved.value = false
+  fieldsSaved.value = false
   if (await resubmit(applicationId, request)) {
     resubmitted.value = true
     await fetchClient()
   }
+}
+
+async function onSaveFieldConsents(items: FieldConsentItem[]) {
+  saved.value = false
+  resubmitted.value = false
+  fieldsSaved.value = await updateFieldConsents(applicationId, items)
 }
 </script>
 
@@ -94,22 +110,37 @@ async function onSubmitResubmit(request: CreateApplicationRequest) {
         :key="`resubmit-${application.updatedAt}-${client.redirectUris.join(',')}`"
         :initial-app="application"
         :initial-o-auth="client"
+        :initial-field-consents="application.pendingFieldConsents"
         submit-label="重新送出審核"
         :is-saving="isSaving"
         :errors="error?.errors"
         @submit="onSubmitResubmit"
       />
 
-      <ApplicationForm
-        v-else-if="application.status !== 'Rejected'"
-        :key="`edit-${application.updatedAt}-${application.status}`"
-        :initial="application"
-        submit-label="儲存變更"
-        :is-saving="isSaving"
-        :disabled="application.status === 'PendingReview'"
-        :errors="error?.errors"
-        @submit="onSubmitUpdate"
-      />
+      <template v-else-if="application.status !== 'Rejected'">
+        <ApplicationForm
+          :key="`edit-${application.updatedAt}-${application.status}`"
+          :initial="application"
+          submit-label="儲存變更"
+          :is-saving="isSaving"
+          :disabled="application.status === 'PendingReview'"
+          :errors="error?.errors"
+          @submit="onSubmitUpdate"
+        />
+
+        <FieldConsentsEditor
+          :key="`fields-${application.updatedAt}-${application.fieldChangeStatus}`"
+          :model-value="activeFieldConsentDraft"
+          :field-change-status="application.fieldChangeStatus"
+          :field-change-review-comment="application.fieldChangeReviewComment"
+          :disabled="application.status !== 'Active'"
+          :show-save-button="application.status === 'Active'"
+          :is-saving="isSaving"
+          :saved="fieldsSaved"
+          :errors="error?.errors"
+          @save="onSaveFieldConsents"
+        />
+      </template>
     </template>
   </main>
 </template>

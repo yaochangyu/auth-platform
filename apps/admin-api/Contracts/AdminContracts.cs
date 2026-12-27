@@ -11,6 +11,16 @@ public enum OAuthClientType
     Confidential,
 }
 
+public record FieldConsentItem(string Field, bool Required, string Purpose);
+
+public enum FieldChangeDecision
+{
+    Approve,
+    Reject,
+}
+
+public record FieldChangeReviewRequest([property: JsonRequired] FieldChangeDecision Decision, string? Reason);
+
 public record AdminApplicationResponse(
     Guid Id,
     Guid OwnerMemberId,
@@ -30,6 +40,10 @@ public record AdminApplicationResponse(
     IReadOnlyList<string> PostLogoutRedirectUris,
     IReadOnlyList<string> Scopes,
     ApplicationStatus Status,
+    IReadOnlyList<FieldConsentItem> ApprovedFieldConsents,
+    IReadOnlyList<FieldConsentItem> PendingFieldConsents,
+    FieldChangeStatus FieldChangeStatus,
+    string? FieldChangeReviewComment,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt)
 {
@@ -39,7 +53,8 @@ public record AdminApplicationResponse(
         OAuthClientType? clientType = null,
         IReadOnlyList<string>? redirectUris = null,
         IReadOnlyList<string>? postLogoutRedirectUris = null,
-        IReadOnlyList<string>? scopes = null) => new(
+        IReadOnlyList<string>? scopes = null,
+        IReadOnlyList<ManagedApplicationFieldConsent>? fieldConsents = null) => new(
         application.Id,
         application.OwnerMemberId,
         ownerStatus,
@@ -58,6 +73,12 @@ public record AdminApplicationResponse(
         postLogoutRedirectUris ?? [],
         scopes ?? [],
         application.Status,
+        fieldConsents?.Where(c => c.Stage == MemberConsentFields.StageApproved)
+            .Select(c => new FieldConsentItem(c.Field, c.Required, c.Purpose)).ToList() ?? [],
+        fieldConsents?.Where(c => c.Stage == MemberConsentFields.StagePending)
+            .Select(c => new FieldConsentItem(c.Field, c.Required, c.Purpose)).ToList() ?? [],
+        application.FieldChangeStatus,
+        application.FieldChangeReviewComment,
         application.CreatedAt,
         application.UpdatedAt);
 }

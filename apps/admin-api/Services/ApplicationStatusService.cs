@@ -120,8 +120,13 @@ public class ApplicationStatusService(
         }
         else if (before == ApplicationStatus.PendingReview)
         {
-            // PendingReview -> Active（核准上線）
+            // PendingReview -> Active（核准上線）：將待審欄位轉為生效中。
             await this.UpdateClientPropertiesAsync(application.ClientId, pendingApproval: false, suspended: false, cancellationToken);
+            await dbContext.ApplicationFieldConsents
+                .Where(c => c.ApplicationId == application.Id && c.Stage == MemberConsentFields.StagePending)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.Stage, MemberConsentFields.StageApproved), cancellationToken);
+            application.FieldChangeStatus = FieldChangeStatus.None;
+            application.FieldChangeReviewComment = null;
             application.ReviewComment = trimmedReason;
             application.ReviewedAt = now;
             auditAction = "application.approve";
@@ -170,10 +175,120 @@ public class ApplicationStatusService(
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
+        var consents = await dbContext.ApplicationFieldConsents
+            .AsNoTracking()
+            .Where(c => c.ApplicationId == application.Id)
+            .OrderBy(c => c.Field)
+            .ToListAsync(cancellationToken);
         var ownerStatusText = ownerStatus switch { 0 => "Pending", 1 => "Active", _ => "Suspended" };
         return new StatusChangeExecutionResult(
             StatusChangeOutcome.Changed,
-            new StatusChangeResponse(AdminApplicationResponse.From(application, ownerStatusText), breaker));
+            new StatusChangeResponse(
+                AdminApplicationResponse.From(application, ownerStatusText, fieldConsents: consents),
+                breaker));
+    }
+
+    public async Task<(StatusChangeOutcome Outcome, AdminApplicationResponse? Application, string? ErrorMessage)> ReviewFieldChangesAsync(
+        Guid actorMemberId,
+        string clientIp,
+        Guid applicationId,
+        FieldChangeDecision decision,
+        string? reason,
+        CancellationToken cancellationToken)
+    {
+        var ownerMemberId = await dbContext.Applications
+            .AsNoTracking()
+            .Where(item => item.Id == applicationId)
+            .Select(item => (Guid?)item.OwnerMemberId)
+            .SingleOrDefaultAsync(cancellationToken);
+        if (ownerMemberId is null)
+        {
+            return (StatusChangeOutcome.NotFound, null, null);
+        }
+
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await dbContext.Database.ExecuteSqlAsync($"select 1 from members where id = {ownerMemberId.Value} for share", cancellationToken);
+        await dbContext.Database.ExecuteSqlAsync($"select 1 from developer_applications where id = {applicationId} for update", cancellationToken);
+
+        var application = await dbContext.Applications.SingleOrDefaultAsync(item => item.Id == applicationId, cancellationToken);
+        if (application is null)
+        {
+            return (StatusChangeOutcome.NotFound, null, null);
+        }
+
+        if (application.Status != ApplicationStatus.Active || application.FieldChangeStatus != FieldChangeStatus.PendingReview)
+        {
+            return (StatusChangeOutcome.InvalidTransition, null, "只有啟用中且有待審欄位變更的應用程式可執行此審核。");
+        }
+
+        var existingConsents = await dbContext.ApplicationFieldConsents
+            .AsNoTracking()
+            .Where(c => c.ApplicationId == application.Id)
+            .OrderBy(c => c.Field)
+            .ToListAsync(cancellationToken);
+        var beforeApproved = existingConsents
+            .Where(c => c.Stage == MemberConsentFields.StageApproved)
+            .Select(c => new { c.Field, c.Required, c.Purpose })
+            .ToList();
+        var pendingList = existingConsents
+            .Where(c => c.Stage == MemberConsentFields.StagePending)
+            .Select(c => new { c.Field, c.Required, c.Purpose })
+            .ToList();
+
+        var now = timeProvider.GetUtcNow();
+        var trimmedReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+        string auditAction;
+        object afterPayload;
+
+        if (decision == FieldChangeDecision.Approve)
+        {
+            await dbContext.ApplicationFieldConsents
+                .Where(c => c.ApplicationId == application.Id && c.Stage == MemberConsentFields.StageApproved)
+                .ExecuteDeleteAsync(cancellationToken);
+            await dbContext.ApplicationFieldConsents
+                .Where(c => c.ApplicationId == application.Id && c.Stage == MemberConsentFields.StagePending)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.Stage, MemberConsentFields.StageApproved), cancellationToken);
+            application.FieldChangeStatus = FieldChangeStatus.None;
+            application.FieldChangeReviewComment = trimmedReason;
+            auditAction = "application.field_change_approve";
+            afterPayload = new { fieldConsents = pendingList };
+        }
+        else
+        {
+            application.FieldChangeStatus = FieldChangeStatus.Rejected;
+            application.FieldChangeReviewComment = trimmedReason;
+            auditAction = "application.field_change_reject";
+            afterPayload = new { fieldConsents = beforeApproved, pendingFieldConsents = pendingList };
+        }
+
+        application.UpdatedAt = now;
+        dbContext.AuditLogs.Add(new AuditLog
+        {
+            OccurredAt = now,
+            ActorMemberId = actorMemberId,
+            ClientIp = clientIp,
+            Action = auditAction,
+            TargetType = "application",
+            TargetId = application.Id.ToString(),
+            BeforeJson = JsonSerializer.Serialize(new { fieldConsents = beforeApproved }),
+            AfterJson = JsonSerializer.Serialize(afterPayload),
+            DetailsJson = JsonSerializer.Serialize(new { reason = trimmedReason, clientId = application.ClientId }),
+        });
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        var ownerStatus = await dbContext.Database
+            .SqlQuery<int?>($"select status as \"Value\" from members where id = {application.OwnerMemberId}")
+            .SingleOrDefaultAsync(cancellationToken);
+        var ownerStatusText = ownerStatus switch { 0 => "Pending", 1 => "Active", _ => "Suspended" };
+        var updatedConsents = await dbContext.ApplicationFieldConsents
+            .AsNoTracking()
+            .Where(c => c.ApplicationId == application.Id)
+            .OrderBy(c => c.Field)
+            .ToListAsync(cancellationToken);
+
+        return (StatusChangeOutcome.Changed, AdminApplicationResponse.From(application, ownerStatusText, fieldConsents: updatedConsents), null);
     }
 
     private void EnqueueReviewEmail(ManagedApplication application, string? reason, DateTimeOffset now)

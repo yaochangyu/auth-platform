@@ -1,5 +1,9 @@
 namespace DeveloperApi.Contracts;
 
+public record FieldConsentItem(string Field, bool Required, string Purpose);
+
+public record FieldConsentsUpdateRequest(IReadOnlyList<FieldConsentItem> FieldConsents);
+
 public record ApplicationRequest(
     string Name,
     string Description,
@@ -17,4 +21,5 @@ public record CreateApplicationRequest(
     string? HomepageUrl,
     string Purpose,
     string? OrganizationName,
-    OAuthClientRequest OAuthClient);
+    OAuthClientRequest OAuthClient,
+    IReadOnlyList<FieldConsentItem>? FieldConsents = null);

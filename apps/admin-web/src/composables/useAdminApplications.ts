@@ -1,6 +1,12 @@
 import { ref } from 'vue'
 import { apiRequest, problemOf } from '@/composables/useApi'
-import type { AdminApplication, AdminApplicationList, ApplicationStatus, StatusChangeResponse } from '@/types/admin'
+import type {
+  AdminApplication,
+  AdminApplicationList,
+  ApplicationStatus,
+  FieldChangeDecision,
+  StatusChangeResponse,
+} from '@/types/admin'
 import type { ProblemDetails } from '@/types/problem'
 
 export function useAdminApplications() {
@@ -66,5 +72,40 @@ export function useAdminApplications() {
     }
   }
 
-  return { isLoading, isSaving, error, list, application, lastChange, fetchList, fetchOne, changeStatus }
+  async function reviewFieldChanges(
+    applicationId: string,
+    decision: FieldChangeDecision,
+    reason: string,
+  ): Promise<boolean> {
+    isSaving.value = true
+    try {
+      const response = await run(
+        `/api/v1/admin/applications/${encodeURIComponent(applicationId)}/field-changes/review`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({ decision, reason: reason || null }),
+        },
+      )
+      if (response) {
+        application.value = (await response.json()) as AdminApplication
+      }
+
+      return response !== null
+    } finally {
+      isSaving.value = false
+    }
+  }
+
+  return {
+    isLoading,
+    isSaving,
+    error,
+    list,
+    application,
+    lastChange,
+    fetchList,
+    fetchOne,
+    changeStatus,
+    reviewFieldChanges,
+  }
 }

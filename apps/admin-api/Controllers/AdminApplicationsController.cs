@@ -19,19 +19,26 @@ public class AdminApplicationsController(
     AdminApiDbContext dbContext,
     IOpenIddictApplicationManager clients,
     ApplicationStatusService statusService,
-    IValidator<StatusChangeRequest> validator) : ApiControllerBase
+    IValidator<StatusChangeRequest> validator,
+    IValidator<FieldChangeReviewRequest> fieldChangeValidator) : ApiControllerBase
 {
     private const int MaxPageSize = 100;
 
     [HttpGet]
     [ProducesResponseType(typeof(AdminApplicationListResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> List(
-        [FromQuery] ApplicationStatus? status, [FromQuery] int page = 1, [FromQuery] int pageSize = 20, CancellationToken cancellationToken = default)
+        [FromQuery] ApplicationStatus? status,
+        [FromQuery] FieldChangeStatus? fieldChangeStatus = null,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20,
+        CancellationToken cancellationToken = default)
     {
         page = Math.Max(page, 1);
         pageSize = Math.Clamp(pageSize, 1, MaxPageSize);
 
-        var query = dbContext.Applications.AsNoTracking().Where(application => status == null || application.Status == status);
+        var query = dbContext.Applications.AsNoTracking()
+            .Where(application => (status == null || application.Status == status)
+                && (fieldChangeStatus == null || application.FieldChangeStatus == fieldChangeStatus));
         var total = await query.CountAsync(cancellationToken);
         var items = await query.OrderByDescending(application => application.CreatedAt).ThenBy(application => application.Id)
             .Skip((int)Math.Min((page - 1L) * pageSize, int.MaxValue)).Take(pageSize).ToListAsync(cancellationToken);
@@ -92,13 +99,20 @@ public class AdminApplicationsController(
             .SqlQuery<int?>($"select status as \"Value\" from members where id = {application.OwnerMemberId}")
             .SingleOrDefaultAsync(cancellationToken);
 
+        var fieldConsents = await dbContext.ApplicationFieldConsents
+            .AsNoTracking()
+            .Where(c => c.ApplicationId == application.Id)
+            .OrderBy(c => c.Field)
+            .ToListAsync(cancellationToken);
+
         return this.Ok(AdminApplicationResponse.From(
             application,
             ToMemberStatus(ownerStatus),
             clientType,
             redirectUris,
             postLogoutRedirectUris,
-            scopes));
+            scopes,
+            fieldConsents));
     }
 
     private static string ToMemberStatus(int? status) => status switch
@@ -144,6 +158,32 @@ public class AdminApplicationsController(
                 title: execution.ErrorMessage ?? "擁有者已停權，無法核准或取消停用。",
                 statusCode: StatusCodes.Status409Conflict),
             _ => this.Ok(execution.Result),
+        };
+    }
+
+    [HttpPut("{applicationId:guid}/field-changes/review")]
+    [ProducesResponseType(typeof(AdminApplicationResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> ReviewFieldChanges(
+        Guid applicationId, FieldChangeReviewRequest request, CancellationToken cancellationToken)
+    {
+        var validation = await fieldChangeValidator.ValidateAsync(request, cancellationToken);
+        if (!validation.IsValid)
+        {
+            return this.ToValidationProblem(validation);
+        }
+
+        var clientIp = this.HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        var (outcome, application, errorMessage) = await statusService.ReviewFieldChangesAsync(
+            this.CurrentMemberId(), clientIp, applicationId, request.Decision, request.Reason, cancellationToken);
+
+        return outcome switch
+        {
+            StatusChangeOutcome.NotFound => this.NotFoundProblem(),
+            StatusChangeOutcome.InvalidTransition => this.ConflictProblem(errorMessage ?? "目前狀態不允許審核欄位變更。"),
+            _ => this.Ok(application),
         };
     }
 }

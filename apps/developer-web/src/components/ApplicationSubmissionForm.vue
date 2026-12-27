@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { reactive } from 'vue'
+import FieldConsentsEditor from '@/components/FieldConsentsEditor.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import type { ApplicationRequest, CreateApplicationRequest } from '@/types/application'
+import type { ApplicationRequest, CreateApplicationRequest, FieldConsentItem } from '@/types/application'
 import type { OAuthClientDto, OAuthClientType } from '@/types/oauthClient'
 
 const SCOPES = {
@@ -17,6 +18,7 @@ const SCOPES = {
 const props = defineProps<{
   initialApp?: ApplicationRequest
   initialOAuth?: Pick<OAuthClientDto, 'clientType' | 'redirectUris' | 'postLogoutRedirectUris' | 'scopes'>
+  initialFieldConsents?: FieldConsentItem[]
   submitLabel: string
   isSaving: boolean
   errors?: Record<string, string[]>
@@ -41,6 +43,7 @@ const form = reactive({
   redirectUris: lines(props.initialOAuth?.redirectUris),
   postLogoutRedirectUris: lines(props.initialOAuth?.postLogoutRedirectUris),
   scopes: props.initialOAuth?.scopes ? [...props.initialOAuth.scopes] : ['openid', 'profile', 'email'],
+  fieldConsents: props.initialFieldConsents ? [...props.initialFieldConsents] : ([] as FieldConsentItem[]),
 })
 
 function fieldErrors(...fields: string[]): string[] {
@@ -75,6 +78,7 @@ function onSubmit() {
       postLogoutRedirectUris: parseLines(form.postLogoutRedirectUris),
       scopes: form.scopes,
     },
+    fieldConsents: form.fieldConsents,
   })
 }
 </script>
@@ -195,6 +199,8 @@ function onSubmit() {
         <p v-for="msg in fieldErrors('oauthClient.scopes')" :key="msg" class="text-sm text-destructive">{{ msg }}</p>
       </fieldset>
     </section>
+
+    <FieldConsentsEditor v-model="form.fieldConsents" :errors="errors" />
 
     <Button type="submit" class="w-full" :disabled="isSaving">
       {{ isSaving ? '送出中...' : submitLabel }}

@@ -1,3 +1,4 @@
+using AuthShared;
 using DeveloperApi.Contracts;
 using FluentValidation;
 
@@ -8,6 +9,23 @@ internal static class ApplicationValidationRules
     // 只允許 http(s)，擋掉 javascript:、data: 等會在前端被當成連結或圖片來源執行的協定。
     internal static bool BeHttpUrl(string? value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+
+    internal static bool BeValidFieldConsentList(IReadOnlyList<FieldConsentItem>? items) =>
+        items is null || items.Select(i => i.Field).Distinct(StringComparer.Ordinal).Count() == items.Count;
+}
+
+public class FieldConsentItemValidator : AbstractValidator<FieldConsentItem>
+{
+    public FieldConsentItemValidator()
+    {
+        this.RuleFor(x => x.Field)
+            .Must(f => MemberConsentFields.All.Contains(f, StringComparer.Ordinal))
+            .WithMessage("不支援的會員資料欄位代碼。");
+        this.RuleFor(x => x.Purpose)
+            .Must(p => !string.IsNullOrWhiteSpace(p))
+            .WithMessage("請填寫欄位使用目的。")
+            .MaximumLength(200);
+    }
 }
 
 public class ApplicationRequestValidator : AbstractValidator<ApplicationRequest>
@@ -61,5 +79,26 @@ public class CreateApplicationRequestValidator : AbstractValidator<CreateApplica
         this.RuleFor(request => request.OAuthClient.RedirectUris)
             .NotEmpty().WithMessage("請至少填寫一個 Redirect URI。")
             .When(request => request.OAuthClient is not null);
+        this.RuleFor(request => request.FieldConsents)
+            .Must(ApplicationValidationRules.BeValidFieldConsentList)
+            .WithMessage("會員資料欄位不可重複申請。")
+            .When(request => request.FieldConsents is not null);
+        this.RuleForEach(request => request.FieldConsents!)
+            .SetValidator(new FieldConsentItemValidator())
+            .When(request => request.FieldConsents is not null);
+    }
+}
+
+public class FieldConsentsUpdateRequestValidator : AbstractValidator<FieldConsentsUpdateRequest>
+{
+    public FieldConsentsUpdateRequestValidator()
+    {
+        this.RuleFor(request => request.FieldConsents)
+            .NotNull()
+            .Must(ApplicationValidationRules.BeValidFieldConsentList)
+            .WithMessage("會員資料欄位不可重複申請。");
+        this.RuleForEach(request => request.FieldConsents!)
+            .SetValidator(new FieldConsentItemValidator())
+            .When(request => request.FieldConsents is not null);
     }
 }

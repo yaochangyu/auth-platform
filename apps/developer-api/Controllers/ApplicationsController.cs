@@ -17,6 +17,7 @@ public class ApplicationsController(
     OAuthClientRepository oauthClients,
     IValidator<ApplicationRequest> validator,
     IValidator<CreateApplicationRequest> createValidator,
+    IValidator<FieldConsentsUpdateRequest> fieldConsentsValidator,
     TimeProvider timeProvider) : ApiControllerBase
 {
     [HttpGet]
@@ -24,7 +25,10 @@ public class ApplicationsController(
     public async Task<IActionResult> List(CancellationToken cancellationToken)
     {
         var applications = await repository.ListAsync(this.CurrentMemberId(), cancellationToken);
-        return this.Ok(new ApplicationListResponse(applications.Select(ApplicationResponse.From).ToList()));
+        var consentsByApp = await repository.ListFieldConsentsByApplicationIdsAsync(
+            [.. applications.Select(a => a.Id)], cancellationToken);
+        return this.Ok(new ApplicationListResponse(
+            [.. applications.Select(a => ApplicationResponse.From(a, consentsByApp.GetValueOrDefault(a.Id)))]));
     }
 
     [HttpGet("{applicationId:guid}")]
@@ -33,7 +37,13 @@ public class ApplicationsController(
     public async Task<IActionResult> Get(Guid applicationId, CancellationToken cancellationToken)
     {
         var application = await repository.FindAsync(this.CurrentMemberId(), applicationId, cancellationToken);
-        return application is null ? this.NotFoundProblem() : this.Ok(ApplicationResponse.From(application));
+        if (application is null)
+        {
+            return this.NotFoundProblem();
+        }
+
+        var consents = await repository.ListFieldConsentsAsync(application.Id, cancellationToken);
+        return this.Ok(ApplicationResponse.From(application, consents));
     }
 
     [HttpPost]
@@ -66,11 +76,18 @@ public class ApplicationsController(
         };
         await using var transaction = await repository.BeginTransactionAsync(cancellationToken);
         repository.Add(application);
+        if (request.FieldConsents is { Count: > 0 })
+        {
+            await repository.ReplaceStageFieldConsentsAsync(
+                application.Id, MemberConsentFields.StagePending, request.FieldConsents, cancellationToken);
+        }
+
         await repository.SaveChangesAsync(cancellationToken);
         await oauthClients.SaveConfigAsync(application, request.OAuthClient, cancellationToken, setPendingApproval: true);
         await transaction.CommitAsync(cancellationToken);
 
-        return this.CreatedAtAction(nameof(this.Get), new { applicationId = application.Id }, ApplicationResponse.From(application));
+        var consents = await repository.ListFieldConsentsAsync(application.Id, cancellationToken);
+        return this.CreatedAtAction(nameof(this.Get), new { applicationId = application.Id }, ApplicationResponse.From(application, consents));
     }
 
     [HttpPut("{applicationId:guid}")]
@@ -113,7 +130,8 @@ public class ApplicationsController(
             await oauthClients.RenameAsync(application.ClientId, application.Name, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
 
-            return this.Ok(ApplicationResponse.From(application));
+            var consents = await repository.ListFieldConsentsAsync(application.Id, cancellationToken);
+            return this.Ok(ApplicationResponse.From(application, consents));
         });
     }
 
@@ -155,13 +173,79 @@ public class ApplicationsController(
 
         return await this.HandleConcurrencyAsync(async () =>
         {
+            await repository.ReplaceStageFieldConsentsAsync(
+                application.Id, MemberConsentFields.StagePending, request.FieldConsents ?? [], cancellationToken);
             await repository.SaveChangesAsync(cancellationToken);
             await oauthClients.SaveConfigAsync(application, request.OAuthClient, cancellationToken, setPendingApproval: true);
             await transaction.CommitAsync(cancellationToken);
 
-            return this.Ok(ApplicationResponse.From(application));
+            var consents = await repository.ListFieldConsentsAsync(application.Id, cancellationToken);
+            return this.Ok(ApplicationResponse.From(application, consents));
         });
     }
+
+    [HttpPut("{applicationId:guid}/field-consents")]
+    [ProducesResponseType(typeof(ApplicationResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> UpdateFieldConsents(
+        Guid applicationId, FieldConsentsUpdateRequest request, CancellationToken cancellationToken)
+    {
+        var validation = await fieldConsentsValidator.ValidateAsync(request, cancellationToken);
+        if (!validation.IsValid)
+        {
+            return this.ToValidationProblem(validation);
+        }
+
+        await using var transaction = await repository.BeginTransactionAsync(cancellationToken);
+        var application = await repository.FindForUpdateAsync(this.CurrentMemberId(), applicationId, cancellationToken);
+        if (application is null)
+        {
+            return this.NotFoundProblem();
+        }
+
+        if (application.Status != ApplicationStatus.Active)
+        {
+            return this.ConflictProblem("只有啟用中的應用程式可變更會員資料欄位設定。");
+        }
+
+        var existingConsents = await repository.ListFieldConsentsAsync(application.Id, cancellationToken);
+        var approved = existingConsents
+            .Where(c => c.Stage == MemberConsentFields.StageApproved)
+            .ToDictionary(c => c.Field, StringComparer.Ordinal);
+
+        if (IsShrinkOnly(approved, request.FieldConsents))
+        {
+            await repository.ReplaceStageFieldConsentsAsync(
+                application.Id, MemberConsentFields.StageApproved, request.FieldConsents, cancellationToken);
+            await repository.DeleteStageFieldConsentsAsync(application.Id, MemberConsentFields.StagePending, cancellationToken);
+            application.FieldChangeStatus = FieldChangeStatus.None;
+            application.FieldChangeReviewComment = null;
+        }
+        else
+        {
+            await repository.ReplaceStageFieldConsentsAsync(
+                application.Id, MemberConsentFields.StagePending, request.FieldConsents, cancellationToken);
+            application.FieldChangeStatus = FieldChangeStatus.PendingReview;
+            application.FieldChangeReviewComment = null;
+        }
+
+        application.UpdatedAt = timeProvider.GetUtcNow();
+        await repository.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        var updatedConsents = await repository.ListFieldConsentsAsync(application.Id, cancellationToken);
+        return this.Ok(ApplicationResponse.From(application, updatedConsents));
+    }
+
+    private static bool IsShrinkOnly(
+        IReadOnlyDictionary<string, DeveloperApplicationFieldConsent> approved,
+        IReadOnlyList<FieldConsentItem> target) =>
+        target.All(item =>
+            approved.TryGetValue(item.Field, out var current) &&
+            item.Purpose.Trim() == current.Purpose &&
+            (!item.Required || current.Required));
 
     private async Task<IActionResult> HandleConcurrencyAsync(Func<Task<IActionResult>> action)
     {

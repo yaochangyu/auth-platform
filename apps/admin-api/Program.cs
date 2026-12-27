@@ -36,6 +36,7 @@ builder.Services.AddProblemDetails();
 builder.Services.AddPlatformHealthChecks<AdminApiDbContext>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<IValidator<StatusChangeRequest>, StatusChangeRequestValidator>();
+builder.Services.AddScoped<IValidator<FieldChangeReviewRequest>, FieldChangeReviewRequestValidator>();
 builder.Services.AddScoped<ApplicationStatusService>();
 
 builder.Services.AddDbContext<AdminApiDbContext>(options =>
