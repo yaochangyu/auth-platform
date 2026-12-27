@@ -40,7 +40,8 @@ public class OAuthClientController(
             return this.ToValidationProblem(validation);
         }
 
-        var project = await applications.FindAsync(this.CurrentMemberId(), applicationId, cancellationToken);
+        await using var transaction = await applications.BeginTransactionAsync(cancellationToken);
+        var project = await applications.FindForUpdateAsync(this.CurrentMemberId(), applicationId, cancellationToken);
         if (project is null)
         {
             return this.NotFoundProblem();
@@ -58,6 +59,7 @@ public class OAuthClientController(
                 request,
                 cancellationToken,
                 setPendingApproval: project.Status == ApplicationStatus.Rejected ? true : null);
+            await transaction.CommitAsync(cancellationToken);
             return this.Ok(await this.BuildResponseAsync(project, cancellationToken));
         });
     }

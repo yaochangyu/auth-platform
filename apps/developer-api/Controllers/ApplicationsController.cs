@@ -85,7 +85,8 @@ public class ApplicationsController(
             return this.ToValidationProblem(validation);
         }
 
-        var application = await repository.FindAsync(this.CurrentMemberId(), applicationId, cancellationToken);
+        await using var transaction = await repository.BeginTransactionAsync(cancellationToken);
+        var application = await repository.FindForUpdateAsync(this.CurrentMemberId(), applicationId, cancellationToken);
         if (application is null)
         {
             return this.NotFoundProblem();
@@ -96,7 +97,6 @@ public class ApplicationsController(
             return this.ConflictProblem("申請單審核中，鎖定無法修改。");
         }
 
-        await using var transaction = await repository.BeginTransactionAsync(cancellationToken);
         application.Name = request.Name;
         application.Description = request.Description;
         application.ContactEmail = request.ContactEmail;
@@ -125,7 +125,8 @@ public class ApplicationsController(
             return this.ToValidationProblem(validation);
         }
 
-        var application = await repository.FindAsync(this.CurrentMemberId(), applicationId, cancellationToken);
+        await using var transaction = await repository.BeginTransactionAsync(cancellationToken);
+        var application = await repository.FindForUpdateAsync(this.CurrentMemberId(), applicationId, cancellationToken);
         if (application is null)
         {
             return this.NotFoundProblem();
@@ -136,7 +137,6 @@ public class ApplicationsController(
             return this.ConflictProblem("只有已退件的申請單才能重新送出審核。");
         }
 
-        await using var transaction = await repository.BeginTransactionAsync(cancellationToken);
         application.Name = request.Name;
         application.Description = request.Description;
         application.ContactEmail = request.ContactEmail;
