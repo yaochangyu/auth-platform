@@ -9,14 +9,19 @@ const store = useAuthStore()
 </script>
 
 <template>
-  <header class="flex items-center justify-between border-b bg-card px-4 py-3">
-    <span class="font-semibold text-card-foreground">會員中心</span>
+  <header class="border-b bg-card">
+    <div class="flex items-center justify-between px-4 py-3">
+      <span class="font-semibold text-card-foreground">會員中心</span>
 
-    <div v-if="store.profile" class="flex items-center gap-3">
-      <RouterLink to="/member" class="text-sm text-muted-foreground hover:underline">
-        {{ store.profile.email }}
-      </RouterLink>
-      <Button variant="outline" size="sm" @click="logoutAndRedirect">登出</Button>
+      <div v-if="store.profile" class="flex items-center gap-3">
+        <RouterLink to="/member" class="text-sm text-muted-foreground hover:underline">
+          {{ store.profile.email }}
+        </RouterLink>
+        <Button variant="outline" size="sm" :disabled="store.isLoggingOut" @click="logoutAndRedirect">登出</Button>
+      </div>
+    </div>
+    <div v-if="store.logoutError" role="alert" class="border-t border-destructive/40 bg-destructive/5 px-4 py-2">
+      <p class="text-sm text-destructive">{{ store.logoutError }}</p>
     </div>
   </header>
 </template>

@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import type { LocationQuery } from 'vue-router'
+import { CONNECTION_ERROR_MESSAGE, isConnectionError, safeFetch } from '@/lib/connectionError'
 import { challengeOf, randomString } from '@/lib/pkce'
 
 const AUTH_SERVER_URL = import.meta.env.VITE_AUTH_SERVER_URL ?? 'http://localhost:5102'
@@ -50,6 +51,8 @@ export const useAuthStore = defineStore('auth', () => {
   const expiresAt = ref(0)
   const profile = ref<AdminProfile | null>(null)
   const error = ref<string | null>(null)
+  const logoutError = ref<string | null>(null)
+  const isLoggingOut = ref(false)
   const isLoading = ref(false)
 
   const isAuthenticated = computed(() => accessToken.value !== null && Date.now() < expiresAt.value - 10_000)
@@ -67,6 +70,7 @@ export const useAuthStore = defineStore('auth', () => {
     expiresAt.value = 0
     profile.value = null
     error.value = null
+    logoutError.value = null
   }
 
   // 身分資訊只是顯示用：取不到不影響已完成的登入，profile 維持 null。
@@ -151,16 +155,26 @@ export const useAuthStore = defineStore('auth', () => {
     return safeReturnPath(returnPath)
   }
 
-  // Single Sign-Out：註銷網域 Session Cookie 並清空本地狀態。網路或伺服器失敗不阻擋本地登出；
-  // 清空後重新走登入流程（Cookie 已註銷時會落到會員登入頁）。
+  // Single Sign-Out：僅於登出成功（2xx）或 401（後端已無有效會話）時清空狀態並導回登入流程；其他失敗保留原頁並顯示錯誤。
   async function logout() {
+    if (isLoggingOut.value) return
+    isLoggingOut.value = true
+    logoutError.value = null
     try {
-      await fetch(LOGOUT_URL, { method: 'POST', credentials: 'include' })
-    } catch {
-      // 忽略：本地狀態仍須清空。
-    } finally {
+      const response = await safeFetch(LOGOUT_URL, { method: 'POST', credentials: 'include' })
+      if (isConnectionError(response)) {
+        logoutError.value = CONNECTION_ERROR_MESSAGE
+        return
+      }
+      if (!response.ok && response.status !== 401) {
+        const body = (await response.json().catch(() => null)) as { detail?: string } | null
+        logoutError.value = body?.detail?.trim() || '登出失敗，請稍後再試。'
+        return
+      }
       clear()
       await startLogin('/applications')
+    } finally {
+      isLoggingOut.value = false
     }
   }
 
@@ -171,6 +185,8 @@ export const useAuthStore = defineStore('auth', () => {
     accessToken,
     profile,
     error,
+    logoutError,
+    isLoggingOut,
     role,
     isSuperAdmin,
     isLoading,

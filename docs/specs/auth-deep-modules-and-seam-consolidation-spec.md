@@ -44,7 +44,7 @@
 
 - **前端狀態管理統一收斂至 Pinia Store**：
   - 擴充 `apps/member-web/src/stores/auth.ts`，將 `loginResult`、`login`、`register`、`logout`、`loginAndRedirect` 等登入認證行為與狀態統一由 `useAuthStore` 掌管。
-  - `logout` 方法執行後端 `/api/v1/auth/logout` 呼叫，並原子化清空 `profile` 與 `loginResult`（透過 Pinia `$reset` 或明確清空）。
+  - `logout` 方法透過 `isLoggingOut` 防止重複點擊並呼叫後端 `/api/v1/auth/logout`：僅於成功（2xx）或 `401`（後端已無有效會話）時原子化清空狀態並回傳 `true` 供 `logoutAndRedirect()` 導向 `/login`；若連線失敗或回應其他非 2xx 錯誤，保留本地狀態與原頁並設定 `logoutError`（於導覽列 `role="alert"` 顯示，換頁時由 `clearFeedback()` 清除）。
   - `apps/member-web/src/composables/useAuth.ts` 簡化為便利委派層（Pass-through facade）或直接逐步將視圖遷移至調用 `useAuthStore`。
 
 ## Testing Decisions

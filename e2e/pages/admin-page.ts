@@ -80,4 +80,5 @@ export class AdminPage {
   }
   /** 每筆日誌的文字內容 */
   getLogItems() { return this.page.locator('main ul > li').allInnerTexts() }
+  clickLogout() { return this.page.getByRole('button', { name: '登出' }).click() }
 }
