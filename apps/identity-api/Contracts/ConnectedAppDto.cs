@@ -1,6 +1,6 @@
-using IdentityApi.OAuth;
-
 namespace IdentityApi.Contracts;
+
+public record ConsentedAppField(string Field, string Label, bool Required, string Purpose);
 
 public record ConnectedAppDto(
     Guid AppId,

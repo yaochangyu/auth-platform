@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { computed, onMounted } from 'vue'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { useConsent } from '@/composables/useConsent'
@@ -8,6 +8,14 @@ const props = defineProps<{ consentId: string }>()
 
 const { isLoading, error, details, selectedScopes, selectedFields, submitUrl, fetchDetails, isRequired } = useConsent(
   props.consentId,
+)
+
+const offlineAccessScope = computed(() =>
+  details.value?.scopes.find((scope) => scope.name === 'offline_access') ?? null,
+)
+
+const hiddenScopes = computed(() =>
+  details.value?.scopes.filter((scope) => scope.name !== 'offline_access') ?? [],
 )
 
 onMounted(fetchDetails)
@@ -23,7 +31,7 @@ onMounted(fetchDetails)
     </p>
 
     <template v-if="details.fields.length > 0">
-      <input v-for="scope in details.scopes" :key="`hidden-${scope.name}`" type="hidden" name="scope" :value="scope.name" />
+      <input v-for="scope in hiddenScopes" :key="`hidden-${scope.name}`" type="hidden" name="scope" :value="scope.name" />
       <ul class="space-y-3">
         <li v-for="item in details.fields" :key="item.field" class="flex items-start gap-3 rounded-md border p-3">
           <input
@@ -48,6 +56,17 @@ onMounted(fetchDetails)
             </div>
             <p class="text-xs text-muted-foreground">{{ item.purpose }}</p>
           </div>
+        </li>
+        <li v-if="offlineAccessScope" class="flex items-start gap-3 rounded-md border p-3">
+          <input
+            id="scope-offline_access"
+            v-model="selectedScopes"
+            type="checkbox"
+            name="scope"
+            value="offline_access"
+            class="mt-1 size-4 accent-primary"
+          />
+          <Label for="scope-offline_access" class="text-sm">{{ offlineAccessScope.description }}</Label>
         </li>
       </ul>
     </template>

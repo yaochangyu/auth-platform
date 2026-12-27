@@ -209,3 +209,49 @@ Feature: 第三方會員資料欄位授權同意、UserInfo/Profile 統一過濾
     When 以取得的第三方 Access Token 呼叫 GET /connect/userinfo
     Then 回應狀態碼應為 200
     And 資料回應應包含欄位 "sub、account_type、nickname"
+
+  Scenario: 第三方應用無欄位設定時，UserInfo 與 Profile 不洩漏資料與內部欄位
+    Given 會員已登入且持有有效的主網域 Session Cookie
+    And 第三方應用 "no-fields-app" 未核准任何欄位設定
+    When 會員對第三方應用 "no-fields-app" 發起授權並勾選欄位 "" 同意
+    And 以取得的第三方 Access Token 呼叫 GET /connect/userinfo
+    Then 回應狀態碼應為 200
+    And 資料回應應包含欄位 "sub、account_type" 且不包含 "nickname、email、email_verified"
+    When 以取得的第三方 Access Token 呼叫 GET /api/v1/member/profile
+    Then 回應狀態碼應為 200
+    And 資料回應應包含欄位 "id" 且不包含 "nickname、email、status、authSource、createdAt、updatedAt"
+
+  Scenario: 會員暱稱與 Email 為空字串或純空白時，授權後回傳 null 且 email_verified 為 false
+    Given 會員已登入且持有有效的主網域 Session Cookie
+    And 該會員的暱稱與 Email 皆為空白字串
+    And 第三方應用 "field-consent-app" 已核准下列欄位設定：
+      | field    | required | purpose |
+      | nickname | true     | 顯示名稱  |
+      | email    | false    | 寄送通知  |
+    When 會員對第三方應用 "field-consent-app" 發起授權並勾選欄位 "nickname、email" 同意
+    And 以取得的第三方 Access Token 呼叫 GET /connect/userinfo
+    Then 回應狀態碼應為 200
+    And 資料回應的欄位 "nickname" 應為 null
+    And 資料回應的欄位 "email" 應為 null
+    And 資料回應的欄位 "email_verified" 應為 false
+    When 以取得的第三方 Access Token 呼叫 GET /api/v1/member/profile
+    Then 回應狀態碼應為 200
+    And 資料回應的欄位 "nickname" 應為 null
+    And 資料回應的欄位 "email" 應為 null
+
+  Scenario: 應用已移除的欄位呼叫個別收回 API 應回傳 404
+    Given 會員已登入且持有有效的主網域 Session Cookie
+    And 第三方應用 "field-consent-app" 已核准下列欄位設定：
+      | field     | required | purpose |
+      | nickname  | true     | 顯示名稱  |
+      | education | false    | 學歷媒合  |
+    When 會員對第三方應用 "field-consent-app" 發起授權並勾選欄位 "nickname、education" 同意
+    And 會員查詢已連結應用程式清單
+    Then 回應狀態碼應為 200
+    And 已連結應用 "field-consent-app" 應列出授權欄位：
+      | field     | label | required | purpose |
+      | nickname  | 暱稱   | true     | 顯示名稱  |
+      | education | 學歷   | false    | 學歷媒合  |
+    When 第三方應用 "field-consent-app" 移除已核准欄位 "education"
+    And 會員以 Session Cookie 嘗試收回應用 "field-consent-app" 的選填欄位 "education"
+    Then 回應狀態碼應為 404

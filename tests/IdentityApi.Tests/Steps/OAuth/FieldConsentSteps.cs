@@ -22,7 +22,6 @@ public class FieldConsentSteps(AuthServerTestBase testBase, AuthorizeSteps autho
     private string _clientSecret = string.Empty;
     private string _thirdPartyAccessToken = string.Empty;
     private Guid _developerAppId;
-    private string? _clientId;
     private JsonElement _consentDetails;
     private JsonElement _dataResponse;
     private JsonElement _connectedAppsResponse;
@@ -86,7 +85,6 @@ public class FieldConsentSteps(AuthServerTestBase testBase, AuthorizeSteps autho
     [Given("第三方應用 {string} 已核准下列欄位設定：")]
     public async Task Given第三方應用核准欄位(string clientId, Table table)
     {
-        this._clientId = clientId;
         var (secretSet, plaintext, _) = ClientSecretSet.Empty.Issue(DateTimeOffset.UtcNow, TimeSpan.FromDays(7));
         this._clientSecret = plaintext;
         await TestClientSeeder.SaveConfidentialWithConsentTypeAsync(
@@ -480,7 +478,31 @@ public class FieldConsentSteps(AuthServerTestBase testBase, AuthorizeSteps autho
         testBase.LastResponse = await testBase.Client.SendAsync(req);
     }
 
+    [Given("第三方應用 {string} 未核准任何欄位設定")]
+    public Task Given第三方應用未核准任何欄位(string clientId) =>
+        this.Given第三方應用核准欄位(clientId, new Table("field", "required", "purpose"));
+
+    [Given("該會員的暱稱與 Email 皆為空白字串")]
+    public async Task Given會員暱稱與Email為空白()
+    {
+        await using var conn = new NpgsqlConnection(TestRunHooks.ConnectionString);
+        await conn.OpenAsync();
+        await using var cmd = new NpgsqlCommand(
+            "update members set display_name = '   ', email = '' where id = @id",
+            conn);
+        cmd.Parameters.AddWithValue("id", authorize.MemberId);
+        await cmd.ExecuteNonQueryAsync();
+    }
+
+    [Then("資料回應的欄位 {string} 應為 false")]
+    public void Then欄位應為False(string field)
+    {
+        Assert.True(this._dataResponse.TryGetProperty(field, out var prop), $"回應應包含欄位 {field}");
+        Assert.Equal(JsonValueKind.False, prop.ValueKind);
+    }
+
     [When("會員以 Session Cookie 收回應用 {string} 的選填欄位 {string}")]
+    [When("會員以 Session Cookie 嘗試收回應用 {string} 的選填欄位 {string}")]
     [When("會員以 Session Cookie 嘗試收回應用 {string} 的必要欄位 {string}")]
     [When("會員以 Session Cookie 嘗試收回應用 {string} 的非法欄位 {string}")]
     public async Task When以Cookie收回欄位(string appName, string field)

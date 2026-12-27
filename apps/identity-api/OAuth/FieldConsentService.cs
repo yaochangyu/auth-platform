@@ -1,7 +1,12 @@
+using System.Security.Claims;
 using AuthShared;
+using IdentityApi.Contracts;
 using IdentityApi.Entities;
 using IdentityApi.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.EntityFrameworkCore;
+using OpenIddict.Abstractions;
+using static OpenIddict.Abstractions.OpenIddictConstants;
 
 namespace IdentityApi.OAuth;
 
@@ -9,10 +14,8 @@ public record ApprovedAppField(string Field, bool Required, string Purpose);
 
 public record FieldConsentDetail(string Field, string Label, bool Required, string Purpose, bool IsFilled);
 
-public record ConsentedAppField(string Field, string Label, bool Required, string Purpose);
-
 /// <summary>第三方會員資料欄位授權的共用查詢、過濾與同意紀錄管理服務。</summary>
-public class FieldConsentService(IdentityApiDbContext db)
+public class FieldConsentService(IdentityApiDbContext db, IOpenIddictApplicationManager applications)
 {
     private static readonly IReadOnlyDictionary<string, string> Labels = new Dictionary<string, string>
     {
@@ -80,7 +83,7 @@ public class FieldConsentService(IdentityApiDbContext db)
                 return true;
             }
 
-            if (approved.Required && consent.RevokedAt is not null)
+            if (approved.Required && (consent.RevokedAt is not null || !consent.Required))
             {
                 return true;
             }
@@ -143,10 +146,74 @@ public class FieldConsentService(IdentityApiDbContext db)
     }
 
     /// <summary>
-    /// 依「應用生效核准」與「會員已同意且未收回」交集過濾資料。
-    /// 若應用與會員皆無欄位授權設定（既有未遷移舊測試），回傳 null 代表沿用舊 Scope 邏輯。
+    /// 判斷是否為第三方（非第一方 Cookie 與非 Implicit Client）的 UserInfo 請求；
+    /// 若為第一方回傳 null，若為第三方則一律強制回傳過濾後字典（不 fail-open）。
     /// </summary>
-    public async Task<Dictionary<string, object?>?> GetFilteredDataAsync(
+    public async Task<Dictionary<string, object?>?> TryGetThirdPartyUserInfoAsync(
+        ClaimsPrincipal user,
+        Guid memberId,
+        CancellationToken ct)
+    {
+        var clientId = await this.GetThirdPartyClientIdAsync(user, ct);
+        if (clientId is null)
+        {
+            return null;
+        }
+
+        var member = await db.Members.AsNoTracking().FirstOrDefaultAsync(x => x.Id == memberId, ct);
+        return member is null
+            ? null
+            : await this.BuildFilteredDataAsync(member, clientId, user.GetAuthorizationId(), forUserInfo: true, ct);
+    }
+
+    /// <summary>
+    /// 判斷是否為第三方（非第一方 Cookie 與非 Implicit Client）的 Profile 請求；
+    /// 若為第一方回傳 null，若為第三方則一律強制回傳過濾後字典（不 fail-open）。
+    /// </summary>
+    public async Task<(bool IsThirdParty, Dictionary<string, object?>? Profile)> TryGetThirdPartyProfileAsync(
+        ClaimsPrincipal user,
+        Guid memberId,
+        CancellationToken ct)
+    {
+        var clientId = await this.GetThirdPartyClientIdAsync(user, ct);
+        if (clientId is null)
+        {
+            return (false, null);
+        }
+
+        var member = await db.Members.AsNoTracking().FirstOrDefaultAsync(x => x.Id == memberId, ct);
+        if (member is null)
+        {
+            return (true, null);
+        }
+
+        var filtered = await this.BuildFilteredDataAsync(member, clientId, user.GetAuthorizationId(), forUserInfo: false, ct);
+        return (true, filtered);
+    }
+
+    private async Task<string?> GetThirdPartyClientIdAsync(ClaimsPrincipal user, CancellationToken ct)
+    {
+        if (user.Identity?.AuthenticationType == CookieAuthenticationDefaults.AuthenticationScheme)
+        {
+            return null;
+        }
+
+        var clientId = user.FindFirstValue(Claims.ClientId);
+        if (string.IsNullOrEmpty(clientId))
+        {
+            return null;
+        }
+
+        var application = await applications.FindByClientIdAsync(clientId, ct);
+        if (application is not null && await applications.GetConsentTypeAsync(application, ct) == ConsentTypes.Implicit)
+        {
+            return null;
+        }
+
+        return clientId;
+    }
+
+    private async Task<Dictionary<string, object?>> BuildFilteredDataAsync(
         Member member,
         string clientId,
         string? authorizationId,
@@ -154,21 +221,13 @@ public class FieldConsentService(IdentityApiDbContext db)
         CancellationToken ct)
     {
         var approvedFields = await this.GetApprovedAppFieldsAsync(clientId, ct);
-        var consents = string.IsNullOrEmpty(authorizationId)
-            ? []
-            : await db.MemberFieldConsents
-                .Where(x => x.AuthorizationId == authorizationId)
-                .ToListAsync(ct);
-
-        if (approvedFields.Count == 0 && consents.Count == 0)
-        {
-            return null;
-        }
-
-        var activeConsented = consents
-            .Where(x => x.RevokedAt is null)
-            .Select(x => x.Field)
-            .ToHashSet(StringComparer.Ordinal);
+        var activeConsented = string.IsNullOrEmpty(authorizationId)
+            ? new HashSet<string>(StringComparer.Ordinal)
+            : (await db.MemberFieldConsents
+                    .Where(x => x.AuthorizationId == authorizationId && x.RevokedAt == null)
+                    .Select(x => x.Field)
+                    .ToListAsync(ct))
+                .ToHashSet(StringComparer.Ordinal);
 
         var result = new Dictionary<string, object?>();
         if (forUserInfo)
@@ -191,36 +250,40 @@ public class FieldConsentService(IdentityApiDbContext db)
             switch (approved.Field)
             {
                 case MemberConsentFields.Nickname:
-                    result[MemberConsentFields.Nickname] = member.DisplayName;
+                    result[MemberConsentFields.Nickname] = NullIfWhiteSpace(member.DisplayName);
                     break;
                 case MemberConsentFields.Email:
-                    result[MemberConsentFields.Email] = member.Email;
+                    var email = NullIfWhiteSpace(member.Email);
+                    result[MemberConsentFields.Email] = email;
                     if (forUserInfo)
                     {
-                        result["email_verified"] = !string.IsNullOrEmpty(member.Email) && member.EmailVerifiedAt is not null;
+                        result["email_verified"] = email is not null && member.EmailVerifiedAt is not null;
                     }
                     break;
                 case MemberConsentFields.Birthday:
                     result[MemberConsentFields.Birthday] = member.Birthday?.ToString("yyyy-MM-dd");
                     break;
                 case MemberConsentFields.Education:
-                    result[MemberConsentFields.Education] = member.Education;
+                    result[MemberConsentFields.Education] = NullIfWhiteSpace(member.Education);
                     break;
                 case MemberConsentFields.JobTitle:
-                    result[MemberConsentFields.JobTitle] = member.JobTitle;
+                    result[MemberConsentFields.JobTitle] = NullIfWhiteSpace(member.JobTitle);
                     break;
                 case MemberConsentFields.Address:
-                    result[MemberConsentFields.Address] = member.Address;
+                    result[MemberConsentFields.Address] = NullIfWhiteSpace(member.Address);
                     break;
                 case MemberConsentFields.PhoneNumber:
                     result[MemberConsentFields.PhoneNumber] =
-                        member.PhoneVerifiedAt is not null ? member.PhoneNumber : null;
+                        member.PhoneVerifiedAt is not null ? NullIfWhiteSpace(member.PhoneNumber) : null;
                     break;
             }
         }
 
         return result;
     }
+
+    private static string? NullIfWhiteSpace(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value;
 
     public async Task<List<ConsentedAppField>> GetConsentedFieldsForAuthorizationAsync(
         string authorizationId,

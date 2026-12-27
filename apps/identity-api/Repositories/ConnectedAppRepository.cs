@@ -102,7 +102,12 @@ public class ConnectedAppRepository(
 
         var approved = await fieldConsents.GetApprovedAppFieldsAsync(consent.ClientId, cancellationToken);
         var currentApproved = approved.FirstOrDefault(x => x.Field == field);
-        if (currentApproved?.Required ?? consent.Required)
+        if (currentApproved is null)
+        {
+            return RevokeFieldOutcome.NotFound;
+        }
+
+        if (currentApproved.Required)
         {
             return RevokeFieldOutcome.RequiredFieldCannotBeRevoked;
         }

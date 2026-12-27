@@ -1,5 +1,6 @@
 using IdentityApi.Repositories;
 using System.Security.Claims;
+using IdentityApi.OAuth;
 using Microsoft.EntityFrameworkCore;
 using FluentValidation;
 using IdentityApi.Contracts;
@@ -42,10 +43,7 @@ public class MemberController(
     IValidator<ChangePasswordRequest> changePasswordValidator,
     IValidator<SetPasswordRequest> setPasswordValidator,
     IValidator<UpdateMemberProfileRequest> updateMemberProfileValidator,
-    OpenIddict.Abstractions.IOpenIddictApplicationManager applications,
-    IdentityApi.OAuth.FieldConsentService fieldConsents,
-    IdentityApi.Infrastructure.Persistence.IdentityApiDbContext dbContext,
-    IConnectedAppRepository connectedAppRepository) : IdentityApiControllerBase
+    IRevokeConnectedAppFieldHandler revokeConnectedAppFieldHandler) : IdentityApiControllerBase
 {
     [HttpGet("profile")]
     [AllowWithoutTwoFactor]
@@ -62,36 +60,7 @@ public class MemberController(
             return this.MemberNotFoundProblem();
         }
 
-        if (this.User.Identity?.AuthenticationType != CookieAuthenticationDefaults.AuthenticationScheme)
-        {
-            var clientId = this.User.FindFirstValue(OpenIddict.Abstractions.OpenIddictConstants.Claims.ClientId);
-            if (!string.IsNullOrEmpty(clientId))
-            {
-                var application = await applications.FindByClientIdAsync(clientId, cancellationToken);
-                if (application is not null
-                    && await applications.GetConsentTypeAsync(application, cancellationToken) != OpenIddict.Abstractions.OpenIddictConstants.ConsentTypes.Implicit)
-                {
-                    var member = await dbContext.Members.AsNoTracking().FirstOrDefaultAsync(x => x.Id == memberId, cancellationToken);
-                    if (member is null)
-                    {
-                        return this.MemberNotFoundProblem();
-                    }
-
-                    var filtered = await fieldConsents.GetFilteredDataAsync(
-                        member,
-                        clientId,
-                        OpenIddict.Abstractions.OpenIddictExtensions.GetAuthorizationId(this.User),
-                        forUserInfo: false,
-                        cancellationToken);
-                    if (filtered is not null)
-                    {
-                        return this.Ok(filtered);
-                    }
-                }
-            }
-        }
-
-        var profile = await getMemberProfileHandler.HandleAsync(memberId, cancellationToken);
+        var profile = await getMemberProfileHandler.HandleForPrincipalAsync(this.User, memberId, cancellationToken);
         if (profile is null)
         {
             return this.MemberNotFoundProblem();
@@ -675,7 +644,7 @@ public class MemberController(
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> RevokeConnectedAppField(Guid appId, string field, CancellationToken cancellationToken)
     {
-        if (!IdentityApi.OAuth.FieldConsentService.IsValidField(field))
+        if (!FieldConsentService.IsValidField(field))
         {
             return this.Problem(
                 type: "https://auth.1111.com.tw/errors/invalid-field",
@@ -683,7 +652,7 @@ public class MemberController(
                 statusCode: StatusCodes.Status400BadRequest);
         }
 
-        var outcome = await connectedAppRepository.RevokeOptionalFieldAsync(appId, this.CurrentMemberId(), field, cancellationToken);
+        var outcome = await revokeConnectedAppFieldHandler.HandleAsync(this.CurrentMemberId(), appId, field, cancellationToken);
         return outcome switch
         {
             RevokeFieldOutcome.Success => this.NoContent(),

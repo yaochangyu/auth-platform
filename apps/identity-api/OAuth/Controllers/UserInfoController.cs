@@ -1,10 +1,7 @@
-using System.Security.Claims;
-using IdentityApi.Infrastructure.Persistence;
 using IdentityApi.OAuth;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using OpenIddict.Abstractions;
 using OpenIddict.Validation.AspNetCore;
 using static OpenIddict.Abstractions.OpenIddictConstants;
@@ -14,9 +11,7 @@ namespace IdentityApi.OAuth.Controllers;
 public class UserInfoController(
     IMemberDirectory members,
     ISessionDirectory sessions,
-    IOpenIddictApplicationManager applications,
-    FieldConsentService fieldConsents,
-    IdentityApiDbContext db) : Controller
+    FieldConsentService fieldConsents) : Controller
 {
     // Access Token 的簽章、過期與 Bearer 標頭解析由 OpenIddict Validation 處理，失敗時回 401 與 WWW-Authenticate。
     [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme)]
@@ -50,32 +45,14 @@ public class UserInfoController(
                 OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme);
         }
 
-        // 第三方（非 Implicit）應用程式套用細粒度欄位授權過濾。
-        var clientId = this.User.FindFirstValue(Claims.ClientId);
-        if (!string.IsNullOrEmpty(clientId))
+        // 第三方（非 Implicit）應用程式一律走細粒度欄位授權過濾（不 fail-open）。
+        if (await fieldConsents.TryGetThirdPartyUserInfoAsync(this.User, memberId, this.HttpContext.RequestAborted) is { } filtered)
         {
-            var application = await applications.FindByClientIdAsync(clientId, this.HttpContext.RequestAborted);
-            if (application is not null && await applications.GetConsentTypeAsync(application, this.HttpContext.RequestAborted) != ConsentTypes.Implicit)
-            {
-                var fullMember = await db.Members.AsNoTracking().FirstOrDefaultAsync(x => x.Id == memberId, this.HttpContext.RequestAborted);
-                if (fullMember is not null)
-                {
-                    var filtered = await fieldConsents.GetFilteredDataAsync(
-                        fullMember,
-                        clientId,
-                        this.User.GetAuthorizationId(),
-                        forUserInfo: true,
-                        this.HttpContext.RequestAborted);
-                    if (filtered is not null)
-                    {
-                        this.Response.Headers.CacheControl = "no-store";
-                        return this.Ok(filtered);
-                    }
-                }
-            }
+            this.Response.Headers.CacheControl = "no-store";
+            return this.Ok(filtered);
         }
 
-        // 最小權限：只回傳 Access Token 內已授權範疇對應的欄位（account_type 隨 openid 提供）。
+        // 第一方最小權限：依 Access Token 內已授權範疇對應的欄位（account_type 隨 openid 提供）。
         var claims = new Dictionary<string, object>
         {
             [Claims.Subject] = memberId.ToString(),

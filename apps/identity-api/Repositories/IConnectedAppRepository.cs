@@ -1,4 +1,4 @@
-using IdentityApi.OAuth;
+using IdentityApi.Contracts;
 
 namespace IdentityApi.Repositories;
 

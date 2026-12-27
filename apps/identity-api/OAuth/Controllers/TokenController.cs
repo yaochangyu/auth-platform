@@ -88,9 +88,13 @@ public class TokenController(IMemberDirectory members, SessionStore sessions, Tw
 
             if (principal.HasScope(Scopes.Email))
             {
-                principal.SetClaim(Claims.Email, member.Email);
-                principal.Claims.First(claim => claim.Type == Claims.Email).SetDestinations(Destinations.IdentityToken);
-                principal.SetClaim(Claims.EmailVerified, member.EmailVerified);
+                if (!string.IsNullOrWhiteSpace(member.Email))
+                {
+                    principal.SetClaim(Claims.Email, member.Email);
+                    principal.Claims.First(claim => claim.Type == Claims.Email).SetDestinations(Destinations.IdentityToken);
+                }
+
+                principal.SetClaim(Claims.EmailVerified, !string.IsNullOrWhiteSpace(member.Email) && member.EmailVerified);
                 principal.Claims.First(claim => claim.Type == Claims.EmailVerified).SetDestinations(Destinations.IdentityToken);
             }
         }

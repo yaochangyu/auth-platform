@@ -107,8 +107,11 @@ public class AuthorizationController(
                 memberId, applicationId, Statuses.Valid, AuthorizationTypes.Permanent, [.. request.GetScopes()])
                 .FirstOrDefaultAsync();
             var existingId = existing is null ? null : await authorizations.GetIdAsync(existing);
-            var approvedFields = await fieldConsents.GetApprovedAppFieldsAsync(request.ClientId!, this.HttpContext.RequestAborted);
-            if (existingId is null || await fieldConsents.NeedsReconsentAsync(existingId, approvedFields, this.HttpContext.RequestAborted))
+            if (existingId is null
+                || await fieldConsents.NeedsReconsentAsync(
+                    existingId,
+                    await fieldConsents.GetApprovedAppFieldsAsync(request.ClientId!, this.HttpContext.RequestAborted),
+                    this.HttpContext.RequestAborted))
             {
                 // OIDC：prompt=none 不得出現同意畫面，須以 consent_required 回報。
                 if (request.HasPromptValue(PromptValues.None))
