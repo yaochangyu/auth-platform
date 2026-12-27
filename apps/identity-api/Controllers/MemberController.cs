@@ -1,5 +1,6 @@
 using IdentityApi.Repositories;
 using System.Security.Claims;
+using Microsoft.EntityFrameworkCore;
 using FluentValidation;
 using IdentityApi.Contracts;
 using IdentityApi.Domain;
@@ -40,7 +41,11 @@ public class MemberController(
     IValidator<LogoutAllDevicesRequest> logoutAllDevicesValidator,
     IValidator<ChangePasswordRequest> changePasswordValidator,
     IValidator<SetPasswordRequest> setPasswordValidator,
-    IValidator<UpdateMemberProfileRequest> updateMemberProfileValidator) : IdentityApiControllerBase
+    IValidator<UpdateMemberProfileRequest> updateMemberProfileValidator,
+    OpenIddict.Abstractions.IOpenIddictApplicationManager applications,
+    IdentityApi.OAuth.FieldConsentService fieldConsents,
+    IdentityApi.Infrastructure.Persistence.IdentityApiDbContext dbContext,
+    IConnectedAppRepository connectedAppRepository) : IdentityApiControllerBase
 {
     [HttpGet("profile")]
     [AllowWithoutTwoFactor]
@@ -55,6 +60,35 @@ public class MemberController(
         if (memberId == Guid.Empty)
         {
             return this.MemberNotFoundProblem();
+        }
+
+        if (this.User.Identity?.AuthenticationType != CookieAuthenticationDefaults.AuthenticationScheme)
+        {
+            var clientId = this.User.FindFirstValue(OpenIddict.Abstractions.OpenIddictConstants.Claims.ClientId);
+            if (!string.IsNullOrEmpty(clientId))
+            {
+                var application = await applications.FindByClientIdAsync(clientId, cancellationToken);
+                if (application is not null
+                    && await applications.GetConsentTypeAsync(application, cancellationToken) != OpenIddict.Abstractions.OpenIddictConstants.ConsentTypes.Implicit)
+                {
+                    var member = await dbContext.Members.AsNoTracking().FirstOrDefaultAsync(x => x.Id == memberId, cancellationToken);
+                    if (member is null)
+                    {
+                        return this.MemberNotFoundProblem();
+                    }
+
+                    var filtered = await fieldConsents.GetFilteredDataAsync(
+                        member,
+                        clientId,
+                        OpenIddict.Abstractions.OpenIddictExtensions.GetAuthorizationId(this.User),
+                        forUserInfo: false,
+                        cancellationToken);
+                    if (filtered is not null)
+                    {
+                        return this.Ok(filtered);
+                    }
+                }
+            }
         }
 
         var profile = await getMemberProfileHandler.HandleAsync(memberId, cancellationToken);
@@ -630,6 +664,38 @@ public class MemberController(
         }
 
         return this.NoContent();
+    }
+
+    [HttpDelete("connected-apps/{appId:guid}/fields/{field}")]
+    [Authorize(Policy = "FirstPartyOnly")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> RevokeConnectedAppField(Guid appId, string field, CancellationToken cancellationToken)
+    {
+        if (!IdentityApi.OAuth.FieldConsentService.IsValidField(field))
+        {
+            return this.Problem(
+                type: "https://auth.1111.com.tw/errors/invalid-field",
+                title: "無效的會員資料欄位代碼",
+                statusCode: StatusCodes.Status400BadRequest);
+        }
+
+        var outcome = await connectedAppRepository.RevokeOptionalFieldAsync(appId, this.CurrentMemberId(), field, cancellationToken);
+        return outcome switch
+        {
+            RevokeFieldOutcome.Success => this.NoContent(),
+            RevokeFieldOutcome.RequiredFieldCannotBeRevoked => this.Problem(
+                type: "https://auth.1111.com.tw/errors/required-field-cannot-be-revoked",
+                title: "必要欄位不可單獨收回，請透過解除整個應用程式連結來收回",
+                statusCode: StatusCodes.Status400BadRequest),
+            _ => this.Problem(
+                type: "https://auth.1111.com.tw/errors/connected-app-not-found",
+                title: "查無該已連結應用程式或欄位授權紀錄",
+                statusCode: StatusCodes.Status404NotFound),
+        };
     }
 
     private Guid CurrentMemberId()

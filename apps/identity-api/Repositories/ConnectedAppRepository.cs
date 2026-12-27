@@ -13,7 +13,9 @@ public class ConnectedAppRepository(
     IOpenIddictTokenManager tokens,
     IOpenIddictApplicationManager applications,
     IdentityApiDbContext dbContext,
-    AuthServerDbContext authDbContext) : IConnectedAppRepository
+    AuthServerDbContext authDbContext,
+    FieldConsentService fieldConsents,
+    TimeProvider timeProvider) : IConnectedAppRepository
 {
     public async Task<List<ConnectedAppGrant>> FindActiveGrantsAsync(Guid memberId, CancellationToken cancellationToken)
     {
@@ -46,13 +48,18 @@ public class ConnectedAppRepository(
                 }
             }
 
+            var consentedFields = string.IsNullOrEmpty(clientId)
+                ? []
+                : await fieldConsents.GetConsentedFieldsForAuthorizationAsync(id!, clientId, cancellationToken);
+
             result.Add(new ConnectedAppGrant(
                 grantId,
                 displayName ?? clientId ?? string.Empty,
                 clientId ?? string.Empty,
                 [.. await authorizations.GetScopesAsync(authorization, cancellationToken)],
                 await authorizations.GetCreationDateAsync(authorization, cancellationToken) ?? DateTimeOffset.MinValue,
-                lastUsedAt));
+                lastUsedAt,
+                consentedFields));
         }
 
         return result.OrderByDescending(grant => grant.AuthorizedAt).ToList();
@@ -72,6 +79,37 @@ public class ConnectedAppRepository(
 
         await tokens.RevokeByAuthorizationIdAsync(id, cancellationToken);
         return await authorizations.TryRevokeAsync(authorization, cancellationToken);
+    }
+
+    public async Task<RevokeFieldOutcome> RevokeOptionalFieldAsync(Guid grantId, Guid memberId, string field, CancellationToken cancellationToken)
+    {
+        var id = grantId.ToString();
+        var authorization = await authorizations.FindByIdAsync(id, cancellationToken);
+        if (authorization is null
+            || await authorizations.GetSubjectAsync(authorization, cancellationToken) != memberId.ToString()
+            || await authorizations.GetStatusAsync(authorization, cancellationToken) != Statuses.Valid
+            || await authorizations.GetTypeAsync(authorization, cancellationToken) != AuthorizationTypes.Permanent)
+        {
+            return RevokeFieldOutcome.NotFound;
+        }
+
+        var consent = await dbContext.MemberFieldConsents
+            .FirstOrDefaultAsync(x => x.AuthorizationId == id && x.Field == field && x.RevokedAt == null, cancellationToken);
+        if (consent is null)
+        {
+            return RevokeFieldOutcome.NotFound;
+        }
+
+        var approved = await fieldConsents.GetApprovedAppFieldsAsync(consent.ClientId, cancellationToken);
+        var currentApproved = approved.FirstOrDefault(x => x.Field == field);
+        if (currentApproved?.Required ?? consent.Required)
+        {
+            return RevokeFieldOutcome.RequiredFieldCannotBeRevoked;
+        }
+
+        consent.RevokedAt = timeProvider.GetUtcNow();
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return RevokeFieldOutcome.Success;
     }
 
     public Task RevokeAllTokensAsync(Guid memberId, CancellationToken cancellationToken) =>

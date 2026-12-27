@@ -17,6 +17,7 @@ public class AuthorizationController(
     IOpenIddictApplicationManager applications,
     IOpenIddictAuthorizationManager authorizations,
     ConsentTicketService tickets,
+    FieldConsentService fieldConsents,
     TimeProvider timeProvider,
     IConfiguration configuration,
     PasswordExpiryGuard expiryGuard,
@@ -101,11 +102,13 @@ public class AuthorizationController(
         }
         else
         {
-            // 第三方 Client：找得到會員先前同意過（涵蓋本次範疇）的授權紀錄才免詢問，否則進入 Consent 流程。
+            // 第三方 Client：找得到會員先前同意過（涵蓋本次範疇）且無需重新同意欄位變更的授權紀錄才免詢問，否則進入 Consent 流程。
             var existing = await authorizations.FindAsync(
                 memberId, applicationId, Statuses.Valid, AuthorizationTypes.Permanent, [.. request.GetScopes()])
                 .FirstOrDefaultAsync();
-            if (existing is null)
+            var existingId = existing is null ? null : await authorizations.GetIdAsync(existing);
+            var approvedFields = await fieldConsents.GetApprovedAppFieldsAsync(request.ClientId!, this.HttpContext.RequestAborted);
+            if (existingId is null || await fieldConsents.NeedsReconsentAsync(existingId, approvedFields, this.HttpContext.RequestAborted))
             {
                 // OIDC：prompt=none 不得出現同意畫面，須以 consent_required 回報。
                 if (request.HasPromptValue(PromptValues.None))
@@ -126,7 +129,7 @@ public class AuthorizationController(
                 return this.Redirect(QueryHelpers.AddQueryString(consentUrl, "consent_id", consentId));
             }
 
-            authorizationId = (await authorizations.GetIdAsync(existing))!;
+            authorizationId = existingId;
         }
 
         var identity = new ClaimsIdentity(

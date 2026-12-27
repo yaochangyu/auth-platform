@@ -1,3 +1,5 @@
+using IdentityApi.OAuth;
+
 namespace IdentityApi.Contracts;
 
 public record ConnectedAppDto(
@@ -7,4 +9,5 @@ public record ConnectedAppDto(
     string? LogoUrl,
     string[] Scopes,
     DateTimeOffset AuthorizedAt,
-    DateTimeOffset? LastUsedAt);
+    DateTimeOffset? LastUsedAt,
+    IReadOnlyList<ConsentedAppField> ConsentedFields);

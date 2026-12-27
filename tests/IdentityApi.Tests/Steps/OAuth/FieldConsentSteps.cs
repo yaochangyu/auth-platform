@@ -302,7 +302,7 @@ public class FieldConsentSteps(AuthServerTestBase testBase, AuthorizeSteps autho
         Assert.Equal(RedirectUri, location.GetLeftPart(UriPartial.Path));
         var query = QueryHelpers.ParseQuery(location.Query);
         Assert.False(string.IsNullOrEmpty(query["code"].ToString()));
-        Assert.True(string.IsNullOrEmpty(query["error"].ToString()));
+        Assert.False(query.ContainsKey("error"));
     }
 
     private async Task<HttpResponseMessage> SendPromptNoneAuthorizeAsync(string clientId)

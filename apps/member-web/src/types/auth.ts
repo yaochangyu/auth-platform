@@ -98,6 +98,13 @@ export interface ChangePasswordResponse {
   message: string
 }
 
+export interface ConnectedAppFieldConsentDto {
+  field: string
+  label: string
+  required: boolean
+  purpose: string
+}
+
 export interface ConnectedAppDto {
   appId: string
   appName: string
@@ -106,6 +113,7 @@ export interface ConnectedAppDto {
   scopes: string[]
   authorizedAt: string
   lastUsedAt?: string | null
+  consentedFields: ConnectedAppFieldConsentDto[]
 }
 
 export interface ConnectedAppListResponse {
@@ -160,9 +168,18 @@ export interface ConsentScopeDto {
   description: string
 }
 
+export interface FieldConsentItemDto {
+  field: string
+  label: string
+  required: boolean
+  purpose: string
+  isFilled: boolean
+}
+
 export interface ConsentDetailsResponse {
   applicationName: string
   scopes: ConsentScopeDto[]
+  fields: FieldConsentItemDto[]
 }
 
 export interface ConfirmEmailChangeResponse {
