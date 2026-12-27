@@ -17,21 +17,39 @@ set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-MEMBER="http://member.1111.com.tw:8080"
-AUTH="http://auth.1111.com.tw:8091"
-DEV="http://developer.1111.com.tw:8092"
-ADMIN="http://admin.1111.com.tw:8093"
+MEMBER_PORT="${E2E_MEMBER_PORT:-${MEMBER_PORT:-8080}}"
+AUTH_PORT="${E2E_AUTH_PORT:-${AUTH_PORT:-8091}}"
+DEV_PORT="${E2E_DEVELOPER_PORT:-${DEVELOPER_PORT:-8092}}"
+ADMIN_PORT="${E2E_ADMIN_PORT:-${ADMIN_PORT:-8093}}"
+MEMBER_REDIRECT_URI="${MEMBER_REDIRECT_URI:-http://member.1111.com.tw:${MEMBER_PORT_PUBLIC:-8080}/oauth/callback}"
+DEV_REDIRECT_URI="${DEV_REDIRECT_URI:-http://developer.1111.com.tw:${DEVELOPER_PORT:-8092}/oauth/callback}"
+MEMBER_PUBLIC_URL="${MEMBER_PUBLIC_URL:-http://member.1111.com.tw:${MEMBER_PUBLIC_PORT:-8080}}"
+AUTH_PUBLIC_URL="${AUTH_PUBLIC_URL:-http://auth.1111.com.tw:${AUTH_PUBLIC_PORT:-8091}}"
+export MAILPIT_API_URL="${MAILPIT_API_URL:-http://127.0.0.1:${E2E_MAILPIT_PORT:-8025}}"
+export SMSPIT_API_URL="${SMSPIT_API_URL:-http://127.0.0.1:${E2E_SMSPIT_PORT:-8026}}"
+COMPOSE_ARGS=()
+if [ -n "${COMPOSE_PROJECT_NAME:-${E2E_COMPOSE_PROJECT:-}}" ]; then
+  COMPOSE_ARGS=(-p "${COMPOSE_PROJECT_NAME:-$E2E_COMPOSE_PROJECT}")
+fi
+dc() { docker compose "${COMPOSE_ARGS[@]}" "$@"; }
+ADMIN_REDIRECT_URI="${ADMIN_REDIRECT_URI:-http://admin.1111.com.tw:${ADMIN_PUBLIC_PORT:-8093}/oauth/callback}"
+
+MEMBER="${MEMBER:-http://member.1111.com.tw:$MEMBER_PORT}"
+AUTH="${AUTH:-http://auth.1111.com.tw:$AUTH_PORT}"
+DEV="${DEV:-http://developer.1111.com.tw:$DEV_PORT}"
+ADMIN="${ADMIN:-http://admin.1111.com.tw:$ADMIN_PORT}"
 RESOLVE=(
-  --resolve member.1111.com.tw:8080:127.0.0.1
-  --resolve auth.1111.com.tw:8091:127.0.0.1
-  --resolve developer.1111.com.tw:8092:127.0.0.1
-  --resolve admin.1111.com.tw:8093:127.0.0.1
+  --resolve "member.1111.com.tw:$MEMBER_PORT:127.0.0.1"
+  --resolve "auth.1111.com.tw:$AUTH_PORT:127.0.0.1"
+  --resolve "developer.1111.com.tw:$DEV_PORT:127.0.0.1"
+  --resolve "admin.1111.com.tw:$ADMIN_PORT:127.0.0.1"
 )
 
 TS="$(date +%s)-$RANDOM"
 PASSWORD='P@ssw0rd2026!'
 DEV_EMAIL="dev-p3-$TS@1111.com.tw"
 USER_EMAIL="user-p3-$TS@1111.com.tw"
+ADMIN_EMAIL="admin-p3-$TS@1111.com.tw"
 APP_UNIVERSAL_LINK="https://app.1111.com.tw/oauth/callback"
 
 WORK="$(mktemp -d)"
@@ -103,18 +121,26 @@ done
 step "1. 會員註冊 ➔ 啟用信箱 ➔ 登入"
 register_and_login "$DEV_EMAIL" "Phase3 Developer" "$WORK/dev.jar"
 register_and_login "$USER_EMAIL" "Phase3 User" "$WORK/user.jar"
+register_and_login "$ADMIN_EMAIL" "Phase3 Admin" "$WORK/admin.jar"
+dc exec -T postgres psql -U member_api -d member_api -qtc "update members set role='admin' where email='$ADMIN_EMAIL'" >/dev/null
+ok "已將 $ADMIN_EMAIL 設為平台管理員"
 expect_eq "使用者以 Session Cookie 取得個人檔案" "$(http_status -b "$WORK/user.jar" "$MEMBER/api/v1/member/profile")" 200
 
-step "2. 開發者建立 Native App 公用客戶端 (Public Client)"
-DEV_TOKEN=$(first_party_token "$WORK/dev.jar" developer-web "http://developer.1111.com.tw:8092/oauth/callback" "openid profile developer_api")
+step "2. 開發者建立 Native App 公用客戶端 (Public Client) ➔ 管理員核准上線"
+DEV_TOKEN=$(first_party_token "$WORK/dev.jar" developer-web "$DEV_REDIRECT_URI" "openid profile developer_api")
 expect_nonempty "取得開發者 Access Token" "$DEV_TOKEN"
-APP=$(api POST "$DEV/api/v1/applications" "$DEV_TOKEN" '{"name":"Phase3 官方行動 App","description":"原生 App PKCE 測試","contactEmail":"app@example.com"}')
+APP=$(api POST "$DEV/api/v1/applications" "$DEV_TOKEN" "{\"name\":\"Phase3 官方行動 App\",\"description\":\"原生 App PKCE 測試\",\"contactEmail\":\"app@example.com\",\"purpose\":\"Phase 3 原生 App PKCE 與雙軌鑑權煙霧測試\",\"oauthClient\":{\"clientType\":\"Public\",\"redirectUris\":[\"$APP_UNIVERSAL_LINK\"],\"postLogoutRedirectUris\":[],\"scopes\":[\"openid\",\"profile\",\"email\",\"offline_access\"]}}")
 APP_ID=$(jq -r .id <<<"$APP"); CLIENT_ID=$(jq -r .clientId <<<"$APP")
 expect_nonempty "建立應用專案（id）" "$APP_ID"
+expect_eq "專案初始狀態" "$(jq -r .status <<<"$APP")" PendingReview
 
-# 宣告為 Public Client，使用 HTTPS Universal Links
-OAUTH=$(api PUT "$DEV/api/v1/applications/$APP_ID/oauth-client" "$DEV_TOKEN" \
-  "{\"clientType\":\"Public\",\"redirectUris\":[\"$APP_UNIVERSAL_LINK\"],\"postLogoutRedirectUris\":[],\"scopes\":[\"openid\",\"profile\",\"email\",\"offline_access\"]}")
+ADMIN_TOKEN=$(first_party_token "$WORK/admin.jar" admin-web "$ADMIN_REDIRECT_URI" "openid profile admin_api")
+expect_nonempty "取得管理員 Access Token" "$ADMIN_TOKEN"
+APPROVED=$(api PUT "$ADMIN/api/v1/admin/applications/$APP_ID/status" "$ADMIN_TOKEN" '{"status":"Active","reason":"Phase 3 煙霧測試核准上線"}')
+expect_eq "管理員核准後狀態" "$(jq -r .application.status <<<"$APPROVED")" Active
+
+# 驗證 OAuth Client 設定（Public Client，使用 HTTPS Universal Links）
+OAUTH=$(api GET "$DEV/api/v1/applications/$APP_ID/oauth-client" "$DEV_TOKEN")
 expect_eq "OAuth Client 類型為 Public" "$(jq -r .clientType <<<"$OAUTH")" Public
 
 step "3. 原生 App 執行 PKCE 授權流程並以無 Secret 換票"
@@ -127,11 +153,12 @@ case "$PLAIN_RES" in *"invalid_request"*) ok "plain 挑戰演算法遭授權端�
 
 # S256 挑戰演算法
 LOCATION=$(c -o /dev/null -D - -b "$WORK/user.jar" "$AUTH/connect/authorize?client_id=$CLIENT_ID&response_type=code&redirect_uri=$(urlenc "$APP_UNIVERSAL_LINK")&scope=$(urlenc "$SCOPES")&state=pkce_state&code_challenge=$CHALLENGE&code_challenge_method=S256" | location_of)
-case "$LOCATION" in "$MEMBER/oauth/consent?consent_id="*) ok "導向會員授權同意頁";; *) fail "預期導向同意頁，實際：$LOCATION";; esac
+case "$LOCATION" in "$MEMBER_PUBLIC_URL/oauth/consent?consent_id="*|"$MEMBER/oauth/consent?consent_id="*) ok "導向會員授權同意頁";; *) fail "預期導向同意頁，實際：$LOCATION";; esac
 CONSENT_ID=$(query_param "$LOCATION" consent_id)
 
 RESUME=$(c -o /dev/null -D - -b "$WORK/user.jar" -X POST "$MEMBER/api/v1/oauth/consent/$CONSENT_ID" \
   -d decision=approve -d scope=openid -d scope=profile -d scope=email -d scope=offline_access | location_of)
+RESUME="${RESUME/$AUTH_PUBLIC_URL/$AUTH}"
 CODE_LOCATION=$(c -o /dev/null -D - -b "$WORK/user.jar" "$RESUME" | location_of)
 case "$CODE_LOCATION" in "$APP_UNIVERSAL_LINK?"*) ok "同意後導回 Universal Links";; *) fail "預期回到 Universal Link，實際：$CODE_LOCATION";; esac
 CODE=$(query_param "$CODE_LOCATION" code)
@@ -166,7 +193,7 @@ THIRD_PARTY_PATCH_STATUS=$(api_status PATCH "$MEMBER/api/v1/member/profile" "$AP
 expect_eq "第三方 Bearer Token 嘗試呼叫 PATCH /profile 遭 403 阻擋" "$THIRD_PARTY_PATCH_STATUS" 403
 
 # 改以第一方 Client（member-web-spa）具 profile 範疇之 Token 進行增量補填
-FIRST_PARTY_TOKEN=$(first_party_token "$WORK/user.jar" member-web-spa "$MEMBER/oauth/callback" "openid profile")
+FIRST_PARTY_TOKEN=$(first_party_token "$WORK/user.jar" member-web-spa "$MEMBER_REDIRECT_URI" "openid profile")
 expect_nonempty "取得第一方 member-web-spa Access Token" "$FIRST_PARTY_TOKEN"
 
 # 首次補填生日與自由流動欄位（成功 200）
@@ -197,20 +224,19 @@ expect_eq "已撤銷 Refresh Token 換票精確回傳 invalid_grant" "$REVOKED_E
 
 step "8. 業務層滑動視窗限速 (Rate Limiting) 與防爆破防護"
 RATE_TEST_IP="198.51.100.99"
-# 連續快速呼叫忘記密碼端點超出限額（5 次）
-for i in $(seq 1 5); do
-  c -s -o /dev/null -X POST "$MEMBER/api/v1/auth/forgot-password" \
-    -H "X-Forwarded-For: $RATE_TEST_IP" -H 'Content-Type: application/json' \
-    -d "{\"email\":\"rate-$i-$TS@1111.com.tw\"}"
-done
-ok "前置 5 次請求正常送出"
+RATE_LIMIT_PERMIT="${RATE_LIMIT_PERMIT:-5}"
+# 連續快速呼叫忘記密碼端點超出限額（預設 5 次；e2e 隔離環境放寬為 1000）
+seq 1 "$RATE_LIMIT_PERMIT" | xargs -P 10 -I{} curl -sS "${RESOLVE[@]}" -o /dev/null -X POST "$MEMBER/api/v1/auth/forgot-password" \
+  -H "X-Forwarded-For: $RATE_TEST_IP" -H 'Content-Type: application/json' \
+  -d "{\"email\":\"rate-{}-$TS@1111.com.tw\"}"
+ok "前置 $RATE_LIMIT_PERMIT 次請求正常送出"
 
-# 第 6 次請求應觸發 429 Too Many Requests
+# 超過限額後的下一次請求應觸發 429 Too Many Requests
 RL_RESP_HEADERS="$WORK/rate_headers.txt"
 RL_STATUS=$(c -o /dev/null -w '%{http_code}' -D "$RL_RESP_HEADERS" -X POST "$MEMBER/api/v1/auth/forgot-password" \
   -H "X-Forwarded-For: $RATE_TEST_IP" -H 'Content-Type: application/json' \
   -d "{\"email\":\"rate-flood-$TS@1111.com.tw\"}")
-expect_eq "第 6 次頻率超限請求回傳 429 Too Many Requests" "$RL_STATUS" 429
+expect_eq "第 $((RATE_LIMIT_PERMIT + 1)) 次頻率超限請求回傳 429 Too Many Requests" "$RL_STATUS" 429
 
 # 驗證帶有 Retry-After 標頭
 RETRY_AFTER=$(grep -i '^retry-after:' "$RL_RESP_HEADERS" | awk '{print $2}' | tr -d '\r\n')

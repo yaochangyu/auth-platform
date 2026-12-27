@@ -13,15 +13,31 @@ set -euo pipefail
 # docker compose 指令需要在專案根目錄執行，不論從哪裡呼叫都先切過去。
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-MEMBER="http://member.1111.com.tw:8080"
-AUTH="http://auth.1111.com.tw:8091"
-DEV="http://developer.1111.com.tw:8092"
-ADMIN="http://admin.1111.com.tw:8093"
+MEMBER_PORT="${E2E_MEMBER_PORT:-${MEMBER_PORT:-8080}}"
+AUTH_PORT="${E2E_AUTH_PORT:-${AUTH_PORT:-8091}}"
+DEV_PORT="${E2E_DEVELOPER_PORT:-${DEVELOPER_PORT:-8092}}"
+ADMIN_PORT="${E2E_ADMIN_PORT:-${ADMIN_PORT:-8093}}"
+DEV_REDIRECT_URI="${DEV_REDIRECT_URI:-http://developer.1111.com.tw:${DEVELOPER_PORT:-8092}/oauth/callback}"
+ADMIN_REDIRECT_URI="${ADMIN_REDIRECT_URI:-http://admin.1111.com.tw:${ADMIN_PUBLIC_PORT:-8093}/oauth/callback}"
+MEMBER_PUBLIC_URL="${MEMBER_PUBLIC_URL:-http://member.1111.com.tw:${MEMBER_PUBLIC_PORT:-8080}}"
+AUTH_PUBLIC_URL="${AUTH_PUBLIC_URL:-http://auth.1111.com.tw:${AUTH_PUBLIC_PORT:-8091}}"
+export MAILPIT_API_URL="${MAILPIT_API_URL:-http://127.0.0.1:${E2E_MAILPIT_PORT:-8025}}"
+export SMSPIT_API_URL="${SMSPIT_API_URL:-http://127.0.0.1:${E2E_SMSPIT_PORT:-8026}}"
+COMPOSE_ARGS=()
+if [ -n "${COMPOSE_PROJECT_NAME:-${E2E_COMPOSE_PROJECT:-}}" ]; then
+  COMPOSE_ARGS=(-p "${COMPOSE_PROJECT_NAME:-$E2E_COMPOSE_PROJECT}")
+fi
+dc() { docker compose "${COMPOSE_ARGS[@]}" "$@"; }
+
+MEMBER="${MEMBER:-http://member.1111.com.tw:$MEMBER_PORT}"
+AUTH="${AUTH:-http://auth.1111.com.tw:$AUTH_PORT}"
+DEV="${DEV:-http://developer.1111.com.tw:$DEV_PORT}"
+ADMIN="${ADMIN:-http://admin.1111.com.tw:$ADMIN_PORT}"
 RESOLVE=(
-  --resolve member.1111.com.tw:8080:127.0.0.1
-  --resolve auth.1111.com.tw:8091:127.0.0.1
-  --resolve developer.1111.com.tw:8092:127.0.0.1
-  --resolve admin.1111.com.tw:8093:127.0.0.1
+  --resolve "member.1111.com.tw:$MEMBER_PORT:127.0.0.1"
+  --resolve "auth.1111.com.tw:$AUTH_PORT:127.0.0.1"
+  --resolve "developer.1111.com.tw:$DEV_PORT:127.0.0.1"
+  --resolve "admin.1111.com.tw:$ADMIN_PORT:127.0.0.1"
 )
 
 TS="$(date +%s)-$RANDOM"
@@ -120,7 +136,7 @@ register_and_login "$USER_EMAIL" "Smoke User" "$WORK/user.jar"
 register_and_login "$ADMIN_EMAIL" "Smoke Admin" "$WORK/admin.jar"
 expect_eq "開發者取得個人檔案（Session Cookie 有效）" "$(http_status -b "$WORK/dev.jar" "$MEMBER/api/v1/member/profile")" 200
 # 管理員角色沒有自助升級管道，由營運直接更新資料庫。
-docker compose exec -T postgres psql -U member_api -d member_api -qtc "update members set role='admin' where email='$ADMIN_EMAIL'" >/dev/null
+dc exec -T postgres psql -U member_api -d member_api -qtc "update members set role='admin' where email='$ADMIN_EMAIL'" >/dev/null
 ok "已將 $ADMIN_EMAIL 設為平台管理員"
 
 step "2. 登入時帶 returnUrl（回跳授權端點，純 HTTP 環境也接受 .1111.com.tw 網域）"
@@ -130,16 +146,19 @@ expect_eq "returnUrl 為 .1111.com.tw 網域" \
 expect_eq "returnUrl 為外部網域時被拒絕" \
   "$(http_status -X POST "$MEMBER/api/v1/auth/login" -H 'Content-Type: application/json' -d "{\"email\":\"$USER_EMAIL\",\"password\":\"$PASSWORD\",\"returnUrl\":\"http://evil.example.com/steal\"}")" 400
 
-step "3. 開發者（Dogfooding 登入開發者後台）➔ 建立 App 與 OAuth Client 設定"
-DEV_TOKEN=$(first_party_token "$WORK/dev.jar" developer-web "http://developer.1111.com.tw:8092/oauth/callback" "openid profile developer_api")
+step "3. 開發者（Dogfooding 登入開發者後台）➔ 建立 App（待審）➔ 管理員核准 ➔ 發行 Secret 與 API Key"
+DEV_TOKEN=$(first_party_token "$WORK/dev.jar" developer-web "$DEV_REDIRECT_URI" "openid profile developer_api")
 expect_nonempty "開發者取得 developer-web 的 Access Token" "$DEV_TOKEN"
-APP=$(api POST "$DEV/api/v1/applications" "$DEV_TOKEN" '{"name":"Smoke 第三方應用","description":"端到端煙霧測試","contactEmail":"smoke@example.com"}')
+APP=$(api POST "$DEV/api/v1/applications" "$DEV_TOKEN" "{\"name\":\"Smoke 第三方應用\",\"description\":\"端到端煙霧測試\",\"contactEmail\":\"smoke@example.com\",\"purpose\":\"端到端煙霧測試驗證 OAuth 2.1 與 M2M 流程\",\"oauthClient\":{\"clientType\":\"Confidential\",\"redirectUris\":[\"$THIRD_PARTY_CALLBACK\"],\"postLogoutRedirectUris\":[],\"scopes\":[\"openid\",\"profile\",\"email\",\"offline_access\"]}}")
 APP_ID=$(jq -r .id <<<"$APP"); CLIENT_ID=$(jq -r .clientId <<<"$APP")
 expect_nonempty "建立應用專案（id）" "$APP_ID"
-expect_eq "專案初始狀態" "$(jq -r .status <<<"$APP")" Active
-OAUTH=$(api PUT "$DEV/api/v1/applications/$APP_ID/oauth-client" "$DEV_TOKEN" \
-  "{\"clientType\":\"Confidential\",\"redirectUris\":[\"$THIRD_PARTY_CALLBACK\"],\"postLogoutRedirectUris\":[],\"scopes\":[\"openid\",\"profile\",\"email\",\"offline_access\"]}")
+expect_eq "專案初始狀態" "$(jq -r .status <<<"$APP")" PendingReview
+OAUTH=$(api GET "$DEV/api/v1/applications/$APP_ID/oauth-client" "$DEV_TOKEN")
 expect_eq "OAuth Client 類型" "$(jq -r .clientType <<<"$OAUTH")" Confidential
+ADMIN_TOKEN=$(first_party_token "$WORK/admin.jar" admin-web "$ADMIN_REDIRECT_URI" "openid profile admin_api")
+expect_nonempty "管理員取得 admin-web 的 Access Token" "$ADMIN_TOKEN"
+APPROVED=$(api PUT "$ADMIN/api/v1/admin/applications/$APP_ID/status" "$ADMIN_TOKEN" '{"status":"Active","reason":"煙霧測試核准上線"}')
+expect_eq "管理員核准後狀態" "$(jq -r .application.status <<<"$APPROVED")" Active
 SECRET_JSON=$(api POST "$DEV/api/v1/applications/$APP_ID/oauth-client/secrets" "$DEV_TOKEN")
 SECRET=$(jq -r '.secret // empty' <<<"$SECRET_JSON" 2>/dev/null || true)
 [ -n "$SECRET" ] && ok "發行 Client Secret（明文只回應一次）" || fail "發行 Client Secret 失敗：$SECRET_JSON"
@@ -153,7 +172,7 @@ step "4. 第三方應用發起授權碼 + PKCE ➔ Consent 同意 ➔ 換票 ➔
 VERIFIER=$(new_verifier); CHALLENGE=$(challenge_of "$VERIFIER")
 SCOPES="openid profile email offline_access"
 LOCATION=$(c -o /dev/null -D - -b "$WORK/user.jar" "$AUTH/connect/authorize?client_id=$CLIENT_ID&response_type=code&redirect_uri=$(urlenc "$THIRD_PARTY_CALLBACK")&scope=$(urlenc "$SCOPES")&state=xyz&code_challenge=$CHALLENGE&code_challenge_method=S256" | location_of)
-case "$LOCATION" in "$MEMBER/oauth/consent?consent_id="*) ok "尚未授權過 ➔ 導向會員中心同意頁";; *) fail "預期導向同意頁，實際：$LOCATION";; esac
+case "$LOCATION" in "$MEMBER_PUBLIC_URL/oauth/consent?consent_id="*|"$MEMBER/oauth/consent?consent_id="*) ok "尚未授權過 ➔ 導向會員中心同意頁";; *) fail "預期導向同意頁，實際：$LOCATION";; esac
 CONSENT_ID=$(query_param "$LOCATION" consent_id)
 DETAILS=$(c -f -b "$WORK/user.jar" "$MEMBER/api/v1/oauth/consent/$CONSENT_ID")
 expect_eq "同意頁顯示應用程式名稱" "$(jq -r .applicationName <<<"$DETAILS")" "Smoke 第三方應用"
@@ -161,6 +180,7 @@ expect_eq "同意頁列出的範疇" "$(jq -r '[.scopes[].name] | join(" ")' <<<
 expect_eq "偽造的 consent_id 被拒絕" "$(http_status -b "$WORK/user.jar" "$MEMBER/api/v1/oauth/consent/forged-id")" 400
 RESUME=$(c -o /dev/null -D - -b "$WORK/user.jar" -X POST "$MEMBER/api/v1/oauth/consent/$CONSENT_ID" \
   -d decision=approve -d scope=openid -d scope=profile -d scope=email -d scope=offline_access | location_of)
+RESUME="${RESUME/$AUTH_PUBLIC_URL/$AUTH}"
 CODE_LOCATION=$(c -o /dev/null -D - -b "$WORK/user.jar" "$RESUME" | location_of)
 case "$CODE_LOCATION" in "$THIRD_PARTY_CALLBACK?"*) ok "同意後回到第三方的 redirect_uri";; *) fail "預期回到 redirect_uri，實際：$CODE_LOCATION";; esac
 expect_eq "state 原樣帶回" "$(query_param "$CODE_LOCATION" state)" xyz
@@ -192,11 +212,11 @@ expect_between "M2M Access Token 效期（15 分鐘，秒）" "$(jq -r .expires_
 expect_eq "M2M 回應不含 Refresh Token" "$(jq -r '.refresh_token // "none"' <<<"$M2M")" none
 
 step "6. 管理員（Dogfooding 登入管理後台）➔ 全域檢視 ➔ 權限隔離"
-ADMIN_TOKEN=$(first_party_token "$WORK/admin.jar" admin-web "http://admin.1111.com.tw:8093/oauth/callback" "openid profile admin_api")
+ADMIN_TOKEN=$(first_party_token "$WORK/admin.jar" admin-web "$ADMIN_REDIRECT_URI" "openid profile admin_api")
 expect_nonempty "管理員取得 admin-web 的 Access Token" "$ADMIN_TOKEN"
 LIST=$(api GET "$ADMIN/api/v1/admin/applications?pageSize=100" "$ADMIN_TOKEN")
 expect_eq "管理員看得到開發者建立的 App" "$(jq -r --arg id "$APP_ID" '[.items[] | select(.id == $id)] | length' <<<"$LIST")" 1
-NONADMIN_TOKEN=$(first_party_token "$WORK/user.jar" admin-web "http://admin.1111.com.tw:8093/oauth/callback" "openid profile admin_api")
+NONADMIN_TOKEN=$(first_party_token "$WORK/user.jar" admin-web "$ADMIN_REDIRECT_URI" "openid profile admin_api")
 expect_eq "一般會員即使拿到 admin-web 的 Token 也是 403" "$(api_status GET "$ADMIN/api/v1/admin/applications" "$NONADMIN_TOKEN")" 403
 expect_eq "第三方拿到的會員 Access Token 不能呼叫管理 API" "$(api_status GET "$ADMIN/api/v1/admin/applications" "$ACCESS_TOKEN")" 403
 expect_eq "開發者後台的 Token 不能呼叫管理 API" "$(api_status GET "$ADMIN/api/v1/admin/applications" "$DEV_TOKEN")" 403
@@ -228,14 +248,15 @@ expect_eq "重新發起授權被拒絕（不再導向或核發授權碼）" \
 
 step "9. 稽核紀錄"
 AUDIT=$(api GET "$ADMIN/api/v1/admin/audit-logs?targetId=$APP_ID" "$ADMIN_TOKEN")
-expect_eq "稽核紀錄筆數" "$(jq -r .total <<<"$AUDIT")" 1
-expect_eq "動作" "$(jq -r '.items[0].action' <<<"$AUDIT")" application.suspend
+expect_eq "稽核紀錄筆數（核准＋停用）" "$(jq -r .total <<<"$AUDIT")" 2
+expect_eq "最新動作" "$(jq -r '.items[0].action' <<<"$AUDIT")" application.suspend
+expect_eq "前一動作" "$(jq -r '.items[1].action' <<<"$AUDIT")" application.approve
 expect_eq "變更前狀態" "$(jq -r '.items[0].before.status' <<<"$AUDIT")" Active
 expect_eq "變更後狀態" "$(jq -r '.items[0].after.status' <<<"$AUDIT")" Suspended
 expect_eq "原因" "$(jq -r '.items[0].details.reason' <<<"$AUDIT")" "煙霧測試：模擬涉嫌濫用"
 expect_nonempty "客戶端 IP" "$(jq -r '.items[0].clientIp' <<<"$AUDIT" | grep -v '^unknown$' || true)"
 expect_nonempty "操作人 MemberId" "$(jq -r '.items[0].actorMemberId' <<<"$AUDIT")"
-if DELETE_OUTPUT=$(docker compose exec -T postgres psql -U member_api -d member_api -qtc "delete from audit_logs" 2>&1); then
+if DELETE_OUTPUT=$(dc exec -T postgres psql -U member_api -d member_api -qtc "delete from audit_logs" 2>&1); then
   fail "資料庫竟然允許刪除稽核紀錄"
 fi
 # 確認是觸發器擋下的，而不是指令本身失敗（例如容器沒起來）。
