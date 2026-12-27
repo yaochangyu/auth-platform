@@ -604,8 +604,7 @@ components:
           description: 需具 `email` 範疇（第一方）或已授權 `email` 欄位（第三方；未填寫時為 `null`）
         email_verified:
           type: boolean
-          nullable: true
-          description: 需具 `email` 範疇（第一方）或已授權 `email` 欄位（第三方）
+          description: 需具 `email` 範疇（第一方）或已授權 `email` 欄位（第三方；未填寫 email 時為 `false`）
         nickname:
           type: string
           nullable: true

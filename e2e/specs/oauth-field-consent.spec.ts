@@ -261,6 +261,7 @@ test('已連結應用程式顯示授權欄位、可個別收回選填欄位並�
 
     // 顯示已授權欄位與必要欄位提示
     await expect(userPage.getByText('必要欄位僅能透過解除整個應用程式連結來收回')).toBeVisible()
+    await expect(userPage.getByRole('button', { name: '收回 暱稱' })).toHaveCount(0)
 
     // 收回選填欄位 Email
     const revokeEmailBtn = userPage.getByRole('button', { name: '收回 Email' })
@@ -275,6 +276,13 @@ test('已連結應用程式顯示授權欄位、可個別收回選填欄位並�
     expect(userInfoAfter.status).toBe(200)
     expect(userInfoAfter.body.nickname).toBe('E2E 測試員')
     expect(userInfoAfter.body.email).toBeUndefined()
+
+    const profileAfter = await memberApiCall('GET', '/api/v1/member/profile', {
+      Authorization: `Bearer ${accessToken}`,
+    })
+    expect(profileAfter.status).toBe(200)
+    expect(profileAfter.body.nickname).toBe('E2E 測試員')
+    expect(profileAfter.body.email).toBeUndefined()
   } finally {
     await ctx.close()
   }
@@ -352,6 +360,7 @@ test('應用核准新增必要欄位後會員拒絕，導回 access_denied 且�
     expect(userInfoRes.status).toBe(200)
     expect(userInfoRes.body.nickname).toBe('E2E 測試員')
     expect(userInfoRes.body.email).toBe(userEmail)
+    expect(userInfoRes.body.birthday).toBeUndefined()
   } finally {
     await ctx.close()
   }

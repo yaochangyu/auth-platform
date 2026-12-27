@@ -6600,7 +6600,10 @@ components:
           example: 資深軟體工程師
     Member_ThirdPartyMemberProfileResponse:
       type: object
-      description: 第三方應用程式呼叫 GET /api/v1/member/profile 的過濾後回應（僅含 id 與已核准且會員同意未收回的欄位，不含內部狀態欄位）
+      description: >-
+        第三方應用程式呼叫 GET /api/v1/member/profile 的過濾後回應（僅回傳 id 與
+        nickname、email、birthday、education、job_title、address、phone_number 等 7 個規格欄位代碼中已核准且會員同意未收回的欄位；不含
+        email_verified、status、authSource、createdAt、updatedAt 等額外或內部屬性）
       required:
         - id
       properties:
@@ -7426,8 +7429,7 @@ components:
           description: 需具 `email` 範疇（第一方）或已授權 `email` 欄位（第三方；未填寫時為 `null`）
         email_verified:
           type: boolean
-          nullable: true
-          description: 需具 `email` 範疇（第一方）或已授權 `email` 欄位（第三方）
+          description: 需具 `email` 範疇（第一方）或已授權 `email` 欄位（第三方；未填寫 email 時為 `false`）
         nickname:
           type: string
           nullable: true

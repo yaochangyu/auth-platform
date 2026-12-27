@@ -17,6 +17,7 @@ namespace IdentityApi.Tests.Steps.OAuth;
 public class FieldConsentSteps(AuthServerTestBase testBase, AuthorizeSteps authorize, TokenSteps token)
 {
     private const string RedirectUri = "https://demo-backend.1111.com.tw/callback";
+
     private string _consentId = string.Empty;
     private string _clientSecret = string.Empty;
     private string _thirdPartyAccessToken = string.Empty;
@@ -26,6 +27,7 @@ public class FieldConsentSteps(AuthServerTestBase testBase, AuthorizeSteps autho
     private JsonElement _dataResponse;
     private JsonElement _connectedAppsResponse;
     private Guid _connectedAppId;
+    private JsonElement _problemResponse;
 
     [Given("該會員未填寫生日且手機號碼尚未驗證，但已填寫暱稱與學歷")]
     public async Task Given會員部分填寫資料()
@@ -40,17 +42,18 @@ public class FieldConsentSteps(AuthServerTestBase testBase, AuthorizeSteps autho
         await cmd.ExecuteNonQueryAsync();
     }
 
-    [Given("該會員已填寫暱稱 {string}、學歷 {string} 與職稱 {string}")]
-    public async Task Given會員填寫暱稱學歷職稱(string displayName, string education, string jobTitle)
+    [Given("該會員已填寫暱稱 {string}、學歷 {string}、通訊地址 {string} 與職稱 {string}")]
+    public async Task Given會員填寫完整文字資料(string displayName, string education, string address, string jobTitle)
     {
         await using var conn = new NpgsqlConnection(TestRunHooks.ConnectionString);
         await conn.OpenAsync();
         await using var cmd = new NpgsqlCommand(
-            "update members set display_name = @dn, education = @edu, job_title = @jt where id = @id",
+            "update members set display_name = @dn, education = @edu, address = @addr, job_title = @jt where id = @id",
             conn);
         cmd.Parameters.AddWithValue("id", authorize.MemberId);
         cmd.Parameters.AddWithValue("dn", displayName);
         cmd.Parameters.AddWithValue("edu", education);
+        cmd.Parameters.AddWithValue("addr", address);
         cmd.Parameters.AddWithValue("jt", jobTitle);
         await cmd.ExecuteNonQueryAsync();
     }
@@ -135,18 +138,33 @@ public class FieldConsentSteps(AuthServerTestBase testBase, AuthorizeSteps autho
         }
     }
 
-    [When("第三方應用 {string} 的核准欄位新增 {string} 設為必要且目的為 {string}")]
-    public async Task When應用新增必要欄位(string clientId, string field, string purpose)
+    [When("第三方應用 {string} 將欄位設定變更為 {string}")]
+    public async Task When應用變更欄位設定(string clientId, string changeType)
     {
         await using var conn = new NpgsqlConnection(TestRunHooks.ConnectionString);
         await conn.OpenAsync();
-        await using var cmd = new NpgsqlCommand("""
-            insert into developer_application_field_consents (id, application_id, stage, field, required, purpose)
-            values (gen_random_uuid(), @appId, 'approved', @field, true, @purpose)
-            """, conn);
+
+        string sql = changeType switch
+        {
+            "新增選填欄位" => """
+                insert into developer_application_field_consents (id, application_id, stage, field, required, purpose)
+                values (gen_random_uuid(), @appId, 'approved', 'address', false, '寄送實體文件')
+                """,
+            "選填改必要" => """
+                update developer_application_field_consents
+                set required = true
+                where application_id = @appId and stage = 'approved' and field = 'education'
+                """,
+            "變更使用目的" => """
+                update developer_application_field_consents
+                set purpose = '用於行銷活動與帳單通知'
+                where application_id = @appId and stage = 'approved' and field = 'email'
+                """,
+            _ => throw new ArgumentOutOfRangeException(nameof(changeType), changeType, null),
+        };
+
+        await using var cmd = new NpgsqlCommand(sql, conn);
         cmd.Parameters.AddWithValue("appId", this._developerAppId);
-        cmd.Parameters.AddWithValue("field", field);
-        cmd.Parameters.AddWithValue("purpose", purpose);
         await cmd.ExecuteNonQueryAsync();
     }
 
@@ -183,7 +201,7 @@ public class FieldConsentSteps(AuthServerTestBase testBase, AuthorizeSteps autho
         var authRes = await testBase.Client.SendAsync(authReq);
         Assert.Equal(302, (int)authRes.StatusCode);
 
-        this._consentId = QueryHelpers.ParseQuery(authRes.Headers.Location!.Query)["consent_id"]!;
+        this._consentId = QueryHelpers.ParseQuery(authRes.Headers.Location!.Query)["consent_id"].ToString();
         Assert.False(string.IsNullOrEmpty(this._consentId));
 
         using var detailsReq = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/oauth/consent/{this._consentId}");
@@ -198,6 +216,7 @@ public class FieldConsentSteps(AuthServerTestBase testBase, AuthorizeSteps autho
     [When("會員對第三方應用 {string} 發起授權並僅勾選欄位 {string} 同意")]
     [When("會員對第三方應用 {string} 發起授權並勾選欄位 {string} 同意")]
     [When("會員對第三方應用 {string} 發起授權並嘗試只勾選欄位 {string} 提交同意")]
+    [When("會員對第三方應用 {string} 再次發起授權並勾選 {string} 完成重新同意")]
     public async Task When發起授權並同意欄位(string clientId, string fields)
     {
         var (verifier, challenge) = CreatePkce();
@@ -217,7 +236,8 @@ public class FieldConsentSteps(AuthServerTestBase testBase, AuthorizeSteps autho
         var authRes = await testBase.Client.SendAsync(authReq);
         Assert.Equal(302, (int)authRes.StatusCode);
 
-        this._consentId = QueryHelpers.ParseQuery(authRes.Headers.Location!.Query)["consent_id"]!;
+        this._consentId = QueryHelpers.ParseQuery(authRes.Headers.Location!.Query)["consent_id"].ToString();
+        Assert.False(string.IsNullOrEmpty(this._consentId));
 
         var formPairs = new List<KeyValuePair<string, string>>
         {
@@ -244,7 +264,7 @@ public class FieldConsentSteps(AuthServerTestBase testBase, AuthorizeSteps autho
         var followRes = await testBase.Client.SendAsync(followReq);
         Assert.Equal(302, (int)followRes.StatusCode);
 
-        var code = QueryHelpers.ParseQuery(followRes.Headers.Location!.Query)["code"]!;
+        var code = QueryHelpers.ParseQuery(followRes.Headers.Location!.Query)["code"].ToString();
         Assert.False(string.IsNullOrEmpty(code));
 
         using var tokenReq = new HttpRequestMessage(HttpMethod.Post, "/connect/token")
@@ -268,6 +288,25 @@ public class FieldConsentSteps(AuthServerTestBase testBase, AuthorizeSteps autho
     [Then("以第三方應用 {string} 帶 prompt=none 發起授權應回傳 consent_required")]
     public async Task ThenPromptNone回傳ConsentRequired(string clientId)
     {
+        var authRes = await this.SendPromptNoneAuthorizeAsync(clientId);
+        Assert.Equal(302, (int)authRes.StatusCode);
+        Assert.Equal("consent_required", QueryHelpers.ParseQuery(authRes.Headers.Location!.Query)["error"].ToString());
+    }
+
+    [Then("以第三方應用 {string} 帶 prompt=none 發起授權應直接核發授權碼")]
+    public async Task ThenPromptNone直接核發授權碼(string clientId)
+    {
+        var authRes = await this.SendPromptNoneAuthorizeAsync(clientId);
+        Assert.Equal(302, (int)authRes.StatusCode);
+        var location = authRes.Headers.Location!;
+        Assert.Equal(RedirectUri, location.GetLeftPart(UriPartial.Path));
+        var query = QueryHelpers.ParseQuery(location.Query);
+        Assert.False(string.IsNullOrEmpty(query["code"].ToString()));
+        Assert.True(string.IsNullOrEmpty(query["error"].ToString()));
+    }
+
+    private async Task<HttpResponseMessage> SendPromptNoneAuthorizeAsync(string clientId)
+    {
         var (_, challenge) = CreatePkce();
         var authUrl = QueryHelpers.AddQueryString("/connect/authorize", new Dictionary<string, string?>
         {
@@ -283,9 +322,7 @@ public class FieldConsentSteps(AuthServerTestBase testBase, AuthorizeSteps autho
 
         using var authReq = new HttpRequestMessage(HttpMethod.Get, authUrl);
         authReq.Headers.Add("Cookie", authorize.Cookie);
-        var authRes = await testBase.Client.SendAsync(authReq);
-        Assert.Equal(302, (int)authRes.StatusCode);
-        Assert.Equal("consent_required", QueryHelpers.ParseQuery(authRes.Headers.Location!.Query)["error"]);
+        return await testBase.Client.SendAsync(authReq);
     }
 
     [When("會員對第三方應用 {string} 再次發起授權並按下拒絕")]
@@ -325,7 +362,7 @@ public class FieldConsentSteps(AuthServerTestBase testBase, AuthorizeSteps autho
         Assert.Equal(302, (int)testBase.LastResponse!.StatusCode);
         var location = testBase.LastResponse.Headers.Location!;
         Assert.Equal(RedirectUri, location.GetLeftPart(UriPartial.Path));
-        Assert.Equal(expectedError, QueryHelpers.ParseQuery(location.Query)["error"]);
+        Assert.Equal(expectedError, QueryHelpers.ParseQuery(location.Query)["error"].ToString());
     }
 
     [When("以取得的第三方 Access Token 呼叫 GET \\/connect\\/userinfo")]
@@ -337,6 +374,18 @@ public class FieldConsentSteps(AuthServerTestBase testBase, AuthorizeSteps autho
 
     [When("以第一方 Access Token 呼叫 GET \\/api\\/v1\\/member\\/profile")]
     public Task When呼叫第一方Profile() => this.CallDataEndpointAsync("/api/v1/member/profile", token.AccessToken);
+
+    [When("以第一方 Session Cookie 呼叫 GET \\/api\\/v1\\/member\\/profile")]
+    public async Task When以Cookie呼叫第一方Profile()
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get, "/api/v1/member/profile");
+        req.Headers.Add("Cookie", authorize.Cookie);
+        testBase.LastResponse = await testBase.Client.SendAsync(req);
+        if (testBase.LastResponse.IsSuccessStatusCode)
+        {
+            this._dataResponse = await testBase.LastResponse.Content.ReadFromJsonAsync<JsonElement>();
+        }
+    }
 
     [Then("同意資訊的欄位清單應符合：")]
     public void Then同意資訊欄位清單應符合(Table table)
@@ -356,7 +405,7 @@ public class FieldConsentSteps(AuthServerTestBase testBase, AuthorizeSteps autho
         }
     }
 
-    [Then("第三方資料回應應包含欄位 {string}")]
+    [Then("資料回應應包含欄位 {string}")]
     public void Then資料應包含欄位(string fields)
     {
         foreach (var f in fields.Split('、', StringSplitOptions.RemoveEmptyEntries))
@@ -365,7 +414,7 @@ public class FieldConsentSteps(AuthServerTestBase testBase, AuthorizeSteps autho
         }
     }
 
-    [Then("第三方資料回應應包含欄位 {string} 且不包含 {string}")]
+    [Then("資料回應應包含欄位 {string} 且不包含 {string}")]
     public void Then資料應包含且不包含(string expectedFields, string forbiddenFields)
     {
         this.Then資料應包含欄位(expectedFields);
@@ -375,14 +424,14 @@ public class FieldConsentSteps(AuthServerTestBase testBase, AuthorizeSteps autho
         }
     }
 
-    [Then("第三方資料回應的欄位 {string} 應為 null")]
+    [Then("資料回應的欄位 {string} 應為 null")]
     public void Then欄位應為Null(string field)
     {
         Assert.True(this._dataResponse.TryGetProperty(field, out var prop), $"回應應包含欄位 {field}");
         Assert.Equal(JsonValueKind.Null, prop.ValueKind);
     }
 
-    [Then("第三方資料回應的欄位 {string} 應為 {string}")]
+    [Then("資料回應的欄位 {string} 應為 {string}")]
     public void Then欄位應為字串(string field, string expected)
     {
         Assert.True(this._dataResponse.TryGetProperty(field, out var prop), $"回應應包含欄位 {field}");
@@ -402,10 +451,10 @@ public class FieldConsentSteps(AuthServerTestBase testBase, AuthorizeSteps autho
     }
 
     [Then("已連結應用 {string} 應列出授權欄位：")]
-    public void Then已連結應用應列出欄位(string appName, Table table)
+    public void Then已連結應用應列出欄位(string clientId, Table table)
     {
         var app = this._connectedAppsResponse.GetProperty("items").EnumerateArray()
-            .FirstOrDefault(x => x.GetProperty("appName").GetString() == appName);
+            .FirstOrDefault(x => x.GetProperty("appIdentifier").GetString() == clientId);
         Assert.NotEqual(JsonValueKind.Undefined, app.ValueKind);
         this._connectedAppId = app.GetProperty("appId").GetGuid();
 
@@ -433,11 +482,31 @@ public class FieldConsentSteps(AuthServerTestBase testBase, AuthorizeSteps autho
 
     [When("會員以 Session Cookie 收回應用 {string} 的選填欄位 {string}")]
     [When("會員以 Session Cookie 嘗試收回應用 {string} 的必要欄位 {string}")]
+    [When("會員以 Session Cookie 嘗試收回應用 {string} 的非法欄位 {string}")]
     public async Task When以Cookie收回欄位(string appName, string field)
     {
         using var req = new HttpRequestMessage(HttpMethod.Delete, $"/api/v1/member/connected-apps/{this._connectedAppId}/fields/{field}");
         req.Headers.Add("Cookie", authorize.Cookie);
         testBase.LastResponse = await testBase.Client.SendAsync(req);
+        if (!testBase.LastResponse.IsSuccessStatusCode && testBase.LastResponse.Content.Headers.ContentLength > 0)
+        {
+            this._problemResponse = await testBase.LastResponse.Content.ReadFromJsonAsync<JsonElement>();
+        }
+    }
+
+    [When("會員以 Session Cookie 嘗試收回不存在的應用授權欄位 {string}")]
+    public async Task When收回不存在應用欄位(string field)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Delete, $"/api/v1/member/connected-apps/{Guid.NewGuid()}/fields/{field}");
+        req.Headers.Add("Cookie", authorize.Cookie);
+        testBase.LastResponse = await testBase.Client.SendAsync(req);
+    }
+
+    [Then("回應 ProblemDetails type 應為 {string}")]
+    public void ThenProblemType應為(string expectedType)
+    {
+        Assert.True(this._problemResponse.TryGetProperty("type", out var typeProp), "回應應包含 ProblemDetails type");
+        Assert.Equal(expectedType, typeProp.GetString());
     }
 
     private async Task CallDataEndpointAsync(string path, string accessToken)
