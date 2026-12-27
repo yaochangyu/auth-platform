@@ -20,5 +20,8 @@ const isOAuthCallback = computed(() => route.path === '/oauth/callback')
         <Button variant="outline" size="sm" @click="auth.logout()">登出</Button>
       </div>
     </nav>
+    <div v-if="auth.logoutError" role="alert" class="border-t border-destructive/40 bg-destructive/5 px-4 py-2">
+      <p class="mx-auto max-w-3xl text-sm text-destructive">{{ auth.logoutError }}</p>
+    </div>
   </header>
 </template>

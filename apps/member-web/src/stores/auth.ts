@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { apiFetch } from '@/lib/apiFetch'
-import { isConnectionError } from '@/lib/connectionError'
+import { CONNECTION_ERROR_MESSAGE, isConnectionError } from '@/lib/connectionError'
 import { router } from '@/router'
 import type {
   CompleteRegistrationRequest,
@@ -25,6 +25,7 @@ export const useAuthStore = defineStore('auth', {
     isLoading: false,
     isSubmitting: false,
     error: null as ProblemDetails | null,
+    logoutError: null as string | null,
     registerResult: null as RegisterResponse | null,
     completeRegistrationResult: null as CompleteRegistrationResponse | null,
     loginResult: null as LoginResponse | null,
@@ -232,25 +233,35 @@ export const useAuthStore = defineStore('auth', {
       return true
     },
 
-    // 無論後端回應成功、失敗或網路中斷，前端狀態都無條件清空。
+    // 只有登出請求成功（2xx）時才清空本地狀態；網路或伺服器失敗時保留登入狀態並回報錯誤。
     async logout(): Promise<LogoutResponse | null> {
-      try {
-        const response = await apiFetch(`${API_BASE}/api/v1/auth/logout`, {
-          method: 'POST',
-          credentials: 'include',
-        })
+      this.logoutError = null
+      const response = await apiFetch(`${API_BASE}/api/v1/auth/logout`, {
+        method: 'POST',
+        credentials: 'include',
+      })
 
-        return response.ok ? ((await response.json()) as LogoutResponse) : null
-      } catch {
+      if (isConnectionError(response)) {
+        this.logoutError = CONNECTION_ERROR_MESSAGE
         return null
-      } finally {
-        this.$reset()
       }
+
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { detail?: string } | null
+        this.logoutError = body?.detail ?? '登出失敗，請稍後再試。'
+        return null
+      }
+
+      const data = (await response.json().catch(() => null)) as LogoutResponse | null
+      this.$reset()
+      return data
     },
 
     async logoutAndRedirect(): Promise<void> {
-      await this.logout()
-      window.location.assign('/login')
+      const result = await this.logout()
+      if (result !== null || this.logoutError === null) {
+        window.location.assign('/login')
+      }
     },
 
     // 表單回饋（錯誤、註冊結果）是跨頁共用的狀態，換頁時清掉。
