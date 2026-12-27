@@ -116,6 +116,10 @@ public partial class IdentityEditSteps(PostgreSqlTestBase testBase)
     public async Task When以Bearer改名(string email, string scope, string name) =>
         await this.PatchProfileAsync(null, await this.BearerAsync(email, scope), new { displayName = name });
 
+    [When("^會員 \"([^\"]*)\" 改以 Client \"([^\"]*)\"、含 \"([^\"]*)\" 範疇的 Bearer Token 將顯示名稱修改為 \"([^\"]*)\"$")]
+    public async Task When以ClientBearer改名(string email, string clientId, string scope, string name) =>
+        await this.PatchProfileAsync(null, await this.BearerAsync(email, scope, clientId), new { displayName = name });
+
     [When("^匿名使用者將顯示名稱修改為 \"([^\"]*)\"$")]
     public Task When匿名改名(string name) => this.PatchProfileAsync(null, null, new { displayName = name });
 
@@ -566,12 +570,12 @@ public partial class IdentityEditSteps(PostgreSqlTestBase testBase)
         this._lastRawBody = await response.Content.ReadAsStringAsync();
     }
 
-    private async Task<string> BearerAsync(string email, string scope)
+    private async Task<string> BearerAsync(string email, string scope, string? clientId = null)
     {
         using var scopeProvider = testBase.Factory.Services.CreateScope();
         var db = scopeProvider.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
         var memberId = (await db.Members.AsNoTracking().SingleAsync(member => member.Email == this.A(email))).Id;
-        return TestJwtIssuer.Create(memberId, scope);
+        return TestJwtIssuer.Create(memberId, scope, clientId: clientId);
     }
 
     private async Task UpdateMemberAsync(string email, Action<Member> change)

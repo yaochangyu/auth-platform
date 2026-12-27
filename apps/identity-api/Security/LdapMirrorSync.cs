@@ -1,3 +1,4 @@
+using System.Data.Common;
 using IdentityApi.Directories;
 using IdentityApi.Entities;
 using IdentityApi.Infrastructure.Persistence;
@@ -48,12 +49,21 @@ public sealed class LdapMirrorSync(
             await sessionStore.StageRevokeForMemberAsync(member.Id, null, cancellationToken);
             await dbContext.SaveChangesAsync(cancellationToken);
             await connectedApps.RevokeAllTokensAsync(member.Id, cancellationToken);
+            try
+            {
+                await audit.WriteAsync(
+                    dbContext,
+                    member.Id,
+                    AuditActions.LdapDrift,
+                    new { reason = LdapDriftReasons.PwdChangedTimeNewer, authSource = member.AuthSource },
+                    cancellationToken);
+            }
+            catch (DbException ex)
+            {
+                throw new AuditUnavailableException(ex);
+            }
+
             await transaction.CommitAsync(cancellationToken);
-            await audit.WriteIndependentAsync(
-                member.Id,
-                AuditActions.LdapDrift,
-                new { reason = "pwd_changed_time_newer", authSource = member.AuthSource },
-                cancellationToken);
         }
         else
         {

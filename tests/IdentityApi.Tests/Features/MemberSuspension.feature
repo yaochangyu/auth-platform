@@ -122,6 +122,7 @@ Feature: 會員停權、復權與連帶緊急斷路
     And 會員 "bob@1111.com.tw" 的所有第三方授權與 Token 皆已撤銷
     And 會員 "bob@1111.com.tw" 的待驗證二階段登入票證、重設密碼權杖與 Email 變更權杖皆已失效
     And 稽核紀錄應有 1 筆 "member.disable"，操作者 "amy@1111.com.tw"、對象 "bob@1111.com.tw"、狀態由 "Active" 變為 "Suspended"、客戶端 IP 為 "198.51.100.7"
+    And 該筆 "member.disable" 稽核紀錄的 details 應包含 authSource "database"
     And 應寄給 "bob@1111.com.tw" 一封停權通知信，不含停權原因 "帳號異常活動"、操作者 Email "amy@1111.com.tw" 與任何密碼
     When 會員 "bob@1111.com.tw" 嘗試以密碼 "P@ssw0rd2026!" 登入
     Then 回應狀態碼應為 403
@@ -272,6 +273,7 @@ Feature: 會員停權、復權與連帶緊急斷路
     And 兩台裝置停權前的登入皆仍無效
     And 會員 "bob@1111.com.tw" 停權前的 Refresh Token 仍無法換票
     And 稽核紀錄應有 1 筆 "member.enable"，操作者 "amy@1111.com.tw"、對象 "bob@1111.com.tw"、狀態由 "Suspended" 變為 "Active"、客戶端 IP 為 "198.51.100.8"
+    And 該筆 "member.enable" 稽核紀錄的 details 應包含 authSource "database"
     And 應寄給 "bob@1111.com.tw" 一封復權通知信，不含操作者 Email "amy@1111.com.tw" 與任何密碼
     When 會員 "bob@1111.com.tw" 以密碼 "P@ssw0rd2026!" 登入
     Then 登入應成功

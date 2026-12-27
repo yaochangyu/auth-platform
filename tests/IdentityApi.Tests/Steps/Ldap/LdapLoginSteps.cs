@@ -1685,4 +1685,84 @@ public sealed class LdapLoginSteps(
 
         Assert.True(acquired, $"會員 {memberId:D} 的 advisory lock ({lockKey}) 在請求結束後仍被持有，尚未釋放");
     }
+
+    [When("稽核紀錄資料表無法寫入時，使用者以 Email {string} 密碼 {string} 呼叫登入 API")]
+    public Task When稽核表異常登入(string email, string password) =>
+        this.WithAuditLogsUnavailableAsync(() => this.When指定帳密登入(email, password));
+
+    [When("稽核紀錄資料表無法寫入時，該員工以密碼 {string} 呼叫 POST \\/api\\/v1\\/member\\/sessions\\/logout-all")]
+    public Task When稽核表異常重新輸入密碼(string password) =>
+        this.WithAuditLogsUnavailableAsync(async () =>
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, "/api/v1/member/sessions/logout-all")
+            {
+                Content = new StringContent(JsonSerializer.Serialize(new { currentPassword = password }), Encoding.UTF8, "application/json"),
+            };
+            req.Headers.Add("Cookie", ldap.SessionCookie!);
+            await testBase.SendAndRecordAsync(req);
+        });
+
+    [Then("該員工資料庫的鏡像時間、SecurityStamp、舊 Session 與第三方 Token 皆應未變")]
+    public async Task Then鏡像與撤銷皆未變()
+    {
+        var (memberId, _, _) = ldap.Employees[ldap.LastEmployeeEmail!];
+        var snapshotStamp = scenarioContext.Get<string>("syncSnapshotStamp");
+        var snapshotChangedAt = scenarioContext.Get<DateTimeOffset?>("syncSnapshotChangedAt");
+        var oldSessionId = scenarioContext.Get<Guid>("oldSessionId");
+        var oldTokenId = scenarioContext.Get<string>("oldTokenId");
+
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var member = await db.Members.AsNoTracking().SingleAsync(m => m.Id == memberId);
+        Assert.Equal(snapshotStamp, member.SecurityStamp);
+        Assert.Equal(snapshotChangedAt, member.PasswordChangedAt);
+
+        var session = await db.Sessions.AsNoTracking().SingleAsync(s => s.Id == oldSessionId);
+        Assert.Null(session.RevokedAt);
+
+        var tokenManager = scope.ServiceProvider.GetRequiredService<OpenIddict.Abstractions.IOpenIddictTokenManager>();
+        var token = await tokenManager.FindByIdAsync(oldTokenId);
+        Assert.NotNull(token);
+        Assert.Equal(OpenIddict.Abstractions.OpenIddictConstants.Statuses.Valid, await tokenManager.GetStatusAsync(token!));
+    }
+
+    [Then("該員工應有剛好 {int} 筆 action 為 {string} 的稽核紀錄")]
+    public async Task Then應有剛好幾筆稽核紀錄(int expectedCount, string action)
+    {
+        var (memberId, _, _) = ldap.Employees[ldap.LastEmployeeEmail!];
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        await using var conn = db.Database.GetDbConnection();
+        await conn.OpenAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = $"SELECT count(*) FROM {AuditLogsTable} WHERE target_id = @id AND action = @action";
+        var p1 = cmd.CreateParameter(); p1.ParameterName = "id"; p1.Value = memberId.ToString(); cmd.Parameters.Add(p1);
+        var p2 = cmd.CreateParameter(); p2.ParameterName = "action"; p2.Value = action; cmd.Parameters.Add(p2);
+        var count = Convert.ToInt64(await cmd.ExecuteScalarAsync());
+        Assert.Equal(expectedCount, count);
+    }
+
+    private async Task WithAuditLogsUnavailableAsync(Func<Task> action)
+    {
+        var (memberId, _, _) = ldap.Employees[ldap.LastEmployeeEmail!];
+        using (var scope = testBase.Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+            var member = await db.Members.AsNoTracking().SingleAsync(m => m.Id == memberId);
+            scenarioContext["syncSnapshotStamp"] = member.SecurityStamp;
+            scenarioContext["syncSnapshotChangedAt"] = member.PasswordChangedAt;
+            await db.Database.ExecuteSqlRawAsync($"ALTER TABLE {AuditLogsTable} RENAME TO {AuditLogsTable}_bak;");
+        }
+
+        try
+        {
+            await action();
+        }
+        finally
+        {
+            using var scope = testBase.Factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+            await db.Database.ExecuteSqlRawAsync($"ALTER TABLE {AuditLogsTable}_bak RENAME TO {AuditLogsTable};");
+        }
+    }
 }

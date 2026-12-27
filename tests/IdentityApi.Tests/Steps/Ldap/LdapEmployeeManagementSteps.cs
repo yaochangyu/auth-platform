@@ -823,6 +823,18 @@ public sealed class LdapEmployeeManagementSteps(
         Assert.Empty(await idDb.OutboxMessages.AsNoTracking().Where(m => m.ToEmail == email && m.Subject == MemberSuspensionHandler.ReinstatedSubject).ToListAsync());
     }
 
+    [Then("隔離環境針對 {string} 的 {string} 稽核 details 應包含 authSource {string}")]
+    public async Task ThenLdap稽核Details含AuthSource(string email, string action, string expectedAuthSource)
+    {
+        var memberId = this._users[email].Id.ToString("D");
+        await using var admDb = this.CreateAdminDbContext();
+        var logs = await admDb.AuditLogs.AsNoTracking().Where(l => l.Action == action && l.TargetId == memberId).ToListAsync();
+        Assert.Single(logs);
+        using var doc = JsonDocument.Parse(logs[0].DetailsJson!);
+        Assert.True(doc.RootElement.TryGetProperty("authSource", out var authSourceProp), $"稽核 {action} 的 details 缺少 authSource 欄位");
+        Assert.Equal(expectedAuthSource, authSourceProp.GetString());
+    }
+
     [Then("隔離環境回應的 directorySynced 應為 true")]
     public void ThenDirectorySyncedTrue() => this.AssertDirectorySynced(true);
 

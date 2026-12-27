@@ -16,6 +16,22 @@ using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 
 namespace AdminApi.Tests.Support;
 
+public sealed class CommandCounter : DbCommandInterceptor
+{
+    private int _count;
+
+    public int Count => this._count;
+
+    public void Reset() => this._count = 0;
+
+    public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+        DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+    {
+        Interlocked.Increment(ref this._count);
+        return ValueTask.FromResult(result);
+    }
+}
+
 // 審核交易提交完成的當下中斷請求（只觸發一次），驗證「提交後請求被中斷」。
 public sealed class CommitInterceptor : DbTransactionInterceptor
 {
@@ -58,6 +74,8 @@ public class AdminApiWebApplicationFactory(string connectionString, int? smtpPor
 
     public CommitInterceptor Commit { get; } = new();
 
+    public CommandCounter Commands { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting("hostBuilder:reloadConfigOnChange", "false");
@@ -80,7 +98,7 @@ public class AdminApiWebApplicationFactory(string connectionString, int? smtpPor
         {
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(this.TimeProvider);
-            services.ConfigureDbContext<AdminApiDbContext>(options => options.AddInterceptors(this.Commit));
+            services.ConfigureDbContext<AdminApiDbContext>(options => options.AddInterceptors(this.Commit, this.Commands));
             services.AddTransient<IStartupFilter, FixedClientIpStartupFilter>();
 
             // 以測試金鑰取代 Authority 的 OIDC Discovery / JWKS 下載，其餘驗證規則（簽章、issuer、過期）沿用正式設定。
