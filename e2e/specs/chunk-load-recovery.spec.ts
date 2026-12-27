@@ -122,7 +122,7 @@ test('admin-web：登入回呼後切換至會員頁，程式檔持續失敗時�
   assertUniqueCallbackAndCodes(nav)
 })
 
-test('admin-web：目標網址的查詢參數在自動重載恢復後保留（M1）', async ({ page, mailpit }) => {
+test('admin-web：目標網址的查詢參數在自動重載恢復後保留', async ({ page, mailpit }) => {
   await signInAsAdmin(page, mailpit)
   const state = await interceptChunk(page, '**/assets/AuditLogsView-*.js', 'abort', (n) => n === 1)
   const targetId = '11111111-1111-1111-1111-111111111111'
@@ -134,7 +134,7 @@ test('admin-web：目標網址的查詢參數在自動重載恢復後保留（M1
   expect(state.requests).toBe(2)
 })
 
-test('admin-web：回呼頁自己的程式檔失敗一次後自動重載恢復（M5）', async ({ page, mailpit }) => {
+test('admin-web：回呼頁自己的程式檔失敗一次後自動重載恢復', async ({ page, mailpit }) => {
   await signInAsAdmin(page, mailpit)
   const nav = trackNavigation(page)
   const state = await interceptChunk(page, '**/assets/OAuthCallbackView-*.js', 'abort', (n) => n === 1)
@@ -147,7 +147,7 @@ test('admin-web：回呼頁自己的程式檔失敗一次後自動重載恢復�
   expect(nav.codes.length).toBeGreaterThanOrEqual(1)
 })
 
-test('admin-web：登入回呼換票連線失敗時顯示錯誤與重新登入按鈕（裁定 3）', async ({ page, mailpit }) => {
+test('admin-web：登入回呼換票連線失敗時顯示錯誤與重新登入按鈕', async ({ page, mailpit }) => {
   await signInAsAdmin(page, mailpit)
   await page.route('**/connect/token', (route) => route.abort('failed'))
 
@@ -178,7 +178,7 @@ test('developer-web：切換至申請新應用頁，程式檔 404 持續失敗�
   await expectContinuousFailureAndManualReload(page, state, /\/apps\/new$/, '申請新應用程式')
 })
 
-test('developer-web：離線切頁時不重新載入，直接顯示錯誤與重新載入按鈕，恢復後可手動載入（M2）', async ({ page, context, mailpit }) => {
+test('developer-web：離線切頁時不重新載入，直接顯示錯誤與重新載入按鈕，恢復後可手動載入', async ({ page, context, mailpit }) => {
   await signInDeveloperToApps(page, mailpit)
   const nav = trackNavigation(page)
 
@@ -195,7 +195,7 @@ test('developer-web：離線切頁時不重新載入，直接顯示錯誤與重�
   await expect(page.getByRole('heading', { name: '申請新應用程式' })).toBeVisible()
 })
 
-test('developer-web：非程式檔的導頁錯誤不可重新載入（M4，防護案例）', async ({ page }) => {
+test('developer-web：非程式檔的導頁錯誤不可重新載入', async ({ page }) => {
   await page.addInitScript(() => {
     ;(window as unknown as { __digestRejected?: boolean }).__digestRejected = false
     crypto.subtle.digest = async () => {
@@ -213,7 +213,7 @@ test('developer-web：非程式檔的導頁錯誤不可重新載入（M4，防�
   await expect(page.getByRole('alert')).toHaveCount(0)
 })
 
-test('developer-web：登入回呼換票連線失敗時顯示錯誤與重新登入按鈕（裁定 3）', async ({ page, mailpit }) => {
+test('developer-web：登入回呼換票連線失敗時顯示錯誤與重新登入按鈕', async ({ page, mailpit }) => {
   const email = newEmail()
   const member = new MemberPage(page)
   await registerAndActivate(member, mailpit, email)
@@ -247,7 +247,7 @@ test('member-web：切換至登入中的裝置頁，程式檔回傳 html 持續�
   await expectContinuousFailureAndManualReload(page, state, /\/devices$/, '登入中的裝置')
 })
 
-test('member-web：成功載入後下次失敗可再自動重試一次，手動重載仍失敗不可迴圈（M3）', async ({ page, mailpit }) => {
+test('member-web：成功載入後下次失敗可再自動重試一次，手動重載仍失敗不可迴圈', async ({ page, mailpit }) => {
   await signInMemberToProfile(page, mailpit)
   const member = new MemberPage(page)
   const state = await interceptChunk(page, '**/assets/DevicesView-*.js', 'html', (n) => n !== 2 && n !== 4)
@@ -269,13 +269,13 @@ test('member-web：成功載入後下次失敗可再自動重試一次，手動�
   expect(state.requests).toBe(6)
 
   await reloadButton.click()
+  await expect.poll(() => state.requests).toBe(7)
   await expect(page.getByRole('alert')).toBeVisible()
-  expect(state.requests).toBe(7)
   await page.waitForTimeout(2000)
   expect(state.requests).toBe(7)
 })
 
-test('三個前端的 index.html 皆設定 Cache-Control: no-cache（M6）', async ({ page }) => {
+test('三個前端的 index.html 皆設定 Cache-Control: no-cache', async ({ page }) => {
   const urls = [
     'http://member.1111.com.tw:8080/login',
     'http://developer.1111.com.tw:8092/oauth/callback',
@@ -285,4 +285,71 @@ test('三個前端的 index.html 皆設定 Cache-Control: no-cache（M6）', asy
     const response = await page.goto(url)
     expect(response?.headers()['cache-control']).toContain('no-cache')
   }
+})
+
+test('admin-web：回呼頁程式檔持續失敗時，sessionStorage 只記錄路徑且不含授權碼', async ({ page, mailpit }) => {
+  await signInAsAdmin(page, mailpit)
+  await interceptChunk(page, '**/assets/OAuthCallbackView-*.js', 'abort', () => true)
+
+  await new AdminPage(page).gotoMembers()
+
+  await expect(page.getByRole('alert')).toBeVisible()
+  const serialized = await page.evaluate(() => JSON.stringify(Object.entries(sessionStorage)))
+  expect(serialized).toContain('/oauth/callback')
+  expect(serialized).not.toContain('code=')
+  expect(serialized).not.toContain('state=')
+})
+
+test('admin-web：回呼頁奇數次失敗且會員頁持續失敗時，不無限重載', async ({ page, mailpit }) => {
+  await signInAsAdmin(page, mailpit)
+  await interceptChunk(page, '**/assets/OAuthCallbackView-*.js', 'abort', (n) => n % 2 === 1)
+  const members = await interceptChunk(page, '**/assets/MembersView-*.js', 'abort', () => true)
+
+  await new AdminPage(page).gotoMembers()
+
+  await expect(page.getByRole('alert')).toBeVisible()
+  expect(members.requests).toBe(2)
+  await page.waitForTimeout(2000)
+  expect(members.requests).toBe(2)
+})
+
+test('member-web：sessionStorage 無法使用且程式檔失敗時，直接顯示錯誤且不重載', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'sessionStorage', {
+      configurable: true,
+      get() {
+        throw new DOMException('Blocked', 'SecurityError')
+      },
+    })
+  })
+  const state = await interceptChunk(page, '**/assets/ForgotPasswordView-*.js', 'html', () => true)
+
+  await new MemberPage(page).gotoLogin()
+  await page.getByRole('link', { name: '忘記密碼？' }).click()
+
+  await expect(page.getByRole('alert')).toBeVisible()
+  expect(state.requests).toBe(1)
+})
+
+test('member-web：網址帶片段識別符號時，程式檔失敗一次仍可自動重載恢復', async ({ page }) => {
+  const state = await interceptChunk(page, '**/assets/ForgotPasswordView-*.js', 'html', (n) => n === 1)
+
+  await page.goto('http://member.1111.com.tw:8080/forgot-password#x')
+
+  await expect(page).toHaveURL(/\/forgot-password#x$/)
+  await expect(page.getByRole('heading', { name: '忘記密碼' })).toBeVisible()
+  expect(state.requests).toBe(2)
+})
+
+test('developer-web：離線錯誤顯示後恢復連線，點目前頁面的開發者後台連結可回到列表', async ({ page, context, mailpit }) => {
+  await signInDeveloperToApps(page, mailpit)
+
+  await context.setOffline(true)
+  await page.getByRole('link', { name: '申請新應用' }).click()
+  await expect(page.getByRole('alert')).toBeVisible()
+
+  await context.setOffline(false)
+  await page.getByRole('link', { name: '開發者後台' }).click()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: '我的應用程式' })).toBeVisible()
 })
