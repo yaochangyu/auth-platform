@@ -87,5 +87,59 @@ Feature: 應用專案修改與重送的資料庫列鎖並行保護
     And 專案 "Alice-1" 已被管理員退件，原因 "用途說明不足"
     And 外部交易已先鎖定專案 "Alice-1"
     When 開發者 "Alice" 同時送出兩次專案 "Alice-1" 的重新送審，兩者都讀取狀態或等待列鎖後放行
+    Then 兩個重疊請求應一個回傳 200、另一個回傳 409
     When 開發者 "Alice" 檢視專案 "Alice-1"
     Then 回應的專案狀態應為 "PendingReview"
+
+  Scenario: 修改應用專案遇到 OpenIddict 並行衝突時，應回傳 409 且資料回滾
+    Given 開發者 "Alice" 已建立專案 "Alice-1"
+    And 專案 "Alice-1" 已通過管理員審核
+    And 已啟用 Client 讀取閘門
+    When 開發者 "Alice" 非同步將專案 "Alice-1" 更新為名稱 "並行改名失敗"
+    And 等待該請求讀取 Client 後由另一連線更新專案 "Alice-1" 的 Client 並行權杖並放行
+    Then 回應狀態碼應為 409
+    And 回應的 Problem Details 應包含訊息 "Client 設定同時被其他請求修改，請重新載入後再試。"
+    When 開發者 "Alice" 檢視專案 "Alice-1"
+    Then 回應狀態碼應為 200
+    And 回應的專案名稱應為 "Alice-1"
+    And Auth Server 中專案 "Alice-1" 的 Client 顯示名稱應為 "Alice-1"
+
+  Scenario: 重新送審遇到 OpenIddict 並行衝突時，應回傳 409 且資料回滾
+    Given 開發者 "Alice" 已建立專案 "Alice-1"
+    And 專案 "Alice-1" 已被管理員退件，原因 "用途說明不足"
+    And 已啟用 Client 讀取閘門
+    When 開發者 "Alice" 非同步將專案 "Alice-1" 修改為名稱 "並行重送失敗"、用途 "重送用途" 並重新送出審核
+    And 等待該請求讀取 Client 後由另一連線更新專案 "Alice-1" 的 Client 並行權杖並放行
+    Then 回應狀態碼應為 409
+    And 回應的 Problem Details 應包含訊息 "Client 設定同時被其他請求修改，請重新載入後再試。"
+    When 開發者 "Alice" 檢視專案 "Alice-1"
+    Then 回應狀態碼應為 200
+    And 回應的專案狀態應為 "Rejected"
+    And 回應的專案名稱應為 "Alice-1"
+
+  Scenario: 修改 OAuth 設定遇到 OpenIddict 並行衝突時，應回傳 409 且設定不變、應用列可再上鎖
+    Given 開發者 "Alice" 已建立專案 "Alice-1"
+    And 專案 "Alice-1" 已通過管理員審核
+    And 開發者 "Alice" 已將專案 "Alice-1" 設為 Confidential Client
+    And 已啟用 Client 讀取閘門
+    When 開發者 "Alice" 非同步設定專案 "Alice-1" 的 OAuth Client：類型 "Confidential"、Redirect URIs "https://evil.example.com/conflict"、Post Logout URIs ""、範疇 "openid"
+    And 等待該請求讀取 Client 後由另一連線更新專案 "Alice-1" 的 Client 並行權杖並放行
+    Then 回應狀態碼應為 409
+    And 回應的 Problem Details 應包含訊息 "Client 設定同時被其他請求修改，請重新載入後再試。"
+    And 專案 "Alice-1" 的應用列應可立即以 FOR UPDATE NOWAIT 上鎖
+    When 開發者 "Alice" 取得專案 "Alice-1" 的 OAuth 設定
+    Then 回應狀態碼應為 200
+    And 回應的 Redirect URIs 應為 "https://app.example.com/callback"
+
+  Scenario: 發行 Client Secret 期間專案已被停用時，應回傳 409 且不發出 Secret
+    Given 開發者 "Alice" 已建立專案 "Alice-1"
+    And 專案 "Alice-1" 已通過管理員審核
+    And 開發者 "Alice" 已將專案 "Alice-1" 設為 Confidential Client
+    And 外部交易已先鎖定專案 "Alice-1"
+    When 開發者 "Alice" 非同步為專案 "Alice-1" 產生 Client Secret
+    And 等待該請求讀取狀態或等待列鎖後，在外部交易將專案 "Alice-1" 停用並放行
+    Then 回應狀態碼應為 409
+    And 回應的 Problem Details 應包含訊息 "應用程式尚未核准上線，無法發行 Client Secret。"
+    When 開發者 "Alice" 取得專案 "Alice-1" 的 OAuth 設定
+    Then 回應狀態碼應為 200
+    And 回應的 Secret 清單應有 0 組

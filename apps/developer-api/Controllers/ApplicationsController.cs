@@ -6,6 +6,7 @@ using DeveloperApi.Repositories;
 using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OpenIddict.Abstractions;
 
 namespace DeveloperApi.Controllers;
 
@@ -105,11 +106,15 @@ public class ApplicationsController(
         application.Purpose = request.Purpose;
         application.OrganizationName = NullIfEmpty(request.OrganizationName);
         application.UpdatedAt = timeProvider.GetUtcNow();
-        await repository.SaveChangesAsync(cancellationToken);
-        await oauthClients.RenameAsync(application.ClientId, application.Name, cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
 
-        return this.Ok(ApplicationResponse.From(application));
+        return await this.HandleConcurrencyAsync(async () =>
+        {
+            await repository.SaveChangesAsync(cancellationToken);
+            await oauthClients.RenameAsync(application.ClientId, application.Name, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+
+            return this.Ok(ApplicationResponse.From(application));
+        });
     }
 
     [HttpPost("{applicationId:guid}/resubmit")]
@@ -147,11 +152,27 @@ public class ApplicationsController(
         application.Status = ApplicationStatus.PendingReview;
         application.ReviewComment = null;
         application.UpdatedAt = timeProvider.GetUtcNow();
-        await repository.SaveChangesAsync(cancellationToken);
-        await oauthClients.SaveConfigAsync(application, request.OAuthClient, cancellationToken, setPendingApproval: true);
-        await transaction.CommitAsync(cancellationToken);
 
-        return this.Ok(ApplicationResponse.From(application));
+        return await this.HandleConcurrencyAsync(async () =>
+        {
+            await repository.SaveChangesAsync(cancellationToken);
+            await oauthClients.SaveConfigAsync(application, request.OAuthClient, cancellationToken, setPendingApproval: true);
+            await transaction.CommitAsync(cancellationToken);
+
+            return this.Ok(ApplicationResponse.From(application));
+        });
+    }
+
+    private async Task<IActionResult> HandleConcurrencyAsync(Func<Task<IActionResult>> action)
+    {
+        try
+        {
+            return await action();
+        }
+        catch (OpenIddictExceptions.ConcurrencyException)
+        {
+            return this.ConflictProblem("Client 設定同時被其他請求修改，請重新載入後再試。");
+        }
     }
 
     private static string? NullIfEmpty(string? value) => string.IsNullOrEmpty(value) ? null : value;

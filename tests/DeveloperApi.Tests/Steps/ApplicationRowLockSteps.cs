@@ -21,15 +21,20 @@ namespace DeveloperApi.Tests.Steps;
 public sealed class ApplicationRowLockSteps(DeveloperApiTestBase testBase) : IAsyncDisposable
 {
     private readonly NonTxReadGateState _readGate = new();
+    private readonly NonTxReadGateState _clientReadGate = new();
     private NpgsqlConnection? _lockConn;
     private NpgsqlTransaction? _lockTx;
     private int _lockBackendPid;
     private Task<HttpResponseMessage>? _pendingRequest;
     private Task<HttpResponseMessage>? _secondPendingRequest;
+    private int[]? _overlapStatusCodes;
 
     [Given("初始化可攔截應用專案交易外讀取的測試伺服器")]
     public void Given初始化可攔截讀取伺服器() =>
-        testBase.Start(factory => factory.DbInterceptors.Add(new NonTxAppReadInterceptor(this._readGate)));
+        testBase.Start(factory => factory.DbInterceptors.Add(new NonTxAppReadInterceptor(this._readGate, this._clientReadGate)));
+
+    [Given("已啟用 Client 讀取閘門")]
+    public void Given已啟用Client讀取閘門() => this._clientReadGate.Arm();
 
     [Given("外部交易已先鎖定專案 \"([^\"]*)\"")]
     public async Task Given外部交易鎖定專案(string project)
@@ -174,8 +179,66 @@ public sealed class ApplicationRowLockSteps(DeveloperApiTestBase testBase) : IAs
 
         this._readGate.Release();
         await Task.WhenAll(first, this._secondPendingRequest);
-        var codes = new[] { (int)first.Result.StatusCode, (int)this._secondPendingRequest.Result.StatusCode }.Order().ToArray();
-        Assert.Equal([200, 409], codes);
+        this._overlapStatusCodes = [.. new[] { (int)first.Result.StatusCode, (int)this._secondPendingRequest.Result.StatusCode }.Order()];
+    }
+
+    [When("開發者 \"([^\"]*)\" 非同步為專案 \"([^\"]*)\" 產生 Client Secret")]
+    public void When非同步產生Secret(string developer, string project)
+    {
+        this._readGate.Arm();
+        this._pendingRequest = this.SendPendingAsync(
+            HttpMethod.Post,
+            $"/api/v1/applications/{testBase.ApplicationIds[project]}/oauth-client/secrets",
+            testBase.TokenFor(developer));
+    }
+
+    [When("等待該請求讀取狀態或等待列鎖後，在外部交易將專案 \"([^\"]*)\" 停用並放行")]
+    public async Task When等待後停用並放行(string project)
+    {
+        await this.WaitForReadGateOrDbLockAsync();
+        await this.SimulateAdminSuspendInLockTxAsync(project);
+        await this.CommitReleaseAndCaptureAsync();
+    }
+
+    [When("等待該請求讀取 Client 後由另一連線更新專案 \"([^\"]*)\" 的 Client 並行權杖並放行")]
+    public async Task When等待讀取Client後更新並行權杖並放行(string project)
+    {
+        await this._clientReadGate.EnteredTask.WaitAsync(TimeSpan.FromSeconds(10));
+
+        await using var conn = new NpgsqlConnection(TestRunHooks.ConnectionString);
+        await conn.OpenAsync();
+        await using var cmd = new NpgsqlCommand(
+            "update openiddict_applications set concurrency_token = @token where client_id = @clientId",
+            conn);
+        cmd.Parameters.AddWithValue("token", Guid.NewGuid().ToString());
+        cmd.Parameters.AddWithValue("clientId", testBase.ClientIds[project]);
+        await cmd.ExecuteNonQueryAsync();
+
+        this._readGate.Release();
+        this._clientReadGate.Release();
+
+        var response = await this._pendingRequest!;
+        testBase.LastResponse = response;
+        testBase.SetLastBody(await response.Content.ReadAsStringAsync());
+    }
+
+    [Then("兩個重疊請求應一個回傳 200、另一個回傳 409")]
+    public void Then重疊請求應一成功一衝突() => Assert.Equal([200, 409], this._overlapStatusCodes!);
+
+    [Then("專案 \"([^\"]*)\" 的應用列應可立即以 FOR UPDATE NOWAIT 上鎖")]
+    public async Task Then應用列可立即上鎖(string project)
+    {
+        await using var conn = new NpgsqlConnection(TestRunHooks.ConnectionString);
+        await conn.OpenAsync();
+        await using var tx = await conn.BeginTransactionAsync();
+        await using var cmd = new NpgsqlCommand(
+            "select 1 from developer_applications where id = @id for update nowait",
+            conn,
+            tx);
+        cmd.Parameters.AddWithValue("id", testBase.ApplicationIds[project]);
+        var result = await cmd.ExecuteScalarAsync();
+        Assert.NotNull(result);
+        await tx.RollbackAsync();
     }
 
     [When("等待該請求讀取狀態或等待列鎖後，在外部交易完成重新送審專案 \"([^\"]*)\" 為名稱 \"([^\"]*)\"、用途 \"([^\"]*)\" 並放行")]
@@ -214,11 +277,14 @@ public sealed class ApplicationRowLockSteps(DeveloperApiTestBase testBase) : IAs
         Assert.Contains(expected, title);
     }
 
-    private Task<HttpResponseMessage> SendPendingAsync(HttpMethod method, string url, string token, object body)
+    private Task<HttpResponseMessage> SendPendingAsync(HttpMethod method, string url, string token, object? body = null)
     {
         var request = new HttpRequestMessage(method, url);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        request.Content = JsonContent.Create(body);
+        if (body is not null)
+        {
+            request.Content = JsonContent.Create(body);
+        }
         return testBase.Client.SendAsync(request);
     }
 
@@ -263,7 +329,7 @@ public sealed class ApplicationRowLockSteps(DeveloperApiTestBase testBase) : IAs
         var clientId = testBase.ClientIds[project];
         var now = testBase.Factory.TimeProvider.GetUtcNow();
 
-        await this.InLockOpenIddictTransactionAsync(async (clients, _) =>
+        await this.InLockOpenIddictTransactionAsync(async clients =>
         {
             if (await clients.FindByClientIdAsync(clientId) is { } client)
             {
@@ -282,6 +348,36 @@ public sealed class ApplicationRowLockSteps(DeveloperApiTestBase testBase) : IAs
             this._lockTx);
         cmd.Parameters.AddWithValue("id", appId);
         cmd.Parameters.AddWithValue("status", (int)ApplicationStatus.Active);
+        cmd.Parameters.AddWithValue("now", now);
+        await cmd.ExecuteNonQueryAsync();
+    }
+
+    private async Task SimulateAdminSuspendInLockTxAsync(string project)
+    {
+        var appId = testBase.ApplicationIds[project];
+        var clientId = testBase.ClientIds[project];
+        var now = testBase.Factory.TimeProvider.GetUtcNow();
+
+        await this.InLockOpenIddictTransactionAsync(async clients =>
+        {
+            if (await clients.FindByClientIdAsync(clientId) is { } client)
+            {
+                await ApplicationCircuitBreaker.UpdateClientPropertiesAsync(
+                    clients, client, pendingApproval: false, suspended: true, CancellationToken.None);
+            }
+        });
+
+        await using var cmd = new NpgsqlCommand(
+            """
+            update developer_applications
+            set status = @status, review_comment = @reason, reviewed_at = @now, updated_at = @now
+            where id = @id
+            """,
+            this._lockConn,
+            this._lockTx);
+        cmd.Parameters.AddWithValue("id", appId);
+        cmd.Parameters.AddWithValue("status", (int)ApplicationStatus.Suspended);
+        cmd.Parameters.AddWithValue("reason", "管理員停用");
         cmd.Parameters.AddWithValue("now", now);
         await cmd.ExecuteNonQueryAsync();
     }
@@ -317,7 +413,7 @@ public sealed class ApplicationRowLockSteps(DeveloperApiTestBase testBase) : IAs
         cmd.Parameters.AddWithValue("now", now);
         await cmd.ExecuteNonQueryAsync();
 
-        await this.InLockOpenIddictTransactionAsync(async (clients, _) =>
+        await this.InLockOpenIddictTransactionAsync(async clients =>
         {
             if (await clients.FindByClientIdAsync(clientId) is { } client)
             {
@@ -351,7 +447,7 @@ public sealed class ApplicationRowLockSteps(DeveloperApiTestBase testBase) : IAs
         });
     }
 
-    private async Task InLockOpenIddictTransactionAsync(Func<IOpenIddictApplicationManager, OpenIddictStoreContext, Task> action)
+    private async Task InLockOpenIddictTransactionAsync(Func<IOpenIddictApplicationManager, Task> action)
     {
         await using var scope = testBase.Factory.Services.CreateAsyncScope();
         var openIddictContext = scope.ServiceProvider.GetRequiredService<OpenIddictStoreContext>();
@@ -362,7 +458,7 @@ public sealed class ApplicationRowLockSteps(DeveloperApiTestBase testBase) : IAs
         try
         {
             await openIddictContext.Database.UseTransactionAsync(this._lockTx);
-            await action(clients, openIddictContext);
+            await action(clients);
         }
         finally
         {
@@ -391,6 +487,7 @@ public sealed class ApplicationRowLockSteps(DeveloperApiTestBase testBase) : IAs
     public async ValueTask DisposeAsync()
     {
         this._readGate.Release();
+        this._clientReadGate.Release();
 
         if (this._pendingRequest is { IsCompleted: false })
         {
@@ -474,14 +571,18 @@ public sealed class ApplicationRowLockSteps(DeveloperApiTestBase testBase) : IAs
         }
     }
 
-    private sealed class NonTxAppReadInterceptor(NonTxReadGateState state) : DbCommandInterceptor
+    private sealed class NonTxAppReadInterceptor(NonTxReadGateState appReadGate, NonTxReadGateState clientReadGate) : DbCommandInterceptor
     {
         public override async ValueTask<DbDataReader> ReaderExecutedAsync(
             DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
         {
             if (IsNonTransactionalAppRead(command))
             {
-                await state.WaitIfArmedAsync(cancellationToken);
+                await appReadGate.WaitIfArmedAsync(cancellationToken);
+            }
+            else if (IsOpenIddictApplicationRead(command))
+            {
+                await clientReadGate.WaitIfArmedAsync(cancellationToken);
             }
 
             return await base.ReaderExecutedAsync(command, eventData, result, cancellationToken);
@@ -492,5 +593,8 @@ public sealed class ApplicationRowLockSteps(DeveloperApiTestBase testBase) : IAs
             && command.CommandText.Contains("FROM developer_applications", StringComparison.OrdinalIgnoreCase)
             && !command.CommandText.Contains("FOR UPDATE", StringComparison.OrdinalIgnoreCase)
             && !command.CommandText.Contains("FOR SHARE", StringComparison.OrdinalIgnoreCase);
+
+        private static bool IsOpenIddictApplicationRead(DbCommand command) =>
+            command.CommandText.Contains("FROM openiddict_applications", StringComparison.OrdinalIgnoreCase);
     }
 }
