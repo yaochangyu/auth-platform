@@ -160,9 +160,13 @@ public sealed class DeveloperSteps(E2EWorld world)
         if (status is "Active" or "Rejected")
         {
             await world.SendAsync(world.AdminClient, HttpMethod.Get, $"/api/v1/admin/applications/{App(app).Id}", Dev(admin).Bearer);
-            if (world.LastResponse.IsSuccessStatusCode && world.LastBody.TryGetProperty("reviewVersion", out var prop))
+            if (world.LastResponse.IsSuccessStatusCode && world.LastBody.Length > 0)
             {
-                reviewVersion = prop.GetString();
+                using var doc = System.Text.Json.JsonDocument.Parse(world.LastBody);
+                if (doc.RootElement.TryGetProperty("reviewVersion", out var prop))
+                {
+                    reviewVersion = prop.GetString();
+                }
             }
         }
 

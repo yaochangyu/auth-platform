@@ -240,7 +240,7 @@ public class AdminSteps(AdminApiTestBase testBase)
 
     // ---- 操作 ----
 
-    [When("^超級管理員 \"([^\"]*)\" 查詢全平台應用程式$")]
+    [When("^(?:超級)?管理員 \"([^\"]*)\" 查詢全平台應用程式$")]
     public Task When超級查詢全平台(string admin) => this.When查詢全平台(admin, string.Empty);
 
     [When("^(?:超級)?管理員 \"([^\"]*)\" 查詢全平台應用程式，狀態篩選 \"([^\"]*)\"$")]

@@ -155,7 +155,7 @@ public class SuspendedOwnerSteps(AdminApiTestBase testBase, AdminSteps adminStep
         this._pendingApproval = testBase.Client.SendAsync(request);
     }
 
-    [When("等到核准請求進入等待(?:擁有者|應用)鎖後提交測試交易")]
+    [When("^等到核准請求進入等待(?:擁有者|應用)鎖後提交測試交易$")]
     public async Task When等待鎖後提交()
     {
         // 等待資料庫中出現被測試連線阻擋的查詢（核准請求正在等 members 列的鎖）

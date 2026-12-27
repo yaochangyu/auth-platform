@@ -547,6 +547,7 @@ sequenceDiagram
   1. **應用四狀態審核工作流**：新應用專案起始為 `PendingReview`（並寫入 OAuth Client 屬性 `pending_approval = true`，開發者編輯與重送全面鎖定回 `409`）；管理員可選擇：
      - **核准（`Active`）**：擁有者須為 `Active`（否則 `409 owner-suspended`）；清除 `pending_approval` 與 `suspended`，記錄 `application.approve` 稽核日誌並寄發核准通知信（**僅 `Active` 狀態可發行 Client Secret 與 API Key**）；
      - **退件（`Rejected`）**：必須填寫退件原因（`Reason`），維持 `pending_approval = true`，記錄 `application.reject` 稽核日誌並寄發退件通知信；開發者可於 `Rejected` 狀態修改應用／OAuth 設定後呼叫 `POST /api/v1/applications/{id}/resubmit` 清空前次 `ReviewComment` 回到 `PendingReview`；
+     - **過時審核版本防護（`reviewVersion`）**：詳情端點回傳待審內容的 SHA-256 版本識別 `reviewVersion`。`PendingReview` 核准／退件與欄位變更審核皆須帶回 `reviewVersion`（未帶回 `400`），取消停用可省略（有帶仍會比對），緊急停用則忽略版本；後端在取得應用列 `FOR UPDATE` 後重新計算目前版本，不符時回 `409`（`https://auth.1111.com.tw/errors/stale-review-version`），不變更狀態、不寫稽核、不寄通知，由管理後台提示「內容已更新，請重新確認後再審核」並重新載入最新內容；
      - **停用／斷路（`Suspended`）**：僅可從 `Active` 切換為 `Suspended`（必填 `Reason`），切換時觸發緊急斷路器（`application.suspend`）；從 `Suspended` 恢復為 `Active`（擁有者同樣須 `Active`，否則 `409 owner-suspended`）時寫入 `application.activate`。注意：**待審核的應用專案不可直接停用（回 `409`，不核准請改用退件），管理員亦無法將應用專案改回 `PendingReview`（`400`）或從 `Rejected` 直接切換為其他狀態（`409`）**。
   2. **一鍵緊急斷路器（Circuit Breaker）**：當呼叫 `PUT /api/v1/admin/applications/{id}/status` 設為 `Suspended` 時，`ApplicationStatusService` 在**單一資料庫交易**內先鎖擁有者會員列（`FOR SHARE`）、再以 `SELECT ... FOR UPDATE` 鎖定應用列並整批執行：
      - 標記 OpenIddict Client 屬性 `suspended = true`（拒絕所有新授權、新換票與 `client_credentials`）；
