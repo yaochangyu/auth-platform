@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using AdminApi.Entities;
 using AuthShared;
 
@@ -63,7 +64,7 @@ public record AdminApplicationResponse(
 
 public record AdminApplicationListResponse(IReadOnlyList<AdminApplicationResponse> Items, int Total, int Page, int PageSize);
 
-public record StatusChangeRequest(ApplicationStatus Status, string? Reason);
+public record StatusChangeRequest([property: JsonRequired] ApplicationStatus Status, string? Reason);
 
 // 斷路連帶作廢的數量，同時寫進稽核紀錄的補充資訊。
 public record CircuitBreakerResult(int RevokedApiKeys, long RevokedAuthorizations, long RevokedTokens);

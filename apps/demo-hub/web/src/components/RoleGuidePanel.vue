@@ -485,7 +485,7 @@ const route2CurrentStep = computed(() => {
               <span class="font-mono text-[11px] text-[var(--muted)]">管理後台</span>
             </div>
             <p class="mt-1 text-xs text-[var(--ink-2)]">
-              審核第三方應用申請（核准、退件或停用）。首次啟動請先到
+              審核第三方應用申請（核准或退件），並可停用已上線的應用。首次啟動請先到
               <a
                 v-if="config"
                 :href="`${config.adminWebPublicBaseUrl}/setup`"
