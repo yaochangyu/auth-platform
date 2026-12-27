@@ -95,17 +95,15 @@ Feature: 管理後台會員資料欄位申請與上線後變更審核
     When 管理員 "Root" 查詢專案 "LiveApp" 的稽核紀錄
     Then 最新稽核紀錄應為管理員 "Root" 對專案 "LiveApp" 執行 "application.field_change_reject"，且原因為 "通訊地址非必要功能所需"
 
-  Scenario Outline: 退件欄位變更申請未填寫或純空白原因時回傳 400
+  Scenario: 退件欄位變更申請未填寫或純空白原因時回傳 400
     Given 平台上有應用專案 "LiveApp"，擁有者 "Alice"，狀態 "Active"
     And 專案 "LiveApp" 的欄位變更狀態為 "PendingReview"
-    When 管理員 "Root" 退件專案 "LiveApp" 的欄位變更申請，原因 "<原因>"
+    When 管理員 "Root" 退件專案 "LiveApp" 的欄位變更申請，原因 ""
     Then 回應狀態碼應為 400
     And 回應的錯誤應指出欄位 "reason"
-
-    Examples:
-      | 原因 |
-      |      |
-      |      |
+    When 管理員 "Root" 以純空白原因退件專案 "LiveApp" 的欄位變更申請
+    Then 回應狀態碼應為 400
+    And 回應的錯誤應指出欄位 "reason"
 
   Scenario: 停用中的應用程式即使有待審欄位變更仍不可審核
     Given 平台上有應用專案 "SuspendedApp"，擁有者 "Alice"，狀態 "Suspended"

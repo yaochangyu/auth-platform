@@ -5,6 +5,7 @@ import type {
   AdminApplicationList,
   ApplicationStatus,
   FieldChangeDecision,
+  FieldChangeStatus,
   StatusChangeResponse,
 } from '@/types/admin'
 import type { ProblemDetails } from '@/types/problem'
@@ -28,12 +29,19 @@ export function useAdminApplications() {
     return null
   }
 
-  async function fetchList(status: ApplicationStatus | '', page: number) {
+  async function fetchList(
+    status: ApplicationStatus | '',
+    page: number,
+    fieldChangeStatus: FieldChangeStatus | '' = '',
+  ) {
     isLoading.value = true
     try {
       const query = new URLSearchParams({ page: String(page), pageSize: '20' })
       if (status) {
         query.set('status', status)
+      }
+      if (fieldChangeStatus) {
+        query.set('fieldChangeStatus', fieldChangeStatus)
       }
 
       list.value = (await (await run(`/api/v1/admin/applications?${query}`))?.json()) ?? list.value

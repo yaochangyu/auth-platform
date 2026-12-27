@@ -38,6 +38,11 @@ Feature: 開發者逐欄申請會員資料欄位與上線後變更規則
     Then 回應狀態碼應為 400
     And 回應應為 Problem Details
 
+  Scenario: 欄位授權清單包含 null 元素時拒絕建立並回傳 400
+    When 開發者 "Alice" 送出含 null 元素的欄位授權申請單
+    Then 回應狀態碼應為 400
+    And 回應應為 Problem Details
+
   Scenario: 申請重複的會員資料欄位時拒絕建立
     When 開發者 "Alice" 送出含欄位授權的申請單，名稱 "重複欄位應用"，欄位為：
       | field    | required | purpose |

@@ -108,8 +108,13 @@ test('已上線應用縮減欄位立即生效，擴張變更進入待審並可�
   await devFieldSection.getByRole('button', { name: '儲存欄位設定' }).click()
   await expect(page.getByText('欄位變更待審核')).toBeVisible()
 
-  // 管理員先退件欄位變更（應顯示變更前後對比）
-  await admin.gotoAppDetail(id)
+  // 管理員可從列表頁篩選「待審欄位變更」進入審核並先退件欄位變更（應顯示變更前後對比）
+  await admin.gotoApplications()
+  await page.locator('#fieldChangeStatusFilter').selectOption('PendingReview')
+  const pendingRow = page.locator(`a[href="/applications/${id}"]`)
+  await expect(pendingRow).toBeVisible()
+  await expect(pendingRow).toContainText('待審欄位變更')
+  await pendingRow.click()
   const changeSection = page.getByRole('region', { name: '待審欄位變更' })
   await expect(changeSection).toBeVisible()
   await expect(changeSection).toContainText('變更前')

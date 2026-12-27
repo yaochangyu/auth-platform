@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { reactive, watch } from 'vue'
+import { computed, reactive, watch } from 'vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -12,8 +12,6 @@ import {
 
 const props = defineProps<{
   modelValue?: FieldConsentItem[]
-  approvedFields?: FieldConsentItem[]
-  pendingFields?: FieldConsentItem[]
   fieldChangeStatus?: FieldChangeStatus
   fieldChangeReviewComment?: string | null
   disabled?: boolean
@@ -74,12 +72,12 @@ function notifyChange() {
   emit('update:modelValue', buildItems())
 }
 
-function fieldConsentErrors(): string[] {
+const fieldConsentErrors = computed(() => {
   if (!props.errors) return []
   return Object.entries(props.errors)
-    .filter(([k]) => k.toLowerCase().includes('fieldconsents') || k.toLowerCase().includes('purpose'))
+    .filter(([k]) => k.toLowerCase().startsWith('fieldconsents'))
     .flatMap(([, msgs]) => msgs)
-}
+})
 </script>
 
 <template>
@@ -153,7 +151,7 @@ function fieldConsentErrors(): string[] {
       </div>
     </div>
 
-    <p v-for="msg in fieldConsentErrors()" :key="msg" class="text-sm text-destructive">{{ msg }}</p>
+    <p v-for="msg in fieldConsentErrors" :key="msg" class="text-sm text-destructive">{{ msg }}</p>
     <p v-if="saved" class="text-sm text-emerald-700">已更新欄位設定。</p>
 
     <div v-if="showSaveButton" class="pt-1">

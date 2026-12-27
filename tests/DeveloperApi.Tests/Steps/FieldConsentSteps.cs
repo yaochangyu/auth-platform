@@ -40,6 +40,10 @@ public class FieldConsentSteps(DeveloperApiTestBase testBase)
         return this.CreateWithFieldsAsync(developer, name, fieldConsents);
     }
 
+    [When("開發者 \"([^\"]*)\" 送出含 null 元素的欄位授權申請單")]
+    public Task When送出含Null元素申請單(string developer) =>
+        this.CreateWithFieldsAsync(developer, "Null元素應用", new object?[] { null });
+
     [Given("開發者 \"([^\"]*)\" 已建立含欄位授權的專案 \"([^\"]*)\"，欄位為：")]
     public async Task Given已建立含欄位專案(string developer, string name, Table table)
     {

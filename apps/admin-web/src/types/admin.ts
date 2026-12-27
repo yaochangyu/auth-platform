@@ -4,13 +4,22 @@ export type FieldChangeDecision = 'Approve' | 'Reject'
 export type MemberStatus = 'Pending' | 'Active' | 'Suspended'
 export type OAuthClientType = 'Public' | 'Confidential'
 
+export type MemberConsentField =
+  | 'nickname'
+  | 'email'
+  | 'birthday'
+  | 'education'
+  | 'job_title'
+  | 'address'
+  | 'phone_number'
+
 export interface FieldConsentItem {
-  field: string
+  field: MemberConsentField
   required: boolean
   purpose: string
 }
 
-export const FIELD_CONSENT_LABELS: Record<string, string> = {
+export const FIELD_CONSENT_LABELS: Record<MemberConsentField, string> = {
   nickname: '暱稱',
   email: 'Email',
   birthday: '生日',

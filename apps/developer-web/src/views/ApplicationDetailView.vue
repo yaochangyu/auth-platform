@@ -18,9 +18,10 @@ const fieldsSaved = ref(false)
 const displayError = computed(() => error.value ?? (clientError.value?.status === 0 ? clientError.value : null))
 const activeFieldConsentDraft = computed(() => {
   if (!application.value) return []
-  return application.value.fieldChangeStatus !== 'None'
-    ? application.value.pendingFieldConsents
-    : application.value.approvedFieldConsents
+  const app = application.value
+  return app.status === 'PendingReview' || app.status === 'Rejected' || app.fieldChangeStatus !== 'None'
+    ? app.pendingFieldConsents
+    : app.approvedFieldConsents
 })
 
 onMounted(async () => {

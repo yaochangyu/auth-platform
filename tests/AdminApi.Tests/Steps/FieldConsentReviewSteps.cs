@@ -72,6 +72,10 @@ public class FieldConsentReviewSteps(AdminApiTestBase testBase)
             testBase.AdminToken(admin),
             new { decision = "Reject", reason });
 
+    [When("管理員 \"([^\"]*)\" 以純空白原因退件專案 \"([^\"]*)\" 的欄位變更申請")]
+    public Task When以純空白原因退件欄位變更(string admin, string project) =>
+        this.When退件欄位變更(admin, project, "   ");
+
     [When("一般會員 \"([^\"]*)\" 嘗試核准專案 \"([^\"]*)\" 的欄位變更申請")]
     public Task When一般會員嘗試核准欄位變更(string member, string project)
     {

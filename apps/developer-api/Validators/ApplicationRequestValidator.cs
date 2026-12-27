@@ -11,7 +11,9 @@ internal static class ApplicationValidationRules
         Uri.TryCreate(value, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
 
     internal static bool BeValidFieldConsentList(IReadOnlyList<FieldConsentItem>? items) =>
-        items is null || items.Select(i => i.Field).Distinct(StringComparer.Ordinal).Count() == items.Count;
+        items is null ||
+        (items.All(i => i is not null) &&
+         items.Select(i => i.Field).Distinct(StringComparer.Ordinal).Count() == items.Count);
 }
 
 public class FieldConsentItemValidator : AbstractValidator<FieldConsentItem>
@@ -84,6 +86,7 @@ public class CreateApplicationRequestValidator : AbstractValidator<CreateApplica
             .WithMessage("會員資料欄位不可重複申請。")
             .When(request => request.FieldConsents is not null);
         this.RuleForEach(request => request.FieldConsents!)
+            .NotNull().WithMessage("欄位授權項目不可為 null。")
             .SetValidator(new FieldConsentItemValidator())
             .When(request => request.FieldConsents is not null);
     }
@@ -98,6 +101,7 @@ public class FieldConsentsUpdateRequestValidator : AbstractValidator<FieldConsen
             .Must(ApplicationValidationRules.BeValidFieldConsentList)
             .WithMessage("會員資料欄位不可重複申請。");
         this.RuleForEach(request => request.FieldConsents!)
+            .NotNull().WithMessage("欄位授權項目不可為 null。")
             .SetValidator(new FieldConsentItemValidator())
             .When(request => request.FieldConsents is not null);
     }
