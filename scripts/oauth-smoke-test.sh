@@ -50,8 +50,6 @@ query_param() { printf '%s' "$1" | sed -n "s/.*[?&]$2=\([^&]*\).*/\1/p"; }
 new_verifier() { openssl rand -base64 48 | tr '+/' '-_' | tr -d '=\n'; }
 challenge_of() { printf %s "$1" | openssl dgst -sha256 -binary | b64url; }
 
-# (lib-smoke-env.sh 已於上方載入)
-
 register_and_login() { # email displayName jar
   c -f -o /dev/null -X POST "$MEMBER/api/v1/auth/register" -H 'Content-Type: application/json' \
     -d "{\"email\":\"$1\"}"
