@@ -295,12 +295,12 @@ sequenceDiagram
      - 若未登入：若 `prompt=none` 回傳 `error=login_required`；否則 302 導向 `member.1111.com.tw/login?returnUrl=...`，登入完自動回跳 `/connect/authorize`。
   3. **Consent 分流**：
      - **第一方應用（`ConsentType=Implicit`）**：無感跳過同意頁，直接建立 Ad-hoc 授權紀錄並核發 1 分鐘有效 `code`，302 導回 `redirect_uri`。
-     - **第三方應用（`ConsentType=Explicit`）**：若尚無涵蓋本次 Scopes 的 Permanent 授權，將請求上下文以 Data Protection 加密簽章成 **5 分鐘單次有效 `consent_id`**，302 導向 `member-web` 的 `/oauth/consent?consent_id=...`。
-  4. **知情同意與範圍縮減**：`member-web` 透過同源代理呼叫 `GET /api/v1/oauth/consent/{consentId}` 顯示應用名稱與中文範疇說明；會員勾選後以瀏覽器原生表單 `POST /api/v1/oauth/consent/{consentId}` 提交（`application/x-www-form-urlencoded`），後端強制檢查僅可縮減 scope 且保留 `openid`，寫入 Permanent 授權後 302 回 `/connect/authorize` 完成發碼。
-  5. **PKCE 換票與 UserInfo**：客戶端帶 `code` + `code_verifier`（Confidential Client 另附 `client_secret`）呼叫 `POST /connect/token`，取得 15 分鐘 Access Token、ID Token 與 Refresh Token；需要會員資料時持 Access Token 呼叫 `/connect/userinfo`。
+     - **第三方應用（`ConsentType=Explicit`）**：若尚無涵蓋本次 Scopes 與生效中必要欄位／使用目的之 Permanent 授權，將請求上下文以 Data Protection 加密簽章成 **5 分鐘單次有效 `consent_id`**，302 導向 `member-web` 的 `/oauth/consent?consent_id=...`。
+  4. **逐欄知情同意與最小揭露**：`member-web` 透過同源代理呼叫 `GET /api/v1/oauth/consent/{consentId}` 顯示應用名稱、逐欄申請清單（必要/選填、開發者填寫之使用目的、會員尚未填寫或手機未驗證之「尚未填寫」標記）；會員可取消勾選選填欄位（必要欄位不可取消），並以瀏覽器原生表單 `POST /api/v1/oauth/consent/{consentId}` 提交（`application/x-www-form-urlencoded`），寫入 Permanent 授權與已同意欄位後 302 回 `/connect/authorize` 完成發碼。若應用上線後核准新增必要欄位而會員點擊拒絕，僅本次導回 `access_denied`，原有效授權不受影響。
+  5. **PKCE 換票與統一欄位過濾**：客戶端帶 `code` + `code_verifier`（Confidential Client 另附 `client_secret`）呼叫 `POST /connect/token`，取得 15 分鐘 Access Token、ID Token 與 Refresh Token；第三方持 Access Token 呼叫 `/connect/userinfo` 或 `GET /api/v1/member/profile` 時，共用同一套欄位授權過濾規則，僅回傳「應用生效核准且會員已同意未收回」的欄位（未填寫回傳 `null`，且不回傳內部狀態欄位）。
 - **對應 API 端點**：
   - `GET /connect/authorize`、`GET /api/v1/oauth/consent/{consentId}`、`POST /api/v1/oauth/consent/{consentId}`
-  - `POST /connect/token`、`GET|POST /connect/userinfo`、`GET /.well-known/jwks.json`
+  - `POST /connect/token`、`GET|POST /connect/userinfo`、`GET /api/v1/member/profile`、`GET /.well-known/jwks.json`
 
 <!-- diagram: 04-silent-sso-oauth-pkce-consent | Silent SSO、OAuth 2.1 PKCE 與 5 分鐘 Consent Ticket -->
 ```mermaid
@@ -320,13 +320,13 @@ sequenceDiagram
     U->>MW: 完成登入 (取得 SSO Cookie) 後自動回跳 /connect/authorize
   end
 
-  alt 第三方 Client 且無既有涵蓋授權 (Explicit)
+  alt 第三方 Client 且無既有涵蓋授權或欄位待重同意 (Explicit)
     AS->>AS: 簽發 5 分鐘單次加密 consent_id
     AS-->>U: 302 導向 /oauth/consent?consent_id=...
     U->>MW: GET /api/v1/oauth/consent/{consentId} (經 Nginx 代理至 AS)
-    MW-->>U: 顯示應用名稱與可勾選 Scope 清單
-    U->>AS: 原生表單 POST /api/v1/oauth/consent/{consentId} (decision=approve, scope[])
-    AS->>AS: 消耗票證、僅允許縮減 Scope、寫入 Permanent 授權
+    MW-->>U: 顯示應用名稱、逐欄目的、必要/選填與尚未填寫標記
+    U->>AS: 原生表單 POST /api/v1/oauth/consent/{consentId} (decision=approve, fields[])
+    AS->>AS: 消耗票證、驗證必要欄位未取消、寫入 Permanent 授權與欄位紀錄
     AS-->>U: 302 回 /connect/authorize
   end
 
@@ -336,7 +336,7 @@ sequenceDiagram
   AS->>AS: 驗證 PKCE S256 與 SecurityStamp
   AS-->>App: 200 OK (access_token 15m RS256, id_token, refresh_token 30d)
   App->>AS: GET /connect/userinfo (Authorization: Bearer access_token)
-  AS-->>App: 200 OK (依授權 Scope 最小揭露 claims, Cache-Control: no-store)
+  AS-->>App: 200 OK (僅回傳生效核准且已同意之欄位, Cache-Control: no-store)
 ```
 
 ---
@@ -394,9 +394,9 @@ sequenceDiagram
 - **互動步驟拆解**：
   1. **雙軌鑑權分流（`DualScheme`）**：`identity-api` 自動檢查 `Authorization: Bearer <JWT>` 標頭：有則走 JWT Bearer 透過 `identity-api`（OAuth 端點） 的 JWKS 驗簽；無則走 `.AspNetCore.Cookies` 驗證瀏覽器 Session。
   2. **三級策略授權邊界**：
-     - `ProfileAccess`（`GET /api/v1/member/profile`）：Cookie 或具 `profile` scope 的 Bearer Token 皆可讀取。
+     - `ProfileAccess`（`GET /api/v1/member/profile`）：第一方 Cookie 或具 `profile` scope 的 Bearer Token 皆可讀取；第三方 Client Token 與 `/connect/userinfo` 共用逐欄授權過濾規則（僅回傳已核准且會員同意未收回的欄位，不回傳內部狀態欄位）。
      - `ProfileWriteAccess`（`PATCH /api/v1/member/profile`）：第一方 Cookie 或第一方 Client 具 `profile` scope 的 Bearer Token 可增量補填（支援僅傳部分欄位，未傳欄位保持不動）；第三方 Client Token 一律回 `403 Forbidden`。
-     - `FirstPartyOnly`（`PUT /api/v1/member/password`、`GET/DELETE /api/v1/member/connected-apps`）：高敏感帳號治理操作**嚴格限定第一方 Cookie 會話**，任何 Bearer Token 呼叫一律回 `403 Forbidden`。
+     - `FirstPartyOnly`（`PUT /api/v1/member/password`、`GET/DELETE /api/v1/member/connected-apps`、`DELETE /api/v1/member/connected-apps/{appId}/fields/{field}`）：高敏感帳號治理與授權欄位收回操作**嚴格限定第一方 Cookie 會話**，任何 Bearer Token 呼叫一律回 `403 Forbidden`。
   3. **欄位可變性策略（Write-Once 防弊）**：如 `displayName`、聯絡資料等常態欄位可重複更新；防弊特徵欄位 **`birthday`（生日）採 Write-Once 原則**——首次未填時可補寫，一旦已有值後再次試圖修改，後端回傳 `409 Conflict`（`attribute-conflict`）。
 - **對應 API 端點**：
   - `GET /api/v1/member/profile`、`PATCH /api/v1/member/profile`
@@ -657,7 +657,7 @@ flowchart TD
 | **OpenAPI（Developer）** | `docs/specs/developer-api-v1.yaml` | 開發者應用管理、OAuth Client、雙 Secret、API Key、M2M Echo |
 | **OpenAPI（Admin）** | `docs/specs/admin-api-v1.yaml` | 管理員全域審核、緊急斷路器、不可篡改稽核紀錄 |
 | **核心狀態機總覽** | `docs/state-machines.md` | 12 組核心領域狀態機與實作級轉換表 |
-| **詳細功能規格** | `docs/specs/*.md` | 涵蓋會員中心、開發者後台、Phase 3 雙軌鑑權、Mailpit、SMSpit、E2E 套件等 |
+| **詳細功能規格** | `docs/specs/*.md` | 涵蓋會員中心、開發者後台、第三方會員資料欄位授權、Phase 3 雙軌鑑權、Mailpit、SMSpit、E2E 套件等 |
 
 ---
 

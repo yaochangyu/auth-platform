@@ -36,14 +36,14 @@
   <text x="344" y="92" fill="var(--ink2)" font-size="10" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">GET /connect/authorize (PKCE S256)</text>
   <rect x="598" y="148" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
   <text x="696" y="160" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">dp-keys 解密 SSO Cookie + 比對 Stamp</text>
-  <rect x="76" y="196" width="184" height="16" rx="2" fill="var(--svg-paper)"/>
-  <text x="80" y="208" fill="var(--muted)" font-size="11" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">[第三方 Explicit 且尚未授權]</text>
+  <rect x="76" y="196" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
+  <text x="80" y="208" fill="var(--muted)" font-size="11" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">[第三方 Explicit 且尚未授權或欄位待重同意]</text>
   <rect x="246" y="220" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
   <text x="344" y="232" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">302 導向 /oauth/consent?consent_id (5m)</text>
   <rect x="366" y="264" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
-  <text x="464" y="276" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">GET /api/v1/oauth/consent/{id} 顯示範圍</text>
+  <text x="464" y="276" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">GET /api/v1/oauth/consent/{id} 顯示欄位與目的</text>
   <rect x="246" y="308" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
-  <text x="344" y="320" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">原生表單 POST 決策 (只許縮減 Scope)</text>
+  <text x="344" y="320" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">原生表單 POST 決策 (必選不可取消 / 選填可取消)</text>
   <rect x="246" y="352" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
   <text x="344" y="364" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">302 回 /connect/authorize</text>
   <rect x="64" y="180" width="52" height="18" rx="2" fill="var(--svg-paper)" stroke="var(--rule-strong)" stroke-width="1"/>

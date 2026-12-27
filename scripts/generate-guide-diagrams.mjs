@@ -435,11 +435,11 @@ function build04SsoPkceConsent() {
       {
         type: 'fragment',
         kind: 'OPT',
-        guard: '[第三方 Explicit 且尚未授權]',
+        guard: '[第三方 Explicit 且尚未授權或欄位待重同意]',
         region1Steps: [
           { type: 'msg', from: 2, to: 0, label: '302 導向 /oauth/consent?consent_id (5m)', kind: 'return' },
-          { type: 'msg', from: 0, to: 3, label: 'GET /api/v1/oauth/consent/{id} 顯示範圍', kind: 'sync' },
-          { type: 'msg', from: 0, to: 2, label: '原生表單 POST 決策 (只許縮減 Scope)', kind: 'sync' },
+          { type: 'msg', from: 0, to: 3, label: 'GET /api/v1/oauth/consent/{id} 顯示欄位與目的', kind: 'sync' },
+          { type: 'msg', from: 0, to: 2, label: '原生表單 POST 決策 (必選不可取消 / 選填可取消)', kind: 'sync' },
           { type: 'msg', from: 2, to: 0, label: '302 回 /connect/authorize', kind: 'return' },
         ],
       },
