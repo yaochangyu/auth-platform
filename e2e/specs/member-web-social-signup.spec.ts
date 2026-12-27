@@ -206,7 +206,7 @@ test('社群補填 Email 發生網路斷線時顯示錯誤提示並恢復可送�
 
   const alert = page.getByRole('alert')
   await expect(alert).toBeVisible()
-  await expect(alert).toContainText(/\S+/)
+  await expect(alert).toContainText('無法連線，請檢查網路後再試一次')
   await expect(page.getByRole('link', { name: '重新登入' })).toBeHidden()
   await expect(submit).toBeEnabled()
   await expect(page.locator('#social-code')).toBeHidden()
@@ -327,7 +327,7 @@ test('社群補填 Email 驗證碼步驟發生網路斷線時保留輸入並可�
 
   const alert = page.getByRole('alert')
   await expect(alert).toBeVisible()
-  await expect(alert).toContainText(/\S+/)
+  await expect(alert).toContainText('無法連線，請檢查網路後再試一次')
   await expect(page.getByRole('link', { name: '重新登入' })).toBeHidden()
   await expect(page.locator('#social-code')).toBeVisible()
   await expect(page.locator('#social-code')).toHaveValue('123456')

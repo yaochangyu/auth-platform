@@ -117,6 +117,8 @@ test.describe('issue #135：已登入者進入登入頁時直接導走', () => {
     await page.goto(`${MEMBER_BASE}/login`)
     await page.waitForLoadState('networkidle')
     await expect(page).toHaveURL(/member\.1111\.com\.tw:8080\/login$/)
+    await expect(page.getByText('無法連線，請檢查網路後再試一次')).toBeVisible()
+    await expect(page.getByRole('button', { name: '重試', exact: true })).toBeVisible()
     await expect(page.getByRole('heading', { name: '會員登入' })).toBeVisible()
     await expect(page.locator('#email')).toBeVisible()
   })

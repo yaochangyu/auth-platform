@@ -52,6 +52,6 @@ test('清單讀取連線失敗時顯示錯誤，不可顯示成沒有失敗信�
   await new AdminPage(page).gotoApplications()
   await page.locator('header nav').getByRole('link', { name: '寄送失敗' }).click()
 
-  await expect(page.getByRole('alert')).toContainText('無法連線到伺服器')
+  await expect(page.getByRole('alert')).toContainText('無法連線，請檢查網路後再試一次')
   await expect(page.getByText('沒有寄送失敗的信件')).toHaveCount(0)
 })
