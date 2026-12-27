@@ -1,27 +1,31 @@
 <script setup lang="ts">
-import { apiFetch } from '@/lib/apiFetch'
-import { isConnectionError } from '@/lib/connectionError'
 import { onMounted, ref } from 'vue'
 import ProblemNotice from '@/components/ProblemNotice.vue'
 import SetPasswordForm from '@/components/SetPasswordForm.vue'
 import SocialIdentityList from '@/components/SocialIdentityList.vue'
 import { useSocialIdentities } from '@/composables/useSocialIdentities'
-import type { ProblemDetails, SocialProviderName } from '@/types/auth'
 
-const { isLoading, isSubmitting, error, identities, hasPassword, codeSent, passwordSet, linkResult, fetchIdentities, link, unlink, sendSetPasswordCode, setPassword } = useSocialIdentities()
-const providers = ref<SocialProviderName[]>([])
-const providerError = ref<ProblemDetails | null>(null)
+const {
+  isLoading,
+  isSubmitting,
+  error,
+  loadFailed,
+  providerError,
+  identities,
+  providers,
+  hasPassword,
+  codeSent,
+  passwordSet,
+  linkResult,
+  fetchIdentities,
+  link,
+  unlink,
+  sendSetPasswordCode,
+  setPassword,
+} = useSocialIdentities()
 const waiting = ref(false)
 
-onMounted(async () => {
-  await fetchIdentities()
-  const response = await apiFetch(`${import.meta.env.VITE_API_BASE_URL ?? ''}/api/v1/auth/external/providers`)
-  if (response.ok) {
-    providers.value = ((await response.json()) as { providers: SocialProviderName[] }).providers
-  } else if (isConnectionError(response)) {
-    providerError.value = (await response.json()) as ProblemDetails
-  }
-})
+onMounted(fetchIdentities)
 </script>
 
 <template>
@@ -35,11 +39,11 @@ onMounted(async () => {
 
       <template v-else>
         <SocialIdentityList
-          v-if="error?.status !== 0"
           :identities="identities"
           :providers="providers"
           :has-password="hasPassword"
           :is-submitting="isSubmitting || waiting"
+          :load-failed="loadFailed"
           @link="link"
           @unlink="unlink"
         />
@@ -48,7 +52,7 @@ onMounted(async () => {
           <SetPasswordForm
             :code-sent="codeSent"
             :is-submitting="isSubmitting"
-            :error="error"
+            :error="error ?? providerError"
             @send-code="sendSetPasswordCode"
             @submit="(payload) => setPassword(payload.code, payload.newPassword, payload.confirmPassword)"
           />

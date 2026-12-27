@@ -13,7 +13,10 @@ export function useSocialIdentities() {
   const isLoading = ref(false)
   const isSubmitting = ref(false)
   const error = ref<ProblemDetails | null>(null)
+  const loadFailed = ref(false)
+  const providerError = ref<ProblemDetails | null>(null)
   const identities = ref<SocialIdentity[]>([])
+  const providers = ref<SocialProviderName[]>([])
   const hasPassword = ref(true)
   const codeSent = ref(false)
   const passwordSet = ref(false)
@@ -56,6 +59,8 @@ export function useSocialIdentities() {
   async function fetchIdentities() {
     isLoading.value = true
     error.value = null
+    loadFailed.value = false
+    providerError.value = null
     try {
       const response = await apiFetch(`${BASE}/social-identities`, { credentials: 'include' })
       if (response.ok) {
@@ -63,7 +68,15 @@ export function useSocialIdentities() {
         identities.value = data.items
         hasPassword.value = data.hasPassword
       } else if (isConnectionError(response)) {
+        loadFailed.value = true
         error.value = (await response.json()) as ProblemDetails
+      }
+
+      const providersRes = await apiFetch(`${API_BASE}/api/v1/auth/external/providers`)
+      if (providersRes.ok) {
+        providers.value = ((await providersRes.json()) as { providers: SocialProviderName[] }).providers
+      } else if (isConnectionError(providersRes)) {
+        providerError.value = (await providersRes.json()) as ProblemDetails
       }
     } finally {
       isLoading.value = false
@@ -100,5 +113,22 @@ export function useSocialIdentities() {
     return ok
   }
 
-  return { isLoading, isSubmitting, error, identities, hasPassword, codeSent, passwordSet, linkResult, fetchIdentities, link, unlink, sendSetPasswordCode, setPassword }
+  return {
+    isLoading,
+    isSubmitting,
+    error,
+    loadFailed,
+    providerError,
+    identities,
+    providers,
+    hasPassword,
+    codeSent,
+    passwordSet,
+    linkResult,
+    fetchIdentities,
+    link,
+    unlink,
+    sendSetPasswordCode,
+    setPassword,
+  }
 }

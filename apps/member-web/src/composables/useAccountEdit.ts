@@ -1,6 +1,6 @@
 import { ref } from 'vue'
 import type { ConfirmEmailChangeResponse, ProblemDetails } from '@/types/auth'
-import { clearConnectionError, showConnectionError } from '@/composables/useConnectionBanner'
+import { clearConnectionError, getNavigationSeq, showConnectionError } from '@/composables/useConnectionBanner'
 import { useAuthStore } from '@/stores/auth'
 import { apiFetch } from '@/lib/apiFetch'
 
@@ -35,13 +35,18 @@ export function useAccountEdit() {
     const response = await send('/api/v1/member/profile', 'PATCH', { displayName })
 
     if (response.ok) {
+      const seq = getNavigationSeq()
       const profileStatus = await store.fetchProfile()
-      if (profileStatus === 'connection-error') {
-        showConnectionError(async () => {
-          if ((await store.fetchProfile()) === 'ok') {
-            clearConnectionError()
-          }
-        })
+      if (seq === getNavigationSeq()) {
+        if (profileStatus === 'connection-error') {
+          showConnectionError(async () => {
+            if ((await store.fetchProfile()) !== 'connection-error') {
+              clearConnectionError()
+            }
+          }, seq)
+        } else {
+          clearConnectionError(seq)
+        }
       }
       message.value = '顯示名稱已更新。'
     } else {

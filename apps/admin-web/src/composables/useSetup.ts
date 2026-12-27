@@ -15,7 +15,7 @@ export type SetupCheckResult = 'required' | 'not-required' | 'connection-error'
 
 // 初始設定不需要登入，不走 apiRequest（它會帶 Token 並在 401 時重新登入）。
 // 伺服器回錯視為不需要：照常走登入流程；連線失敗則回報連線錯誤。
-export async function isSetupRequired(): Promise<SetupCheckResult> {
+export async function checkSetup(): Promise<SetupCheckResult> {
   const response = await safeFetch('/api/v1/setup')
   if (isConnectionError(response)) {
     return 'connection-error'

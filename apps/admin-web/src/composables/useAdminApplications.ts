@@ -39,7 +39,10 @@ export function useAdminApplications() {
   async function fetchOne(applicationId: string) {
     isLoading.value = true
     try {
-      application.value = (await (await run(`/api/v1/admin/applications/${encodeURIComponent(applicationId)}`))?.json()) ?? null
+      const data = (await (await run(`/api/v1/admin/applications/${encodeURIComponent(applicationId)}`))?.json()) ?? null
+      if (data !== null || error.value?.status !== 0) {
+        application.value = data
+      }
     } finally {
       isLoading.value = false
     }

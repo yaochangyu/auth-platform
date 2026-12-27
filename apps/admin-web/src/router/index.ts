@@ -1,7 +1,7 @@
-import { createRouter, createWebHistory } from 'vue-router'
-import { clearConnectionError, showConnectionError } from '@/composables/useConnectionBanner'
+import { createRouter, createWebHistory, isNavigationFailure, NavigationFailureType } from 'vue-router'
+import { clearConnectionError, getNavigationSeq, nextNavigationSeq, showConnectionError } from '@/composables/useConnectionBanner'
 import { useOAuth } from '@/composables/useOAuth'
-import { isSetupRequired } from '@/composables/useSetup'
+import { checkSetup } from '@/composables/useSetup'
 import { setupChunkRecovery } from '@/composables/useChunkRecovery'
 import { useAuthStore } from '@/stores/auth'
 
@@ -24,13 +24,17 @@ export const router = createRouter({
 // 是否為管理員由 admin-api 判定（非管理員一律 403），前端只負責顯示。
 // 還沒有任何超級管理員時（#107、#123）先導到初始設定頁；已有超級管理員時設定頁不可用。
 router.beforeEach(async (to) => {
-  clearConnectionError()
-  const retry = () => void router.replace({ path: to.path, query: to.query, hash: to.hash, force: true })
+  const seq = nextNavigationSeq()
+  const retry = () => {
+    const nav = to.fullPath === router.currentRoute.value.fullPath ? router.replace : router.push
+    void nav({ path: to.path, query: to.query, hash: to.hash, force: true })
+  }
 
   if (to.path === '/setup') {
-    const setup = await isSetupRequired()
+    const setup = await checkSetup()
+    if (seq !== getNavigationSeq()) return false
     if (setup === 'connection-error') {
-      showConnectionError(retry)
+      showConnectionError(retry, seq)
       return false
     }
     return setup === 'required' || '/applications'
@@ -45,9 +49,10 @@ router.beforeEach(async (to) => {
     return to.meta.requiresSuperAdmin && !auth.isSuperAdmin ? '/applications' : true
   }
 
-  const setup = await isSetupRequired()
+  const setup = await checkSetup()
+  if (seq !== getNavigationSeq()) return false
   if (setup === 'connection-error') {
-    showConnectionError(retry)
+    showConnectionError(retry, seq)
     return false
   }
   if (setup === 'required') {
@@ -56,6 +61,12 @@ router.beforeEach(async (to) => {
 
   await useOAuth().startLogin(to.fullPath)
   return false
+})
+
+router.afterEach((_to, _from, failure) => {
+  if (isNavigationFailure(failure, NavigationFailureType.duplicated)) {
+    clearConnectionError()
+  }
 })
 
 setupChunkRecovery(router)

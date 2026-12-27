@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import ChangePasswordForm from '@/components/ChangePasswordForm.vue'
 import ExpiredPasswordForm from '@/components/ExpiredPasswordForm.vue'
 import LdapExpiredResetPrompt from '@/components/LdapExpiredResetPrompt.vue'
-import { clearConnectionError, showConnectionError } from '@/composables/useConnectionBanner'
+import { clearConnectionError, getNavigationSeq, showConnectionError } from '@/composables/useConnectionBanner'
 import { fetchPasswordStatus } from '@/composables/usePasswordStatus'
 import { safeReturnUrl } from '@/lib/safeReturnUrl'
 import { useAuthStore } from '@/stores/auth'
@@ -38,10 +38,12 @@ const description = computed(() => {
 })
 
 async function load() {
-  clearConnectionError()
+  const seq = getNavigationSeq()
+  clearConnectionError(seq)
   const profileStatus = await store.fetchProfile()
+  if (seq !== getNavigationSeq()) return
   if (profileStatus === 'connection-error') {
-    showConnectionError(load)
+    showConnectionError(load, seq)
     return
   }
   if (profileStatus === 'unauthenticated') {
@@ -50,8 +52,9 @@ async function load() {
   }
 
   const pwStatus = await fetchPasswordStatus()
+  if (seq !== getNavigationSeq()) return
   if (pwStatus === 'connection-error') {
-    showConnectionError(load)
+    showConnectionError(load, seq)
     return
   }
 

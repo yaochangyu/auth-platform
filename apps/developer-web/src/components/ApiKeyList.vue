@@ -16,6 +16,7 @@ import type { ApiKeySummary } from '@/types/apiKey'
 defineProps<{
   keys: ApiKeySummary[]
   isBusy: boolean
+  hideEmpty?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -30,7 +31,7 @@ const statusLabel: Record<ApiKeySummary['status'], string> = {
 </script>
 
 <template>
-  <p v-if="keys.length === 0" class="text-sm text-muted-foreground">尚未建立任何 API Key。</p>
+  <p v-if="keys.length === 0 && !hideEmpty" class="text-sm text-muted-foreground">尚未建立任何 API Key。</p>
   <ul v-else class="space-y-2">
     <li v-for="key in keys" :key="key.id" class="flex items-center justify-between rounded-md border p-3">
       <div class="min-w-0">

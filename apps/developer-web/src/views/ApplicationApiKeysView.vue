@@ -44,7 +44,7 @@ onMounted(async () => {
     <IssuedApiKeyAlert v-if="issued" :issued="issued" @dismiss="dismissIssued" />
 
     <p v-if="isLoading" class="text-sm text-muted-foreground">載入中...</p>
-    <ApiKeyList v-else :keys="list.items" :is-busy="isSaving" @revoke="revoke" />
+    <ApiKeyList v-else :keys="list.items" :is-busy="isSaving" :hide-empty="displayError?.status === 0" @revoke="revoke" />
 
     <ApiKeyForm
       :allowed-scopes="list.allowedScopes"

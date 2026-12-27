@@ -12,8 +12,8 @@ const { hasConnectionError, retry } = useConnectionBanner()
 <template>
   <AppNavbar />
   <ConnectionErrorBanner v-if="hasConnectionError" @retry="retry" />
-  <ChunkErrorBanner v-if="failedTargetPath" @reload="reloadTarget" />
-  <RouterView v-else />
+  <ChunkErrorBanner v-if="!hasConnectionError && failedTargetPath" @reload="reloadTarget" />
+  <RouterView v-if="!failedTargetPath" />
 </template>
 
 <style scoped></style>

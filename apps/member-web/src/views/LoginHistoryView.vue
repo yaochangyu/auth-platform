@@ -25,7 +25,7 @@ onMounted(fetchAttempts)
 
       <p v-if="isLoading" class="text-sm text-muted-foreground">載入中...</p>
 
-      <p v-else-if="attempts.length === 0" class="text-sm text-muted-foreground">
+      <p v-else-if="attempts.length === 0 && error?.status !== 0" class="text-sm text-muted-foreground">
         近 90 天沒有登入紀錄。
       </p>
 

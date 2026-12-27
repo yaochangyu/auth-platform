@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import type { SocialIdentity, SocialProviderName } from '@/types/auth'
 
-defineProps<{ identities: SocialIdentity[]; providers: SocialProviderName[]; hasPassword: boolean; isSubmitting: boolean }>()
+defineProps<{ identities: SocialIdentity[]; providers: SocialProviderName[]; hasPassword: boolean; isSubmitting: boolean; loadFailed?: boolean }>()
 const emit = defineEmits<{ link: [provider: SocialProviderName]; unlink: [provider: SocialProviderName, currentPassword: string] }>()
 
 const NAMES: Record<SocialProviderName, string> = { google: 'Google', microsoft: 'Microsoft' }
@@ -29,7 +29,7 @@ const formatDate = (value: string) => new Date(value).toLocaleString('zh-TW')
         <p v-if="!hasPassword" class="text-xs text-muted-foreground">尚未設定密碼，無法解除綁定；請先設定密碼，才能保證之後仍能登入。</p>
       </li>
     </ul>
-    <p v-else class="text-sm text-muted-foreground">目前沒有綁定任何社群帳號。</p>
+    <p v-else-if="!loadFailed" class="text-sm text-muted-foreground">目前沒有綁定任何社群帳號。</p>
 
     <div v-if="providers.some((provider) => !identities.some((identity) => identity.provider === provider))" class="space-y-2">
       <template v-for="provider in providers" :key="provider">
