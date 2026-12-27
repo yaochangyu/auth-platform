@@ -273,7 +273,7 @@ function genApplicationReviewSvg(id) {
     // Rejected -> PendingReview (right vertical up)
     `<path d="M 320,296 V 208" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
     // Suspended -> Active (dashed up, left column between the two)
-    `<path d="M 616,260 V 98" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#${id}-arrow)"/>`,
+    `<path d="M 592,260 V 98" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#${id}-arrow)"/>`,
     // Active -> Suspended (accent down, right column)
     `<path d="M 712,98 V 260" fill="none" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#${id}-arrow-accent)"/>`,
   ].join('\n  ');
@@ -283,8 +283,8 @@ function genApplicationReviewSvg(id) {
     arrowLabel(404, 58, '核准 approve (擁有者須 Active)'),
     arrowLabel(116, 258, '退件 reject (Reason +信)'),
     arrowLabel(392, 258, 'POST resubmit'),
-    arrowLabel(616, 224, 'activate (擁有者須 Active)'),
-    arrowLabel(808, 184, '緊急斷路 suspend (全作廢)', true),
+    arrowLabel(592, 224, 'activate (擁有者須 Active)'),
+    arrowLabel(818, 184, '緊急斷路 suspend (全作廢)', true),
   ].join('\n  ');
 
   const nodes = [

@@ -4860,14 +4860,14 @@ paths:
       tags:
         - '[Developer] Applications'
       summary: 建立應用專案
-      description: 專案自動綁定呼叫者的 MemberId，並產生唯一的 `clientId`。
+      description: 專案自動綁定呼叫者的 MemberId，並產生唯一的 `clientId`，初始狀態為 `PendingReview`。
       operationId: createApplication
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/Developer_ApplicationRequest'
+              $ref: '#/components/schemas/Developer_CreateApplicationRequest'
       responses:
         '201':
           description: 建立成功
@@ -4925,7 +4925,7 @@ paths:
       tags:
         - '[Developer] Applications'
       summary: 更新應用專案
-      description: 以請求內容完整取代可編輯欄位（名稱、簡介、聯絡 Email、Logo、官網）。`clientId` 與狀態不可經此端點變更。
+      description: 以請求內容完整取代可編輯欄位（名稱、簡介、聯絡 Email、Logo、官網、申請用途、組織名稱）。`clientId` 與狀態不可經此端點變更；審核中（`PendingReview`）鎖定無法修改。
       operationId: updateApplication
       requestBody:
         required: true
@@ -4948,6 +4948,52 @@ paths:
           $ref: '#/components/responses/Developer_Forbidden'
         '404':
           $ref: '#/components/responses/Developer_NotFound'
+        '409':
+          $ref: '#/components/responses/Developer_Conflict'
+      security:
+        - Developer_bearerAuth: []
+    servers:
+      - url: http://developer.1111.com.tw:8092
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://developer.1111.com.tw
+        description: 正式營運環境 (Production)
+  /api/v1/applications/{applicationId}/resubmit:
+    parameters:
+      - name: applicationId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags:
+        - '[Developer] Applications'
+      summary: 重新送出已退件的應用專案審核
+      description: 只有 `Rejected` 狀態的申請單可重新送審；更新基本資料與 OAuth Client 設定，清除 `reviewComment` 並將狀態設回 `PendingReview`。
+      operationId: resubmitApplication
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Developer_CreateApplicationRequest'
+      responses:
+        '200':
+          description: 已重新送出審核
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Developer_ApplicationResponse'
+        '400':
+          $ref: '#/components/responses/Developer_ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Developer_Unauthorized'
+        '403':
+          $ref: '#/components/responses/Developer_Forbidden'
+        '404':
+          $ref: '#/components/responses/Developer_NotFound'
+        '409':
+          $ref: '#/components/responses/Developer_Conflict'
       security:
         - Developer_bearerAuth: []
     servers:
@@ -7312,6 +7358,7 @@ components:
         - name
         - description
         - contactEmail
+        - purpose
       properties:
         name:
           type: string
@@ -7340,6 +7387,64 @@ components:
           maxLength: 2048
           nullable: true
           description: 官網首頁（僅允許 http / https）
+        purpose:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: 申請用途與業務說明
+        organizationName:
+          type: string
+          maxLength: 100
+          nullable: true
+          description: 所屬組織或公司名稱
+    Developer_CreateApplicationRequest:
+      type: object
+      required:
+        - name
+        - description
+        - contactEmail
+        - purpose
+        - oauthClient
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: 應用程式名稱
+        description:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: 應用程式簡介
+        contactEmail:
+          type: string
+          format: email
+          maxLength: 254
+          description: 聯絡窗口 Email
+        logoUrl:
+          type: string
+          format: uri
+          maxLength: 2048
+          nullable: true
+          description: Logo 網址（僅允許 http / https）
+        homepageUrl:
+          type: string
+          format: uri
+          maxLength: 2048
+          nullable: true
+          description: 官網首頁（僅允許 http / https）
+        purpose:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: 申請用途與業務說明
+        organizationName:
+          type: string
+          maxLength: 100
+          nullable: true
+          description: 所屬組織或公司名稱
+        oauthClient:
+          $ref: '#/components/schemas/Developer_OAuthClientRequest'
     Developer_ApplicationResponse:
       type: object
       required:
@@ -7348,6 +7453,7 @@ components:
         - name
         - description
         - contactEmail
+        - purpose
         - status
         - createdAt
         - updatedAt
@@ -7371,12 +7477,27 @@ components:
         homepageUrl:
           type: string
           nullable: true
+        purpose:
+          type: string
+          description: 申請用途與業務說明
+        organizationName:
+          type: string
+          nullable: true
+        reviewComment:
+          type: string
+          nullable: true
+          description: 管理員審核備註或退件原因
+        reviewedAt:
+          type: string
+          format: date-time
+          nullable: true
         status:
           type: string
           enum:
             - Active
             - PendingReview
             - Suspended
+            - Rejected
         createdAt:
           type: string
           format: date-time
@@ -7701,6 +7822,10 @@ components:
         - name
         - description
         - contactEmail
+        - purpose
+        - redirectUris
+        - postLogoutRedirectUris
+        - scopes
         - status
         - createdAt
         - updatedAt
@@ -7727,6 +7852,26 @@ components:
         contactEmail:
           type: string
           format: email
+        logoUrl:
+          type: string
+          nullable: true
+        homepageUrl:
+          type: string
+          nullable: true
+        purpose:
+          type: string
+          description: 申請用途與業務說明
+        organizationName:
+          type: string
+          nullable: true
+        reviewComment:
+          type: string
+          nullable: true
+          description: 審核備註或退件原因
+        reviewedAt:
+          type: string
+          format: date-time
+          nullable: true
         clientType:
           type: string
           enum:
@@ -7734,6 +7879,18 @@ components:
             - Confidential
           nullable: true
           description: OAuth 客戶端類型；尚未建立 OAuth Client 時為 null
+        redirectUris:
+          type: array
+          items:
+            type: string
+        postLogoutRedirectUris:
+          type: array
+          items:
+            type: string
+        scopes:
+          type: array
+          items:
+            type: string
         status:
           $ref: '#/components/schemas/Admin_ApplicationStatus'
         createdAt:
