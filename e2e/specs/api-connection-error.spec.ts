@@ -965,3 +965,48 @@ test('member-web 程式檔載入失敗後切頁又遇連線失敗：只顯示連
   await expect(page.getByText(CONNECTION_ERROR_TEXT)).toHaveCount(0)
   await expect(page.getByText('頁面載入失敗')).toHaveCount(0)
 })
+
+test('member-web /account/edit 重試的 profile 延遲、切頁後新頁連線失敗，舊回應抵達後新橫幅仍在', async ({ page, mailpit }) => {
+  await signInMemberToProfile(page, mailpit)
+  const member = new MemberPage(page)
+  await member.gotoAccountEdit()
+  await expect(page.getByRole('heading', { name: '編輯會員資料' })).toBeVisible()
+
+  await page.locator('#displayName').fill('重試延遲競態測試')
+
+  let releaseRetryProfile!: () => void
+  let getCount = 0
+  await page.route('**/api/v1/member/profile', async (route) => {
+    if (route.request().method() !== 'GET') {
+      return route.continue()
+    }
+    getCount += 1
+    if (getCount === 1) {
+      return route.abort('failed')
+    }
+    if (getCount === 2) {
+      await new Promise<void>((resolve) => {
+        releaseRetryProfile = resolve
+      })
+      return route.continue()
+    }
+    return route.abort('failed')
+  })
+
+  await page.getByRole('button', { name: '儲存' }).click()
+  await expect(page.getByText(CONNECTION_ERROR_TEXT)).toBeVisible()
+  expect(getCount).toBe(1)
+
+  await page.getByRole('button', { name: '重試', exact: true }).click()
+  await expect.poll(() => getCount).toBe(2)
+
+  await page.locator('header a[href="/member"]').first().click()
+  await expect.poll(() => getCount).toBe(3)
+  await expect(page.getByText(CONNECTION_ERROR_TEXT)).toBeVisible()
+  await expect(page.getByRole('button', { name: '重試', exact: true })).toBeVisible()
+
+  releaseRetryProfile()
+  await page.waitForTimeout(500)
+  await expect(page.getByText(CONNECTION_ERROR_TEXT)).toBeVisible()
+  await expect(page.getByRole('button', { name: '重試', exact: true })).toBeVisible()
+})

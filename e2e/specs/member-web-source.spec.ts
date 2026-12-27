@@ -9,7 +9,7 @@ test('member-web src 不含編譯產物 .js', () => {
   expect(js).toEqual([])
 })
 
-// #153：抽出共用 apiFetch，取代覆寫 window.fetch，消除業務程式碼裸 fetch
+// #153：抽出共用 apiFetch，取代覆寫 window.fetch，消除業務程式碼裸 fetch；#194：改由 lib/connectionError.ts 統一呼叫 fetch
 test('member-web 不覆寫 window.fetch 且業務程式碼不直接呼叫裸 fetch', () => {
   const src = path.resolve(__dirname, '../../apps/member-web/src')
   const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter(
@@ -31,5 +31,5 @@ test('member-web 不覆寫 window.fetch 且業務程式碼不直接呼叫裸 fet
   }
 
   expect(overwritesFetch).toEqual([])
-  expect(rawFetchFiles).toEqual(['lib/apiFetch.ts'])
+  expect(rawFetchFiles).toEqual(['lib/connectionError.ts'])
 })

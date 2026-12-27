@@ -41,7 +41,7 @@ export function useAccountEdit() {
         if (profileStatus === 'connection-error') {
           showConnectionError(async () => {
             if ((await store.fetchProfile()) !== 'connection-error') {
-              clearConnectionError()
+              clearConnectionError(seq)
             }
           }, seq)
         } else {
