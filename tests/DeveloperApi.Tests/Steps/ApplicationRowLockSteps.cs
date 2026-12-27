@@ -25,6 +25,7 @@ public sealed class ApplicationRowLockSteps(DeveloperApiTestBase testBase) : IAs
     private NpgsqlTransaction? _lockTx;
     private int _lockBackendPid;
     private Task<HttpResponseMessage>? _pendingRequest;
+    private Task<HttpResponseMessage>? _secondPendingRequest;
 
     [Given("初始化可攔截應用專案交易外讀取的測試伺服器")]
     public void Given初始化可攔截讀取伺服器() =>
@@ -108,12 +109,73 @@ public sealed class ApplicationRowLockSteps(DeveloperApiTestBase testBase) : IAs
             });
     }
 
-    [When("等待該請求讀取狀態或等待列鎖後，在外部交易完成管理員核准專案 \"([^\"]*)\" 並放行")]
-    public async Task When等待後核准並放行(string project)
+    [When("開發者 \"([^\"]*)\" 同時送出兩次專案 \"([^\"]*)\" 的重新送審，兩者都讀取狀態或等待列鎖後放行")]
+    public async Task When同時送出兩次重新送審(string developer, string project)
     {
+        this.When非同步重新送審(developer, project, "第一次", "用途一");
+        var first = this._pendingRequest!;
         await this.WaitForReadGateOrDbLockAsync();
-        await this.SimulateAdminApproveInLockTxAsync(project);
-        await this.CommitReleaseAndCaptureAsync();
+
+        this._secondPendingRequest = this.SendPendingAsync(
+            HttpMethod.Post,
+            $"/api/v1/applications/{testBase.ApplicationIds[project]}/resubmit",
+            testBase.TokenFor(developer),
+            new
+            {
+                name = "第二次",
+                description = "d",
+                contactEmail = "dev@example.com",
+                logoUrl = (string?)null,
+                homepageUrl = (string?)null,
+                purpose = "用途二",
+                organizationName = "t",
+                oauthClient = new
+                {
+                    clientType = "Confidential",
+                    redirectUris = new[] { "https://app.example.com/v2/callback" },
+                    postLogoutRedirectUris = Array.Empty<string>(),
+                    scopes = new[] { "openid" },
+                },
+            });
+
+        await using var probe = new NpgsqlConnection(TestRunHooks.ConnectionString);
+        await probe.OpenAsync();
+        var expectedWaitingCount = this._readGate.EnteredTask.IsCompleted ? 1L : 2L;
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (true)
+        {
+            await using var cmd = new NpgsqlCommand(
+                """
+                with recursive w(pid) as (
+                    select pid from pg_stat_activity where @p = any(pg_blocking_pids(pid))
+                    union
+                    select a.pid from pg_stat_activity a join w on w.pid = any(pg_blocking_pids(a.pid)))
+                select count(*) from w
+                """,
+                probe);
+            cmd.Parameters.AddWithValue("p", this._lockBackendPid);
+            if ((long)(await cmd.ExecuteScalarAsync())! >= expectedWaitingCount)
+            {
+                break;
+            }
+
+            Assert.True(DateTime.UtcNow < deadline, "等待第二個請求逾時");
+            await Task.Delay(25);
+        }
+
+        await this._lockTx!.CommitAsync();
+        await this._lockTx.DisposeAsync();
+        this._lockTx = null;
+
+        if (expectedWaitingCount == 1L)
+        {
+            await this._secondPendingRequest;
+        }
+
+        this._readGate.Release();
+        await Task.WhenAll(first, this._secondPendingRequest);
+        var codes = new[] { (int)first.Result.StatusCode, (int)this._secondPendingRequest.Result.StatusCode }.Order().ToArray();
+        Assert.Equal([200, 409], codes);
     }
 
     [When("等待該請求讀取狀態或等待列鎖後，在外部交易完成重新送審專案 \"([^\"]*)\" 為名稱 \"([^\"]*)\"、用途 \"([^\"]*)\" 並放行")]
@@ -148,8 +210,8 @@ public sealed class ApplicationRowLockSteps(DeveloperApiTestBase testBase) : IAs
     [Then("回應的 Problem Details 應包含訊息 \"([^\"]*)\"")]
     public void ThenProblemDetails包含訊息(string expected)
     {
-        var detail = testBase.LastBody.GetProperty("detail").GetString();
-        Assert.Contains(expected, detail);
+        var title = testBase.LastBody.GetProperty("title").GetString();
+        Assert.Contains(expected, title);
     }
 
     private Task<HttpResponseMessage> SendPendingAsync(HttpMethod method, string url, string token, object body)
@@ -335,6 +397,18 @@ public sealed class ApplicationRowLockSteps(DeveloperApiTestBase testBase) : IAs
             try
             {
                 await this._pendingRequest.WaitAsync(TimeSpan.FromSeconds(5));
+            }
+            catch
+            {
+                // 忽略清理階段的請求例外
+            }
+        }
+
+        if (this._secondPendingRequest is { IsCompleted: false })
+        {
+            try
+            {
+                await this._secondPendingRequest.WaitAsync(TimeSpan.FromSeconds(5));
             }
             catch
             {

@@ -11,14 +11,14 @@ Feature: 應用專案修改與重送的資料庫列鎖並行保護
     And 專案 "Alice-1" 已被管理員退件，原因 "用途說明不足"
     And 外部交易已先鎖定專案 "Alice-1"
     When 開發者 "Alice" 非同步將專案 "Alice-1" 修改為名稱 "Alice 重送覆蓋"、用途 "重送用途" 並重新送出審核
-    And 等待該請求讀取狀態或等待列鎖後，在外部交易完成管理員核准專案 "Alice-1" 並放行
+    And 等待該請求讀取狀態或等待列鎖後，在外部交易完成重新送審專案 "Alice-1" 為名稱 "Alice 先送出" 並由管理員核准後放行
     Then 回應狀態碼應為 409
     When 開發者 "Alice" 檢視專案 "Alice-1"
     Then 回應狀態碼應為 200
     And 回應的專案狀態應為 "Active"
-    And 回應的專案名稱應為 "Alice-1"
+    And 回應的專案名稱應為 "Alice 先送出"
     And Auth Server 中專案 "Alice-1" 的 Client 不應標記為待審核
-    And Auth Server 中專案 "Alice-1" 的 Client 顯示名稱應為 "Alice-1"
+    And Auth Server 中專案 "Alice-1" 的 Client 顯示名稱應為 "Alice 先送出"
 
   Scenario: 修改應用專案期間專案已被重新送審為 PendingReview 時，應回傳 409 且不覆蓋名稱與 Client 顯示名稱
     Given 開發者 "Alice" 已建立專案 "Alice-1"
@@ -38,7 +38,7 @@ Feature: 應用專案修改與重送的資料庫列鎖並行保護
     And 專案 "Alice-1" 已被管理員退件，原因 "用途說明不足"
     And 外部交易已先鎖定專案 "Alice-1"
     When 開發者 "Alice" 非同步將專案 "Alice-1" 更新為名稱 "Alice 核准後改名"
-    And 等待該請求讀取狀態或等待列鎖後，在外部交易完成管理員核准專案 "Alice-1" 並放行
+    And 等待該請求讀取狀態或等待列鎖後，在外部交易完成重新送審專案 "Alice-1" 為名稱 "Alice 先送出" 並由管理員核准後放行
     Then 回應狀態碼應為 200
     And 回應的專案名稱應為 "Alice 核准後改名"
     And 回應的專案狀態應為 "Active"
@@ -62,6 +62,8 @@ Feature: 應用專案修改與重送的資料庫列鎖並行保護
     Then 回應狀態碼應為 200
     And 回應的專案狀態應為 "Active"
     And Auth Server 中專案 "Alice-1" 的 Client 不應標記為待審核
+    When 開發者 "Alice" 取得專案 "Alice-1" 的 OAuth 設定
+    Then 回應的 Redirect URIs 應為 "https://app.example.com/after-approve"
 
   Scenario: 修改 OAuth 設定讀到 Rejected 後等待期間變成 PendingReview 時，應回傳 409 且設定不變
     Given 開發者 "Alice" 已建立專案 "Alice-1"
@@ -79,3 +81,11 @@ Feature: 應用專案修改與重送的資料庫列鎖並行保護
     And 回應的客戶端類型應為 "Confidential"
     And 回應的 Redirect URIs 應為 "https://app.example.com/v2/callback"
     And 回應的範疇應為 "openid、profile、email"
+
+  Scenario: 兩個重新送審請求重疊時，應只有一個成功，另一個回傳 409
+    Given 開發者 "Alice" 已建立專案 "Alice-1"
+    And 專案 "Alice-1" 已被管理員退件，原因 "用途說明不足"
+    And 外部交易已先鎖定專案 "Alice-1"
+    When 開發者 "Alice" 同時送出兩次專案 "Alice-1" 的重新送審，兩者都讀取狀態或等待列鎖後放行
+    When 開發者 "Alice" 檢視專案 "Alice-1"
+    Then 回應的專案狀態應為 "PendingReview"
