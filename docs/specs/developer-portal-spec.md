@@ -23,11 +23,11 @@
 
 ### 模組 1：應用專案管理 (Application Lifecycle)
 1. **建立專案**：
-   - 必填欄位：應用程式名稱（`name`）、簡介（`description`）、聯絡窗口 Email。
+   - 必填欄位：應用程式名稱（`name`）、簡介（`description`）、聯絡窗口 Email（`contactEmail`）、申請用途與業務說明（`purpose`）。
    - 選填欄位：Logo 網址、官網首頁。
    - 系統自動產生唯一的 `ClientId`（UUID 或具可讀性之 slug）。
 2. **專案列表**：
-   - 展現登入者擁有的所有應用程式卡片或清單，標示運行狀態（`Active` 啟用、`PendingReview` 審核中、`Suspended` 已停用）。
+   - 展現登入者擁有的所有應用程式卡片或清單，標示運行狀態（`Active` 啟用、`PendingReview` 審核中、`Suspended` 已停用、`Rejected` 已退件）。
 
 ---
 

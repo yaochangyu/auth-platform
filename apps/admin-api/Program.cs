@@ -47,8 +47,8 @@ builder.Services.AddDbContext<AdminApiDbContext>(options =>
     options.UseOpenIddict();
 });
 
-// 只用 OpenIddict 的管理器撤銷授權與 Token、標記 Client 停用（auth-server 才是授權伺服器）。
-// 快取停用：auth-server 在另一個行程，快取不會反映對方的異動。
+// 只用 OpenIddict 的管理器撤銷授權與 Token、標記 Client 停用（auth-server 已併入 identity-api，見 ADR 0013）。
+// 快取停用：identity-api 在另一個行程，快取不會反映對方的異動。
 builder.Services.AddOpenIddict().AddCore(options =>
 {
     options.UseEntityFrameworkCore().UseDbContext<AdminApiDbContext>();

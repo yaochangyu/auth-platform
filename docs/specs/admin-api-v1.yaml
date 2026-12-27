@@ -278,7 +278,7 @@ components:
 
     AdminApplicationResponse:
       type: object
-      required: [id, ownerMemberId, ownerStatus, clientId, name, description, contactEmail, status, createdAt, updatedAt]
+      required: [id, ownerMemberId, ownerStatus, clientId, name, description, contactEmail, purpose, redirectUris, postLogoutRedirectUris, scopes, status, createdAt, updatedAt]
       properties:
         id:
           type: string
@@ -299,11 +299,46 @@ components:
         contactEmail:
           type: string
           format: email
+        logoUrl:
+          type: string
+          nullable: true
+        homepageUrl:
+          type: string
+          nullable: true
+        purpose:
+          type: string
+          description: 申請用途與業務說明
+        organizationName:
+          type: string
+          nullable: true
+        reviewComment:
+          type: string
+          nullable: true
+          description: 審核備註或退件原因
+        reviewedAt:
+          type: string
+          format: date-time
+          nullable: true
         clientType:
           type: string
           enum: [Public, Confidential]
           nullable: true
-          description: OAuth 客戶端類型；尚未建立 OAuth Client 時為 null
+          description: OAuth 客戶端類型；尚未建立 OAuth Client 時為 null，變更狀態的回應固定為 null
+        redirectUris:
+          type: array
+          description: 僅詳情端點回傳實際值，清單與變更狀態固定為空陣列
+          items:
+            type: string
+        postLogoutRedirectUris:
+          type: array
+          description: 僅詳情端點回傳實際值，清單與變更狀態固定為空陣列
+          items:
+            type: string
+        scopes:
+          type: array
+          description: 僅詳情端點回傳實際值，清單與變更狀態固定為空陣列
+          items:
+            type: string
         status:
           $ref: '#/components/schemas/ApplicationStatus'
         createdAt:

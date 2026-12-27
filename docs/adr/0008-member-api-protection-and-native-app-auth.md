@@ -22,15 +22,15 @@
 ### 2. 客戶端信任分級與資料寫入邊界 (Client Tiering & Profile Write Policy)
 針對會員資料的讀寫與帳號治理端點，落實嚴格的權限分級防護：
 - **第一方客戶端 (First-Party Client)**：包含 `member-web`、官方 Native App 與 1111 旗下特定業務 Web（如行銷/復育活動站）。
-  - 具備存取權限：個人檔案全欄位讀取、資料增量補填（`PATCH /api/v1/user/profile`，如補填生日/電話）。
+  - 具備存取權限：個人檔案全欄位讀取、資料增量補填（`PATCH /api/v1/member/profile`，如補填生日/電話）。
   - **欄位級可變性策略 (Field Mutability Policies)**：
     - **自由變更欄位 (Mutable / User-Controlled)**：如學歷（高中升大學）、通訊地址、職業職稱、簡介等。完全尊重用戶自主決定，允許隨時透過第一方 Web/App 直接更新覆寫，不設任何鎖定。
     - **防弊與法定防護欄位 (Write-Once / Anti-Abuse)**：僅限「生日」（涉及生日禮金防弊、法定年齡）與身分證字號等核心屬性。此類欄位採「首次補填（Attribute Completion）放行、填寫後鎖定」原則；若資料庫已有值，活動端點禁止任意覆寫，須走會員中心專屬更正流程。
 - **外部第三方夥伴 (Third-Party Partner)**：
-  - 僅限讀取（Read-Only）：僅能於會員 Consent 後獲得 `profile` / `email` 讀取權限，打 `GET /api/v1/user/profile` 或 OIDC `/connect/userinfo`。
-  - **完全禁絕寫入與帳號治理**：第三方 Token 絕對禁止存取任何寫入端點（`PUT`/`PATCH`）與安全治理端點（`POST /change-password`、`DELETE /authorized-apps/{clientId}`），違者回傳 `403 Forbidden`。
+  - 僅限讀取（Read-Only）：僅能於會員 Consent 後獲得 `profile` / `email` 讀取權限，打 `GET /api/v1/member/profile` 或 OIDC `/connect/userinfo`。
+  - **完全禁絕寫入與帳號治理**：第三方 Token 絕對禁止存取任何寫入端點（`PUT`/`PATCH`）與安全治理端點（`PUT /password`、`DELETE /connected-apps/{appId}`），違者回傳 `403 Forbidden`。
 - **高敏感帳號治理端點 (Account Governance)**：
-  - `POST /api/v1/user/change-password` 與 `DELETE /api/v1/user/authorized-apps/{clientId}` 強制綁定為第一方會話（Cookie）或內部專屬特權 Token。
+  - `PUT /api/v1/member/password` 與 `DELETE /api/v1/member/connected-apps/{appId}` 強制綁定為第一方會話（Cookie）或內部專屬特權 Token。
 
 ### 3. 原生 App 採 RFC 8252 (OAuth 2.0 for Native Apps)
 - **公用客戶端宣告**：Native App 在授權伺服器登記為 `Public Client`，禁止配發 Client Secret。

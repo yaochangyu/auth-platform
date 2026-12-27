@@ -1,7 +1,7 @@
 # OAuth 全鏈路啟動與驗收手冊（Phase 2）
 
 本文說明如何用 `docker compose` 啟動完整平台（會員中心、授權伺服器、開發者後台、管理後台），並以自動化腳本與手動步驟驗收
-「註冊 ➔ 登入 ➔ 開發者建立 App ➔ 第三方 OAuth 2.1 授權碼 (PKCE) ➔ Consent ➔ 換票 ➔ UserInfo ➔ 管理員緊急斷路」全鏈路。
+「註冊 ➔ 登入 ➔ 開發者建立 App（待審）➔ 管理員核准 ➔ 第三方 OAuth 2.1 授權碼 (PKCE) ➔ Consent ➔ 換票 ➔ UserInfo ➔ 管理員緊急斷路」全鏈路。
 
 Phase 1 會員中心單獨的驗收見 [`e2e-verification.md`](e2e-verification.md)。
 
@@ -64,7 +64,7 @@ bash scripts/oauth-smoke-test.sh
 ```
 
 需要 `bash`、`curl`（支援 `--resolve`）、`jq`、`openssl`、GNU `grep`（`-P`）與 `docker compose`。腳本每次以時間戳記建立三位新會員，可重複執行；任一檢查失敗立即以非 0 結束。
-驗證信由 `identity-api` 的 `LoggingEmailSender` 寫入容器日誌（開發用途，未串接真實寄信服務），腳本從日誌撈出連結 token。
+驗證信預設透過 `Email__Provider: Smtp` 送往 Mailpit，腳本優先查詢 Mailpit REST API（連不上時才回退至 `identity-api` 容器日誌）撈出連結 token。
 
 腳本完整串接下列閉環（成功時輸出 `全部通過：共 N 項檢查`）：
 
@@ -72,20 +72,20 @@ bash scripts/oauth-smoke-test.sh
 |---|---|
 | 0 | 各服務健康、OIDC Discovery 與 JWKS 可取得 |
 | 1–2 | 三位會員（開發者、最終使用者、管理員）註冊 ➔ 啟用 ➔ 登入；登入帶 `returnUrl`（`.1111.com.tw` 接受、外部網域拒絕） |
-| 3 | 開發者以 Dogfooding 登入 developer-web（授權碼 + PKCE）➔ 建立 App ➔ 設定 Confidential Client、Redirect URI、範疇 ➔ 發行 Client Secret 與 API Key ➔ 以 HMAC 簽章呼叫 M2M 端點 |
+| 3 | 開發者以 Dogfooding 登入 developer-web（授權碼 + PKCE）➔ 建立 App（`PendingReview`）➔ 管理員核准（`Active`）➔ 發行 Client Secret 與 API Key ➔ 以 HMAC 簽章呼叫 M2M 端點 |
 | 4 | **第三方**發起授權碼 + PKCE ➔ 導向 Consent 同意頁 ➔ 同意頁顯示應用名稱與範疇 ➔ 偽造／重送的 `consent_id` 被拒 ➔ 同意後帶著 `code` 與 `state` 回到 `redirect_uri` ➔ 以 `client_secret` + `code_verifier` 換票 ➔ 取得 Access／ID／Refresh Token ➔ 呼叫 UserInfo（`email`、`nickname`、`email_verified`、`sub`）➔ 再次授權不再詢問 |
 | 5 | 後端服務以 `client_credentials` 換 M2M Token（15 分鐘、無 Refresh Token） |
 | 6 | 管理員登入 admin-web ➔ 看得到開發者建立的 App；一般會員、第三方的會員 Token、開發者後台的 Token 都不能呼叫管理 API（403），未帶 Token 為 401 |
 | 7 | **緊急斷路**：停用必填原因；停用後回報作廢的 API Key、授權、Token 數量 |
 | 8 | 斷路後**立即失效**：既有 Access Token 呼叫 UserInfo（401）、Refresh Token 續約（400）、`client_credentials`（400）、API Key + HMAC（401）、重新發起授權被拒 |
-| 9 | 稽核紀錄：動作、變更前後狀態、原因、客戶端 IP、操作人；資料庫拒絕刪除稽核紀錄 |
+| 9 | 稽核紀錄（共 2 筆：`application.approve` 與 `application.suspend`）：動作、變更前後狀態、原因、客戶端 IP、操作人；資料庫拒絕刪除稽核紀錄 |
 | 10 | 取消停用：Client 恢復（`client_credentials` 又能換票），但已作廢的 API Key 與 Access Token 不會復原 |
 
 ## 5. 手動驗收（瀏覽器）
 
 先完成第 3 節的 hosts 設定，再依序操作：
 
-1. **註冊與登入**：開 http://member.1111.com.tw:8080 註冊兩位會員（開發者、使用者）；驗證連結從日誌取得：
+1. **註冊與登入**：開 http://member.1111.com.tw:8080 註冊兩位會員（開發者、使用者）；驗證連結優先至 Mailpit（http://127.0.0.1:8025 ）取得，若未啟用 Mailpit 再從日誌取得：
    `docker compose logs identity-api --no-log-prefix | grep -A1 "請驗證您的會員信箱"`。
 2. **建立第一位超級管理員**：全新資料庫開 http://admin.1111.com.tw:8093 會導到初始設定頁；啟動權杖從日誌取得（`docker compose logs identity-api --no-log-prefix | grep 啟動權杖`，每次重啟換發）。填既有會員的 Email 與現有密碼即升級為 `super_admin`（該會員需重新登入），填新 Email 則直接建立。建立或升級後須先到會員中心（http://member.1111.com.tw:8080/two-factor ）啟用二階段驗證才能使用管理功能。
    已有超級管理員後設定頁即關閉；要再指定其他管理員，可由超級管理員在管理後台的「管理員管理」指派，或由營運直接更新資料庫：
@@ -93,7 +93,7 @@ bash scripts/oauth-smoke-test.sh
    docker compose exec postgres psql -U member_api -d member_api \
      -c "update members set role='admin' where email='管理員的Email'"
    ```
-3. **開發者後台**：以開發者身分開 http://developer.1111.com.tw:8092 ➔ 因已有 SSO Session 會無感登入 ➔ 建立應用 ➔ 「OAuth 2.1 設定」選 Confidential、填入 Redirect URI、勾選範疇並儲存 ➔ 產生 Client Secret（只顯示一次，請立即複製）。
+3. **開發者後台與管理員核准**：以開發者身分開 http://developer.1111.com.tw:8092 ➔ 因已有 SSO Session 會無感登入 ➔ 建立應用（含用途說明與 OAuth 2.1 Confidential Client、Redirect URI、範疇設定，建立後狀態為 `PendingReview`）➔ 以管理員開 http://admin.1111.com.tw:8093 核准該應用（設為 `Active`；審核中發行 Secret 或 API Key 會回 409）➔ 回到開發者後台產生 Client Secret（只顯示一次，請立即複製）。
 4. **第三方授權**：瀏覽器開下列網址（把 `CLIENT_ID` 與 `code_challenge` 換掉；`code_challenge` 可由 `printf %s "$VERIFIER" | openssl dgst -sha256 -binary | openssl base64 -A | tr '+/' '-_' | tr -d '='` 產生）：
    `http://auth.1111.com.tw:8091/connect/authorize?client_id=CLIENT_ID&response_type=code&redirect_uri=<你登記的網址>&scope=openid%20profile%20email&state=x&code_challenge=…&code_challenge_method=S256`
    ➔ 以使用者登入（未登入時會被導到會員中心登入頁，登入後自動回跳）➔ 同意頁按「同意」➔ 瀏覽器被導到你登記的 `redirect_uri?code=…`，從網址取出 `code` 後用 `curl` 換票。
@@ -126,4 +126,4 @@ for app in member-web developer-web admin-web; do (cd apps/$app && npm ci && npm
 - **稽核紀錄的防篡改止於資料庫觸發器**：擋得住應用程式與一般 SQL，擋不住有 DDL 權限的人；正式環境需靠資料庫帳號權限與外部備份把關。
 - **HMAC 簽章在 ±5 分鐘視窗內可重送**：規格只要求時間戳記，沒有 nonce 快取。
 - **只有第一位超級管理員有設定頁**：之後由超級管理員在管理後台指派，或直接更新資料庫。啟動權杖只存在單一 `identity-api` 實例的記憶體，不支援多實例。
-- **驗證信不會真的寄出**：只寫在 `identity-api` 日誌。
+- **驗證信不會真的寄出**：預設透過 SMTP 送往 Mailpit（http://127.0.0.1:8025 ）攔截；未啟動 Mailpit 或改用 `LoggingEmailSender` 時才寫在 `identity-api` 日誌。

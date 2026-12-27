@@ -40,7 +40,8 @@ public class OAuthClientController(
             return this.ToValidationProblem(validation);
         }
 
-        var project = await applications.FindAsync(this.CurrentMemberId(), applicationId, cancellationToken);
+        await using var transaction = await applications.BeginTransactionAsync(cancellationToken);
+        var project = await applications.FindForUpdateAsync(this.CurrentMemberId(), applicationId, cancellationToken);
         if (project is null)
         {
             return this.NotFoundProblem();
@@ -58,6 +59,7 @@ public class OAuthClientController(
                 request,
                 cancellationToken,
                 setPendingApproval: project.Status == ApplicationStatus.Rejected ? true : null);
+            await transaction.CommitAsync(cancellationToken);
             return this.Ok(await this.BuildResponseAsync(project, cancellationToken));
         });
     }
@@ -68,7 +70,8 @@ public class OAuthClientController(
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> IssueSecret(Guid applicationId, CancellationToken cancellationToken)
     {
-        var project = await applications.FindAsync(this.CurrentMemberId(), applicationId, cancellationToken);
+        await using var transaction = await applications.BeginTransactionAsync(cancellationToken);
+        var project = await applications.FindForShareAsync(this.CurrentMemberId(), applicationId, cancellationToken);
         if (project is null)
         {
             return this.NotFoundProblem();
@@ -89,6 +92,8 @@ public class OAuthClientController(
                 case IssueSecretOutcome.LimitReached:
                     return this.ConflictProblem("同時有效的 Secret 已達 2 組，請先作廢舊的 Secret，或等待過渡期結束。");
             }
+
+            await transaction.CommitAsync(cancellationToken);
 
             // 明文只回應這一次，禁止任何快取。
             this.Response.Headers.CacheControl = "no-store";

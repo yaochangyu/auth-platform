@@ -20,7 +20,7 @@
 ## 一、API 端點切分原則
 
 - **路由強制分離**：人用的 API 與伺服器用的 API 不共用業務路由，避免邏輯交雜引發越權存取（BOLA/IDOR）。
-  - **用戶 API**：`/api/v1/user/...`（強制繫結當前登入者 ID）。
+  - **用戶 API**：`/api/v1/member/...`（強制繫結當前登入者 ID）。
   - **伺服器 API**：`/api/v1/services/...`（依系統授權處理指定或批次請求）。
 - **底層架構整合**：共用同一 API Gateway 與身分中介層，統一負責驗證分流。
 
@@ -67,15 +67,15 @@
 
 ```text
 auth-platform/
-├── apps/
-│   ├── identity-server/    # OAuth 2.0 / OIDC 核心身分服務
-│   ├── member-web/         # 會員中心前台
-│   ├── admin-portal/       # 管理後台
-│   └── developer-portal/   # 開發者後台
-└── packages/
-    ├── shared-hmac/        # HMAC 數位簽章共用模組
-    ├── auth-contracts/     # 共用資料結構與合約
-    └── ui-components/      # 共用前端 UI 元件庫
+└── apps/
+    ├── identity-api/       # 會員身分、認證與 OAuth 2.0 / OIDC 授權服務
+    ├── developer-api/      # 開發者後台 API 與 HMAC 驗證
+    ├── admin-api/          # 管理後台 API
+    ├── auth-shared/        # 共用 .NET 函式庫
+    ├── demo-hub/           # 示範與測試用整合應用程式
+    ├── member-web/         # 會員中心前台
+    ├── developer-web/      # 開發者後台
+    └── admin-web/          # 管理後台
 ```
 
 ---
@@ -83,21 +83,21 @@ auth-platform/
 ## 六、CI/CD 自動化部署策略
 
 - **目錄變更觸發（Path-based Triggers）**：各子系統配置獨立的 CI/CD Pipeline，僅在自身目錄異動時觸發建置與部署。
-- **共用模組連動**：當 `packages/` 異動時，自動觸發相依服務之驗證與測試。
+- **共用模組連動**：當 `apps/auth-shared/` 異動時，自動觸發相依服務之驗證與測試。
 - **獨立交付**：各 App 獨立產出部署單元（如 Docker Image 或靜態網站），互不影響。
 
 ---
 
 ## 七、身分認證流程與 Consent 邊界
 
-依據 [ADR 0004：OAuth 2.0 瀏覽器重定向機制與 Consent 責任邊界](file:///home/yao/projects/auth-platform/docs/adr/0004-oauth-redirection-and-consent-boundary.md)，本平台在身分認證、授權同意與跨子系統互動上嚴格貫徹以下機制：
+依據 [ADR 0004：OAuth 2.0 瀏覽器重定向機制與 Consent 責任邊界](docs/adr/0004-oauth-redirection-and-consent-boundary.md)，本平台在身分認證、授權同意與跨子系統互動上嚴格貫徹以下機制：
 
 ### 1. Consent（授權同意）之系統邊界與責任分工
-- **執行期授權同意（Grant Consent）**：全權歸屬於身分伺服器 **`identity-server` (`auth.1111.com.tw`)**。在 OAuth 2.0 Authorization Code Flow 中，由 Identity Server 渲染原生 Consent 頁面，展示客戶端請求之權限範疇（Scopes，如個人資料、Email 等），由會員於原生登入端點點選同意或拒絕。此階段直接與授權碼（Authorization Code）核發邊界綁定。
+- **執行期授權同意（Grant Consent）**：全權歸屬於身分伺服器 **`identity-api` (`auth.1111.com.tw`)**。在 OAuth 2.0 Authorization Code Flow 中，由 `identity-api` 渲染原生 Consent 頁面，展示客戶端請求之權限範疇（Scopes，如個人資料、Email 等），由會員於原生登入端點點選同意或拒絕。此階段直接與授權碼（Authorization Code）核發邊界綁定。
 - **事後授權管理與撤銷（Revoke Consent）**：全權歸屬於會員中心前台 **`member-web` (`member.1111.com.tw`)** 之「已連結應用程式（Connected Apps）」模組。會員可隨時檢視歷史授權清單、存取權限與授權時間，並可主動撤銷特定應用程式的存取授權。
 
 ### 2. 302 瀏覽器重定向機制 (Redirection vs Direct API)
-客戶端（包含會員中心前台與外部第三方應用程式）與 `identity-server` 之間必須透過瀏覽器 302 重定向完成認證與授權，嚴格禁止透過 API 轉發憑據：
+客戶端（包含會員中心前台與外部第三方應用程式）與 `identity-api` 之間必須透過瀏覽器 302 重定向完成認證與授權，嚴格禁止透過 API 轉發憑據：
 - **零信任與憑據隔離**：業務前端或第三方 SPA 完全不接觸會員登入憑據，消除中間人竊聽與憑據外洩風險，落實 RFC 6749 精神與 OAuth 2.1 全面廢棄密碼模式（ROPC）之安全規範。
-- **第一方 Cookie 與無感單點登入 (Silent SSO)**：`identity-server` 維護自身作用域之 HttpOnly, SameSite=Lax, Secure 會話 Cookie。透過 302 重定向，瀏覽器自動附帶憑據驗證會話，已登入會員享有完全無感的流暢單點登入跳轉，無須重複輸入帳密。
+- **第一方 Cookie 與無感單點登入 (Silent SSO)**：`identity-api` 維護自身作用域之 HttpOnly, SameSite=Lax, Secure 會話 Cookie。透過 302 重定向，瀏覽器自動附帶憑據驗證會話，已登入會員享有完全無感的流暢單點登入跳轉，無須重複輸入帳密。
 - **安全防護標準**：全平台強制套用 **Authorization Code + PKCE (Proof Key for Code Exchange)** 流程，防止授權碼遭跨站劫持或 Token 被惡意側錄。

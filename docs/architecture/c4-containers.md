@@ -16,7 +16,7 @@ C4Container
   System_Boundary(platform, "Auth Platform") {
     Container(memberWeb, "member-web", "Vue 3, Nginx :8080", "會員中心、登入與 Consent 頁")
     Container(developerWeb, "developer-web", "Vue 3 :8092", "開發者後台 SPA")
-    Container(adminWeb, "admin-web", "Vue 3 :8093", "管理員後台 SPA")
+    Container(adminWeb, "admin-web", "Vue 3 :8093", "管理後台 SPA")
 
     Container(identityApi, "identity-api", "ASP.NET Core 10, OpenIddict", "會員 API :8080 + OAuth/OIDC :8091")
     Container(developerApi, "developer-api", "ASP.NET Core 10", "應用、OAuth Client、API Key")

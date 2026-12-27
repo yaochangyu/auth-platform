@@ -26,9 +26,9 @@ public enum IssueSecretOutcome
     LimitReached,
 }
 
-// OAuth Client 設定的存取層：Client 的權威資料存在 auth-server 使用的 OpenIddict 資料表（以 ClientId 對應專案），
+// OAuth Client 設定的存取層：Client 的權威資料存在 identity-api（含原 auth-server）使用的 OpenIddict 資料表（以 ClientId 對應專案），
 // developer-api 用 OpenIddict 管理器讀寫。
-// ponytail: 兩個服務共用資料庫直接寫入（同 auth-server 讀 members 的作法）；有內部管理 API 後改為呼叫 API。
+// ponytail: 兩個服務共用資料庫直接寫入；有內部管理 API 後改為呼叫 API。
 public class OAuthClientRepository(
     IOpenIddictApplicationManager applications,
     DeveloperApiDbContext dbContext,
@@ -143,22 +143,29 @@ public class OAuthClientRepository(
     public async Task<(IssueSecretOutcome Outcome, string? Plaintext, ClientSecretEntry? Entry)> IssueSecretAsync(
         string clientId, CancellationToken cancellationToken)
     {
-        if (await applications.FindByClientIdAsync(clientId, cancellationToken) is not { } application
-            || await applications.GetClientTypeAsync(application, cancellationToken) != ClientTypes.Confidential)
+        (IssueSecretOutcome Outcome, string? Plaintext, ClientSecretEntry? Entry) result = default;
+        await this.InCurrentTransactionAsync(async () =>
         {
-            return (IssueSecretOutcome.NotConfidential, null, null);
-        }
+            if (await applications.FindByClientIdAsync(clientId, cancellationToken) is not { } application
+                || await applications.GetClientTypeAsync(application, cancellationToken) != ClientTypes.Confidential)
+            {
+                result = (IssueSecretOutcome.NotConfidential, null, null);
+                return;
+            }
 
-        var secrets = await this.ReadSecretsAsync(application, cancellationToken);
-        var now = timeProvider.GetUtcNow();
-        if (secrets.ActiveCount(now) >= ClientSecretSet.MaxActive)
-        {
-            return (IssueSecretOutcome.LimitReached, null, null);
-        }
+            var secrets = await this.ReadSecretsAsync(application, cancellationToken);
+            var now = timeProvider.GetUtcNow();
+            if (secrets.ActiveCount(now) >= ClientSecretSet.MaxActive)
+            {
+                result = (IssueSecretOutcome.LimitReached, null, null);
+                return;
+            }
 
-        var (updated, plaintext, entry) = secrets.Issue(now, this.GracePeriod);
-        await this.WriteSecretsAsync(application, updated, cancellationToken);
-        return (IssueSecretOutcome.Issued, plaintext, entry);
+            var (updated, plaintext, entry) = secrets.Issue(now, this.GracePeriod);
+            await this.WriteSecretsAsync(application, updated, cancellationToken);
+            result = (IssueSecretOutcome.Issued, plaintext, entry);
+        }, cancellationToken);
+        return result;
     }
 
     public async Task<bool> RevokeSecretAsync(string clientId, Guid secretId, CancellationToken cancellationToken)
