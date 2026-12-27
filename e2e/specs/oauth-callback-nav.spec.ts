@@ -7,8 +7,8 @@ import { MemberPage } from '../pages/member-page'
 import { promoteToAdmin } from '../support/db-helper'
 import { login, newEmail, registerAndActivate, seedAdmin } from '../support/member-flow'
 
-/** 扣住 /connect/token 回應直到呼叫 release()，回傳 intercepted Promise 與 release 函式 */
-async function holdTokenExchange(page: Page) {
+/** 扣住符合 pattern 的請求回應直到呼叫 release()，回傳 intercepted Promise 與 release 函式 */
+async function holdRequest(page: Page, pattern: string) {
   let markIntercepted!: () => void
   const intercepted = new Promise<void>((resolve) => {
     markIntercepted = resolve
@@ -18,7 +18,7 @@ async function holdTokenExchange(page: Page) {
     release = resolve
   })
 
-  await page.route('**/connect/token', async (route) => {
+  await page.route(pattern, async (route) => {
     markIntercepted()
     await released
     await route.continue()
@@ -45,7 +45,7 @@ async function signInDeveloper(page: Page, mailpit: MailpitClient) {
 
 test('admin-web：登入回呼扣住 /connect/token 期間不顯示導覽連結，放行後顯示並可點選停在所選頁面', async ({ page, mailpit }) => {
   await signInAsAdmin(page, mailpit)
-  const token = await holdTokenExchange(page)
+  const token = await holdRequest(page, '**/connect/token')
 
   await new AdminPage(page).gotoApplications()
   await token.intercepted
@@ -53,8 +53,36 @@ test('admin-web：登入回呼扣住 /connect/token 期間不顯示導覽連結�
   await expect(page).toHaveURL(/\/oauth\/callback/)
   await expect(page.getByText('登入中...')).toBeVisible()
   await expect(page.locator('header nav').getByRole('link')).toHaveCount(0)
+  await expect(page.locator('header nav').getByText('管理後台', { exact: true })).toBeVisible()
 
   token.release()
+
+  await expect(page.getByText('登入中...')).toHaveCount(0)
+  await expect(page).toHaveURL(/\/applications$/)
+
+  const membersLink = new AdminPage(page).getNavMembersLink()
+  await expect(membersLink).toBeVisible()
+  await membersLink.click()
+
+  await expect(page).toHaveURL(/\/members$/)
+  await expect(page.getByRole('heading', { name: '會員', exact: true })).toBeVisible()
+})
+
+test('admin-web：登入回呼扣住 /connect/userinfo 期間不顯示導覽連結，放行後顯示並可點選停在所選頁面', async ({ page, mailpit }) => {
+  await signInAsAdmin(page, mailpit)
+  const userinfo = await holdRequest(page, '**/connect/userinfo')
+
+  await new AdminPage(page).gotoApplications()
+  await userinfo.intercepted
+
+  await expect(page).toHaveURL(/\/oauth\/callback/)
+  await expect(page.getByText('登入中...')).toBeVisible()
+  // 登出按鈕可見代表 isAuthenticated 已為 true，確認扣住的是換票完成之後
+  await expect(page.locator('header nav').getByRole('button', { name: '登出' })).toBeVisible()
+  await expect(page.locator('header nav').getByRole('link')).toHaveCount(0)
+  await expect(page.locator('header nav').getByText('管理後台', { exact: true })).toBeVisible()
+
+  userinfo.release()
 
   await expect(page.getByText('登入中...')).toHaveCount(0)
   await expect(page).toHaveURL(/\/applications$/)
@@ -78,6 +106,7 @@ test('admin-web：登入回呼換票失敗時顯示錯誤與重新登入按鈕�
   await expect(page.getByRole('button', { name: '重新登入' })).toBeVisible()
   await expect(page.getByText('登入中...')).toHaveCount(0)
   await expect(page.locator('header nav').getByRole('link')).toHaveCount(0)
+  await expect(page.locator('header nav').getByText('管理後台', { exact: true })).toBeVisible()
 })
 
 test('admin-web：登入後的一般頁面導覽連結照常顯示', async ({ page, mailpit }) => {
@@ -97,7 +126,7 @@ test('admin-web：登入後的一般頁面導覽連結照常顯示', async ({ pa
 
 test('developer-web：登入回呼扣住 /connect/token 期間不顯示導覽連結，放行後顯示並可點選停在所選頁面', async ({ page, mailpit }) => {
   await signInDeveloper(page, mailpit)
-  const token = await holdTokenExchange(page)
+  const token = await holdRequest(page, '**/connect/token')
 
   await new DeveloperPage(page).gotoNewApp()
   await token.intercepted
@@ -105,8 +134,36 @@ test('developer-web：登入回呼扣住 /connect/token 期間不顯示導覽連
   await expect(page).toHaveURL(/\/oauth\/callback/)
   await expect(page.getByText('登入中...')).toBeVisible()
   await expect(page.locator('header nav').getByRole('link')).toHaveCount(0)
+  await expect(page.locator('header nav').getByText('開發者後台', { exact: true })).toBeVisible()
 
   token.release()
+
+  await expect(page.getByText('登入中...')).toHaveCount(0)
+  await expect(page).toHaveURL(/\/apps\/new$/)
+
+  const homeLink = page.locator('header nav').getByRole('link', { name: '開發者後台' })
+  await expect(homeLink).toBeVisible()
+  await homeLink.click()
+
+  await expect(page).toHaveURL(/\/apps$/)
+  await expect(page.getByRole('heading', { name: '我的應用程式' })).toBeVisible()
+})
+
+test('developer-web：登入回呼扣住 /connect/userinfo 期間不顯示導覽連結，放行後顯示並可點選停在所選頁面', async ({ page, mailpit }) => {
+  await signInDeveloper(page, mailpit)
+  const userinfo = await holdRequest(page, '**/connect/userinfo')
+
+  await new DeveloperPage(page).gotoNewApp()
+  await userinfo.intercepted
+
+  await expect(page).toHaveURL(/\/oauth\/callback/)
+  await expect(page.getByText('登入中...')).toBeVisible()
+  // 登出按鈕可見代表 isAuthenticated 已為 true，確認扣住的是換票完成之後
+  await expect(page.locator('header nav').getByRole('button', { name: '登出' })).toBeVisible()
+  await expect(page.locator('header nav').getByRole('link')).toHaveCount(0)
+  await expect(page.locator('header nav').getByText('開發者後台', { exact: true })).toBeVisible()
+
+  userinfo.release()
 
   await expect(page.getByText('登入中...')).toHaveCount(0)
   await expect(page).toHaveURL(/\/apps\/new$/)
@@ -130,6 +187,7 @@ test('developer-web：登入回呼換票失敗時顯示錯誤與重新登入按�
   await expect(page.getByRole('button', { name: '重新登入' })).toBeVisible()
   await expect(page.getByText('登入中...')).toHaveCount(0)
   await expect(page.locator('header nav').getByRole('link')).toHaveCount(0)
+  await expect(page.locator('header nav').getByText('開發者後台', { exact: true })).toBeVisible()
 })
 
 test('developer-web：登入後的一般頁面導覽連結照常顯示', async ({ page, mailpit }) => {
