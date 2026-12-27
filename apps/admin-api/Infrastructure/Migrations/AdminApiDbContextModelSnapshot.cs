@@ -136,6 +136,14 @@ namespace AdminApi.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("description");
 
+                    b.Property<string>("FieldChangeReviewComment")
+                        .HasColumnType("text")
+                        .HasColumnName("field_change_review_comment");
+
+                    b.Property<int>("FieldChangeStatus")
+                        .HasColumnType("integer")
+                        .HasColumnName("field_change_status");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("text")
@@ -157,6 +165,49 @@ namespace AdminApi.Infrastructure.Migrations
                         .HasName("pk_developer_applications");
 
                     b.ToTable("developer_applications", null, t =>
+                        {
+                            t.ExcludeFromMigrations();
+                        });
+                });
+
+            modelBuilder.Entity("AdminApi.Entities.ManagedApplicationFieldConsent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ApplicationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("application_id");
+
+                    b.Property<string>("Field")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("field");
+
+                    b.Property<string>("Purpose")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("purpose");
+
+                    b.Property<bool>("Required")
+                        .HasColumnType("boolean")
+                        .HasColumnName("required");
+
+                    b.Property<string>("Stage")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("stage");
+
+                    b.HasKey("Id")
+                        .HasName("pk_developer_application_field_consents");
+
+                    b.HasIndex("ApplicationId", "Stage", "Field")
+                        .IsUnique()
+                        .HasDatabaseName("ix_developer_application_field_consents_application_id_stage_f");
+
+                    b.ToTable("developer_application_field_consents", null, t =>
                         {
                             t.ExcludeFromMigrations();
                         });

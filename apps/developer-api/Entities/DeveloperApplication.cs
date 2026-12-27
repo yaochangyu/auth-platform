@@ -30,6 +30,10 @@ public class DeveloperApplication
 
     public ApplicationStatus Status { get; set; }
 
+    public FieldChangeStatus FieldChangeStatus { get; set; }
+
+    public string? FieldChangeReviewComment { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public DateTimeOffset UpdatedAt { get; set; }

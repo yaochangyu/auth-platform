@@ -31,9 +31,29 @@ public class ManagedApplication
 
     public ApplicationStatus Status { get; set; }
 
+    public FieldChangeStatus FieldChangeStatus { get; set; }
+
+    public string? FieldChangeReviewComment { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public DateTimeOffset UpdatedAt { get; set; }
+}
+
+// developer-api 擁有的 developer_application_field_consents 表。
+public class ManagedApplicationFieldConsent
+{
+    public Guid Id { get; set; }
+
+    public Guid ApplicationId { get; set; }
+
+    public required string Stage { get; set; }
+
+    public required string Field { get; set; }
+
+    public bool Required { get; set; }
+
+    public required string Purpose { get; set; }
 }
 
 // developer-api 擁有的 developer_api_keys 表；斷路時把該專案所有金鑰標為已撤銷。
