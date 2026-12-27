@@ -199,7 +199,7 @@ public sealed class LdapReconciliationWorker(
             {
                 member.PasswordChangedAt = changedAt;
                 member.UpdatedAt = now;
-                driftReason = "pwd_changed_time_newer";
+                driftReason = LdapDriftReasons.PwdChangedTimeNewer;
             }
 
             if (member.Status == MemberStatus.Active && fresh.EndTime is not null)
@@ -264,7 +264,8 @@ public sealed class LdapReconciliationWorker(
         CancellationToken cancellationToken)
     {
         var targetId = memberId.ToString("D");
-        if (reason != "pwd_changed_time_newer")
+        // 每次新的 pwdChangedTime 代表一次新的平台外密碼變更，皆須留存稽核；同一變更因鏡像已同步而不重複觸發（見 openldap-integration.md §9）。
+        if (reason != LdapDriftReasons.PwdChangedTimeNewer)
         {
             var cutoff = now.AddHours(-24);
             var exists = await dbContext.Database

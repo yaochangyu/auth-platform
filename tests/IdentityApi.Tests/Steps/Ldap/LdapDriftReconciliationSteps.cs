@@ -674,4 +674,28 @@ public sealed class LdapDriftReconciliationSteps(
             testBase.Factory.Logs,
             entry => entry.Level == LogLevel.Warning && entry.Message.Contains(text, StringComparison.OrdinalIgnoreCase));
     }
+
+    [When("稽核表無法寫入時，以 {string} 與密碼 {string} 登入回傳 {int}")]
+    public async Task WhenLoginWithAuditUnavailable(string email, string password, int expectedStatus)
+    {
+        await using (var admDb = this.CreateAdminDbContext())
+        {
+            await admDb.Database.ExecuteSqlRawAsync("ALTER TABLE audit_logs RENAME TO audit_logs_bak;");
+        }
+
+        try
+        {
+            var resp = await testBase.Client.PostAsJsonAsync("/api/v1/auth/login", new { email, password });
+            Assert.Equal(expectedStatus, (int)resp.StatusCode);
+        }
+        finally
+        {
+            await using var admDb = this.CreateAdminDbContext();
+            await admDb.Database.ExecuteSqlRawAsync("ALTER TABLE audit_logs_bak RENAME TO audit_logs;");
+        }
+    }
+
+    [When("稽核恢復後推進定期比對假時鐘 {int} 分鐘並等待完成")]
+    public Task WhenAuditRecoveredAndAdvanceClock(int minutes) =>
+        this.WhenAdvanceClockAndWait(minutes);
 }

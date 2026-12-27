@@ -171,3 +171,12 @@ Feature: 定期比對發現平台外的 OpenLDAP 變更並依規格處置
     When 釋放定期比對 advisory lock
     And 推進定期比對假時鐘 5 分鐘並等待完成
     Then 定期比對後 "drift.lock@1111.com.tw" 的最新 Session 應已失效且有 1 筆 "ldap.drift" 稽核
+
+  Scenario: 登入時同步平台外密碼變更因稽核寫入失敗回 503 後，稽核恢復並由定期比對補記 1 筆 ldap.drift
+    Given 定期比對測試已存在 Active LDAP 員工 "drift.login.recover@1111.com.tw"，LDAP 密碼為 "Ld@pPass2026!"
+    And 該員工在平台持有有效登入 Session 與第三方 Refresh Token
+    When 平台外直接於 OpenLDAP 修改 "drift.login.recover@1111.com.tw" 的密碼為 "Outside@2026!"
+    And 稽核表無法寫入時，以 "drift.login.recover@1111.com.tw" 與密碼 "Outside@2026!" 登入回傳 503
+    And 稽核恢復後推進定期比對假時鐘 5 分鐘並等待完成
+    Then 定期比對後 "drift.login.recover@1111.com.tw" 的舊 Session 與第三方 Refresh Token 應已失效且 SecurityStamp 已輪替
+    And 定期比對後應有 1 筆 "ldap.drift" 稽核紀錄，對象為 "drift.login.recover@1111.com.tw" 且 reason 為 "pwd_changed_time_newer"

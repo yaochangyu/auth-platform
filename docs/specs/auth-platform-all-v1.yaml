@@ -1039,7 +1039,9 @@ paths:
         '429':
           $ref: '#/components/responses/Member_TooManyAttempts'
         '503':
-          description: 目錄服務（OpenLDAP）無法使用（`…/errors/directory-unavailable`），僅限 LDAP 帳號；不計入失敗次數與退避
+          description: >-
+            目錄服務（OpenLDAP）無法使用（`…/errors/directory-unavailable`），僅限 LDAP
+            帳號；不計入失敗次數與退避；或同步平台外密碼異動時稽核紀錄無法寫入（`…/errors/audit-not-ready`），鏡像與撤銷一併回滾
           content:
             application/problem+json:
               schema:
@@ -1752,7 +1754,7 @@ paths:
         '429':
           $ref: '#/components/responses/Member_TooManyAttempts'
         '503':
-          description: 目錄服務無法使用（`…/errors/directory-unavailable`），僅限 LDAP 帳號
+          description: 目錄服務無法使用（`…/errors/directory-unavailable`）或同步平台外密碼異動時稽核紀錄無法寫入（`…/errors/audit-not-ready`），僅限 LDAP 帳號
           content:
             application/problem+json:
               schema:
@@ -1906,7 +1908,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Member_BackoffProblemDetails'
         '503':
-          description: 目錄服務無法使用（`…/errors/directory-unavailable`），僅限 LDAP 帳號
+          description: 目錄服務無法使用（`…/errors/directory-unavailable`）或同步平台外密碼異動時稽核紀錄無法寫入（`…/errors/audit-not-ready`），僅限 LDAP 帳號
           content:
             application/problem+json:
               schema:
@@ -2051,7 +2053,7 @@ paths:
         '429':
           $ref: '#/components/responses/Member_TooManyAttempts'
         '503':
-          description: 目錄服務無法使用（`…/errors/directory-unavailable`），僅限 LDAP 帳號
+          description: 目錄服務無法使用（`…/errors/directory-unavailable`）或同步平台外密碼異動時稽核紀錄無法寫入（`…/errors/audit-not-ready`），僅限 LDAP 帳號
           content:
             application/problem+json:
               schema:
@@ -2137,7 +2139,7 @@ paths:
         '429':
           $ref: '#/components/responses/Member_TooManyAttempts'
         '503':
-          description: 目錄服務無法使用（`…/errors/directory-unavailable`），僅限 LDAP 帳號
+          description: 目錄服務無法使用（`…/errors/directory-unavailable`）或同步平台外密碼異動時稽核紀錄無法寫入（`…/errors/audit-not-ready`），僅限 LDAP 帳號
           content:
             application/problem+json:
               schema:
@@ -2223,7 +2225,7 @@ paths:
         '429':
           $ref: '#/components/responses/Member_TooManyAttempts'
         '503':
-          description: 目錄服務無法使用（`…/errors/directory-unavailable`），僅限 LDAP 帳號
+          description: 目錄服務無法使用（`…/errors/directory-unavailable`）或同步平台外密碼異動時稽核紀錄無法寫入（`…/errors/audit-not-ready`），僅限 LDAP 帳號
           content:
             application/problem+json:
               schema:
@@ -2313,7 +2315,7 @@ paths:
         '429':
           $ref: '#/components/responses/Member_TooManyAttempts'
         '503':
-          description: 目錄服務無法使用（`…/errors/directory-unavailable`），僅限 LDAP 帳號
+          description: 目錄服務無法使用（`…/errors/directory-unavailable`）或同步平台外密碼異動時稽核紀錄無法寫入（`…/errors/audit-not-ready`），僅限 LDAP 帳號
           content:
             application/problem+json:
               schema:
@@ -2644,7 +2646,7 @@ paths:
         '429':
           $ref: '#/components/responses/Member_TooManyAttempts'
         '503':
-          description: 目錄服務無法使用（`…/errors/directory-unavailable`），僅限 LDAP 帳號
+          description: 目錄服務無法使用（`…/errors/directory-unavailable`）或同步平台外密碼異動時稽核紀錄無法寫入（`…/errors/audit-not-ready`），僅限 LDAP 帳號
           content:
             application/problem+json:
               schema:
@@ -3186,7 +3188,7 @@ paths:
         '429':
           $ref: '#/components/responses/Member_TooManyAttempts'
         '503':
-          description: 目錄服務無法使用（`…/errors/directory-unavailable`），僅限 LDAP 帳號
+          description: 目錄服務無法使用（`…/errors/directory-unavailable`）或同步平台外密碼異動時稽核紀錄無法寫入（`…/errors/audit-not-ready`），僅限 LDAP 帳號
           content:
             application/problem+json:
               schema:
@@ -7837,7 +7839,7 @@ components:
             - ldap
             - null
           nullable: true
-          description: 操作人帳號類型（database 或 ldap）；系統操作或查無會員時為 null
+          description: 操作人密碼來源（database 或 ldap）；系統操作或查無會員時為 null
         clientIp:
           type: string
         action:
@@ -7860,7 +7862,7 @@ components:
             - ldap
             - null
           nullable: true
-          description: 目標會員帳號類型（database 或 ldap；僅 targetType 為 member 且查得到會員時有值）
+          description: 目標會員密碼來源（database 或 ldap；僅 targetType 為 member 且查得到會員時有值）
         before:
           type: object
           nullable: true
