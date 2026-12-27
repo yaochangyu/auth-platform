@@ -1,0 +1,135 @@
+import type { Page } from '@playwright/test'
+import { test, expect } from '../support/test-fixtures'
+import type { MailpitClient } from '../support/mailpit-client'
+import { MemberPage } from '../pages/member-page'
+import { DeveloperPage } from '../pages/developer-page'
+import { AdminPage } from '../pages/admin-page'
+import { newEmail, registerAndActivate, login, seedAdmin } from '../support/member-flow'
+import { promoteToAdmin } from '../support/db-helper'
+
+async function signInAsAdminAndDeveloper(page: Page, mailpit: MailpitClient) {
+  const email = newEmail()
+  const member = new MemberPage(page)
+  await seedAdmin(member, mailpit)
+  await registerAndActivate(member, mailpit, email)
+  promoteToAdmin(email)
+  await login(member, email)
+  return email
+}
+
+test('開發者逐欄申請會員資料欄位，管理員檢視欄位明細並核准上線', async ({ page, mailpit }) => {
+  const email = await signInAsAdminAndDeveloper(page, mailpit)
+  const dev = new DeveloperPage(page)
+  await dev.gotoNewApp()
+  await dev.fillAppForm({ name: `E2E 欄位申請 ${Date.now()}`, description: '測試逐欄申請', contactEmail: email })
+
+  // 逐欄勾選申請欄位：暱稱（必要）與 Email（選填）
+  const fieldSection = page.getByRole('region', { name: '會員資料欄位授權' })
+  await expect(fieldSection).toBeVisible()
+
+  await fieldSection.getByRole('checkbox', { name: /暱稱/ }).check()
+  await fieldSection.getByLabel('暱稱 設為必要欄位').check()
+  await fieldSection.getByLabel('暱稱 使用目的').fill('顯示您的公開暱稱')
+
+  await fieldSection.getByRole('checkbox', { name: /Email/ }).check()
+  await fieldSection.getByLabel('Email 使用目的').fill('寄送系統通知信')
+
+  await dev.submitAppForm()
+  await page.waitForURL(/\/apps\/[0-9a-f-]{36}$/)
+  const id = page.url().split('/').pop()!
+
+  // 管理員檢視詳情應看到申請的欄位、必要/選填標記與使用目的
+  const admin = new AdminPage(page)
+  await admin.gotoAppDetail(id)
+  await expect(page.getByRole('heading', { name: '審核與緊急斷路' })).toBeVisible()
+  const adminFieldSection = page.getByRole('region', { name: '申請的會員資料欄位' })
+  await expect(adminFieldSection).toContainText('暱稱')
+  await expect(adminFieldSection).toContainText('必要')
+  await expect(adminFieldSection).toContainText('顯示您的公開暱稱')
+  await expect(adminFieldSection).toContainText('Email')
+  await expect(adminFieldSection).toContainText('選填')
+  await expect(adminFieldSection).toContainText('寄送系統通知信')
+
+  await admin.clickApprove()
+  await expect(page.getByText('啟用中', { exact: true })).toBeVisible()
+
+  // 開發者後台應顯示生效中的欄位設定
+  await dev.gotoAppDetail(id)
+  await expect(page.getByText('啟用中', { exact: true })).toBeVisible()
+  const devFieldSection = page.getByRole('region', { name: '會員資料欄位授權' })
+  await expect(devFieldSection).toContainText('暱稱')
+  await expect(devFieldSection).toContainText('Email')
+})
+
+test('已上線應用縮減欄位立即生效，擴張變更進入待審並可退件與核准', async ({ page, mailpit }) => {
+  const email = await signInAsAdminAndDeveloper(page, mailpit)
+  const dev = new DeveloperPage(page)
+  await dev.gotoNewApp()
+  await dev.fillAppForm({ name: `E2E 欄位變更 ${Date.now()}`, description: '測試上線後欄位變更', contactEmail: email })
+
+  const fieldSection = page.getByRole('region', { name: '會員資料欄位授權' })
+  await expect(fieldSection).toBeVisible()
+  await fieldSection.getByRole('checkbox', { name: /暱稱/ }).check()
+  await fieldSection.getByLabel('暱稱 設為必要欄位').check()
+  await fieldSection.getByLabel('暱稱 使用目的').fill('顯示公開暱稱')
+  await fieldSection.getByRole('checkbox', { name: /Email/ }).check()
+  await fieldSection.getByLabel('Email 使用目的').fill('寄送活動通知')
+
+  await dev.submitAppForm()
+  await page.waitForURL(/\/apps\/[0-9a-f-]{36}$/)
+  const id = page.url().split('/').pop()!
+
+  const admin = new AdminPage(page)
+  await admin.gotoAppDetail(id)
+  await expect(page.getByRole('heading', { name: '審核與緊急斷路' })).toBeVisible()
+  await admin.clickApprove()
+  await expect(page.getByText('啟用中', { exact: true })).toBeVisible()
+
+  // 1. 縮減變更（移除 Email）應立即生效且不需重審
+  await dev.gotoAppDetail(id)
+  const devFieldSection = page.getByRole('region', { name: '會員資料欄位授權' })
+  await expect(devFieldSection).toBeVisible()
+  await devFieldSection.getByRole('checkbox', { name: /Email/ }).uncheck()
+  await devFieldSection.getByRole('button', { name: '儲存欄位設定' }).click()
+  await expect(page.getByText('已更新欄位設定。')).toBeVisible()
+  await page.reload()
+  await expect(devFieldSection).toBeVisible()
+  await expect(devFieldSection.getByRole('checkbox', { name: /Email/ })).not.toBeChecked()
+  await expect(page.getByText('欄位變更待審核')).toHaveCount(0)
+
+  // 2. 擴張變更（新增手機號碼）應進入待審變更，原生效設定維持不變
+  await devFieldSection.getByRole('checkbox', { name: /手機號碼/ }).check()
+  await devFieldSection.getByLabel('手機號碼 使用目的').fill('簡訊通知')
+  await devFieldSection.getByRole('button', { name: '儲存欄位設定' }).click()
+  await expect(page.getByText('欄位變更待審核')).toBeVisible()
+
+  // 管理員先退件欄位變更
+  await admin.gotoAppDetail(id)
+  const changeSection = page.getByRole('region', { name: '待審欄位變更' })
+  await expect(changeSection).toBeVisible()
+  await expect(changeSection).toContainText('手機號碼')
+  await expect(changeSection).toContainText('簡訊通知')
+  await changeSection.locator('#fieldChangeReason').fill('手機號碼用途說明不夠明確')
+  await changeSection.getByRole('button', { name: '退件欄位變更' }).click()
+  await expect(page.getByText('已退件欄位變更')).toBeVisible()
+
+  // 開發者看到退件原因並修正後重送，管理員核准
+  await dev.gotoAppDetail(id)
+  await expect(page.getByText('手機號碼用途說明不夠明確')).toBeVisible()
+  await devFieldSection.getByRole('checkbox', { name: /手機號碼/ }).check()
+  await devFieldSection.getByLabel('手機號碼 使用目的').fill('交易安全簡訊驗證')
+  await devFieldSection.getByRole('button', { name: '儲存欄位設定' }).click()
+  await expect(page.getByText('欄位變更待審核')).toBeVisible()
+
+  await admin.gotoAppDetail(id)
+  await expect(changeSection).toBeVisible()
+  await changeSection.getByRole('button', { name: '核准欄位變更' }).click()
+  await expect(changeSection).toHaveCount(0)
+
+  // 稽核紀錄應包含退件與核准紀錄
+  await admin.gotoAuditLogs({ targetId: id })
+  await expect(page.locator('main ul > li').first()).toBeVisible()
+  const logs = (await admin.getLogItems()).join('\n')
+  expect(logs).toContain('application.field_change_reject')
+  expect(logs).toContain('application.field_change_approve')
+})

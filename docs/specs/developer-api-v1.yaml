@@ -150,6 +150,46 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
 
+  /api/v1/applications/{applicationId}/field-consents:
+    parameters:
+      - name: applicationId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    put:
+      tags: [Applications]
+      summary: 更新應用專案的會員資料欄位授權設定
+      description: |
+        僅 `Active` 狀態的應用專案可呼叫此端點；`PendingReview`、`Rejected` 或 `Suspended` 狀態回 `409`。
+        - **縮減變更**（僅移除欄位或將必要欄位改為選填）：立即從生效中設定（`approvedFieldConsents`）套用，不需管理員重審。
+        - **擴張／實質變更**（新增欄位、選填改必要、或變更任一欄位的使用目的）：寫入待審變更設定（`pendingFieldConsents`），`fieldChangeStatus` 設為 `PendingReview` 並清除 `fieldChangeReviewComment`；審核期間 `approvedFieldConsents` 維持原狀不中斷既有授權。
+      operationId: updateApplicationFieldConsents
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FieldConsentsUpdateRequest'
+      responses:
+        '200':
+          description: 更新成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApplicationResponse'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
   /api/v1/applications/{applicationId}/resubmit:
     parameters:
       - name: applicationId
@@ -551,10 +591,49 @@ components:
               properties:
                 redirectUris:
                   minItems: 1
+        fieldConsents:
+          type: array
+          description: 申請的會員資料欄位授權清單（可省略，預設空陣列）
+          items:
+            $ref: '#/components/schemas/FieldConsentItem'
+
+    MemberConsentField:
+      type: string
+      enum: [nickname, email, birthday, education, job_title, address, phone_number]
+      description: 可申請的會員資料欄位代碼
+
+    FieldConsentItem:
+      type: object
+      required: [field, required, purpose]
+      properties:
+        field:
+          $ref: '#/components/schemas/MemberConsentField'
+        required:
+          type: boolean
+          description: true 為必要欄位，false 為選填欄位
+        purpose:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 欄位使用目的（不可空白）
+
+    FieldChangeStatus:
+      type: string
+      enum: [None, PendingReview, Rejected]
+      description: 已上線應用欄位變更審核狀態
+
+    FieldConsentsUpdateRequest:
+      type: object
+      required: [fieldConsents]
+      properties:
+        fieldConsents:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldConsentItem'
 
     ApplicationResponse:
       type: object
-      required: [id, clientId, name, description, contactEmail, purpose, status, createdAt, updatedAt]
+      required: [id, clientId, name, description, contactEmail, purpose, status, approvedFieldConsents, pendingFieldConsents, fieldChangeStatus, createdAt, updatedAt]
       properties:
         id:
           type: string
@@ -592,6 +671,22 @@ components:
         status:
           type: string
           enum: [Active, PendingReview, Suspended, Rejected]
+        approvedFieldConsents:
+          type: array
+          description: 目前生效中的會員資料欄位授權設定
+          items:
+            $ref: '#/components/schemas/FieldConsentItem'
+        pendingFieldConsents:
+          type: array
+          description: 待審或被退件的欄位授權申請設定
+          items:
+            $ref: '#/components/schemas/FieldConsentItem'
+        fieldChangeStatus:
+          $ref: '#/components/schemas/FieldChangeStatus'
+        fieldChangeReviewComment:
+          type: string
+          nullable: true
+          description: 欄位變更審核備註或退件原因
         createdAt:
           type: string
           format: date-time
