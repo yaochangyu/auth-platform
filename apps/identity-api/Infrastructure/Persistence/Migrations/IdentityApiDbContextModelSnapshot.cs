@@ -306,7 +306,11 @@ namespace IdentityApi.Infrastructure.Persistence.Migrations
                     b.HasIndex("MemberId", "ClientId")
                         .HasDatabaseName("ix_member_field_consents_member_id_client_id");
 
-                    b.ToTable("member_field_consents", (string)null);
+                    b.ToTable("member_field_consents", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_member_field_consents_field", "field IN ('nickname', 'email', 'birthday', 'education', 'job_title', 'address', 'phone_number')");
+                            t.HasCheckConstraint("ck_member_field_consents_purpose", "btrim(purpose) <> ''");
+                        });
                 });
 
             modelBuilder.Entity("IdentityApi.Entities.Member", b =>

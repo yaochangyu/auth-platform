@@ -25,7 +25,12 @@ public class DeveloperApiDbContext(DbContextOptions<DeveloperApiDbContext> optio
 
         modelBuilder.Entity<DeveloperApplicationFieldConsent>(builder =>
         {
-            builder.ToTable("developer_application_field_consents");
+            builder.ToTable("developer_application_field_consents", table =>
+            {
+                table.HasCheckConstraint("ck_developer_application_field_consents_stage", "stage IN ('approved', 'pending')");
+                table.HasCheckConstraint("ck_developer_application_field_consents_field", "field IN ('nickname', 'email', 'birthday', 'education', 'job_title', 'address', 'phone_number')");
+                table.HasCheckConstraint("ck_developer_application_field_consents_purpose", "btrim(purpose) <> ''");
+            });
             builder.HasIndex(consent => new { consent.ApplicationId, consent.Stage, consent.Field }).IsUnique();
             builder.HasOne<DeveloperApplication>().WithMany().HasForeignKey(consent => consent.ApplicationId).OnDelete(DeleteBehavior.Cascade);
         });

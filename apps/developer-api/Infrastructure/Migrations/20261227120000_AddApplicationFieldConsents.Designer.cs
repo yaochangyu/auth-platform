@@ -216,7 +216,12 @@ namespace DeveloperApi.Infrastructure.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_developer_application_field_consents_application_id_stage_f");
 
-                    b.ToTable("developer_application_field_consents", (string)null);
+                    b.ToTable("developer_application_field_consents", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_developer_application_field_consents_field", "field IN ('nickname', 'email', 'birthday', 'education', 'job_title', 'address', 'phone_number')");
+                            t.HasCheckConstraint("ck_developer_application_field_consents_purpose", "btrim(purpose) <> ''");
+                            t.HasCheckConstraint("ck_developer_application_field_consents_stage", "stage IN ('approved', 'pending')");
+                        });
                 });
 
             modelBuilder.Entity("DeveloperApi.Entities.ApiKey", b =>

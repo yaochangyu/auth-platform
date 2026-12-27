@@ -38,6 +38,9 @@ namespace DeveloperApi.Infrastructure.Migrations
                 constraints: table =>
                 {
                     table.PrimaryKey("pk_developer_application_field_consents", x => x.id);
+                    table.CheckConstraint("ck_developer_application_field_consents_field", "field IN ('nickname', 'email', 'birthday', 'education', 'job_title', 'address', 'phone_number')");
+                    table.CheckConstraint("ck_developer_application_field_consents_purpose", "btrim(purpose) <> ''");
+                    table.CheckConstraint("ck_developer_application_field_consents_stage", "stage IN ('approved', 'pending')");
                     table.ForeignKey(
                         name: "fk_developer_application_field_consents_developer_applications",
                         column: x => x.application_id,
@@ -59,21 +62,16 @@ namespace DeveloperApi.Infrastructure.Migrations
                 begin
                     if to_regclass('openiddict_applications') is not null then
                         insert into developer_application_field_consents (id, application_id, stage, field, required, purpose)
-                        select gen_random_uuid(), da.id, 'approved', 'nickname', false, '顯示您的暱稱'
+                        select gen_random_uuid(), da.id, 'approved', f.field, false, f.purpose
                         from developer_applications da
                         inner join openiddict_applications oa on oa.client_id = da.client_id
+                        cross join (values
+                            ('scp:profile', 'nickname', '顯示您的暱稱'),
+                            ('scp:email', 'email', '識別您的電子郵件地址')
+                        ) as f(scope_perm, field, purpose)
                         where da.status = 0
                           and coalesce(oa.consent_type, '') <> 'implicit'
-                          and coalesce(oa.permissions, '[]')::jsonb ? 'scp:profile'
-                        on conflict (application_id, stage, field) do nothing;
-
-                        insert into developer_application_field_consents (id, application_id, stage, field, required, purpose)
-                        select gen_random_uuid(), da.id, 'approved', 'email', false, '識別您的電子郵件地址'
-                        from developer_applications da
-                        inner join openiddict_applications oa on oa.client_id = da.client_id
-                        where da.status = 0
-                          and coalesce(oa.consent_type, '') <> 'implicit'
-                          and coalesce(oa.permissions, '[]')::jsonb ? 'scp:email'
+                          and coalesce(nullif(btrim(oa.permissions), ''), '[]')::jsonb ? f.scope_perm
                         on conflict (application_id, stage, field) do nothing;
                     end if;
                 end $$;
