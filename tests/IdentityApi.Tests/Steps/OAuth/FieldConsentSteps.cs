@@ -3,9 +3,12 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using AuthShared;
 using AuthShared.ClientSecrets;
 using IdentityApi.Tests.Support;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Npgsql;
 using OpenIddict.Abstractions;
@@ -20,6 +23,8 @@ public class FieldConsentSteps(AuthServerTestBase testBase, AuthorizeSteps autho
     private const string RedirectUri = "https://demo-backend.1111.com.tw/callback";
 
     private string _consentId = string.Empty;
+    private string _pkceVerifier = string.Empty;
+    private string _authCode = string.Empty;
     private string _clientSecret = string.Empty;
     private string _thirdPartyAccessToken = string.Empty;
     private string _thirdPartyIdToken = string.Empty;
@@ -155,7 +160,7 @@ public class FieldConsentSteps(AuthServerTestBase testBase, AuthorizeSteps autho
                 """,
             "核准新增必要欄位" => """
                 insert into developer_application_field_consents (id, application_id, stage, field, required, purpose)
-                values (gen_random_uuid(), @appId, 'approved', 'education', true, '必要學歷資格')
+                values (gen_random_uuid(), @appId, 'approved', 'job_title', true, '必要職稱資格')
                 """,
             "選填改必要" => """
                 update developer_application_field_consents
@@ -173,7 +178,23 @@ public class FieldConsentSteps(AuthServerTestBase testBase, AuthorizeSteps autho
         await using var cmd = new NpgsqlCommand(sql, conn);
         var appId = this._apps.TryGetValue(clientId, out var app) ? app.AppId : this._developerAppId;
         cmd.Parameters.AddWithValue("appId", appId);
-        await cmd.ExecuteNonQueryAsync();
+        var affected = await cmd.ExecuteNonQueryAsync();
+        Assert.Equal(1, affected);
+    }
+
+    [When("第三方應用 {string} 將欄位 {string} 改為選填")]
+    public async Task When應用將欄位改為選填(string clientId, string field)
+    {
+        await using var conn = new NpgsqlConnection(TestRunHooks.ConnectionString);
+        await conn.OpenAsync();
+        await using var cmd = new NpgsqlCommand(
+            "update developer_application_field_consents set required = false where application_id = @appId and stage = 'approved' and field = @field",
+            conn);
+        var appId = this._apps.TryGetValue(clientId, out var app) ? app.AppId : this._developerAppId;
+        cmd.Parameters.AddWithValue("appId", appId);
+        cmd.Parameters.AddWithValue("field", field);
+        var affected = await cmd.ExecuteNonQueryAsync();
+        Assert.Equal(1, affected);
     }
 
     [When("第三方應用 {string} 移除已核准欄位 {string}")]
@@ -184,15 +205,38 @@ public class FieldConsentSteps(AuthServerTestBase testBase, AuthorizeSteps autho
         await using var cmd = new NpgsqlCommand(
             "delete from developer_application_field_consents where application_id = @appId and stage = 'approved' and field = @field",
             conn);
-        cmd.Parameters.AddWithValue("appId", this._developerAppId);
+        var appId = this._apps.TryGetValue(clientId, out var app) ? app.AppId : this._developerAppId;
+        cmd.Parameters.AddWithValue("appId", appId);
         cmd.Parameters.AddWithValue("field", field);
-        await cmd.ExecuteNonQueryAsync();
+        var affected = await cmd.ExecuteNonQueryAsync();
+        Assert.Equal(1, affected);
+    }
+
+    [Given("第三方應用 {string} 已核准 {int} 欄各自 {int} 字不重複目的的欄位設定")]
+    public async Task Given核准7欄長目的設定(string clientId, int fieldCount, int purposeLength)
+    {
+        var fields = MemberConsentFields.All.Take(fieldCount).ToArray();
+        const string pool = "甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥天地玄黃宇宙洪荒日月盈昃辰宿列張寒來暑往秋收冬藏閏餘成歲律呂調陽雲騰致雨露結為霜金生麗水玉出崑岡劍號巨闕珠稱夜光果珍李柰菜重芥薑海鹹河淡鱗潛羽翔龍師火帝鳥官人皇始制文字乃服衣裳推位讓國有虞陶唐弔民伐罪周發殷湯坐朝問道垂拱平章愛育黎首臣伏戎羌";
+        var table = new Table("field", "required", "purpose");
+        for (var i = 0; i < fields.Length; i++)
+        {
+            var sb = new StringBuilder(purposeLength);
+            for (var j = 0; j < purposeLength; j++)
+            {
+                sb.Append(pool[(i * 37 + j * 13 + j / 7) % pool.Length]);
+            }
+
+            table.AddRow(fields[i], (i % 2 == 0).ToString().ToLowerInvariant(), sb.ToString());
+        }
+
+        await this.Given第三方應用核准欄位(clientId, table);
     }
 
     [When("會員對第三方應用 {string} 發起授權並取得同意資訊")]
     public async Task When發起授權並取得同意資訊(string clientId)
     {
-        var (_, challenge) = CreatePkce();
+        var (verifier, challenge) = CreatePkce();
+        this._pkceVerifier = verifier;
         var authUrl = QueryHelpers.AddQueryString("/connect/authorize", new Dictionary<string, string?>
         {
             ["client_id"] = clientId,
@@ -212,7 +256,16 @@ public class FieldConsentSteps(AuthServerTestBase testBase, AuthorizeSteps autho
         this._consentId = QueryHelpers.ParseQuery(authRes.Headers.Location!.Query)["consent_id"].ToString();
         Assert.False(string.IsNullOrEmpty(this._consentId));
 
-        using var detailsReq = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/oauth/consent/{this._consentId}");
+        await this.GetConsentDetailsAsync(this._consentId);
+    }
+
+    [When("會員以同一個 consent_id 再次取得同意資訊")]
+    [When("會員以新的 consent_id 取得同意資訊")]
+    public Task When以ConsentId取得同意資訊() => this.GetConsentDetailsAsync(this._consentId);
+
+    private async Task GetConsentDetailsAsync(string consentId)
+    {
+        using var detailsReq = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/oauth/consent/{consentId}");
         detailsReq.Headers.Add("Cookie", authorize.Cookie);
         testBase.LastResponse = await testBase.Client.SendAsync(detailsReq);
         if (testBase.LastResponse.IsSuccessStatusCode)
@@ -220,6 +273,10 @@ public class FieldConsentSteps(AuthServerTestBase testBase, AuthorizeSteps autho
             this._consentDetails = await testBase.LastResponse.Content.ReadFromJsonAsync<JsonElement>();
         }
     }
+
+    [Then("取得的 consent_id 長度應小於 {int}")]
+    public void ThenConsentId長度應小於(int maxLength) =>
+        Assert.True(this._consentId.Length < maxLength, $"consent_id 長度為 {this._consentId.Length}，應小於 {maxLength}");
 
     [When("會員對第三方應用 {string} 發起授權並僅勾選欄位 {string} 同意")]
     [When("會員對第三方應用 {string} 發起授權並勾選欄位 {string} 同意")]
@@ -432,6 +489,103 @@ public class FieldConsentSteps(AuthServerTestBase testBase, AuthorizeSteps autho
         var query = QueryHelpers.ParseQuery(location.Query);
         Assert.False(query.ContainsKey("code"), $"不應直接核發授權碼，實際導向：{location}");
         Assert.True(query.ContainsKey("consent_id"), $"應再次要求同意並附帶 consent_id，實際導向：{location}");
+        this._consentId = query["consent_id"].ToString();
+    }
+
+    [Then("授權端點應直接核發授權碼")]
+    public void Then授權端點應直接核發授權碼()
+    {
+        Assert.Equal(302, (int)testBase.LastResponse!.StatusCode);
+        var location = testBase.LastResponse.Headers.Location!;
+        var query = QueryHelpers.ParseQuery(location.Query);
+        this._authCode = query["code"].ToString();
+        Assert.False(string.IsNullOrEmpty(this._authCode), $"應直接核發授權碼，實際導向：{location}");
+    }
+
+    [When("以取得的授權碼對應用 {string} 換票")]
+    public Task When以取得的授權碼換票(string clientId) =>
+        this.ExchangeThirdPartyCodeAsync(clientId, this._authCode, this._pkceVerifier);
+
+    [Then("同意資訊應包含變更類型 {string} 的新設定")]
+    public void Then同意資訊應包含變更類型新設定(string changeType)
+    {
+        var table = new Table("field", "label", "required", "purpose", "isFilled");
+        table.AddRow("nickname", "暱稱", "true", "顯示名稱", "true");
+        table.AddRow("email", "Email", "false", changeType == "變更使用目的" ? "用於行銷活動與帳單通知" : "寄送通知", "true");
+        table.AddRow("education", "學歷", changeType == "選填改必要" ? "true" : "false", "學歷媒合", "false");
+        if (changeType == "核准新增必要欄位")
+        {
+            table.AddRow("job_title", "職稱", "true", "必要職稱資格", "false");
+        }
+        else if (changeType == "新增選填欄位")
+        {
+            table.AddRow("address", "通訊地址", "false", "寄送實體文件", "false");
+        }
+
+        this.Then同意資訊欄位清單應符合(table);
+    }
+
+    [Then("已連結應用 {string} 應列出變更類型 {string} 的授權欄位")]
+    public void Then已連結應用應列出變更類型授權欄位(string clientId, string changeType)
+    {
+        var table = new Table("field", "label", "required", "purpose");
+        table.AddRow("nickname", "暱稱", "true", "顯示名稱");
+        table.AddRow("email", "Email", "false", changeType == "變更使用目的" ? "用於行銷活動與帳單通知" : "寄送通知");
+        table.AddRow("education", "學歷", changeType == "選填改必要" ? "true" : "false", "學歷媒合");
+        if (changeType == "核准新增必要欄位")
+        {
+            table.AddRow("job_title", "職稱", "true", "必要職稱資格");
+        }
+        else if (changeType == "新增選填欄位")
+        {
+            table.AddRow("address", "通訊地址", "false", "寄送實體文件");
+        }
+
+        this.Then已連結應用應列出欄位(clientId, table);
+    }
+
+    [Given("持有以舊格式簽發的 consent_id")]
+    public void Given持有舊格式ConsentId()
+    {
+        var dp = testBase.Factory.Services.GetRequiredService<IDataProtectionProvider>();
+        var protector = dp.CreateProtector("AuthServer.ConsentTicket");
+        var legacyPayload = new
+        {
+            Id = Guid.NewGuid(),
+            MemberId = authorize.MemberId,
+            ClientId = "field-consent-app",
+            RedirectUri,
+            State = "state-legacy",
+            Scopes = new[] { "openid", "profile", "email" },
+            AuthorizeQuery = "?client_id=field-consent-app",
+            ExpiresAt = testBase.Factory.TimeProvider.GetUtcNow().AddMinutes(5),
+        };
+        this._consentId = protector.Protect(JsonSerializer.Serialize(legacyPayload));
+    }
+
+    [When("以該 consent_id 呼叫 GET 同意資訊")]
+    public Task When以該ConsentId呼叫Get() => this.GetConsentDetailsAsync(this._consentId);
+
+    [When("以該 consent_id 送出同意決定 {string}")]
+    public async Task When以該ConsentId送出決定(string decision)
+    {
+        using var postReq = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/oauth/consent/{this._consentId}")
+        {
+            Content = new FormUrlEncodedContent([
+                new KeyValuePair<string, string>("decision", decision),
+                new KeyValuePair<string, string>("scope", "openid"),
+            ]),
+        };
+        postReq.Headers.Add("Cookie", authorize.Cookie);
+        testBase.LastResponse = await testBase.Client.SendAsync(postReq);
+    }
+
+    [Then("已連結應用程式清單應不包含 {string}")]
+    public void Then已連結應用程式清單應不包含(string clientId)
+    {
+        var app = this._connectedAppsResponse.GetProperty("items").EnumerateArray()
+            .FirstOrDefault(x => x.GetProperty("appIdentifier").GetString() == clientId);
+        Assert.Equal(JsonValueKind.Undefined, app.ValueKind);
     }
 
     [Then("第三方 ID Token 應包含欄位 {string}")]
@@ -450,6 +604,13 @@ public class FieldConsentSteps(AuthServerTestBase testBase, AuthorizeSteps autho
     {
         var jwt = new JsonWebToken(this._thirdPartyIdToken);
         Assert.True(jwt.TryGetPayloadValue<bool>("email_verified", out var verified) && verified);
+    }
+
+    [Then("第三方 ID Token 的 email_verified 應為 false")]
+    public void Then第三方IdTokenEmailVerified應為False()
+    {
+        var jwt = new JsonWebToken(this._thirdPartyIdToken);
+        Assert.True(jwt.TryGetPayloadValue<bool>("email_verified", out var verified) && !verified);
     }
 
     [Then("第一方 ID Token 應包含欄位 {string}")]

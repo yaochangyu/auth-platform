@@ -113,26 +113,65 @@ Feature: 開發者逐欄申請會員資料欄位與上線後變更規則
       | nickname | true     | 顯示暱稱     |
       | birthday | false    | 提供生日優惠 |
 
-  Scenario: 已上線專案同時縮減與擴張的混合變更整批進入待審且原生效設定維持不變
+  Scenario: 已上線專案同時縮減與擴張的混合變更，縮減立即生效且擴張送審，涵蓋送出後、退件後與核准後
     Given 開發者 "Alice" 已建立含欄位授權的專案 "混合變更應用"，欄位為：
-      | field    | required | purpose    |
-      | nickname | true     | 顯示暱稱   |
-      | email    | false    | 寄送通知信 |
+      | field     | required | purpose    |
+      | nickname  | true     | 顯示暱稱   |
+      | email     | false    | 寄送通知信 |
+      | education | false    | 學歷媒合   |
+      | job_title | true     | 職稱顯示   |
     And 專案 "混合變更應用" 的欄位申請已核准上線
     When 開發者 "Alice" 更新已上線專案 "混合變更應用" 的欄位設定為：
-      | field    | required | purpose      |
-      | nickname | true     | 顯示暱稱     |
-      | birthday | false    | 提供生日優惠 |
+      | field     | required | purpose            |
+      | nickname  | false    | 顯示暱稱           |
+      | email     | true     | 寄送通知信         |
+      | education | false    | 用於進階職缺媒合   |
+      | birthday  | false    | 提供生日優惠       |
     Then 回應狀態碼應為 200
     And 回應的欄位變更狀態應為 "PendingReview"
     And 回應的生效中欄位應包含：
-      | field    | required | purpose    |
-      | nickname | true     | 顯示暱稱   |
-      | email    | false    | 寄送通知信 |
+      | field     | required | purpose    |
+      | nickname  | false    | 顯示暱稱   |
+      | email     | false    | 寄送通知信 |
+      | education | false    | 學歷媒合   |
     And 回應的待審欄位應包含：
-      | field    | required | purpose      |
-      | nickname | true     | 顯示暱稱     |
-      | birthday | false    | 提供生日優惠 |
+      | field     | required | purpose            |
+      | nickname  | false    | 顯示暱稱           |
+      | email     | true     | 寄送通知信         |
+      | education | false    | 用於進階職缺媒合   |
+      | birthday  | false    | 提供生日優惠       |
+    When 管理員退件專案 "混合變更應用" 的欄位變更，原因 "需補充說明"
+    And 開發者 "Alice" 檢視專案 "混合變更應用"
+    Then 回應狀態碼應為 200
+    And 回應的欄位變更狀態應為 "Rejected"
+    And 回應的生效中欄位應包含：
+      | field     | required | purpose    |
+      | nickname  | false    | 顯示暱稱   |
+      | email     | false    | 寄送通知信 |
+      | education | false    | 學歷媒合   |
+    And 回應的待審欄位應包含：
+      | field     | required | purpose            |
+      | nickname  | false    | 顯示暱稱           |
+      | email     | true     | 寄送通知信         |
+      | education | false    | 用於進階職缺媒合   |
+      | birthday  | false    | 提供生日優惠       |
+    When 開發者 "Alice" 更新已上線專案 "混合變更應用" 的欄位設定為：
+      | field     | required | purpose            |
+      | nickname  | false    | 顯示暱稱           |
+      | email     | true     | 寄送通知信         |
+      | education | false    | 用於進階職缺媒合   |
+      | birthday  | false    | 提供生日優惠       |
+    And 管理員核准專案 "混合變更應用" 的欄位變更
+    And 開發者 "Alice" 檢視專案 "混合變更應用"
+    Then 回應狀態碼應為 200
+    And 回應的欄位變更狀態應為 "None"
+    And 回應的待審欄位應有 0 筆
+    And 回應的生效中欄位應包含：
+      | field     | required | purpose            |
+      | nickname  | false    | 顯示暱稱           |
+      | email     | true     | 寄送通知信         |
+      | education | false    | 用於進階職缺媒合   |
+      | birthday  | false    | 提供生日優惠       |
 
   Scenario: 已上線專案將選填改為必要時進入待審變更且原生效設定維持不變
     Given 開發者 "Alice" 已建立含欄位授權的專案 "升格必要應用"，欄位為：

@@ -98,6 +98,7 @@ public class FieldConsentSteps(DeveloperApiTestBase testBase)
     }
 
     [Given("專案 \"([^\"]*)\" 的欄位變更已被退件，原因 \"([^\"]*)\"")]
+    [When("管理員退件專案 \"([^\"]*)\" 的欄位變更，原因 \"([^\"]*)\"")]
     public async Task Given欄位變更已被退件(string name, string reason)
     {
         await using var scope = testBase.Factory.Services.CreateAsyncScope();
@@ -107,6 +108,24 @@ public class FieldConsentSteps(DeveloperApiTestBase testBase)
             .ExecuteUpdateAsync(s => s
                 .SetProperty(app => app.FieldChangeStatus, FieldChangeStatus.Rejected)
                 .SetProperty(app => app.FieldChangeReviewComment, reason));
+    }
+
+    [When("管理員核准專案 \"([^\"]*)\" 的欄位變更")]
+    public async Task When管理員核准欄位變更(string name)
+    {
+        await using var scope = testBase.Factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<DeveloperApiDbContext>();
+        var id = testBase.ApplicationIds[name];
+        await dbContext.ApplicationFieldConsents
+            .Where(c => c.ApplicationId == id && c.Stage == MemberConsentFields.StageApproved)
+            .ExecuteDeleteAsync();
+        await dbContext.ApplicationFieldConsents
+            .Where(c => c.ApplicationId == id && c.Stage == MemberConsentFields.StagePending)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.Stage, MemberConsentFields.StageApproved));
+        await dbContext.Applications.Where(app => app.Id == id)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(app => app.FieldChangeStatus, FieldChangeStatus.None)
+                .SetProperty(app => app.FieldChangeReviewComment, (string?)null));
     }
 
     [When("開發者 \"([^\"]*)\" 重新送審專案 \"([^\"]*)\" 並更新欄位為：")]
