@@ -1,3 +1,4 @@
+using IdentityApi.Infrastructure.Persistence;
 using IdentityApi.Security;
 using System.Security.Claims;
 using IdentityApi.OAuth;
@@ -5,6 +6,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.EntityFrameworkCore;
 using OpenIddict.Abstractions;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
@@ -13,6 +15,8 @@ namespace IdentityApi.OAuth.Controllers;
 [Route("api/v1/oauth/consent/{consentId}")]
 public class ConsentController(
     ConsentTicketService tickets,
+    FieldConsentService fieldConsents,
+    IdentityApiDbContext db,
     IOpenIddictApplicationManager applications,
     IOpenIddictAuthorizationManager authorizations,
     TimeProvider timeProvider,
@@ -30,13 +34,15 @@ public class ConsentController(
 
     public record ScopeItem(string Name, string Description);
 
-    public record ConsentDetails(string ApplicationName, IReadOnlyList<ScopeItem> Scopes);
+    public record ConsentDetails(string ApplicationName, IReadOnlyList<ScopeItem> Scopes, IReadOnlyList<FieldConsentDetail> Fields);
 
     public class DecisionForm
     {
         public string Decision { get; set; } = string.Empty;
 
         public string[] Scope { get; set; } = [];
+
+        public string[] Field { get; set; } = [];
     }
 
     [HttpGet]
@@ -64,8 +70,21 @@ public class ConsentController(
 
         var application = await applications.FindByClientIdAsync(ticket.ClientId);
         var name = application is null ? ticket.ClientId : await applications.GetDisplayNameAsync(application) ?? ticket.ClientId;
+        var approvedFields = await fieldConsents.GetApprovedAppFieldsAsync(ticket.ClientId, this.HttpContext.RequestAborted);
+        var member = await db.Members.AsNoTracking().FirstOrDefaultAsync(x => x.Id == ticket.MemberId, this.HttpContext.RequestAborted);
+        var fields = approvedFields
+            .Select(f => new FieldConsentDetail(
+                f.Field,
+                FieldConsentService.GetLabel(f.Field),
+                f.Required,
+                f.Purpose,
+                member is not null && FieldConsentService.IsFieldFilled(member, f.Field)))
+            .ToList();
+
         return this.Ok(new ConsentDetails(
-            name, ticket.Scopes.Select(scope => new ScopeItem(scope, ScopeDescriptions.GetValueOrDefault(scope, scope))).ToList()));
+            name,
+            ticket.Scopes.Select(scope => new ScopeItem(scope, ScopeDescriptions.GetValueOrDefault(scope, scope))).ToList(),
+            fields));
     }
 
     // 以瀏覽器原生表單提交（application/x-www-form-urlencoded），由此端點直接以 302 導回；
@@ -108,12 +127,31 @@ public class ConsentController(
 
         var application = await applications.FindByClientIdAsync(ticket.ClientId)
                           ?? throw new InvalidOperationException("票證中的 Client 應存在。");
-        await authorizations.CreateForMemberAsync(
-            (await applications.GetIdAsync(application))!,
-            ticket.MemberId.ToString(),
-            AuthorizationTypes.Permanent,
-            granted,
-            timeProvider.GetUtcNow());
+        var applicationId = (await applications.GetIdAsync(application))!;
+        var now = timeProvider.GetUtcNow();
+
+        // 若已有涵蓋本次範疇的永久授權（重新同意情境），沿用該 authorizationId，避免產生重複授權紀錄。
+        var existing = await authorizations.FindAsync(
+            ticket.MemberId.ToString(), applicationId, Statuses.Valid, AuthorizationTypes.Permanent, [.. granted], this.HttpContext.RequestAborted)
+            .FirstOrDefaultAsync(this.HttpContext.RequestAborted);
+        var authorizationId = existing is not null
+            ? (await authorizations.GetIdAsync(existing, this.HttpContext.RequestAborted))!
+            : await authorizations.CreateForMemberAsync(
+                applicationId,
+                ticket.MemberId.ToString(),
+                AuthorizationTypes.Permanent,
+                granted,
+                now);
+
+        var approvedFields = await fieldConsents.GetApprovedAppFieldsAsync(ticket.ClientId, this.HttpContext.RequestAborted);
+        await fieldConsents.SaveMemberConsentsAsync(
+            authorizationId,
+            ticket.MemberId,
+            ticket.ClientId,
+            approvedFields,
+            form.Field,
+            now,
+            this.HttpContext.RequestAborted);
 
         // 回到授權端點，由它找到剛建立的授權紀錄並核發 Authorization Code。
         var query = QueryHelpers.ParseQuery(ticket.AuthorizeQuery)

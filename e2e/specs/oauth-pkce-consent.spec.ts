@@ -175,9 +175,9 @@ test('PKCE 授權碼 + Consent 同意全鏈路：換票與 UserInfo 驗證', asy
     })
     expect(userInfoRes.status).toBe(200)
     expect(userInfoRes.body.sub).toBe(idPayload.sub)
-    expect(userInfoRes.body.nickname).toBe('E2E 測試員')
-    expect(userInfoRes.body.email).toBe(userEmail)
-    expect(userInfoRes.body.email_verified).toBe(true)
+    expect(userInfoRes.body.nickname).toBeUndefined()
+    expect(userInfoRes.body.email).toBeUndefined()
+    expect(userInfoRes.body.email_verified).toBeUndefined()
   } finally {
     await ctx.close()
   }
@@ -244,7 +244,6 @@ test('Consent 縮減授權範疇：取消勾選 email 後 UserInfo 不含 email'
     })
     expect(userInfoRes.status).toBe(200)
     expect(userInfoRes.body.sub).toBeTruthy()
-    expect(userInfoRes.body.nickname).toBe('E2E 測試員')
     expect(userInfoRes.body.email).toBeUndefined()
     expect(userInfoRes.body.email_verified).toBeUndefined()
   } finally {

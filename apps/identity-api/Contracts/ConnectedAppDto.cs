@@ -1,5 +1,7 @@
 namespace IdentityApi.Contracts;
 
+public record ConsentedAppField(string Field, string Label, bool Required, string Purpose);
+
 public record ConnectedAppDto(
     Guid AppId,
     string AppName,
@@ -7,4 +9,5 @@ public record ConnectedAppDto(
     string? LogoUrl,
     string[] Scopes,
     DateTimeOffset AuthorizedAt,
-    DateTimeOffset? LastUsedAt);
+    DateTimeOffset? LastUsedAt,
+    IReadOnlyList<ConsentedAppField> ConsentedFields);

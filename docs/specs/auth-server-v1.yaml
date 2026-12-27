@@ -90,7 +90,7 @@ paths:
         2. 若未登入：當 `prompt=none` 時導回 `redirect_uri?error=login_required`；否則 302 導向會員中心登入頁（附 `returnUrl`）。
         3. 若已登入：
            - 第一方（`ConsentType=Implicit`）建立 Ad-hoc 授權紀錄後直接核發 `code`（效期 1 分鐘）並 302 導回 `redirect_uri`。
-           - 第三方（`ConsentType=Explicit`）若尚未存在涵蓋本次 Scopes 的有效 Permanent 授權，且 `prompt!=none`，則簽發 5 分鐘加密 `consent_id` 並 302 導向會員中心同意頁。
+           - 第三方（`ConsentType=Explicit`）若尚未存在涵蓋本次 Scopes 的有效 Permanent 授權，或應用程式生效中的欄位設定有新增欄位、選填改必要或變更使用目的而會員尚未重新同意，且 `prompt!=none`，則簽發 5 分鐘加密 `consent_id` 並 302 導向會員中心同意頁。
         4. **密碼到期（#113）**：密碼登入建立的 Session 且會員密碼超過 180 天未變更時不發授權碼，302 導向 member-web `/password-expired?returnUrl=<原授權網址>`；`prompt=none` 時導回 `redirect_uri?error=interaction_required&error_uri=https://auth.1111.com.tw/errors/password-expired`。社群登入建立的 Session 不受影響；已發出的 Token 與換票不受影響。
         5. 授權碼帶有本次 Session 的 `sid`（所有 Client），該 Session 失效後授權碼不能兌換。
         6. **超級管理員強制二階段驗證（#123）**：`super_admin` 未啟用任何第二因子時不發授權碼，302 導向 member-web `/two-factor`（提交同意亦同）；`prompt=none` 時導回 `redirect_uri?error=interaction_required&error_uri=https://auth.1111.com.tw/errors/two-factor-required`。密碼到期（第 4 點）優先。
@@ -226,7 +226,10 @@ paths:
       tags:
         - OIDC UserInfo
       summary: 取得已認證會員資訊 (GET)
-      description: "依 Access Token 內已核准之 Scopes（`openid` 必填，外加 `email`、`profile`）最小揭露會員身分欄位；回應附帶 `Cache-Control: no-store`。Access Token 帶 `sid` 時檢查該 Session，已撤銷或過期回 `401`（`invalid_token`）。"
+      description: |
+        依存取類型回傳會員身分欄位；回應附帶 `Cache-Control: no-store`。Access Token 帶 `sid` 時檢查該 Session，已撤銷或過期回 `401`（`invalid_token`）。
+        - 第一方應用（`ConsentType=Implicit`）：依 Access Token 內已核准之 Scopes（`openid`、`email`、`profile`）回傳標準 OIDC Claims。
+        - 第三方應用（`ConsentType=Explicit`）：依應用程式生效核准欄位設定與會員已同意未收回之欄位交集過濾；已授權但會員尚未填寫（或 `phone_number` 未驗證）時回傳 `null`；未授權、被移除或已收回的欄位不出現在回應中。
       operationId: getUserInfo
       security:
         - BearerAuth: []
@@ -369,8 +372,8 @@ paths:
       description: |
         由瀏覽器原生表單以 `application/x-www-form-urlencoded` 直接提交（讓瀏覽器能跟隨跨網域 302 導回第三方 `redirect_uri`）。
         - 每個 `consent_id` 僅能消費一次。
-        - 當 `decision=approve` 時，僅在原票證請求範疇內允許縮減，且 `openid` 不可被移除；寫入 Permanent 授權後 302 導回 `/connect/authorize` 完成發碼（`super_admin` 尚未啟用二階段驗證時，核准改以 302 導向 member-web `/two-factor`，不建立授權；拒絕照常）。
-        - 當 `decision=deny` 時，302 導回 `redirect_uri?error=access_denied`。
+        - 當 `decision=approve` 時，僅在原票證請求範疇內允許縮減，且 `openid` 不可被移除；必要欄位強制保留，選填欄位依會員勾選 `field` 寫入授權紀錄後 302 導回 `/connect/authorize` 完成發碼（`super_admin` 尚未啟用二階段驗證時，核准改以 302 導向 member-web `/two-factor`，不建立授權；拒絕照常）。
+        - 當 `decision=deny` 時，302 導回 `redirect_uri?error=access_denied`，且不影響會員先前已同意的授權紀錄與欄位。
       operationId: submitConsentDecision
       security:
         - SessionCookie: []
@@ -597,17 +600,40 @@ components:
         email:
           type: string
           format: email
-          description: 需具 `email` 範疇
+          nullable: true
+          description: 需具 `email` 範疇（第一方）或已授權 `email` 欄位（第三方；未填寫時為 `null`）
         email_verified:
           type: boolean
-          description: 需具 `email` 範疇
+          description: 需具 `email` 範疇（第一方）或已授權 `email` 欄位（第三方；未填寫 email 時為 `false`）
         nickname:
           type: string
-          description: 會員暱稱（需具 `profile` 範疇）
+          nullable: true
+          description: 會員暱稱（需具 `profile` 範疇或已授權 `nickname` 欄位；未填寫時為 `null`）
         updated_at:
           type: integer
           format: int64
-          description: 資料最後更新 Unix Timestamp（需具 `profile` 範疇）
+          description: 資料最後更新 Unix Timestamp（第一方具 `profile` 範疇時回傳）
+        birthday:
+          type: string
+          format: date
+          nullable: true
+          description: 生日（第三方已授權 `birthday` 欄位時回傳；未填寫時為 `null`）
+        education:
+          type: string
+          nullable: true
+          description: 學歷（第三方已授權 `education` 欄位時回傳；未填寫時為 `null`）
+        job_title:
+          type: string
+          nullable: true
+          description: 職稱（第三方已授權 `job_title` 欄位時回傳；未填寫時為 `null`）
+        address:
+          type: string
+          nullable: true
+          description: 通訊地址（第三方已授權 `address` 欄位時回傳；未填寫時為 `null`）
+        phone_number:
+          type: string
+          nullable: true
+          description: 手機號碼（第三方已授權 `phone_number` 欄位且會員手機已驗證時回傳；未驗證或未填寫時為 `null`）
 
     ScopeItem:
       type: object
@@ -620,9 +646,30 @@ components:
           type: string
           example: 讀取您的基本個人資料（暱稱）
 
+    FieldConsentItem:
+      type: object
+      required: [field, label, required, purpose, isFilled]
+      properties:
+        field:
+          type: string
+          enum: [nickname, email, birthday, education, job_title, address, phone_number]
+          example: email
+        label:
+          type: string
+          example: Email
+        required:
+          type: boolean
+          description: "`true` 代表必要欄位（不可取消勾選），`false` 代表選填欄位"
+        purpose:
+          type: string
+          example: 用於寄送帳單通知
+        isFilled:
+          type: boolean
+          description: 會員是否已填寫該欄位（`phone_number` 僅已驗證時為 `true`）
+
     ConsentDetails:
       type: object
-      required: [applicationName, scopes]
+      required: [applicationName, scopes, fields]
       properties:
         applicationName:
           type: string
@@ -631,6 +678,11 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ScopeItem'
+        fields:
+          type: array
+          description: 應用程式目前生效核准的會員資料欄位申請清單
+          items:
+            $ref: '#/components/schemas/FieldConsentItem'
 
     ConsentDecisionForm:
       type: object
@@ -645,6 +697,11 @@ components:
           items:
             type: string
           description: 會員勾選保留授權的範疇清單（`openid` 會自動保留）
+        field:
+          type: array
+          items:
+            type: string
+          description: 會員勾選同意授權的欄位代碼清單（必要欄位不可被移除）
 
     OAuthErrorResponse:
       type: object

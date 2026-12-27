@@ -31,7 +31,7 @@
    - 換票成功後，由 `useAuthStore` 自動調用現成的 [`auth-server/connect/userinfo`](file:///home/yao/projects/auth-platform/apps/auth-server/Controllers/UserInfoController.cs) 端點（經由同源代理），取得開發者 `email` 與 `nickname` 並儲存於 Store。
 3. **實作雙軌原子化登出（Single Sign-Out）與身分導覽**：
    - 在 [`AppHeader.vue`](file:///home/yao/projects/auth-platform/apps/developer-web/src/components/AppHeader.vue) 右上方呈現當前開發者 Email / DisplayName，並新增「登出」操作按鈕。
-   - 登出時由 Store 執行原子化 `clear()` 清空記憶體中 Token 與 Profile，並發送請求至 [`member-api/api/v1/auth/logout`](file:///home/yao/projects/auth-platform/apps/member-api/Controllers/AuthController.cs) 註銷網域共用的 `.AspNetCore.Cookies`，最後安全導回登入流程，徹底清除會話殘留。
+   - 僅當登出請求成功（2xx）或回傳 `401`（後端已無有效會話）時，才由 Store 執行原子化 `clear()` 清空記憶體中 Token 與 Profile，並安全導回登入流程；若網路連線失敗或伺服器回傳其他非 2xx 錯誤，則保留本地狀態與原頁並透過 `logoutError` 顯示錯誤訊息。
    - 在 `nginx.conf` 與 `vite.config.ts` 配置 `/connect/userinfo` 與 `/api/v1/auth/logout` 同源反向代理，解決跨域 CORS 阻擋問題。
 
 ---
@@ -44,7 +44,7 @@
 4. As a frontend engineer, I want all authentication, token acquisition, and profile state managed centrally within Pinia `useAuthStore`, so that there is a single source of truth across all components and router hooks.
 5. As a frontend engineer, I want `useOAuth.ts` to remain available as a clean Facade that delegates to `useAuthStore`, so that existing view components require zero breaking refactoring.
 6. As a security architect, I want the Developer Web portal to leverage the existing OpenID Connect `/connect/userinfo` endpoint rather than introducing custom unstandardized API endpoints, so that identity retrieval follows standard OIDC protocols.
-7. As a QA automation engineer, I want the logout process to guarantee state resetting via `try...finally` even if network requests fail or the backend is temporarily unreachable, so that the client-side state is never left in an inconsistent zombie state.
+7. As a QA automation engineer, I want the logout process to preserve client-side state, stay on the current page, and surface a clear error alert if network requests fail or the backend returns a non-2xx error, so that the user is not silently auto-logged back in and can retry logging out.
 8. As a software maintainer, I want `DeveloperApi` backend services to remain completely untouched without unnecessary passthrough wrappers, adhering strictly to the ponytail minimal principle and the deletion test.
 9. As a DevOps engineer, I want the entire solution's 315 existing backend tests and frontend type-checking (`vue-tsc -b`) to pass with zero errors and zero warnings, so that architectural deepening introduces no behavioral regressions.
 
@@ -59,7 +59,9 @@
       - `expiresAt: number`
       - `profile: { sub: string; email?: string; nickname?: string } | null`
       - `isLoading: boolean`
+      - `isLoggingOut: boolean`
       - `error: string | null`
+      - `logoutError: string | null`
     - **Getters**:
       - `isAuthenticated`: 依據 `accessToken !== null && Date.now() < expiresAt - 10_000` 判定。
       - `displayIdentity`: 優先回傳 `profile.email` 或 `profile.nickname`，若無則回傳 `profile.sub ?? ''`。
@@ -68,9 +70,9 @@
       - `completeLogin(query: LocationQuery): Promise<string | null>`: 驗證 `state` 與 `verifier`，呼叫 `/connect/token` 換票；換票成功後寫入 `accessToken` 與 `expiresAt`，接著非同步呼叫 `fetchProfile()` 載入開發者身分，並記錄 `lastLoginAt`。
       - `fetchProfile(): Promise<void>`: 攜帶 Bearer Token 呼叫 `/connect/userinfo`，解析並保存身分資訊。取不到時維持 `profile` 為 null，不影響登入狀態。
       - `logout(): Promise<void>`:
-        - 採用 `try ... finally` 架構。
-        - 於 `try` 區塊中以 `credentials: 'include'` 向 `/api/v1/auth/logout` 發送會話註銷請求（忽略錯誤回傳）。
-        - 於 `finally` 區塊中無條件調用 `clear()` 清空所有狀態，並呼叫 `startLogin('/apps')` 重新導向至登入流程。
+        - 透過 `isLoggingOut` 防止重複點擊，並使用 `safeFetch` 以 `credentials: 'include'` 向 `/api/v1/auth/logout` 發送會話註銷請求。
+        - 若連線失敗（`isConnectionError`）或回應為其他非 2xx（含非 JSON 回應如 502 HTML），設定 `logoutError` 顯示錯誤訊息（`body?.detail?.trim() || '登出失敗，請稍後再試。'`），**不清空本地狀態、不導頁**，讓使用者留在原頁並可再按一次登出。
+        - 當登出請求成功（2xx）或收到 `401`（後端已無有效會話）時，呼叫 `clear()` 清空所有狀態並呼叫 `startLogin('/apps')` 重新導向至登入流程。
       - `justLoggedIn(): boolean`: 封裝 30 秒內的重複登入守衛邏輯，杜絕 401 循環跳轉。
 
 - **Facade 委派相容層與去中介化（Composable Seams）**：
@@ -93,7 +95,7 @@
     - 引入 `useAuthStore`。
     - 版面調整為 `flex items-center justify-between`。
     - 右側新增資訊區塊：若已驗證（`isAuthenticated`），顯示開發者身分標籤（`auth.displayIdentity`）以及「登出」按鈕（`Button variant="outline" size="sm"`）。
-    - 點擊「登出」觸發 `auth.logout()`。
+    - 點擊「登出」觸發 `auth.logout()`（請求進行中依 `auth.isLoggingOut` 停用按鈕）；若 `auth.logoutError` 有值，於導覽列下方以 `role="alert"` 顯示錯誤提示。
 
 ---
 

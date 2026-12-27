@@ -94,6 +94,15 @@ public sealed class FlowSteps(E2EWorld world)
         scopes ??= this.Flow.Scope.Split(' ');
         var form = new List<KeyValuePair<string, string>> { new("decision", decision) };
         form.AddRange(scopes.Select(scope => new KeyValuePair<string, string>("scope", scope)));
+        if (scopes.Contains("profile"))
+        {
+            form.Add(new("field", "nickname"));
+        }
+
+        if (scopes.Contains("email"))
+        {
+            form.Add(new("field", "email"));
+        }
         var response = await world.SendAsync(world.IdentityClient, HttpMethod.Post, $"/api/v1/oauth/consent/{this.Flow.ConsentId}",
             cookie: cookie, content: new FormUrlEncodedContent(form));
         Assert.Equal(302, (int)response.StatusCode);

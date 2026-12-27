@@ -13,6 +13,7 @@ public static class OAuthServerExtensions
         var keyDirectory = configuration["Auth:KeyDirectory"] ?? ".";
 
         services.AddSingleton<ConsentTicketService>();
+        services.AddScoped<FieldConsentService>();
         services.AddScoped<IMemberDirectory, DatabaseMemberDirectory>();
         services.AddScoped<ISessionDirectory, DatabaseSessionDirectory>();
 

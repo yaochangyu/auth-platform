@@ -52,5 +52,34 @@ export function useConnectedApps() {
     }
   }
 
-  return { isLoading, isRevoking, error, apps, fetchApps, revokeApp }
+  async function revokeField(appId: string, field: string) {
+    isRevoking.value = true
+    error.value = null
+
+    try {
+      const response = await apiFetch(
+        `${API_BASE}/api/v1/member/connected-apps/${appId}/fields/${encodeURIComponent(field)}`,
+        {
+          method: 'DELETE',
+          credentials: 'include',
+        },
+      )
+
+      if (response.ok) {
+        apps.value = apps.value.map((app) =>
+          app.appId === appId
+            ? { ...app, consentedFields: app.consentedFields.filter((f) => f.field !== field) }
+            : app,
+        )
+      } else {
+        error.value = (await response.json()) as ProblemDetails
+      }
+
+      return response.ok
+    } finally {
+      isRevoking.value = false
+    }
+  }
+
+  return { isLoading, isRevoking, error, apps, fetchApps, revokeApp, revokeField }
 }

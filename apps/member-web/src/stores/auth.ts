@@ -1,13 +1,12 @@
 import { defineStore } from 'pinia'
 import { apiFetch } from '@/lib/apiFetch'
-import { isConnectionError } from '@/lib/connectionError'
+import { CONNECTION_ERROR_MESSAGE, isConnectionError } from '@/lib/connectionError'
 import { router } from '@/router'
 import type {
   CompleteRegistrationRequest,
   CompleteRegistrationResponse,
   LoginRequest,
   LoginResponse,
-  LogoutResponse,
   MemberProfileResponse,
   ProblemDetails,
   RegisterRequest,
@@ -24,7 +23,9 @@ export const useAuthStore = defineStore('auth', {
     profile: null as MemberProfileResponse | null,
     isLoading: false,
     isSubmitting: false,
+    isLoggingOut: false,
     error: null as ProblemDetails | null,
+    logoutError: null as string | null,
     registerResult: null as RegisterResponse | null,
     completeRegistrationResult: null as CompleteRegistrationResponse | null,
     loginResult: null as LoginResponse | null,
@@ -232,30 +233,45 @@ export const useAuthStore = defineStore('auth', {
       return true
     },
 
-    // 無論後端回應成功、失敗或網路中斷，前端狀態都無條件清空。
-    async logout(): Promise<LogoutResponse | null> {
+    // 只有登出請求成功（2xx）或 401（後端已無有效會話）時才清空本地狀態；其他失敗時保留登入狀態並回報錯誤。
+    async logout(): Promise<boolean> {
+      if (this.isLoggingOut) return false
+      this.isLoggingOut = true
+      this.logoutError = null
       try {
         const response = await apiFetch(`${API_BASE}/api/v1/auth/logout`, {
           method: 'POST',
           credentials: 'include',
         })
 
-        return response.ok ? ((await response.json()) as LogoutResponse) : null
-      } catch {
-        return null
-      } finally {
+        if (isConnectionError(response)) {
+          this.logoutError = CONNECTION_ERROR_MESSAGE
+          return false
+        }
+
+        if (!response.ok && response.status !== 401) {
+          const body = (await response.json().catch(() => null)) as { detail?: string } | null
+          this.logoutError = body?.detail?.trim() || '登出失敗，請稍後再試。'
+          return false
+        }
+
         this.$reset()
+        return true
+      } finally {
+        this.isLoggingOut = false
       }
     },
 
     async logoutAndRedirect(): Promise<void> {
-      await this.logout()
-      window.location.assign('/login')
+      if (await this.logout()) {
+        window.location.assign('/login')
+      }
     },
 
     // 表單回饋（錯誤、註冊結果）是跨頁共用的狀態，換頁時清掉。
     clearFeedback() {
       this.error = null
+      this.logoutError = null
       this.registerResult = null
       this.completeRegistrationResult = null
     },

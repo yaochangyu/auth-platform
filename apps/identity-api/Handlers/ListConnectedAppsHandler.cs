@@ -17,7 +17,8 @@ public class ListConnectedAppsHandler(IConnectedAppRepository connectedAppReposi
                 null,
                 grant.Scopes,
                 grant.AuthorizedAt,
-                grant.LastUsedAt))
+                grant.LastUsedAt,
+                grant.ConsentedFields))
             .ToList();
 
         return new ConnectedAppListResponse(items, items.Count);

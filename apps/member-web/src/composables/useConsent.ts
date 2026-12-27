@@ -13,6 +13,7 @@ export function useConsent(consentId: string) {
   const error = ref<ProblemDetails | null>(null)
   const details = ref<ConsentDetailsResponse | null>(null)
   const selectedScopes = ref<string[]>([])
+  const selectedFields = ref<string[]>([])
 
   // 同意/拒絕以原生表單 POST 提交，由 Auth Server 直接 302 導回第三方應用程式（RFC 6749）。
   const submitUrl = `${API_BASE}/api/v1/oauth/consent/${encodeURIComponent(consentId)}`
@@ -32,6 +33,7 @@ export function useConsent(consentId: string) {
       if (response.ok) {
         details.value = (await response.json()) as ConsentDetailsResponse
         selectedScopes.value = details.value.scopes.map((scope) => scope.name)
+        selectedFields.value = (details.value.fields ?? []).map((item) => item.field)
       } else {
         const problem = (await response.json()) as ProblemDetails
         if (problem.type === PASSWORD_EXPIRED_TYPE && problem.returnUrl) {
@@ -49,5 +51,5 @@ export function useConsent(consentId: string) {
     return REQUIRED_SCOPES.includes(scopeName)
   }
 
-  return { isLoading, error, details, selectedScopes, submitUrl, fetchDetails, isRequired }
+  return { isLoading, error, details, selectedScopes, selectedFields, submitUrl, fetchDetails, isRequired }
 }

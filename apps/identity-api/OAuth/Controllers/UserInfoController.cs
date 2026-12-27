@@ -8,7 +8,10 @@ using static OpenIddict.Abstractions.OpenIddictConstants;
 
 namespace IdentityApi.OAuth.Controllers;
 
-public class UserInfoController(IMemberDirectory members, ISessionDirectory sessions) : Controller
+public class UserInfoController(
+    IMemberDirectory members,
+    ISessionDirectory sessions,
+    FieldConsentService fieldConsents) : Controller
 {
     // Access Token 的簽章、過期與 Bearer 標頭解析由 OpenIddict Validation 處理，失敗時回 401 與 WWW-Authenticate。
     [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme)]
@@ -42,7 +45,14 @@ public class UserInfoController(IMemberDirectory members, ISessionDirectory sess
                 OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme);
         }
 
-        // 最小權限：只回傳 Access Token 內已授權範疇對應的欄位（account_type 隨 openid 提供）。
+        // 第三方（非 Implicit）應用程式一律走細粒度欄位授權過濾（不 fail-open）。
+        if (await fieldConsents.TryGetThirdPartyUserInfoAsync(this.User, memberId, this.HttpContext.RequestAborted) is { } filtered)
+        {
+            this.Response.Headers.CacheControl = "no-store";
+            return this.Ok(filtered);
+        }
+
+        // 第一方最小權限：依 Access Token 內已授權範疇對應的欄位（account_type 隨 openid 提供）。
         var claims = new Dictionary<string, object>
         {
             [Claims.Subject] = memberId.ToString(),
