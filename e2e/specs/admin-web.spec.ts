@@ -279,7 +279,8 @@ test('管理員開著待審專案審核頁時專案被退件重送，按核准�
   await expect(page.locator('main')).toContainText('退件後重送的新業務用途')
   await expect(page.locator('#reason')).toHaveValue('先填入的審核意見')
 
-  // 再次確認後核准成功，提示消失
+  // 需先確認最新內容，才可再次核准成功
+  await staleAlert.getByRole('button', { name: '我已確認最新內容' }).click()
   await admin.clickApprove()
   await expect(staleAlert).toHaveCount(0)
   await expect(page.getByText('啟用中', { exact: true })).toBeVisible()
@@ -305,9 +306,184 @@ test('管理員開著待審專案審核頁時已被其他管理員核准，按�
   }
 
   await admin.rejectApp('') // #reason 已預填，直接按退件申請
-  await expect(page.getByRole('alert').first()).toBeVisible()
   await expect(page.getByText('啟用中', { exact: true })).toBeVisible()
+  await expect(page.getByRole('alert').filter({ hasText: '只有待審核的申請單可以退件' })).toBeVisible()
   await expect(page.getByRole('button', { name: '核准上線' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: '退件申請' })).toHaveCount(0)
   await expect(page.locator('#reason')).toHaveValue('')
+})
+
+test('S1：待審頁遇 409 重載為已停用時清空原因；停用頁遇 409 重載仍為已停用時保留原因', async ({ page, mailpit }) => {
+  const { email } = await signIn(page, mailpit, true)
+  const id = await createApp(page, email)
+
+  const admin = new AdminPage(page)
+  await admin.gotoAppDetail(id)
+  await expect(page.getByRole('heading', { name: '審核與緊急斷路' })).toBeVisible()
+  await page.locator('#reason').fill('這是核准意見')
+
+  // 另一分頁先核准再停用
+  const otherPage = await page.context().newPage()
+  try {
+    const admin2 = new AdminPage(otherPage)
+    await admin2.gotoAppDetail(id)
+    await admin2.clickApprove()
+    await expect(otherPage.getByText('啟用中', { exact: true })).toBeVisible()
+    await admin2.suspendApp('另一分頁緊急停用')
+    await expect(otherPage.getByText('已停用', { exact: true })).toBeVisible()
+  } finally {
+    await otherPage.close()
+  }
+
+  // 待審頁按核准遇 409 重載為已停用，核准意見應清空
+  await admin.clickApprove()
+  await expect(page.getByText('已停用', { exact: true })).toBeVisible()
+  await expect(page.locator('#reason')).toHaveValue('')
+
+  // 停用頁填入取消停用原因後遇 409 重載仍為已停用，原因應保留
+  await page.locator('#reason').fill('這是取消停用原因')
+  await page.route(`**/api/v1/admin/applications/${id}/status`, (route) =>
+    route.fulfill({
+      status: 409,
+      contentType: 'application/problem+json',
+      body: JSON.stringify({
+        type: 'https://auth.1111.com.tw/errors/stale-review-version',
+        title: '內容已更新，請重新確認後再審核。',
+        status: 409,
+      }),
+    }),
+  )
+  await admin.clickUnsuspend()
+  await page.unroute(`**/api/v1/admin/applications/${id}/status`)
+  await expect(page.getByRole('alert').filter({ hasText: '內容已更新' })).toBeVisible()
+  await expect(page.getByText('已停用', { exact: true })).toBeVisible()
+  await expect(page.locator('#reason')).toHaveValue('這是取消停用原因')
+})
+
+test('S2：409 後重讀遇 403 清空舊資料與審核按鈕；重讀連線失敗保留舊資料', async ({ page, mailpit }) => {
+  const { email } = await signIn(page, mailpit, true)
+  const id = await createApp(page, email)
+
+  const admin = new AdminPage(page)
+  await admin.gotoAppDetail(id)
+  await expect(page.getByRole('heading', { name: '審核與緊急斷路' })).toBeVisible()
+  const appName = await page.locator('h1').innerText()
+
+  // 先測試重讀連線失敗：保留舊資料
+  await page.route(`**/api/v1/admin/applications/${id}/status`, (route) =>
+    route.fulfill({
+      status: 409,
+      contentType: 'application/problem+json',
+      body: JSON.stringify({
+        type: 'https://auth.1111.com.tw/errors/stale-review-version',
+        title: '內容已更新，請重新確認後再審核。',
+        status: 409,
+      }),
+    }),
+  )
+  await page.route(`**/api/v1/admin/applications/${id}`, (route) => route.abort())
+  await admin.clickApprove()
+  await expect(page.getByRole('alert')).toContainText('無法連線，請檢查網路後再試一次')
+  await expect(page.locator('h1')).toHaveText(appName)
+  await expect(page.getByRole('button', { name: '核准上線' })).toBeVisible()
+
+  await page.unroute(`**/api/v1/admin/applications/${id}`)
+
+  // 再測試重讀遇 403：清空舊資料與審核按鈕
+  await page.route(`**/api/v1/admin/applications/${id}`, (route) =>
+    route.fulfill({
+      status: 403,
+      contentType: 'application/problem+json',
+      body: JSON.stringify({
+        type: 'https://auth.1111.com.tw/errors/forbidden',
+        title: '此帳號不是平台管理員',
+        status: 403,
+      }),
+    }),
+  )
+  await admin.clickApprove()
+  await expect(page.getByRole('alert')).toContainText('此帳號不是平台管理員')
+  await page.unroute(`**/api/v1/admin/applications/${id}`)
+  await page.unroute(`**/api/v1/admin/applications/${id}/status`)
+  await expect(page.getByRole('button', { name: '核准上線' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '退件申請' })).toHaveCount(0)
+})
+
+test('S3：緊急停用遇 409 應重新載入最新狀態並清空已填停用原因', async ({ page, mailpit }) => {
+  const { email } = await signIn(page, mailpit, true)
+  const id = await createApp(page, email)
+  setApplicationStatus(id, 0)
+
+  const admin = new AdminPage(page)
+  await admin.gotoAppDetail(id)
+  await expect(page.getByText('啟用中', { exact: true })).toBeVisible()
+
+  const otherPage = await page.context().newPage()
+  try {
+    const admin2 = new AdminPage(otherPage)
+    await admin2.gotoAppDetail(id)
+    await admin2.suspendApp('另一分頁已停用')
+    await expect(otherPage.getByText('已停用', { exact: true })).toBeVisible()
+  } finally {
+    await otherPage.close()
+  }
+
+  await admin.suspendApp('來不及送出的停用原因')
+  await expect(page.getByText('已停用', { exact: true })).toBeVisible()
+  await expect(page.getByRole('alert').filter({ hasText: 'Suspended' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '停用應用程式（緊急斷路）' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '取消停用' })).toBeVisible()
+  await expect(page.locator('#reason')).toHaveValue('')
+})
+
+test('D1：stale-review-version 後以真實滑鼠在原位置連點兩下不會核准，確認後才可核准', async ({ page, mailpit }) => {
+  const { email } = await signIn(page, mailpit, true)
+  const id = await createApp(page, email)
+
+  const admin = new AdminPage(page)
+  await admin.gotoAppDetail(id)
+  await expect(page.getByRole('heading', { name: '審核與緊急斷路' })).toBeVisible()
+
+  const otherPage = await page.context().newPage()
+  try {
+    const admin2 = new AdminPage(otherPage)
+    await admin2.gotoAppDetail(id)
+    await admin2.rejectApp('請補充說明')
+    await expect(otherPage.getByText('已退件', { exact: true })).toBeVisible()
+
+    const dev2 = new DeveloperPage(otherPage)
+    await dev2.gotoAppDetail(id)
+    await dev2.resubmitApp('連點防護測試新用途')
+    await expect(otherPage.getByText('待審核', { exact: true })).toBeVisible()
+  } finally {
+    await otherPage.close()
+  }
+
+  const approveBtn = page.getByRole('button', { name: '核准上線' })
+  const approveBox = await approveBtn.boundingBox()
+  expect(approveBox).not.toBeNull()
+  const clickX = approveBox!.x + approveBox!.width / 2
+  const clickY = approveBox!.y + approveBox!.height / 2
+
+  // 第一下以真實滑鼠點擊核准按鈕位置，觸發 409 與重新載入
+  await page.mouse.click(clickX, clickY)
+  const staleAlert = page.getByRole('alert').filter({ hasText: '內容已更新' })
+  await expect(staleAlert).toBeVisible()
+  await expect(approveBtn).toBeDisabled()
+
+  // 第二下在原位置以真實滑鼠點擊，不可誤觸發核准或確認按鈕
+  const confirmBtn = staleAlert.getByRole('button', { name: '我已確認最新內容' })
+  const confirmBox = await confirmBtn.boundingBox()
+  expect(confirmBox).not.toBeNull()
+  expect(confirmBox!.y + confirmBox!.height).toBeLessThan(approveBox!.y)
+
+  await page.mouse.click(clickX, clickY)
+  await expect(page.getByText('待審核', { exact: true })).toBeVisible()
+  await expect(approveBtn).toBeDisabled()
+
+  // 點擊上方提示區內的確認按鈕後，才恢復可核准並核准成功
+  await confirmBtn.click()
+  await expect(approveBtn).toBeEnabled()
+  await approveBtn.click()
+  await expect(page.getByText('啟用中', { exact: true })).toBeVisible()
 })

@@ -209,7 +209,11 @@ test('管理員開著欄位變更審核頁時開發者重送，按核准顯示�
   await expect(changeSection).toContainText('交易安全與登入異常簡訊通知')
   await expect(changeSection.locator('#fieldChangeReason')).toHaveValue('先填入的欄位審核意見')
 
-  // 管理員確認最新內容後再次核准成功，過時提示消失
+  // 管理員確認最新內容後再次核准成功，過時提示消失；期間緊急停用按鈕仍可按
+  await expect(changeSection.getByRole('button', { name: '核准欄位變更' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: '停用應用程式（緊急斷路）' })).toBeEnabled()
+  await staleAlert.getByRole('button', { name: '我已確認最新內容' }).click()
+  await expect(changeSection.getByRole('button', { name: '核准欄位變更' })).toBeEnabled()
   await changeSection.getByRole('button', { name: '核准欄位變更' }).click()
   await expect(staleAlert).toHaveCount(0)
   await expect(changeSection).toHaveCount(0)
