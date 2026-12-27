@@ -22,6 +22,8 @@ public class AdminApiTestBase
 
     public JsonElement LastBody { get; private set; }
 
+    public string? RecordedReviewVersion { get; set; }
+
     // 專案名稱 -> (Id, ClientId)，讓不同步驟類別都能以名稱引用情境中建立的專案。
     public Dictionary<string, (Guid Id, string ClientId)> Applications { get; } = [];
 
@@ -218,6 +220,31 @@ public class AdminApiTestBase
         this.LastResponse = await this.Client.SendAsync(request);
         var text = await this.LastResponse.Content.ReadAsStringAsync();
         this.LastBody = text.Length == 0 ? default : JsonSerializer.Deserialize<JsonElement>(text);
+    }
+
+    public async Task<string?> TryGetReviewVersionAsync(string admin, string project)
+    {
+        if (!this.Applications.TryGetValue(project, out var app))
+        {
+            return null;
+        }
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/admin/applications/{app.Id}");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", this.AdminToken(admin));
+        using var response = await this.Client.SendAsync(request);
+        if (!response.IsSuccessStatusCode)
+        {
+            return null;
+        }
+
+        var text = await response.Content.ReadAsStringAsync();
+        if (text.Length == 0)
+        {
+            return null;
+        }
+
+        var body = JsonSerializer.Deserialize<JsonElement>(text);
+        return body.TryGetProperty("reviewVersion", out var prop) ? prop.GetString() : null;
     }
 
     public async Task StopAsync()

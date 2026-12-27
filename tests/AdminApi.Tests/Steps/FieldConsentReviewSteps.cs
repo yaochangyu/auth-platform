@@ -57,12 +57,15 @@ public class FieldConsentReviewSteps(AdminApiTestBase testBase)
         testBase.SendAsync(HttpMethod.Get, $"{ApplicationsUrl}?pageSize=100&fieldChangeStatus={status}", testBase.AdminToken(admin));
 
     [When("管理員 \"([^\"]*)\" 核准專案 \"([^\"]*)\" 的欄位變更申請")]
-    public Task When核准欄位變更(string admin, string project) =>
-        testBase.SendAsync(
+    public async Task When核准欄位變更(string admin, string project)
+    {
+        var reviewVersion = await testBase.TryGetReviewVersionAsync(admin, project);
+        await testBase.SendAsync(
             HttpMethod.Put,
             $"{ApplicationsUrl}/{testBase.Applications[project].Id}/field-changes/review",
             testBase.AdminToken(admin),
-            new { decision = "Approve" });
+            new { decision = "Approve", reviewVersion });
+    }
 
     [When("推進時間並由管理員 \"([^\"]*)\" 核准專案 \"([^\"]*)\" 的欄位變更申請")]
     public Task When推進時間並核准欄位變更(string admin, string project)
@@ -96,27 +99,86 @@ public class FieldConsentReviewSteps(AdminApiTestBase testBase)
     }
 
     [When("管理員 \"([^\"]*)\" 退件專案 \"([^\"]*)\" 的欄位變更申請，原因 \"([^\"]*)\"")]
-    public Task When退件欄位變更(string admin, string project, string reason) =>
-        testBase.SendAsync(
+    public async Task When退件欄位變更(string admin, string project, string reason)
+    {
+        var reviewVersion = await testBase.TryGetReviewVersionAsync(admin, project);
+        await testBase.SendAsync(
             HttpMethod.Put,
             $"{ApplicationsUrl}/{testBase.Applications[project].Id}/field-changes/review",
             testBase.AdminToken(admin),
-            new { decision = "Reject", reason });
+            new { decision = "Reject", reason, reviewVersion });
+    }
 
     [When("管理員 \"([^\"]*)\" 以純空白原因退件專案 \"([^\"]*)\" 的欄位變更申請")]
     public Task When以純空白原因退件欄位變更(string admin, string project) =>
         this.When退件欄位變更(admin, project, "   ");
 
     [When("一般會員 \"([^\"]*)\" 嘗試核准專案 \"([^\"]*)\" 的欄位變更申請")]
-    public Task When一般會員嘗試核准欄位變更(string member, string project)
+    public async Task When一般會員嘗試核准欄位變更(string member, string project)
     {
+        var reviewVersion = await testBase.TryGetReviewVersionAsync("Root", project);
         var token = TestJwtIssuer.Create(testBase.MemberId(member).ToString(), role: "member");
-        return testBase.SendAsync(
+        await testBase.SendAsync(
             HttpMethod.Put,
             $"{ApplicationsUrl}/{testBase.Applications[project].Id}/field-changes/review",
             token,
-            new { decision = "Approve" });
+            new { decision = "Approve", reviewVersion });
     }
+
+    [When("開發者重送專案 \"([^\"]*)\" 的欄位變更申請：")]
+    public async Task When開發者重送欄位變更(string project, Table table)
+    {
+        await using var scope = testBase.Factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<AdminApiDbContext>();
+        var appId = testBase.Applications[project].Id;
+        await dbContext.ApplicationFieldConsents
+            .Where(c => c.ApplicationId == appId && c.Stage == MemberConsentFields.StagePending)
+            .ExecuteDeleteAsync();
+
+        foreach (var row in table.Rows)
+        {
+            dbContext.ApplicationFieldConsents.Add(new ManagedApplicationFieldConsent
+            {
+                Id = Guid.NewGuid(),
+                ApplicationId = appId,
+                Stage = MemberConsentFields.StagePending,
+                Field = row["field"],
+                Required = bool.Parse(row["required"]),
+                Purpose = row["purpose"],
+            });
+        }
+
+        await dbContext.Applications.Where(a => a.Id == appId)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(a => a.FieldChangeStatus, FieldChangeStatus.PendingReview)
+                .SetProperty(a => a.FieldChangeReviewComment, (string?)null)
+                .SetProperty(a => a.UpdatedAt, testBase.Factory.TimeProvider.GetUtcNow()));
+        await dbContext.SaveChangesAsync();
+    }
+
+    [When("管理員 \"([^\"]*)\" 使用先前記錄的版本核准專案 \"([^\"]*)\" 的欄位變更申請")]
+    public Task When使用記錄版本核准欄位變更(string admin, string project) =>
+        testBase.SendAsync(
+            HttpMethod.Put,
+            $"{ApplicationsUrl}/{testBase.Applications[project].Id}/field-changes/review",
+            testBase.AdminToken(admin),
+            new { decision = "Approve", reviewVersion = testBase.RecordedReviewVersion });
+
+    [When("管理員 \"([^\"]*)\" 使用先前記錄的版本退件專案 \"([^\"]*)\" 的欄位變更申請，原因 \"([^\"]*)\"")]
+    public Task When使用記錄版本退件欄位變更(string admin, string project, string reason) =>
+        testBase.SendAsync(
+            HttpMethod.Put,
+            $"{ApplicationsUrl}/{testBase.Applications[project].Id}/field-changes/review",
+            testBase.AdminToken(admin),
+            new { decision = "Reject", reason, reviewVersion = testBase.RecordedReviewVersion });
+
+    [When("管理員 \"([^\"]*)\" 送出未帶版本的欄位變更 \"([^\"]*)\" 請求給專案 \"([^\"]*)\"，原因 \"([^\"]*)\"")]
+    public Task When送出未帶版本的欄位變更請求(string admin, string decision, string project, string reason) =>
+        testBase.SendAsync(
+            HttpMethod.Put,
+            $"{ApplicationsUrl}/{testBase.Applications[project].Id}/field-changes/review",
+            testBase.AdminToken(admin),
+            new { decision, reason = reason.Length == 0 ? null : reason });
 
     [Then("欄位變更清單應包含專案 \"([^\"]*)\" 且不包含專案 \"([^\"]*)\"，且皆為 \"([^\"]*)\"")]
     public void Then欄位變更清單應包含且不包含(string included, string excluded, string expectedStatus)
@@ -141,6 +203,13 @@ public class FieldConsentReviewSteps(AdminApiTestBase testBase)
     {
         Assert.True(testBase.LastBody.TryGetProperty("fieldChangeReviewComment", out var prop), "回應缺少 fieldChangeReviewComment");
         Assert.Equal(expected, prop.GetString());
+    }
+
+    [Then("詳情的欄位變更退件原因應為 null")]
+    public void Then詳情欄位變更退件原因應為Null()
+    {
+        Assert.True(testBase.LastBody.TryGetProperty("fieldChangeReviewComment", out var prop), "回應缺少 fieldChangeReviewComment");
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, prop.ValueKind);
     }
 
     [Then("^詳情的(生效中|待審)欄位應有 (\\d+) 筆$")]

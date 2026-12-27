@@ -100,12 +100,15 @@ public class SuspendedOwnerSteps(AdminApiTestBase testBase, AdminSteps adminStep
     }
 
     [When("管理員 \"([^\"]*)\" 非同步送出將專案 \"([^\"]*)\" 的狀態改為 \"([^\"]*)\"，原因 \"([^\"]*)\"")]
-    public void When非同步送出狀態變更(string admin, string project, string status, string reason)
+    public async Task When非同步送出狀態變更(string admin, string project, string status, string reason)
     {
+        var reviewVersion = status is "Active" or "Rejected"
+            ? await testBase.TryGetReviewVersionAsync(admin, project)
+            : null;
         var token = testBase.AdminToken(admin);
         var request = new HttpRequestMessage(HttpMethod.Put, $"{ApplicationsUrl}/{testBase.Applications[project].Id}/status")
         {
-            Content = JsonContent.Create(new { status, reason }),
+            Content = JsonContent.Create(new { status, reason, reviewVersion }),
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         this._pendingApproval = testBase.Client.SendAsync(request);

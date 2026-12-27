@@ -178,3 +178,64 @@ Feature: 全平台應用程式審核與緊急斷路器
       | 每頁 | 頁碼       |
       | 20   | 2147483647 |
       | 32   | 134217729  |
+
+  Scenario: 載入待審專案後內容被重送更新，管理員以舊版本核准應回傳 409 且狀態、審核紀錄與通知皆不變
+    Given 平台上有應用專案 "B1"，擁有者 "Bob"，狀態 "PendingReview"
+    And 專案 "B1" 已建立待審核 OAuth Client，Redirect URI "https://b1.example.com/cb"、範疇 "openid"
+    When 管理員 "Root" 查看專案 "B1" 的詳情
+    Then 回應狀態碼應為 200
+    And 記錄詳情的版本識別
+    When 開發者重送專案 "B1" 的申請內容，申請用途改為 "更新後的業務用途說明"
+    And 管理員 "Root" 使用先前記錄的版本將專案 "B1" 的狀態改為 "Active"，原因 "准予上線"
+    Then 回應狀態碼應為 409
+    And 專案 "B1" 的狀態仍為 "PendingReview"
+    And 專案 "B1" 的 OAuth Client 應仍標記為待審核
+    When 管理員 "Root" 查詢專案 "B1" 的稽核紀錄
+    Then 稽核紀錄應有 0 筆
+    And 不應寄出任何審核通知信
+
+  Scenario: 載入待審專案後內容被重送更新，管理員以舊版本退件應回傳 409 且狀態、審核紀錄與通知皆不變
+    Given 平台上有應用專案 "B1"，擁有者 "Bob"，狀態 "PendingReview"
+    And 專案 "B1" 已建立待審核 OAuth Client，Redirect URI "https://b1.example.com/cb"、範疇 "openid"
+    When 管理員 "Root" 查看專案 "B1" 的詳情
+    Then 回應狀態碼應為 200
+    And 記錄詳情的版本識別
+    When 開發者重送專案 "B1" 的申請內容，申請用途改為 "更新後的業務用途說明"
+    And 管理員 "Root" 使用先前記錄的版本將專案 "B1" 的狀態改為 "Rejected"，原因 "舊版退件"
+    Then 回應狀態碼應為 409
+    And 專案 "B1" 的狀態仍為 "PendingReview"
+    And 專案 "B1" 的 OAuth Client 應仍標記為待審核
+    When 管理員 "Root" 查詢專案 "B1" 的稽核紀錄
+    Then 稽核紀錄應有 0 筆
+    And 不應寄出任何審核通知信
+
+  Scenario: 退件後開發者重送新內容，管理員重新載入取得新版本並核准成功
+    Given 平台上有應用專案 "B1"，擁有者 "Bob"，狀態 "PendingReview"
+    And 專案 "B1" 已建立待審核 OAuth Client，Redirect URI "https://b1.example.com/cb"、範疇 "openid"
+    When 管理員 "Root" 查看專案 "B1" 的詳情
+    Then 回應狀態碼應為 200
+    And 記錄詳情的版本識別
+    When 管理員 "Root" 將專案 "B1" 的狀態改為 "Rejected"，原因 "請補充說明"
+    Then 回應狀態碼應為 200
+    When 開發者重送專案 "B1" 的申請內容，申請用途改為 "已補充完整業務說明"
+    And 管理員 "Root" 查看專案 "B1" 的詳情
+    Then 回應狀態碼應為 200
+    And 詳情的版本識別應與先前記錄的版本不同
+    When 管理員 "Root" 使用先前記錄的版本將專案 "B1" 的狀態改為 "Active"，原因 "資料齊全，准予上線"
+    Then 回應狀態碼應為 200
+    And 回應的專案狀態應為 "Active"
+    And 專案 "B1" 的 OAuth Client 不應標記為待審核
+
+  Scenario Outline: 審核待審專案未帶版本識別時回傳 400
+    Given 平台上有應用專案 "B1"，擁有者 "Bob"，狀態 "PendingReview"
+    And 專案 "B1" 已建立待審核 OAuth Client，Redirect URI "https://b1.example.com/cb"、範疇 "openid"
+    When 管理員 "Root" 送出未帶版本的狀態變更請求給專案 "B1"，狀態 "<目標狀態>"，原因 "<原因>"
+    Then 回應狀態碼應為 400
+    And 回應的錯誤應指出欄位 "reviewVersion"
+    And 專案 "B1" 的狀態仍為 "PendingReview"
+    And 不應寄出任何審核通知信
+
+    Examples:
+      | 目標狀態 | 原因       |
+      | Active   | 准予上線   |
+      | Rejected | 請補充說明 |

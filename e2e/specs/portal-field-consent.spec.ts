@@ -149,3 +149,67 @@ test('已上線應用縮減欄位立即生效，擴張變更進入待審並可�
   expect(logs).toContain('application.field_change_reject')
   expect(logs).toContain('application.field_change_approve')
 })
+
+test('管理員開著欄位變更審核頁時開發者重送，按核准顯示內容已更新提示並重新載入後核准成功', async ({ page, mailpit }) => {
+  const email = await signInAsAdminAndDeveloper(page, mailpit)
+  const dev = new DeveloperPage(page)
+  await dev.gotoNewApp()
+  await dev.fillAppForm({ name: `E2E 過時版本審核 ${Date.now()}`, description: '測試過時版本重載', contactEmail: email })
+
+  const fieldSection = page.getByRole('region', { name: '會員資料欄位授權' })
+  await expect(fieldSection).toBeVisible()
+  await fieldSection.getByRole('checkbox', { name: '暱稱', exact: true }).check()
+  await fieldSection.getByLabel('暱稱 設為必要欄位').check()
+  await fieldSection.getByLabel('暱稱 使用目的').fill('顯示公開暱稱')
+
+  await dev.submitAppForm()
+  await page.waitForURL(/\/apps\/[0-9a-f-]{36}$/)
+  const id = page.url().split('/').pop()!
+
+  const admin = new AdminPage(page)
+  await admin.gotoAppDetail(id)
+  await expect(page.getByRole('heading', { name: '審核與緊急斷路' })).toBeVisible()
+  await admin.clickApprove()
+  await expect(page.getByText('啟用中', { exact: true })).toBeVisible()
+
+  // 開發者送出欄位變更申請
+  await dev.gotoAppDetail(id)
+  const devFieldSection = page.getByRole('region', { name: '會員資料欄位授權' })
+  await expect(devFieldSection).toBeVisible()
+  await devFieldSection.getByRole('checkbox', { name: '手機號碼', exact: true }).check()
+  await devFieldSection.getByLabel('手機號碼 使用目的').fill('初版簡訊通知')
+  await devFieldSection.getByRole('button', { name: '儲存欄位設定' }).click()
+  await expect(page.getByText('欄位變更待審核')).toBeVisible()
+
+  // 管理員開著審核頁，看到初版待審內容
+  await admin.gotoAppDetail(id)
+  const changeSection = page.getByRole('region', { name: '待審欄位變更' })
+  await expect(changeSection).toBeVisible()
+  await expect(changeSection).toContainText('初版簡訊通知')
+
+  // 開發者在另一個分頁重送新的欄位變更內容
+  const devPage = await page.context().newPage()
+  try {
+    const dev2 = new DeveloperPage(devPage)
+    await dev2.gotoAppDetail(id)
+    const dev2FieldSection = devPage.getByRole('region', { name: '會員資料欄位授權' })
+    await expect(dev2FieldSection).toBeVisible()
+    await dev2FieldSection.getByLabel('手機號碼 使用目的').fill('交易安全與登入異常簡訊通知')
+    await dev2FieldSection.getByRole('button', { name: '儲存欄位設定' }).click()
+    await expect(devPage.getByText('欄位變更待審核')).toBeVisible()
+  } finally {
+    await devPage.close()
+  }
+
+  // 管理員在舊畫面上按核准，應顯示內容已更新提示並重新載入最新待審內容
+  await changeSection.getByRole('button', { name: '核准欄位變更' }).click()
+  await expect(page.getByRole('alert')).toContainText('內容已更新')
+  await expect(changeSection).toContainText('交易安全與登入異常簡訊通知')
+
+  // 管理員確認最新內容後再次核准成功
+  await changeSection.getByRole('button', { name: '核准欄位變更' }).click()
+  await expect(changeSection).toHaveCount(0)
+  const adminFieldSection = page.getByRole('region', { name: '申請的會員資料欄位' })
+  await expect(adminFieldSection).toContainText('手機號碼')
+  await expect(adminFieldSection).toContainText('交易安全與登入異常簡訊通知')
+})

@@ -5586,6 +5586,9 @@ paths:
 
         停用與退件皆必須填寫 `reason`。
 
+        審核待審申請單（`PendingReview` → `Active` 核准或 `PendingReview` → `Rejected` 退件）時必須帶回從詳情取得的 `reviewVersion`：未帶回
+        `400`，與目前內容不符回 `409`（不變更狀態、不寫審核紀錄、不寄通知）。停用與取消停用不須帶 `reviewVersion`。
+
         擁有者為 `Suspended` 狀態時，不可核准（`PendingReview` → `Active`）或取消停用（`Suspended` → `Active`），回
         `409`（`errors/owner-suspended`）。
       operationId: changeApplicationStatus
@@ -5611,7 +5614,7 @@ paths:
         '404':
           $ref: '#/components/responses/Admin_NotFound'
         '409':
-          description: 狀態沒有改變、不合法的狀態轉換，或擁有者已停權無法核准／取消停用（errors/owner-suspended）
+          description: 狀態沒有改變、不合法的狀態轉換、`reviewVersion` 與目前內容不符，或擁有者已停權無法核准／取消停用（errors/owner-suspended）
           content:
             application/problem+json:
               schema:
@@ -5636,7 +5639,8 @@ paths:
         - '[Admin] Applications'
       summary: 審核已上線應用專案的欄位變更申請
       description: >
-        僅適用於 `status == Active` 且 `fieldChangeStatus == PendingReview` 的應用專案，否則回 `409`。
+        僅適用於 `status == Active` 且 `fieldChangeStatus == PendingReview` 的應用專案，且請求必須帶回從詳情取得的 `reviewVersion`（未帶回
+        `400`，與目前內容不符回 `409` 且不變更狀態、不寫審核紀錄、不寄通知），否則回 `409`。
 
         - `Approve`：以 `pendingFieldConsents` 取代 `approvedFieldConsents`，清空 `pendingFieldConsents`，將 `fieldChangeStatus`
         設為 `None`，清除舊 `fieldChangeReviewComment`（若 `reason` 有填則記錄 trimmed 值，否則
@@ -5668,7 +5672,7 @@ paths:
         '404':
           $ref: '#/components/responses/Admin_NotFound'
         '409':
-          description: 應用專案非 `Active` 狀態或目前無待審欄位變更
+          description: 應用專案非 `Active` 狀態、目前無待審欄位變更，或 `reviewVersion` 與目前內容不符
           content:
             application/problem+json:
               schema:
@@ -8278,6 +8282,7 @@ components:
       type: object
       required:
         - decision
+        - reviewVersion
       properties:
         decision:
           type: string
@@ -8289,6 +8294,10 @@ components:
           maxLength: 500
           nullable: true
           description: 退件時必填
+        reviewVersion:
+          type: string
+          minLength: 1
+          description: 從應用專案詳情取得的 `reviewVersion`，須與目前待審內容相符，否則回 `409`
     Admin_AdminApplicationResponse:
       type: object
       required:
@@ -8307,6 +8316,7 @@ components:
         - approvedFieldConsents
         - pendingFieldConsents
         - fieldChangeStatus
+        - reviewVersion
         - createdAt
         - updatedAt
       properties:
@@ -8391,6 +8401,11 @@ components:
         fieldChangeReviewComment:
           type: string
           nullable: true
+        reviewVersion:
+          type: string
+          description: |
+            待審內容版本識別碼（由應用專案審核相關欄位與待審欄位設定計算之雜湊值）。
+            管理員送出核准或退件請求時須帶回此值；僅詳情、狀態變更與欄位變更審核端點回傳實際值，清單端點固定為空字串。
         createdAt:
           type: string
           format: date-time
@@ -8431,6 +8446,12 @@ components:
           maxLength: 500
           nullable: true
           description: 停用或退件時必填，寫入稽核紀錄；核准時選填
+        reviewVersion:
+          type: string
+          nullable: true
+          description: >-
+            審核待審申請單（`PendingReview` → `Active` 核准或 `PendingReview` → `Rejected` 退件）時必填，須與目前 `reviewVersion` 相符，否則回
+            `409`；停用或取消停用不須填寫
     Admin_CircuitBreakerResult:
       type: object
       required:

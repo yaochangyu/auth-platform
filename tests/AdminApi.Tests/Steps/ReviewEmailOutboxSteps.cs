@@ -51,9 +51,10 @@ public class ReviewEmailOutboxSteps(AdminApiTestBase testBase, ScenarioContext s
     public async Task When核准後中斷(string admin, string project)
     {
         var id = testBase.Applications[project].Id;
+        var reviewVersion = await testBase.TryGetReviewVersionAsync(admin, project);
         using var request = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/admin/applications/{id}/status")
         {
-            Content = JsonContent.Create(new { status = "Active", reason = "資料齊全" }),
+            Content = JsonContent.Create(new { status = "Active", reason = "資料齊全", reviewVersion }),
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", testBase.AdminToken(admin));
         using var abort = new CancellationTokenSource();

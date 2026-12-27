@@ -260,12 +260,69 @@ public class AdminSteps(AdminApiTestBase testBase)
         testBase.SendAsync(HttpMethod.Get, $"{ApplicationsUrl}/{Guid.NewGuid()}", testBase.AdminToken(admin));
 
     [When("^(?:超級)?管理員 \"([^\"]*)\" 將專案 \"([^\"]*)\" 的狀態改為 \"([^\"]*)\"，原因 \"([^\"]*)\"$")]
-    public Task When變更狀態(string admin, string project, string status, string reason) =>
+    public async Task When變更狀態(string admin, string project, string status, string reason)
+    {
+        var reviewVersion = status is "Active" or "Rejected"
+            ? await testBase.TryGetReviewVersionAsync(admin, project)
+            : null;
+        await testBase.SendAsync(
+            HttpMethod.Put,
+            $"{ApplicationsUrl}/{testBase.Applications[project].Id}/status",
+            testBase.AdminToken(admin),
+            new { status, reason = reason.Length == 0 ? null : reason, reviewVersion });
+    }
+
+    [When("^(?:超級)?管理員 \"([^\"]*)\" 送出未帶版本的狀態變更請求給專案 \"([^\"]*)\"，狀態 \"([^\"]*)\"，原因 \"([^\"]*)\"$")]
+    public Task When送出未帶版本的狀態變更請求(string admin, string project, string status, string reason) =>
         testBase.SendAsync(
             HttpMethod.Put,
             $"{ApplicationsUrl}/{testBase.Applications[project].Id}/status",
             testBase.AdminToken(admin),
             new { status, reason = reason.Length == 0 ? null : reason });
+
+    [When("^(?:超級)?管理員 \"([^\"]*)\" 使用先前記錄的版本將專案 \"([^\"]*)\" 的狀態改為 \"([^\"]*)\"，原因 \"([^\"]*)\"$")]
+    public Task When使用記錄版本變更狀態(string admin, string project, string status, string reason) =>
+        testBase.SendAsync(
+            HttpMethod.Put,
+            $"{ApplicationsUrl}/{testBase.Applications[project].Id}/status",
+            testBase.AdminToken(admin),
+            new { status, reason = reason.Length == 0 ? null : reason, reviewVersion = testBase.RecordedReviewVersion });
+
+    [Then("記錄詳情的版本識別")]
+    public void Then記錄詳情的版本識別()
+    {
+        Assert.True(
+            testBase.LastBody.TryGetProperty("reviewVersion", out var prop) && !string.IsNullOrWhiteSpace(prop.GetString()),
+            "詳情回應應包含非空的 reviewVersion");
+        testBase.RecordedReviewVersion = prop.GetString();
+    }
+
+    [Then("詳情的版本識別應與先前記錄的版本不同")]
+    public void Then詳情版本應不同()
+    {
+        Assert.True(
+            testBase.LastBody.TryGetProperty("reviewVersion", out var prop) && !string.IsNullOrWhiteSpace(prop.GetString()),
+            "詳情回應應包含非空的 reviewVersion");
+        var current = prop.GetString();
+        Assert.NotEqual(testBase.RecordedReviewVersion, current);
+        testBase.RecordedReviewVersion = current;
+    }
+
+    [When("開發者重送專案 \"([^\"]*)\" 的申請內容，申請用途改為 \"([^\"]*)\"")]
+    [Given("開發者重送專案 \"([^\"]*)\" 的申請內容，申請用途改為 \"([^\"]*)\"")]
+    public async Task When開發者重送申請內容(string project, string newPurpose)
+    {
+        await using var scope = testBase.Factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<AdminApiDbContext>();
+        var appId = testBase.Applications[project].Id;
+        var now = testBase.Factory.TimeProvider.GetUtcNow();
+        await dbContext.Applications.Where(a => a.Id == appId)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(a => a.Purpose, newPurpose)
+                .SetProperty(a => a.Status, ApplicationStatus.PendingReview)
+                .SetProperty(a => a.ReviewComment, (string?)null)
+                .SetProperty(a => a.UpdatedAt, now));
+    }
 
     [When("^(?:超級)?管理員 \"([^\"]*)\" 送出未帶 status 的狀態變更請求給專案 \"([^\"]*)\"，原因 \"([^\"]*)\"$")]
     public Task When送出未帶Status的狀態變更請求(string admin, string project, string reason) =>
@@ -276,13 +333,18 @@ public class AdminSteps(AdminApiTestBase testBase)
             new { reason = reason.Length == 0 ? null : reason });
 
     [When("^(?:超級)?管理員 \"([^\"]*)\" 經由反向代理將專案 \"([^\"]*)\" 的狀態改為 \"([^\"]*)\"，原因 \"([^\"]*)\"，客戶端 IP 為 \"([^\"]*)\"$")]
-    public Task When經由代理變更狀態(string admin, string project, string status, string reason, string clientIp) =>
-        testBase.SendAsync(
+    public async Task When經由代理變更狀態(string admin, string project, string status, string reason, string clientIp)
+    {
+        var reviewVersion = status is "Active" or "Rejected"
+            ? await testBase.TryGetReviewVersionAsync(admin, project)
+            : null;
+        await testBase.SendAsync(
             HttpMethod.Put,
             $"{ApplicationsUrl}/{testBase.Applications[project].Id}/status",
             testBase.AdminToken(admin),
-            new { status, reason = reason.Length == 0 ? null : reason },
+            new { status, reason = reason.Length == 0 ? null : reason, reviewVersion },
             new Dictionary<string, string> { ["X-Forwarded-For"] = clientIp });
+    }
 
     [Given("管理員 \"([^\"]*)\" 已將專案 \"([^\"]*)\" 停用")]
     public async Task Given已停用(string admin, string project)
