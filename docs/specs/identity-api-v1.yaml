@@ -523,7 +523,7 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyAttempts'
         '503':
-          description: 目錄服務（OpenLDAP）無法使用（`…/errors/directory-unavailable`），僅限 LDAP 帳號；不計入失敗次數與退避
+          description: 目錄服務（OpenLDAP）無法使用（`…/errors/directory-unavailable`），僅限 LDAP 帳號；不計入失敗次數與退避；或同步平台外密碼異動時稽核紀錄無法寫入（`…/errors/audit-not-ready`），鏡像與撤銷一併回滾
           content:
             application/problem+json:
               schema:
@@ -1116,7 +1116,7 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyAttempts'
         '503':
-          description: 目錄服務無法使用（`…/errors/directory-unavailable`），僅限 LDAP 帳號
+          description: 目錄服務無法使用（`…/errors/directory-unavailable`）或同步平台外密碼異動時稽核紀錄無法寫入（`…/errors/audit-not-ready`），僅限 LDAP 帳號
           content:
             application/problem+json:
               schema:
@@ -1241,7 +1241,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/BackoffProblemDetails'
         '503':
-          description: 目錄服務無法使用（`…/errors/directory-unavailable`），僅限 LDAP 帳號
+          description: 目錄服務無法使用（`…/errors/directory-unavailable`）或同步平台外密碼異動時稽核紀錄無法寫入（`…/errors/audit-not-ready`），僅限 LDAP 帳號
           content:
             application/problem+json:
               schema:
@@ -1360,7 +1360,7 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyAttempts'
         '503':
-          description: 目錄服務無法使用（`…/errors/directory-unavailable`），僅限 LDAP 帳號
+          description: 目錄服務無法使用（`…/errors/directory-unavailable`）或同步平台外密碼異動時稽核紀錄無法寫入（`…/errors/audit-not-ready`），僅限 LDAP 帳號
           content:
             application/problem+json:
               schema:
@@ -1432,7 +1432,7 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyAttempts'
         '503':
-          description: 目錄服務無法使用（`…/errors/directory-unavailable`），僅限 LDAP 帳號
+          description: 目錄服務無法使用（`…/errors/directory-unavailable`）或同步平台外密碼異動時稽核紀錄無法寫入（`…/errors/audit-not-ready`），僅限 LDAP 帳號
           content:
             application/problem+json:
               schema:
@@ -1502,7 +1502,7 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyAttempts'
         '503':
-          description: 目錄服務無法使用（`…/errors/directory-unavailable`），僅限 LDAP 帳號
+          description: 目錄服務無法使用（`…/errors/directory-unavailable`）或同步平台外密碼異動時稽核紀錄無法寫入（`…/errors/audit-not-ready`），僅限 LDAP 帳號
           content:
             application/problem+json:
               schema:
@@ -1574,7 +1574,7 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyAttempts'
         '503':
-          description: 目錄服務無法使用（`…/errors/directory-unavailable`），僅限 LDAP 帳號
+          description: 目錄服務無法使用（`…/errors/directory-unavailable`）或同步平台外密碼異動時稽核紀錄無法寫入（`…/errors/audit-not-ready`），僅限 LDAP 帳號
           content:
             application/problem+json:
               schema:
@@ -1849,7 +1849,7 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyAttempts'
         '503':
-          description: 目錄服務無法使用（`…/errors/directory-unavailable`），僅限 LDAP 帳號
+          description: 目錄服務無法使用（`…/errors/directory-unavailable`）或同步平台外密碼異動時稽核紀錄無法寫入（`…/errors/audit-not-ready`），僅限 LDAP 帳號
           content:
             application/problem+json:
               schema:
@@ -2291,7 +2291,7 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyAttempts'
         '503':
-          description: 目錄服務無法使用（`…/errors/directory-unavailable`），僅限 LDAP 帳號
+          description: 目錄服務無法使用（`…/errors/directory-unavailable`）或同步平台外密碼異動時稽核紀錄無法寫入（`…/errors/audit-not-ready`），僅限 LDAP 帳號
           content:
             application/problem+json:
               schema:

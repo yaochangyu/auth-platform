@@ -137,7 +137,7 @@ public class AdministratorHandler(
         };
         var beforeJson = JsonSerializer.Serialize(new { role = before });
         var afterJson = JsonSerializer.Serialize(new { role = target.Role });
-        var details = JsonSerializer.Serialize(new { email = target.Email });
+        var details = JsonSerializer.Serialize(new { email = target.Email, authSource = target.AuthSource });
         try
         {
             await dbContext.Database.ExecuteSqlAsync(

@@ -20,6 +20,27 @@ Feature: 定期比對發現平台外的 OpenLDAP 變更並依規格處置
     And 定期比對後應有 1 筆 "ldap.drift" 稽核紀錄，對象為 "drift.pwd@1111.com.tw" 且 reason 為 "pwd_changed_time_newer"
     And 定期比對對照組的 Session 與 SecurityStamp 應完全未受影響且無 "ldap.drift" 稽核
 
+  Scenario: 24 小時內平台外兩次修改 LDAP 密碼（不同的 pwdChangedTime）應寫入兩筆 ldap.drift 並兩次輪替 SecurityStamp，同一次變更再執行定期比對不重複記
+    Given 定期比對測試已存在 Active LDAP 員工 "drift.pwd.twice@1111.com.tw"，LDAP 密碼為 "Ld@pPass2026!"
+    And 該員工在平台持有有效登入 Session 與第三方 Refresh Token
+    When 平台外直接於 OpenLDAP 修改 "drift.pwd.twice@1111.com.tw" 的密碼為 "Outside1@2026!"
+    And 推進定期比對假時鐘 5 分鐘並等待完成
+    Then 定期比對後 "drift.pwd.twice@1111.com.tw" 的舊 Session 與第三方 Refresh Token 應已失效且 SecurityStamp 已輪替
+    And 定期比對後應有 1 筆 "ldap.drift" 稽核紀錄，對象為 "drift.pwd.twice@1111.com.tw" 且 reason 為 "pwd_changed_time_newer"
+    When 記錄 "drift.pwd.twice@1111.com.tw" 目前的 SecurityStamp 並建立新的登入 Session
+    And 未再修改密碼即推進定期比對假時鐘 5 分鐘並等待完成
+    Then 定期比對後應有 1 筆 "ldap.drift" 稽核紀錄，對象為 "drift.pwd.twice@1111.com.tw" 且 reason 為 "pwd_changed_time_newer"
+    And 定期比對後 "drift.pwd.twice@1111.com.tw" 的最新 Session 應仍有效且 SecurityStamp 未變
+    When 平台外直接於 OpenLDAP 再次修改 "drift.pwd.twice@1111.com.tw" 的密碼為 "Outside2@2026!"（pwdChangedTime 較前次更新）
+    And 推進定期比對假時鐘 5 分鐘並等待完成
+    Then 定期比對後 "drift.pwd.twice@1111.com.tw" 的最新 Session 應已失效且 SecurityStamp 已再度輪替
+    And 定期比對後應有 2 筆 "ldap.drift" 稽核紀錄，對象為 "drift.pwd.twice@1111.com.tw" 且 reason 為 "pwd_changed_time_newer"
+    When 記錄 "drift.pwd.twice@1111.com.tw" 目前的 SecurityStamp，不建立新的 Session
+    And 平台外直接於 OpenLDAP 再次修改 "drift.pwd.twice@1111.com.tw" 的密碼為 "Outside3@2026!"（pwdChangedTime 較前次更新）
+    And 推進定期比對假時鐘 5 分鐘並等待完成
+    Then 定期比對後 "drift.pwd.twice@1111.com.tw" 的 SecurityStamp 應已再度輪替
+    And 定期比對後應有 3 筆 "ldap.drift" 稽核紀錄，對象為 "drift.pwd.twice@1111.com.tw" 且 reason 為 "pwd_changed_time_newer"
+
   Scenario: 停權中員工的密碼被平台外變更時，定期比對仍更新鏡像、撤銷 Session 並寫入 ldap.drift 稽核，狀態維持 Suspended
     Given 定期比對測試已存在 Suspended LDAP 員工並已設 pwdEndTime："drift.susp.pwd@1111.com.tw"，LDAP 密碼為 "Ld@pPass2026!"
     And 該員工在平台持有有效登入 Session
@@ -44,6 +65,8 @@ Feature: 定期比對發現平台外的 OpenLDAP 變更並依規格處置
     When 為 "drift.missing@1111.com.tw" 建立新的登入 Session 後再推進定期比對假時鐘 5 分鐘並等待完成
     Then 定期比對後 "drift.missing@1111.com.tw" 的最新 Session 應已失效
     And 定期比對後應有 1 筆 "ldap.drift" 稽核紀錄，對象為 "drift.missing@1111.com.tw" 且 reason 為 "entry_missing"
+    When 推進定期比對假時鐘 1440 分鐘並等待完成
+    Then 定期比對後應有 2 筆 "ldap.drift" 稽核紀錄，對象為 "drift.missing@1111.com.tw" 且 reason 為 "entry_missing"
 
   Scenario: 平台外刪除後以相同 uid 重建條目使 entryUUID 不符時，定期比對撤銷 Session 與寫入 ldap.drift 稽核，且不改寫該條目
     Given 定期比對測試已存在 Active LDAP 員工 "drift.uuid@1111.com.tw"，LDAP 密碼為 "Ld@pPass2026!"
@@ -52,6 +75,9 @@ Feature: 定期比對發現平台外的 OpenLDAP 變更並依規格處置
     And 推進定期比對假時鐘 5 分鐘並等待完成
     Then 定期比對後 "drift.uuid@1111.com.tw" 的舊 Session 與第三方 Refresh Token 應已失效且 SecurityStamp 已輪替
     And 定期比對後該重建條目的 mail 仍應為 "recreated@1111.com.tw" 且無 pwdEndTime
+    And 定期比對後應有 1 筆 "ldap.drift" 稽核紀錄，對象為 "drift.uuid@1111.com.tw" 且 reason 為 "entry_uuid_mismatch"
+    When 為 "drift.uuid@1111.com.tw" 建立新的登入 Session 後再推進定期比對假時鐘 5 分鐘並等待完成
+    Then 定期比對後 "drift.uuid@1111.com.tw" 的最新 Session 應已失效
     And 定期比對後應有 1 筆 "ldap.drift" 稽核紀錄，對象為 "drift.uuid@1111.com.tw" 且 reason 為 "entry_uuid_mismatch"
     And 定期比對對照組的 Session 與 SecurityStamp 應完全未受影響且無 "ldap.drift" 稽核
 
@@ -145,3 +171,12 @@ Feature: 定期比對發現平台外的 OpenLDAP 變更並依規格處置
     When 釋放定期比對 advisory lock
     And 推進定期比對假時鐘 5 分鐘並等待完成
     Then 定期比對後 "drift.lock@1111.com.tw" 的最新 Session 應已失效且有 1 筆 "ldap.drift" 稽核
+
+  Scenario: 登入時同步平台外密碼變更因稽核寫入失敗回 503 後，稽核恢復並由定期比對補記 1 筆 ldap.drift
+    Given 定期比對測試已存在 Active LDAP 員工 "drift.login.recover@1111.com.tw"，LDAP 密碼為 "Ld@pPass2026!"
+    And 該員工在平台持有有效登入 Session 與第三方 Refresh Token
+    When 平台外直接於 OpenLDAP 修改 "drift.login.recover@1111.com.tw" 的密碼為 "Outside@2026!"
+    And 稽核表無法寫入時，以 "drift.login.recover@1111.com.tw" 與密碼 "Outside@2026!" 登入回傳 503
+    And 稽核恢復後推進定期比對假時鐘 5 分鐘並等待完成
+    Then 定期比對後 "drift.login.recover@1111.com.tw" 的舊 Session 與第三方 Refresh Token 應已失效且 SecurityStamp 已輪替
+    And 定期比對後應有 1 筆 "ldap.drift" 稽核紀錄，對象為 "drift.login.recover@1111.com.tw" 且 reason 為 "pwd_changed_time_newer"

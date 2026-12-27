@@ -335,3 +335,31 @@ Feature: LDAP 員工帳號登入、改密碼與故障行為
     And 該會員以目前 Session 呼叫 GET /api/v1/member/profile
     Then 回應狀態碼應為 200
     And 回應欄位的 authSource 應為 "database"
+
+  @isolated
+  @isolated-db
+  Scenario: 登入時同步平台外密碼變更但稽核寫入失敗回 503 且鏡像與撤銷皆不變，恢復後再次登入只補記 1 筆
+    Given 已存在一名 Active 的 LDAP 員工 "staff-sync-audit-login@1111.com.tw"，LDAP 密碼為 "Ld@pPass2026!"
+    And 該員工已有一個有效的舊 Session 與授權之第三方 Token
+    And 該員工在平台外更新了 LDAP 密碼為 "External@2026!" 使 pwdChangedTime 比資料庫鏡像新
+    When 稽核紀錄資料表無法寫入時，使用者以 Email "staff-sync-audit-login@1111.com.tw" 密碼 "External@2026!" 呼叫登入 API
+    Then 回應狀態碼應為 503
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/audit-not-ready"
+    And 該員工資料庫的鏡像時間、SecurityStamp、舊 Session 與第三方 Token 皆應未變
+    When 使用者以 Email "staff-sync-audit-login@1111.com.tw" 密碼 "External@2026!" 呼叫登入 API
+    Then 回應狀態碼應為 200
+    And 舊 Session 與第三方 Token 應已失效
+    And 該員工資料庫的 password_changed_at 應已同步為 LDAP 的 pwdChangedTime
+    And 該員工應有剛好 1 筆 action 為 "ldap.drift" 的稽核紀錄
+
+  @isolated
+  @isolated-db
+  Scenario: 重新輸入密碼時同步平台外密碼變更但稽核寫入失敗回 503 且鏡像與撤銷皆不變
+    Given 已存在一名 Active 的 LDAP 員工 "staff-sync-audit-reentry@1111.com.tw"，LDAP 密碼為 "Ld@pPass2026!"
+    And 該員工已登入並持有 Session Cookie
+    And 該員工已有一個有效的舊 Session 與授權之第三方 Token
+    And 該員工在平台外更新了 LDAP 密碼為 "External@2026!" 使 pwdChangedTime 比資料庫鏡像新
+    When 稽核紀錄資料表無法寫入時，該員工以密碼 "External@2026!" 呼叫 POST /api/v1/member/sessions/logout-all
+    Then 回應狀態碼應為 503
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/audit-not-ready"
+    And 該員工資料庫的鏡像時間、SecurityStamp、舊 Session 與第三方 Token 皆應未變

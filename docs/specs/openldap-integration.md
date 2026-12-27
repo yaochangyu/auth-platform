@@ -532,6 +532,7 @@ to * by * none
 | 第二步（2FA）| 不需 LDAP，照常 |
 | 後台 LDAP 操作 | 503，資料庫不變更；LDAP 寫入結果未知時（逾時或連線中斷）由定期比對收斂（停用與改 Email 除外：資料庫先生效，LDAP 事後補寫） |
 | 稽核表無法寫入 | 密碼異動與啟用 503，LDAP 不動 |
+| 登入／重新輸入密碼同步平台外密碼異動時稽核無法寫入 | 回 `503 …/errors/audit-not-ready`，鏡像、戳記、Session／Token 撤銷一併回滾 |
 
 - `LoginGuard` 在持有帳號列鎖與資料庫交易時呼叫 LDAP，故障時每個請求最多占住連線 `Ldap__TimeoutSeconds`——**前提是應用程式對整個 LDAP 操作自設期限**：bind 之後停止回應時，函式庫的逾時不可靠（§4.1）。LDAP 帳號數量少、有 IP 限流，暫不加斷路器。
 - 已接受故障時回 503，外部可藉此得知某 Email 是員工帳號。忘記密碼端點不受影響（§5.6）。
@@ -545,8 +546,8 @@ to * by * none
 
 | 差異 | 處置 |
 |---|---|
-| `pwdChangedTime` 比鏡像新 | 撤銷該會員 Session／Token、輪替戳記、更新鏡像、稽核 `ldap.drift` |
-| 條目不存在或 `entryUUID` 不符 | 撤銷、稽核；不自動停用、不自動重建 |
+| `pwdChangedTime` 比鏡像新 | 撤銷該會員 Session／Token、輪替戳記、更新鏡像、稽核 `ldap.drift`（每次新的 `pwdChangedTime` 都要寫入並輪替戳記；鏡像更新後，同一次變更不會重複記） |
+| 條目不存在或 `entryUUID` 不符 | 撤銷、稽核；不自動停用、不自動重建（與 `Active` 但有 `pwdEndTime` 等持續性差異一樣，同一會員、同一原因 24 小時內只記一次，避免每 5 分鐘一筆） |
 | 資料庫 `Suspended` 但無 `pwdEndTime` | 補寫 |
 | 資料庫 `Active` 但有 `pwdEndTime` | 撤銷、稽核；不自動清除 |
 | `mail` 與資料庫不符 | 以資料庫覆寫 |
@@ -605,7 +606,7 @@ to * by * none
 | 登入 | `LoginHandler` | 查找不變；依 `auth_source` 分派 |
 | 註冊、社群、忘記密碼、變更 Email、初始設定 | 各 Handler | §5.11 |
 | 管理員指派／停用搜尋 | `AdministratorResponse` 只有 `IsAdministrator` | 加 `role`、`authSource` |
-| 稽核顯示 | admin-web 只顯示 `actorMemberId`、`targetId` | 稽核查詢回傳 Email 與帳號類型；寫入的 `details` 加 `authSource` |
+| 稽核顯示 | admin-web 只顯示 `actorMemberId`、`targetId` | 稽核查詢回傳 Email 與密碼來源；寫入的 `details` 加 `authSource` |
 | 通知信 | `LoginGuard` 停用通知寫「請使用忘記密碼」 | 員工帳號改寫「請洽管理員」 |
 
 ### 12.2 identity-api 其他
@@ -645,7 +646,7 @@ to * by * none
 |---|---|
 | `admin-api/AuthPolicies.cs` | 接受 `admin`、`super_admin`；`super_admin` 要求 2FA（SQL） |
 | `admin-api/Services/ApplicationStatusService.cs`、`apps/auth-shared` | §5.8 |
-| `admin-api` 稽核查詢 | 回傳 Email 與帳號類型 |
+| `admin-api` 稽核查詢 | 回傳 Email 與密碼來源 |
 | `admin-web` | 角色顯示、會員停權頁（`admin` 可用）、只有 `super_admin` 看到管理員頁與員工帳號操作、臨時密碼一次顯示、稽核動作篩選、2FA 引導；`nginx.conf`、Vite 代理新路徑 |
 | `member-web` | 登入頁到期提示文字、首次改密碼表單加目前密碼、員工帳號隱藏社群綁定與變更 Email、Email 驗證提示、`two-factor-required` 導向、503 訊息 |
 | `docker-compose*.yml`、`tools/openldap/` | §2.1（e2e 另需獨立 volume） |

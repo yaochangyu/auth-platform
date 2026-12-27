@@ -47,10 +47,14 @@ export interface AuditLog {
   id: number
   occurredAt: string
   actorMemberId: string
+  actorEmail: string | null
+  actorAuthSource: AuthSource | null
   clientIp: string
   action: string
   targetType: string
   targetId: string
+  targetEmail: string | null
+  targetAuthSource: AuthSource | null
   before: Record<string, unknown> | null
   after: Record<string, unknown> | null
   details: Record<string, unknown> | null

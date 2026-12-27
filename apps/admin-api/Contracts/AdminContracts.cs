@@ -75,22 +75,33 @@ public record AuditLogResponse(
     long Id,
     DateTimeOffset OccurredAt,
     Guid ActorMemberId,
+    string? ActorEmail,
+    string? ActorAuthSource,
     string ClientIp,
     string Action,
     string TargetType,
     string TargetId,
+    string? TargetEmail,
+    string? TargetAuthSource,
     JsonElement? Before,
     JsonElement? After,
     JsonElement? Details)
 {
-    public static AuditLogResponse From(AuditLog log) => new(
+    public static AuditLogResponse From(
+        AuditLog log,
+        (string Email, string AuthSource)? actor = null,
+        (string Email, string AuthSource)? target = null) => new(
         log.Id,
         log.OccurredAt,
         log.ActorMemberId,
+        actor?.Email,
+        actor?.AuthSource,
         log.ClientIp,
         log.Action,
         log.TargetType,
         log.TargetId,
+        target?.Email,
+        target?.AuthSource,
         Parse(log.BeforeJson),
         Parse(log.AfterJson),
         Parse(log.DetailsJson));

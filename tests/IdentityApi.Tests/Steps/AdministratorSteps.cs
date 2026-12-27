@@ -313,14 +313,18 @@ public class AdministratorSteps(PostgreSqlTestBase testBase, FirstAdminSetupStep
     public async Task Then稽核(string action, string actor, string target, string before, string after)
     {
         var log = Assert.Single(await setup.AuditLogsAsync());
+        var targetMember = await setup.MemberAsync(target);
         Assert.Equal(action, log.Action);
         Assert.Equal("member", log.TargetType);
         Assert.Equal((await setup.MemberAsync(actor)).Id, log.ActorMemberId);
-        Assert.Equal((await setup.MemberAsync(target)).Id.ToString(), log.TargetId);
+        Assert.Equal(targetMember.Id.ToString(), log.TargetId);
         Assert.Equal(testBase.TimeProvider.GetUtcNow(), log.OccurredAt, TimeSpan.FromMilliseconds(1));
         Assert.Equal(before, JsonDocument.Parse(log.BeforeJson!).RootElement.GetProperty("role").GetString());
         Assert.Equal(after, JsonDocument.Parse(log.AfterJson!).RootElement.GetProperty("role").GetString());
-        Assert.Equal(target, JsonDocument.Parse(log.DetailsJson!).RootElement.GetProperty("email").GetString());
+        var details = JsonDocument.Parse(log.DetailsJson!).RootElement;
+        Assert.Equal(target, details.GetProperty("email").GetString());
+        Assert.True(details.TryGetProperty("authSource", out var authSourceProp), $"稽核 {action} 的 details 缺少 authSource 欄位");
+        Assert.Equal(targetMember.AuthSource, authSourceProp.GetString());
     }
 
     [Then("稽核紀錄不含任何密碼")]

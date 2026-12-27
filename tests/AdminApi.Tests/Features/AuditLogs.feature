@@ -97,3 +97,32 @@ Feature: 不可篡改的稽核紀錄
       | 每頁 | 頁碼       |
       | 50   | 2147483647 |
       | 32   | 134217729  |
+
+  Scenario: 查詢稽核紀錄時回傳操作人與會員目標的 Email 及帳號類型，非會員目標時目標欄位為空
+    Given 平台上有一般會員 "BobLookup"（Email "bob-lookup@1111.com.tw"，帳號類型 "database"）與員工會員 "EveLookup"（Email "eve-lookup@1111.com.tw"，帳號類型 "ldap"）
+    And 資料庫已有操作人 "Root" 對會員 "BobLookup" 的 "member.disable" 稽核紀錄
+    And 資料庫已有操作人 "Root" 對會員 "EveLookup" 的 "member.enable" 稽核紀錄
+    And 管理員 "Root" 已將專案 "A1" 停用
+    When 管理員 "Root" 查詢所有稽核紀錄
+    Then 回應狀態碼應為 200
+    And 動作為 "application.suspend" 的稽核紀錄應包含操作人 "Root" 的 Email 與帳號類型 "database"，且目標 Email 與目標帳號類型為空
+    And 動作為 "member.disable" 的稽核紀錄應包含操作人 "Root" 的 Email 與帳號類型 "database"，且目標 Email 為 "bob-lookup@1111.com.tw"、目標帳號類型為 "database"
+    And 動作為 "member.enable" 的稽核紀錄應包含操作人 "Root" 的 Email 與帳號類型 "database"，且目標 Email 為 "eve-lookup@1111.com.tw"、目標帳號類型為 "ldap"
+
+  Scenario: 稽核紀錄的操作人或目標會員查無資料時欄位為空，不影響同頁其他列
+    Given 平台上有一般會員 "BobMissing"（Email "bob-missing@1111.com.tw"，帳號類型 "database"）
+    And 資料庫已有系統操作對不存在會員的 "ldap.drift" 稽核紀錄
+    And 資料庫已有操作人 "Root" 對會員 "BobMissing" 的 "member.disable" 稽核紀錄
+    When 管理員 "Root" 查詢所有稽核紀錄
+    Then 回應狀態碼應為 200
+    And 動作為 "ldap.drift" 的稽核紀錄操作人 Email、操作人帳號類型、目標 Email 與目標帳號類型皆應為空
+    And 動作為 "member.disable" 的稽核紀錄應包含操作人 "Root" 的 Email 與帳號類型 "database"，且目標 Email 為 "bob-missing@1111.com.tw"、目標帳號類型為 "database"
+
+  Scenario: 操作人為 LDAP 員工，以及系統操作對既有會員時，各欄位獨立回傳
+    Given 平台上有一般會員 "BobInd"（Email "bob-ind@1111.com.tw"，帳號類型 "database"）與員工會員 "EveInd"（Email "eve-ind@1111.com.tw"，帳號類型 "ldap"）
+    When 寫入並逐筆查詢操作人與目標的各種組合
+    Then 各組合的 Email 與帳號類型皆正確
+
+  Scenario: 稽核查詢的資料庫指令數不隨筆數增加
+    When 分別查詢 1 筆與 20 筆不同操作人與目標會員的稽核紀錄
+    Then 兩次查詢的資料庫指令數應相同

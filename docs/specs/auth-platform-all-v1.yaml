@@ -1039,7 +1039,9 @@ paths:
         '429':
           $ref: '#/components/responses/Member_TooManyAttempts'
         '503':
-          description: 目錄服務（OpenLDAP）無法使用（`…/errors/directory-unavailable`），僅限 LDAP 帳號；不計入失敗次數與退避
+          description: >-
+            目錄服務（OpenLDAP）無法使用（`…/errors/directory-unavailable`），僅限 LDAP
+            帳號；不計入失敗次數與退避；或同步平台外密碼異動時稽核紀錄無法寫入（`…/errors/audit-not-ready`），鏡像與撤銷一併回滾
           content:
             application/problem+json:
               schema:
@@ -1750,7 +1752,7 @@ paths:
         '429':
           $ref: '#/components/responses/Member_TooManyAttempts'
         '503':
-          description: 目錄服務無法使用（`…/errors/directory-unavailable`），僅限 LDAP 帳號
+          description: 目錄服務無法使用（`…/errors/directory-unavailable`）或同步平台外密碼異動時稽核紀錄無法寫入（`…/errors/audit-not-ready`），僅限 LDAP 帳號
           content:
             application/problem+json:
               schema:
@@ -1904,7 +1906,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Member_BackoffProblemDetails'
         '503':
-          description: 目錄服務無法使用（`…/errors/directory-unavailable`），僅限 LDAP 帳號
+          description: 目錄服務無法使用（`…/errors/directory-unavailable`）或同步平台外密碼異動時稽核紀錄無法寫入（`…/errors/audit-not-ready`），僅限 LDAP 帳號
           content:
             application/problem+json:
               schema:
@@ -2049,7 +2051,7 @@ paths:
         '429':
           $ref: '#/components/responses/Member_TooManyAttempts'
         '503':
-          description: 目錄服務無法使用（`…/errors/directory-unavailable`），僅限 LDAP 帳號
+          description: 目錄服務無法使用（`…/errors/directory-unavailable`）或同步平台外密碼異動時稽核紀錄無法寫入（`…/errors/audit-not-ready`），僅限 LDAP 帳號
           content:
             application/problem+json:
               schema:
@@ -2135,7 +2137,7 @@ paths:
         '429':
           $ref: '#/components/responses/Member_TooManyAttempts'
         '503':
-          description: 目錄服務無法使用（`…/errors/directory-unavailable`），僅限 LDAP 帳號
+          description: 目錄服務無法使用（`…/errors/directory-unavailable`）或同步平台外密碼異動時稽核紀錄無法寫入（`…/errors/audit-not-ready`），僅限 LDAP 帳號
           content:
             application/problem+json:
               schema:
@@ -2221,7 +2223,7 @@ paths:
         '429':
           $ref: '#/components/responses/Member_TooManyAttempts'
         '503':
-          description: 目錄服務無法使用（`…/errors/directory-unavailable`），僅限 LDAP 帳號
+          description: 目錄服務無法使用（`…/errors/directory-unavailable`）或同步平台外密碼異動時稽核紀錄無法寫入（`…/errors/audit-not-ready`），僅限 LDAP 帳號
           content:
             application/problem+json:
               schema:
@@ -2311,7 +2313,7 @@ paths:
         '429':
           $ref: '#/components/responses/Member_TooManyAttempts'
         '503':
-          description: 目錄服務無法使用（`…/errors/directory-unavailable`），僅限 LDAP 帳號
+          description: 目錄服務無法使用（`…/errors/directory-unavailable`）或同步平台外密碼異動時稽核紀錄無法寫入（`…/errors/audit-not-ready`），僅限 LDAP 帳號
           content:
             application/problem+json:
               schema:
@@ -2642,7 +2644,7 @@ paths:
         '429':
           $ref: '#/components/responses/Member_TooManyAttempts'
         '503':
-          description: 目錄服務無法使用（`…/errors/directory-unavailable`），僅限 LDAP 帳號
+          description: 目錄服務無法使用（`…/errors/directory-unavailable`）或同步平台外密碼異動時稽核紀錄無法寫入（`…/errors/audit-not-ready`），僅限 LDAP 帳號
           content:
             application/problem+json:
               schema:
@@ -3184,7 +3186,7 @@ paths:
         '429':
           $ref: '#/components/responses/Member_TooManyAttempts'
         '503':
-          description: 目錄服務無法使用（`…/errors/directory-unavailable`），僅限 LDAP 帳號
+          description: 目錄服務無法使用（`…/errors/directory-unavailable`）或同步平台外密碼異動時稽核紀錄無法寫入（`…/errors/audit-not-ready`），僅限 LDAP 帳號
           content:
             application/problem+json:
               schema:
@@ -5419,11 +5421,17 @@ paths:
       tags:
         - '[Admin] Audit Logs'
       summary: 查詢稽核紀錄
-      description: |
+      description: >
         只提供查詢，沒有任何修改或刪除端點。依時間由新到舊排序。
+
         會員密碼相關事件（#113，永久保存，`targetType=member`，`actorMemberId` 與 `targetId` 為該會員）：
+
         `member.login_failed`（details：`reason`、`method`）、`member.password_change`（details：`trigger`）、`member.password_reset`、`member.password_set`。
-        會員停權／復權事件（#124，`targetType=member`）：`member.disable`、`member.enable`。
+
+        會員停權／復權事件（#124／#190，`targetType=member`）：`member.disable`、`member.enable`（`details` 含 `authSource`）。
+
+        每筆紀錄另帶操作人的 `actorEmail`、`actorAuthSource`，以及目標為會員（`targetType=member`）時的
+        `targetEmail`、`targetAuthSource`；查無對應會員（例如系統操作 `Guid.Empty` 或已不存在）時欄位為 `null`。
       operationId: listAuditLogs
       parameters:
         - name: action
@@ -7799,10 +7807,14 @@ components:
         - id
         - occurredAt
         - actorMemberId
+        - actorEmail
+        - actorAuthSource
         - clientIp
         - action
         - targetType
         - targetId
+        - targetEmail
+        - targetAuthSource
       properties:
         id:
           type: integer
@@ -7813,6 +7825,19 @@ components:
         actorMemberId:
           type: string
           format: uuid
+        actorEmail:
+          type: string
+          format: email
+          nullable: true
+          description: 操作人 Email；系統操作或查無會員時為 null
+        actorAuthSource:
+          type: string
+          enum:
+            - database
+            - ldap
+            - null
+          nullable: true
+          description: 操作人密碼來源（database 或 ldap）；系統操作或查無會員時為 null
         clientIp:
           type: string
         action:
@@ -7823,6 +7848,19 @@ components:
           example: application
         targetId:
           type: string
+        targetEmail:
+          type: string
+          format: email
+          nullable: true
+          description: 目標會員 Email（僅 targetType 為 member 且查得到會員時有值）
+        targetAuthSource:
+          type: string
+          enum:
+            - database
+            - ldap
+            - null
+          nullable: true
+          description: 目標會員密碼來源（database 或 ldap；僅 targetType 為 member 且查得到會員時有值）
         before:
           type: object
           nullable: true

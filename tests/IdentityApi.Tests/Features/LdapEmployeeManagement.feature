@@ -133,11 +133,13 @@ Feature: super_admin 重設員工密碼、修改員工 Email 與停權／復權�
     And 隔離環境員工 "susp.sync@1111.com.tw" 在資料庫的狀態應維持 "Suspended"
     And 隔離環境 OpenLDAP 中 "susp.sync@1111.com.tw" 應有 pwdEndTime
     And 以 "susp.sync@1111.com.tw" 與密碼 "Ld@pPass2026!" 直接向隔離環境 OpenLDAP bind 應因帳密錯誤 49 失敗
+    And 隔離環境針對 "susp.sync@1111.com.tw" 的 "member.disable" 稽核 details 應包含 authSource "ldap"
     When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 復權員工 "susp.sync@1111.com.tw"
     Then 隔離環境回應狀態碼應為 200
     And 隔離環境員工 "susp.sync@1111.com.tw" 在資料庫的狀態應維持 "Active"
     And 隔離環境 OpenLDAP 中 "susp.sync@1111.com.tw" 不應有 pwdEndTime
     And 以 "susp.sync@1111.com.tw" 與密碼 "Ld@pPass2026!" 直接向隔離環境 OpenLDAP bind 應成功
+    And 隔離環境針對 "susp.sync@1111.com.tw" 的 "member.enable" 稽核 details 應包含 authSource "ldap"
 
   Scenario: 復權 LDAP 員工時稽核寫入被拒，回 503 且 OpenLDAP pwdEndTime 不得被清除
     Given 隔離環境已存在 Active LDAP 員工 "susp.audit@1111.com.tw"，LDAP 密碼為 "Ld@pPass2026!"
