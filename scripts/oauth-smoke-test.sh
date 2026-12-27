@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
 # OAuth 全鏈路端到端煙霧測試（Phase 2 驗收）
 #
-# 註冊 ➔ 登入 ➔ 開發者建立 App 與 Client 設定 ➔ 第三方 OAuth 2.1 授權碼 (PKCE) ➔ Consent ➔ 換票 ➔ UserInfo
-# ➔ Client Credentials 與 API Key + HMAC ➔ 管理員緊急斷路 ➔ 驗證授權與 Token 立即失效 ➔ 稽核紀錄 ➔ 取消停用
+# 註冊 ➔ 登入 ➔ 開發者建立 App（PendingReview）➔ 管理員核准（Active）➔ 第三方 OAuth 2.1 授權碼 (PKCE)
+# ➔ Consent ➔ 換票 ➔ UserInfo ➔ Client Credentials 與 API Key + HMAC ➔ 管理員緊急斷路
+# ➔ 驗證授權與 Token 立即失效 ➔ 稽核紀錄 ➔ 取消停用
 #
 # 前置：docker compose up -d 已啟動且所有服務 healthy。
+# 隔離環境用法：設定 E2E_COMPOSE_PROJECT 與六個 E2E_*_PORT（E2E_MEMBER_PORT、E2E_AUTH_PORT、
+#   E2E_DEVELOPER_PORT、E2E_ADMIN_PORT、E2E_MAILPIT_PORT、E2E_SMSPIT_PORT）。
+# 注意：預設限流下註冊每 IP 每 60 秒限 5 次，本腳本會註冊 3 位帳號；與 phase3-smoke-test.sh 連跑時請間隔 1 分鐘。
 # 需要：bash、curl（支援 --resolve）、jq、openssl、GNU grep（-P）、docker compose。
 # 網域以 curl --resolve 模擬，不需要修改 /etc/hosts；Session Cookie 的 Domain 為 .1111.com.tw，
 # 各站僅埠號不同，Cookie 不分埠號，因此與瀏覽器一樣共用同一個 SSO Session。
@@ -13,32 +17,9 @@ set -euo pipefail
 # docker compose 指令需要在專案根目錄執行，不論從哪裡呼叫都先切過去。
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-MEMBER_PORT="${E2E_MEMBER_PORT:-${MEMBER_PORT:-8080}}"
-AUTH_PORT="${E2E_AUTH_PORT:-${AUTH_PORT:-8091}}"
-DEV_PORT="${E2E_DEVELOPER_PORT:-${DEVELOPER_PORT:-8092}}"
-ADMIN_PORT="${E2E_ADMIN_PORT:-${ADMIN_PORT:-8093}}"
-DEV_REDIRECT_URI="${DEV_REDIRECT_URI:-http://developer.1111.com.tw:${DEVELOPER_PORT:-8092}/oauth/callback}"
-ADMIN_REDIRECT_URI="${ADMIN_REDIRECT_URI:-http://admin.1111.com.tw:${ADMIN_PUBLIC_PORT:-8093}/oauth/callback}"
-MEMBER_PUBLIC_URL="${MEMBER_PUBLIC_URL:-http://member.1111.com.tw:${MEMBER_PUBLIC_PORT:-8080}}"
-AUTH_PUBLIC_URL="${AUTH_PUBLIC_URL:-http://auth.1111.com.tw:${AUTH_PUBLIC_PORT:-8091}}"
-export MAILPIT_API_URL="${MAILPIT_API_URL:-http://127.0.0.1:${E2E_MAILPIT_PORT:-8025}}"
-export SMSPIT_API_URL="${SMSPIT_API_URL:-http://127.0.0.1:${E2E_SMSPIT_PORT:-8026}}"
-COMPOSE_ARGS=()
-if [ -n "${COMPOSE_PROJECT_NAME:-${E2E_COMPOSE_PROJECT:-}}" ]; then
-  COMPOSE_ARGS=(-p "${COMPOSE_PROJECT_NAME:-$E2E_COMPOSE_PROJECT}")
-fi
-dc() { docker compose "${COMPOSE_ARGS[@]}" "$@"; }
-
-MEMBER="${MEMBER:-http://member.1111.com.tw:$MEMBER_PORT}"
-AUTH="${AUTH:-http://auth.1111.com.tw:$AUTH_PORT}"
-DEV="${DEV:-http://developer.1111.com.tw:$DEV_PORT}"
-ADMIN="${ADMIN:-http://admin.1111.com.tw:$ADMIN_PORT}"
-RESOLVE=(
-  --resolve "member.1111.com.tw:$MEMBER_PORT:127.0.0.1"
-  --resolve "auth.1111.com.tw:$AUTH_PORT:127.0.0.1"
-  --resolve "developer.1111.com.tw:$DEV_PORT:127.0.0.1"
-  --resolve "admin.1111.com.tw:$ADMIN_PORT:127.0.0.1"
-)
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+source "$SCRIPT_DIR/lib-smoke-env.sh"
+source "$SCRIPT_DIR/lib-mail.sh"
 
 TS="$(date +%s)-$RANDOM"
 PASSWORD='P@ssw0rd2026!'
@@ -69,8 +50,7 @@ query_param() { printf '%s' "$1" | sed -n "s/.*[?&]$2=\([^&]*\).*/\1/p"; }
 new_verifier() { openssl rand -base64 48 | tr '+/' '-_' | tr -d '=\n'; }
 challenge_of() { printf %s "$1" | openssl dgst -sha256 -binary | b64url; }
 
-SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-source "$SCRIPT_DIR/lib-mail.sh"
+# (lib-smoke-env.sh 已於上方載入)
 
 register_and_login() { # email displayName jar
   c -f -o /dev/null -X POST "$MEMBER/api/v1/auth/register" -H 'Content-Type: application/json' \
@@ -136,7 +116,8 @@ register_and_login "$USER_EMAIL" "Smoke User" "$WORK/user.jar"
 register_and_login "$ADMIN_EMAIL" "Smoke Admin" "$WORK/admin.jar"
 expect_eq "開發者取得個人檔案（Session Cookie 有效）" "$(http_status -b "$WORK/dev.jar" "$MEMBER/api/v1/member/profile")" 200
 # 管理員角色沒有自助升級管道，由營運直接更新資料庫。
-dc exec -T postgres psql -U member_api -d member_api -qtc "update members set role='admin' where email='$ADMIN_EMAIL'" >/dev/null
+assert_compose_matches_http
+docker compose exec -T postgres psql -U member_api -d member_api -qtc "update members set role='admin' where email='$ADMIN_EMAIL'" >/dev/null
 ok "已將 $ADMIN_EMAIL 設為平台管理員"
 
 step "2. 登入時帶 returnUrl（回跳授權端點，純 HTTP 環境也接受 .1111.com.tw 網域）"
@@ -212,8 +193,6 @@ expect_between "M2M Access Token 效期（15 分鐘，秒）" "$(jq -r .expires_
 expect_eq "M2M 回應不含 Refresh Token" "$(jq -r '.refresh_token // "none"' <<<"$M2M")" none
 
 step "6. 管理員（Dogfooding 登入管理後台）➔ 全域檢視 ➔ 權限隔離"
-ADMIN_TOKEN=$(first_party_token "$WORK/admin.jar" admin-web "$ADMIN_REDIRECT_URI" "openid profile admin_api")
-expect_nonempty "管理員取得 admin-web 的 Access Token" "$ADMIN_TOKEN"
 LIST=$(api GET "$ADMIN/api/v1/admin/applications?pageSize=100" "$ADMIN_TOKEN")
 expect_eq "管理員看得到開發者建立的 App" "$(jq -r --arg id "$APP_ID" '[.items[] | select(.id == $id)] | length' <<<"$LIST")" 1
 NONADMIN_TOKEN=$(first_party_token "$WORK/user.jar" admin-web "$ADMIN_REDIRECT_URI" "openid profile admin_api")
@@ -256,7 +235,8 @@ expect_eq "變更後狀態" "$(jq -r '.items[0].after.status' <<<"$AUDIT")" Susp
 expect_eq "原因" "$(jq -r '.items[0].details.reason' <<<"$AUDIT")" "煙霧測試：模擬涉嫌濫用"
 expect_nonempty "客戶端 IP" "$(jq -r '.items[0].clientIp' <<<"$AUDIT" | grep -v '^unknown$' || true)"
 expect_nonempty "操作人 MemberId" "$(jq -r '.items[0].actorMemberId' <<<"$AUDIT")"
-if DELETE_OUTPUT=$(dc exec -T postgres psql -U member_api -d member_api -qtc "delete from audit_logs" 2>&1); then
+assert_compose_matches_http
+if DELETE_OUTPUT=$(docker compose exec -T postgres psql -U member_api -d member_api -qtc "delete from audit_logs" 2>&1); then
   fail "資料庫竟然允許刪除稽核紀錄"
 fi
 # 確認是觸發器擋下的，而不是指令本身失敗（例如容器沒起來）。

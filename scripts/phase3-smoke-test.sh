@@ -3,7 +3,7 @@
 #
 # 自動化串接驗證：
 # 1. 服務健康檢查
-# 2. 會員註冊、信箱啟用與 Session Cookie 登入
+# 2. 會員註冊、信箱啟用、Session Cookie 登入，並建立待審應用專案與管理員核准（Active）
 # 3. 原生 App 公用客戶端 (Public Client) PKCE 授權與深層連結驗證
 # 4. 雙軌鑑權 (Dual-Scheme)：Bearer Token 調用 Member Profile 成功
 # 5. 客戶端信任分級與帳號治理隔離 (FirstPartyOnly)：Bearer Token 調用密碼變更遭 403 阻擋
@@ -12,38 +12,16 @@
 # 8. 公開端點業務層滑動視窗限速 (Rate Limiting)：超限時回傳 429 Too Many Requests 與 Retry-After 標頭
 #
 # 前置：docker compose up -d 已啟動且所有服務 healthy。
+# 隔離環境用法：設定 E2E_COMPOSE_PROJECT、六個 E2E_*_PORT，並設 RATE_LIMIT_PERMIT=1000（e2e 放寬限流為 1000）。
+# 注意：預設限流下註冊每 IP 每 60 秒限 5 次，本腳本會註冊 3 位帳號；與 oauth-smoke-test.sh 連跑時請間隔 1 分鐘。
 # 需要：bash、curl（支援 --resolve）、jq、openssl、docker compose。
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-MEMBER_PORT="${E2E_MEMBER_PORT:-${MEMBER_PORT:-8080}}"
-AUTH_PORT="${E2E_AUTH_PORT:-${AUTH_PORT:-8091}}"
-DEV_PORT="${E2E_DEVELOPER_PORT:-${DEVELOPER_PORT:-8092}}"
-ADMIN_PORT="${E2E_ADMIN_PORT:-${ADMIN_PORT:-8093}}"
-MEMBER_REDIRECT_URI="${MEMBER_REDIRECT_URI:-http://member.1111.com.tw:${MEMBER_PORT_PUBLIC:-8080}/oauth/callback}"
-DEV_REDIRECT_URI="${DEV_REDIRECT_URI:-http://developer.1111.com.tw:${DEVELOPER_PORT:-8092}/oauth/callback}"
-MEMBER_PUBLIC_URL="${MEMBER_PUBLIC_URL:-http://member.1111.com.tw:${MEMBER_PUBLIC_PORT:-8080}}"
-AUTH_PUBLIC_URL="${AUTH_PUBLIC_URL:-http://auth.1111.com.tw:${AUTH_PUBLIC_PORT:-8091}}"
-export MAILPIT_API_URL="${MAILPIT_API_URL:-http://127.0.0.1:${E2E_MAILPIT_PORT:-8025}}"
-export SMSPIT_API_URL="${SMSPIT_API_URL:-http://127.0.0.1:${E2E_SMSPIT_PORT:-8026}}"
-COMPOSE_ARGS=()
-if [ -n "${COMPOSE_PROJECT_NAME:-${E2E_COMPOSE_PROJECT:-}}" ]; then
-  COMPOSE_ARGS=(-p "${COMPOSE_PROJECT_NAME:-$E2E_COMPOSE_PROJECT}")
-fi
-dc() { docker compose "${COMPOSE_ARGS[@]}" "$@"; }
-ADMIN_REDIRECT_URI="${ADMIN_REDIRECT_URI:-http://admin.1111.com.tw:${ADMIN_PUBLIC_PORT:-8093}/oauth/callback}"
-
-MEMBER="${MEMBER:-http://member.1111.com.tw:$MEMBER_PORT}"
-AUTH="${AUTH:-http://auth.1111.com.tw:$AUTH_PORT}"
-DEV="${DEV:-http://developer.1111.com.tw:$DEV_PORT}"
-ADMIN="${ADMIN:-http://admin.1111.com.tw:$ADMIN_PORT}"
-RESOLVE=(
-  --resolve "member.1111.com.tw:$MEMBER_PORT:127.0.0.1"
-  --resolve "auth.1111.com.tw:$AUTH_PORT:127.0.0.1"
-  --resolve "developer.1111.com.tw:$DEV_PORT:127.0.0.1"
-  --resolve "admin.1111.com.tw:$ADMIN_PORT:127.0.0.1"
-)
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+source "$SCRIPT_DIR/lib-smoke-env.sh"
+source "$SCRIPT_DIR/lib-mail.sh"
 
 TS="$(date +%s)-$RANDOM"
 PASSWORD='P@ssw0rd2026!'
@@ -72,8 +50,7 @@ query_param() { printf '%s' "$1" | sed -n "s/.*[?&]$2=\([^&]*\).*/\1/p"; }
 new_verifier() { openssl rand -base64 48 | tr '+/' '-_' | tr -d '=\n'; }
 challenge_of() { printf %s "$1" | openssl dgst -sha256 -binary | b64url; }
 
-SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-source "$SCRIPT_DIR/lib-mail.sh"
+# (lib-smoke-env.sh 已於上方載入)
 
 register_and_login() { # email displayName jar
   c -f -o /dev/null -X POST "$MEMBER/api/v1/auth/register" -H 'Content-Type: application/json' \
@@ -122,7 +99,8 @@ step "1. 會員註冊 ➔ 啟用信箱 ➔ 登入"
 register_and_login "$DEV_EMAIL" "Phase3 Developer" "$WORK/dev.jar"
 register_and_login "$USER_EMAIL" "Phase3 User" "$WORK/user.jar"
 register_and_login "$ADMIN_EMAIL" "Phase3 Admin" "$WORK/admin.jar"
-dc exec -T postgres psql -U member_api -d member_api -qtc "update members set role='admin' where email='$ADMIN_EMAIL'" >/dev/null
+assert_compose_matches_http
+docker compose exec -T postgres psql -U member_api -d member_api -qtc "update members set role='admin' where email='$ADMIN_EMAIL'" >/dev/null
 ok "已將 $ADMIN_EMAIL 設為平台管理員"
 expect_eq "使用者以 Session Cookie 取得個人檔案" "$(http_status -b "$WORK/user.jar" "$MEMBER/api/v1/member/profile")" 200
 
