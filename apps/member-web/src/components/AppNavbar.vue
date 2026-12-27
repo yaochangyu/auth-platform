@@ -17,7 +17,7 @@ const store = useAuthStore()
         <RouterLink to="/member" class="text-sm text-muted-foreground hover:underline">
           {{ store.profile.email }}
         </RouterLink>
-        <Button variant="outline" size="sm" @click="logoutAndRedirect">登出</Button>
+        <Button variant="outline" size="sm" :disabled="store.isLoggingOut" @click="logoutAndRedirect">登出</Button>
       </div>
     </div>
     <div v-if="store.logoutError" role="alert" class="border-t border-destructive/40 bg-destructive/5 px-4 py-2">

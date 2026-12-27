@@ -308,3 +308,19 @@ test('member-web：按登出時伺服器回傳 500，留在原頁並顯示錯誤
   await expectLoggedOutToLoginPage(page)
   expect(state.requests).toBe(2)
 })
+
+test('admin-web：登出收到 401（後端已無會話）視為已登出，清空狀態並導回登入頁', async ({ page, mailpit }) => {
+  const { admin } = await signInAdminToApplications(page, mailpit)
+  // 清除瀏覽器 Session Cookie，使後端真實回傳 401（模擬他處已登出或全新 /setup 狀態）
+  await page.context().clearCookies()
+
+  const logoutResPromise = page.waitForResponse(
+    (res) => res.url().includes('/api/v1/auth/logout') && res.request().method() === 'POST',
+  )
+  await admin.clickLogout()
+  const logoutRes = await logoutResPromise
+  expect(logoutRes.status()).toBe(401)
+
+  await expectLoggedOutToLoginPage(page)
+})
+

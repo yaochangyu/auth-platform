@@ -7,7 +7,6 @@ import type {
   CompleteRegistrationResponse,
   LoginRequest,
   LoginResponse,
-  LogoutResponse,
   MemberProfileResponse,
   ProblemDetails,
   RegisterRequest,
@@ -24,6 +23,7 @@ export const useAuthStore = defineStore('auth', {
     profile: null as MemberProfileResponse | null,
     isLoading: false,
     isSubmitting: false,
+    isLoggingOut: false,
     error: null as ProblemDetails | null,
     logoutError: null as string | null,
     registerResult: null as RegisterResponse | null,
@@ -233,33 +233,37 @@ export const useAuthStore = defineStore('auth', {
       return true
     },
 
-    // 只有登出請求成功（2xx）時才清空本地狀態；網路或伺服器失敗時保留登入狀態並回報錯誤。
-    async logout(): Promise<LogoutResponse | null> {
+    // 只有登出請求成功（2xx）或 401（後端已無有效會話）時才清空本地狀態；其他失敗時保留登入狀態並回報錯誤。
+    async logout(): Promise<boolean> {
+      if (this.isLoggingOut) return false
+      this.isLoggingOut = true
       this.logoutError = null
-      const response = await apiFetch(`${API_BASE}/api/v1/auth/logout`, {
-        method: 'POST',
-        credentials: 'include',
-      })
+      try {
+        const response = await apiFetch(`${API_BASE}/api/v1/auth/logout`, {
+          method: 'POST',
+          credentials: 'include',
+        })
 
-      if (isConnectionError(response)) {
-        this.logoutError = CONNECTION_ERROR_MESSAGE
-        return null
+        if (isConnectionError(response)) {
+          this.logoutError = CONNECTION_ERROR_MESSAGE
+          return false
+        }
+
+        if (!response.ok && response.status !== 401) {
+          const body = (await response.json().catch(() => null)) as { detail?: string } | null
+          this.logoutError = body?.detail?.trim() || '登出失敗，請稍後再試。'
+          return false
+        }
+
+        this.$reset()
+        return true
+      } finally {
+        this.isLoggingOut = false
       }
-
-      if (!response.ok) {
-        const body = (await response.json().catch(() => null)) as { detail?: string } | null
-        this.logoutError = body?.detail ?? '登出失敗，請稍後再試。'
-        return null
-      }
-
-      const data = (await response.json().catch(() => null)) as LogoutResponse | null
-      this.$reset()
-      return data
     },
 
     async logoutAndRedirect(): Promise<void> {
-      const result = await this.logout()
-      if (result !== null || this.logoutError === null) {
+      if (await this.logout()) {
         window.location.assign('/login')
       }
     },
@@ -267,6 +271,7 @@ export const useAuthStore = defineStore('auth', {
     // 表單回饋（錯誤、註冊結果）是跨頁共用的狀態，換頁時清掉。
     clearFeedback() {
       this.error = null
+      this.logoutError = null
       this.registerResult = null
       this.completeRegistrationResult = null
     },

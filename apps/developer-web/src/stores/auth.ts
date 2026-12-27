@@ -38,6 +38,7 @@ export const useAuthStore = defineStore('auth', () => {
   const profile = ref<DeveloperProfile | null>(null)
   const error = ref<string | null>(null)
   const logoutError = ref<string | null>(null)
+  const isLoggingOut = ref(false)
   const isLoading = ref(false)
 
   const isAuthenticated = computed(() => accessToken.value !== null && Date.now() < expiresAt.value - 10_000)
@@ -138,21 +139,27 @@ export const useAuthStore = defineStore('auth', () => {
     return safeReturnPath(returnPath)
   }
 
-  // Single Sign-Out：只有登出成功（2xx）時才清空本地狀態並導回登入流程；失敗時保留登入狀態與原頁並顯示錯誤。
+  // Single Sign-Out：僅於登出成功（2xx）或 401（後端已無有效會話）時清空狀態並導回登入流程；其他失敗保留原頁並顯示錯誤。
   async function logout(): Promise<void> {
+    if (isLoggingOut.value) return
+    isLoggingOut.value = true
     logoutError.value = null
-    const response = await safeFetch(LOGOUT_URL, { method: 'POST', credentials: 'include' })
-    if (isConnectionError(response)) {
-      logoutError.value = CONNECTION_ERROR_MESSAGE
-      return
+    try {
+      const response = await safeFetch(LOGOUT_URL, { method: 'POST', credentials: 'include' })
+      if (isConnectionError(response)) {
+        logoutError.value = CONNECTION_ERROR_MESSAGE
+        return
+      }
+      if (!response.ok && response.status !== 401) {
+        const body = (await response.json().catch(() => null)) as { detail?: string } | null
+        logoutError.value = body?.detail?.trim() || '登出失敗，請稍後再試。'
+        return
+      }
+      clear()
+      await startLogin('/apps')
+    } finally {
+      isLoggingOut.value = false
     }
-    if (!response.ok) {
-      const body = (await response.json().catch(() => null)) as { detail?: string } | null
-      logoutError.value = body?.detail ?? '登出失敗，請稍後再試。'
-      return
-    }
-    clear()
-    await startLogin('/apps')
   }
 
   // 剛完成登入卻又被 API 回 401，代表重新登入也無法解決（例如 Token 不被 API 接受），此時不能再導向登入，否則會無限迴圈。
@@ -163,6 +170,7 @@ export const useAuthStore = defineStore('auth', () => {
     profile,
     error,
     logoutError,
+    isLoggingOut,
     isLoading,
     isAuthenticated,
     displayIdentity,
