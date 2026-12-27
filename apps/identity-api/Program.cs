@@ -162,7 +162,7 @@ builder.Services.AddScoped<IValidator<VerifyPhoneRequest>, VerifyPhoneRequestVal
 var requireHttps = builder.Configuration.GetValue("Auth:RequireHttps", true);
 var cookieDomain = builder.Configuration["Auth:CookieDomain"] ?? ".1111.com.tw";
 
-// 與 auth-server 共用 Application Name 與金鑰目錄，auth-server 才能解開此處簽發的 Session Cookie 實現 SSO。
+// 與 developer-api 等服務共用 Application Name 與金鑰目錄（授權端點已併入 identity-api，ADR 0013），才能跨服務解開 Session Cookie 實現 SSO。
 var dataProtection = builder.Services.AddDataProtection().SetApplicationName("auth-platform");
 if (builder.Configuration["Auth:DataProtectionKeyDirectory"] is { Length: > 0 } dataProtectionKeyDirectory)
 {

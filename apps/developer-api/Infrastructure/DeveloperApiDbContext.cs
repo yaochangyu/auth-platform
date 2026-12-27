@@ -5,7 +5,7 @@ namespace DeveloperApi.Infrastructure;
 
 public class DeveloperApiDbContext(DbContextOptions<DeveloperApiDbContext> options) : DbContext(options)
 {
-    // 與 identity-api、auth-server 共用資料庫，migration 記錄表必須獨立。
+    // 與 identity-api（含原 auth-server，ADR 0013）共用資料庫，migration 記錄表必須獨立。
     public const string MigrationsHistoryTable = "__ef_migrations_history_developer_api";
 
     public DbSet<DeveloperApplication> Applications => this.Set<DeveloperApplication>();

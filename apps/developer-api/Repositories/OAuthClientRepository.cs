@@ -26,9 +26,9 @@ public enum IssueSecretOutcome
     LimitReached,
 }
 
-// OAuth Client 設定的存取層：Client 的權威資料存在 auth-server 使用的 OpenIddict 資料表（以 ClientId 對應專案），
+// OAuth Client 設定的存取層：Client 的權威資料存在 identity-api（含原 auth-server）使用的 OpenIddict 資料表（以 ClientId 對應專案），
 // developer-api 用 OpenIddict 管理器讀寫。
-// ponytail: 兩個服務共用資料庫直接寫入（同 auth-server 讀 members 的作法）；有內部管理 API 後改為呼叫 API。
+// ponytail: 兩個服務共用資料庫直接寫入；有內部管理 API 後改為呼叫 API。
 public class OAuthClientRepository(
     IOpenIddictApplicationManager applications,
     DeveloperApiDbContext dbContext,
