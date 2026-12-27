@@ -6,6 +6,7 @@ using System.Text.Json;
 using AuthShared.ClientSecrets;
 using IdentityApi.Tests.Support;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.IdentityModel.JsonWebTokens;
 using Npgsql;
 using OpenIddict.Abstractions;
 using Reqnroll;
@@ -21,6 +22,9 @@ public class FieldConsentSteps(AuthServerTestBase testBase, AuthorizeSteps autho
     private string _consentId = string.Empty;
     private string _clientSecret = string.Empty;
     private string _thirdPartyAccessToken = string.Empty;
+    private string _thirdPartyIdToken = string.Empty;
+    private string _thirdPartyRefreshToken = string.Empty;
+    private readonly Dictionary<string, (Guid AppId, string Secret)> _apps = new();
     private Guid _developerAppId;
     private JsonElement _consentDetails;
     private JsonElement _dataResponse;
@@ -113,6 +117,7 @@ public class FieldConsentSteps(AuthServerTestBase testBase, AuthorizeSteps autho
             ensureApp.Parameters.AddWithValue("name", clientId);
             ensureApp.Parameters.AddWithValue("cid", clientId);
             this._developerAppId = (Guid)(await ensureApp.ExecuteScalarAsync())!;
+            this._apps[clientId] = (this._developerAppId, plaintext);
         }
 
         await using (var clearCmd = new NpgsqlCommand(
@@ -148,6 +153,10 @@ public class FieldConsentSteps(AuthServerTestBase testBase, AuthorizeSteps autho
                 insert into developer_application_field_consents (id, application_id, stage, field, required, purpose)
                 values (gen_random_uuid(), @appId, 'approved', 'address', false, '寄送實體文件')
                 """,
+            "核准新增必要欄位" => """
+                insert into developer_application_field_consents (id, application_id, stage, field, required, purpose)
+                values (gen_random_uuid(), @appId, 'approved', 'education', true, '必要學歷資格')
+                """,
             "選填改必要" => """
                 update developer_application_field_consents
                 set required = true
@@ -162,7 +171,8 @@ public class FieldConsentSteps(AuthServerTestBase testBase, AuthorizeSteps autho
         };
 
         await using var cmd = new NpgsqlCommand(sql, conn);
-        cmd.Parameters.AddWithValue("appId", this._developerAppId);
+        var appId = this._apps.TryGetValue(clientId, out var app) ? app.AppId : this._developerAppId;
+        cmd.Parameters.AddWithValue("appId", appId);
         await cmd.ExecuteNonQueryAsync();
     }
 
@@ -281,6 +291,213 @@ public class FieldConsentSteps(AuthServerTestBase testBase, AuthorizeSteps autho
         Assert.Equal(200, (int)tokenRes.StatusCode);
         var tokenJson = await tokenRes.Content.ReadFromJsonAsync<JsonElement>();
         this._thirdPartyAccessToken = tokenJson.GetProperty("access_token").GetString()!;
+    }
+
+    [When("會員對第三方應用 {string} 發起含 offline_access 的授權並勾選欄位 {string} 同意且換票")]
+    public async Task When發起含OfflineAccess授權並同意且換票(string clientId, string fields)
+    {
+        var (verifier, challenge) = CreatePkce();
+        var authUrl = QueryHelpers.AddQueryString("/connect/authorize", new Dictionary<string, string?>
+        {
+            ["client_id"] = clientId,
+            ["response_type"] = "code",
+            ["redirect_uri"] = RedirectUri,
+            ["scope"] = "openid profile email offline_access",
+            ["state"] = "state-fc",
+            ["code_challenge"] = challenge,
+            ["code_challenge_method"] = "S256",
+        });
+
+        using var authReq = new HttpRequestMessage(HttpMethod.Get, authUrl);
+        authReq.Headers.Add("Cookie", authorize.Cookie);
+        var authRes = await testBase.Client.SendAsync(authReq);
+        Assert.Equal(302, (int)authRes.StatusCode);
+
+        this._consentId = QueryHelpers.ParseQuery(authRes.Headers.Location!.Query)["consent_id"].ToString();
+        Assert.False(string.IsNullOrEmpty(this._consentId));
+
+        var formPairs = new List<KeyValuePair<string, string>>
+        {
+            new("decision", "approve"),
+            new("scope", "openid"),
+            new("scope", "profile"),
+            new("scope", "email"),
+            new("scope", "offline_access"),
+        };
+        foreach (var field in fields.Split('、', StringSplitOptions.RemoveEmptyEntries))
+        {
+            formPairs.Add(new("field", field));
+        }
+
+        using var postReq = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/oauth/consent/{this._consentId}")
+        {
+            Content = new FormUrlEncodedContent(formPairs),
+        };
+        postReq.Headers.Add("Cookie", authorize.Cookie);
+        var postRes = await testBase.Client.SendAsync(postReq);
+        Assert.Equal(302, (int)postRes.StatusCode);
+
+        using var followReq = new HttpRequestMessage(HttpMethod.Get, postRes.Headers.Location!.ToString());
+        followReq.Headers.Add("Cookie", authorize.Cookie);
+        var followRes = await testBase.Client.SendAsync(followReq);
+        Assert.Equal(302, (int)followRes.StatusCode);
+
+        var code = QueryHelpers.ParseQuery(followRes.Headers.Location!.Query)["code"].ToString();
+        Assert.False(string.IsNullOrEmpty(code));
+
+        await this.ExchangeThirdPartyCodeAsync(clientId, code, verifier);
+    }
+
+    [When("會員對第三方應用 {string} 重新發起含 offline_access 的授權並直接換票")]
+    public async Task When重新發起含OfflineAccess授權並直接換票(string clientId)
+    {
+        var (verifier, challenge) = CreatePkce();
+        var authUrl = QueryHelpers.AddQueryString("/connect/authorize", new Dictionary<string, string?>
+        {
+            ["client_id"] = clientId,
+            ["response_type"] = "code",
+            ["redirect_uri"] = RedirectUri,
+            ["scope"] = "openid profile email offline_access",
+            ["state"] = "state-fc",
+            ["code_challenge"] = challenge,
+            ["code_challenge_method"] = "S256",
+        });
+
+        using var authReq = new HttpRequestMessage(HttpMethod.Get, authUrl);
+        authReq.Headers.Add("Cookie", authorize.Cookie);
+        var authRes = await testBase.Client.SendAsync(authReq);
+        Assert.Equal(302, (int)authRes.StatusCode);
+
+        var code = QueryHelpers.ParseQuery(authRes.Headers.Location!.Query)["code"].ToString();
+        Assert.False(string.IsNullOrEmpty(code));
+
+        await this.ExchangeThirdPartyCodeAsync(clientId, code, verifier);
+    }
+
+    [When("以第三方 Refresh Token 對應用 {string} 續約")]
+    public async Task When以第三方RefreshToken續約(string clientId)
+    {
+        var secret = this._apps.TryGetValue(clientId, out var app) ? app.Secret : this._clientSecret;
+        using var tokenReq = new HttpRequestMessage(HttpMethod.Post, "/connect/token")
+        {
+            Content = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["grant_type"] = "refresh_token",
+                ["refresh_token"] = this._thirdPartyRefreshToken,
+                ["client_id"] = clientId,
+                ["client_secret"] = secret,
+            }),
+        };
+        var tokenRes = await testBase.Client.SendAsync(tokenReq);
+        Assert.Equal(200, (int)tokenRes.StatusCode);
+        var tokenJson = await tokenRes.Content.ReadFromJsonAsync<JsonElement>();
+        this._thirdPartyAccessToken = tokenJson.GetProperty("access_token").GetString()!;
+        this._thirdPartyIdToken = tokenJson.GetProperty("id_token").GetString()!;
+        this._thirdPartyRefreshToken = tokenJson.GetProperty("refresh_token").GetString()!;
+    }
+
+    [When("會員送出已取得的同意表單並勾選欄位 {string}")]
+    public async Task When送出已取得同意表單(string fields)
+    {
+        var formPairs = new List<KeyValuePair<string, string>>
+        {
+            new("decision", "approve"),
+            new("scope", "openid"),
+            new("scope", "profile"),
+            new("scope", "email"),
+        };
+        foreach (var field in fields.Split('、', StringSplitOptions.RemoveEmptyEntries))
+        {
+            formPairs.Add(new("field", field));
+        }
+
+        using var postReq = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/oauth/consent/{this._consentId}")
+        {
+            Content = new FormUrlEncodedContent(formPairs),
+        };
+        postReq.Headers.Add("Cookie", authorize.Cookie);
+        var postRes = await testBase.Client.SendAsync(postReq);
+        Assert.Equal(302, (int)postRes.StatusCode);
+
+        using var followReq = new HttpRequestMessage(HttpMethod.Get, postRes.Headers.Location!.ToString());
+        followReq.Headers.Add("Cookie", authorize.Cookie);
+        testBase.LastResponse = await testBase.Client.SendAsync(followReq);
+    }
+
+    [Then("授權端點應再次要求同意而非直接核發授權碼")]
+    public void Then授權端點應再次要求同意()
+    {
+        Assert.Equal(302, (int)testBase.LastResponse!.StatusCode);
+        var location = testBase.LastResponse.Headers.Location!;
+        var query = QueryHelpers.ParseQuery(location.Query);
+        Assert.False(query.ContainsKey("code"), $"不應直接核發授權碼，實際導向：{location}");
+        Assert.True(query.ContainsKey("consent_id"), $"應再次要求同意並附帶 consent_id，實際導向：{location}");
+    }
+
+    [Then("第三方 ID Token 應包含欄位 {string}")]
+    public void Then第三方IdToken應包含(string claims)
+        => AssertJwtContainsClaims(this._thirdPartyIdToken, claims);
+
+    [Then("第三方 ID Token 應包含欄位 {string} 且不包含 {string}")]
+    public void Then第三方IdToken應包含且不包含(string expectedClaims, string forbiddenClaims)
+    {
+        AssertJwtContainsClaims(this._thirdPartyIdToken, expectedClaims);
+        AssertJwtExcludesClaims(this._thirdPartyIdToken, forbiddenClaims);
+    }
+
+    [Then("第三方 ID Token 的 email_verified 應為 true")]
+    public void Then第三方IdTokenEmailVerified應為True()
+    {
+        var jwt = new JsonWebToken(this._thirdPartyIdToken);
+        Assert.True(jwt.TryGetPayloadValue<bool>("email_verified", out var verified) && verified);
+    }
+
+    [Then("第一方 ID Token 應包含欄位 {string}")]
+    public void Then第一方IdToken應包含(string claims)
+        => AssertJwtContainsClaims(token.IdToken, claims);
+
+    private async Task ExchangeThirdPartyCodeAsync(string clientId, string code, string verifier)
+    {
+        var secret = this._apps.TryGetValue(clientId, out var app) ? app.Secret : this._clientSecret;
+        using var tokenReq = new HttpRequestMessage(HttpMethod.Post, "/connect/token")
+        {
+            Content = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["grant_type"] = "authorization_code",
+                ["code"] = code,
+                ["redirect_uri"] = RedirectUri,
+                ["client_id"] = clientId,
+                ["client_secret"] = secret,
+                ["code_verifier"] = verifier,
+            }),
+        };
+        var tokenRes = await testBase.Client.SendAsync(tokenReq);
+        Assert.Equal(200, (int)tokenRes.StatusCode);
+        var tokenJson = await tokenRes.Content.ReadFromJsonAsync<JsonElement>();
+        this._thirdPartyAccessToken = tokenJson.GetProperty("access_token").GetString()!;
+        this._thirdPartyIdToken = tokenJson.GetProperty("id_token").GetString()!;
+        if (tokenJson.TryGetProperty("refresh_token", out var refresh))
+        {
+            this._thirdPartyRefreshToken = refresh.GetString()!;
+        }
+    }
+
+    private static void AssertJwtContainsClaims(string rawJwt, string claims)
+    {
+        var jwt = new JsonWebToken(rawJwt);
+        foreach (var claim in claims.Split('、', StringSplitOptions.RemoveEmptyEntries))
+        {
+            Assert.True(jwt.TryGetPayloadValue<object>(claim, out _), $"ID Token 應包含 claim {claim}，實際 payload：{jwt.EncodedPayload}");
+        }
+    }
+
+    private static void AssertJwtExcludesClaims(string rawJwt, string claims)
+    {
+        var jwt = new JsonWebToken(rawJwt);
+        foreach (var claim in claims.Split('、', StringSplitOptions.RemoveEmptyEntries))
+        {
+            Assert.False(jwt.TryGetPayloadValue<object>(claim, out _), $"ID Token 不應包含 claim {claim}");
+        }
     }
 
     [Then("以第三方應用 {string} 帶 prompt=none 發起授權應回傳 consent_required")]

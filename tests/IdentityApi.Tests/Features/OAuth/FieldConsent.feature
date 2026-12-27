@@ -255,3 +255,99 @@ Feature: 第三方會員資料欄位授權同意、UserInfo/Profile 統一過濾
     When 第三方應用 "field-consent-app" 移除已核准欄位 "education"
     And 會員以 Session Cookie 嘗試收回應用 "field-consent-app" 的選填欄位 "education"
     Then 回應狀態碼應為 404
+
+  Scenario: 第三方會員同意 Email 時換票與續約 ID Token 含 email，收回 Email 後續約與再換票均不含 email
+    Given 會員已登入且持有有效的主網域 Session Cookie
+    And 第三方應用 "field-consent-app" 已核准下列欄位設定：
+      | field    | required | purpose |
+      | nickname | true     | 顯示名稱 |
+      | email    | false    | 寄送通知 |
+    When 會員對第三方應用 "field-consent-app" 發起含 offline_access 的授權並勾選欄位 "nickname、email" 同意且換票
+    Then 第三方 ID Token 應包含欄位 "account_type、email、email_verified"
+    And 第三方 ID Token 的 email_verified 應為 true
+    When 以第三方 Refresh Token 對應用 "field-consent-app" 續約
+    Then 第三方 ID Token 應包含欄位 "account_type、email、email_verified"
+    And 第三方 ID Token 的 email_verified 應為 true
+    When 會員查詢已連結應用程式清單
+    Then 回應狀態碼應為 200
+    And 已連結應用 "field-consent-app" 應列出授權欄位：
+      | field    | label | required | purpose |
+      | nickname | 暱稱   | true     | 顯示名稱 |
+      | email    | Email | false    | 寄送通知 |
+    When 會員以 Session Cookie 收回應用 "field-consent-app" 的選填欄位 "email"
+    Then 回應狀態碼應為 204
+    When 以第三方 Refresh Token 對應用 "field-consent-app" 續約
+    Then 第三方 ID Token 應包含欄位 "account_type" 且不包含 "email、email_verified"
+    When 會員對第三方應用 "field-consent-app" 重新發起含 offline_access 的授權並直接換票
+    Then 第三方 ID Token 應包含欄位 "account_type" 且不包含 "email、email_verified"
+
+  Scenario: 第三方會員取消勾選 Email 時，換票與續約取得的 ID Token 均不含 email 與 email_verified
+    Given 會員已登入且持有有效的主網域 Session Cookie
+    And 第三方應用 "consent-email-app" 已核准下列欄位設定：
+      | field    | required | purpose |
+      | nickname | true     | 顯示名稱 |
+      | email    | false    | 寄送通知 |
+    And 第三方應用 "field-consent-app" 已核准下列欄位設定：
+      | field    | required | purpose |
+      | nickname | true     | 顯示名稱 |
+      | email    | false    | 寄送通知 |
+    When 會員對第三方應用 "consent-email-app" 發起含 offline_access 的授權並勾選欄位 "nickname、email" 同意且換票
+    Then 第三方 ID Token 應包含欄位 "account_type、email、email_verified"
+    When 以第三方 Refresh Token 對應用 "consent-email-app" 續約
+    Then 第三方 ID Token 應包含欄位 "account_type、email、email_verified"
+    When 會員對第三方應用 "field-consent-app" 發起含 offline_access 的授權並勾選欄位 "nickname" 同意且換票
+    Then 第三方 ID Token 應包含欄位 "account_type" 且不包含 "email、email_verified"
+    When 以第三方 Refresh Token 對應用 "field-consent-app" 續約
+    Then 第三方 ID Token 應包含欄位 "account_type" 且不包含 "email、email_verified"
+
+  Scenario: 第三方應用未申請 Email 時，換票與續約取得的 ID Token 均不含 email 與 email_verified
+    Given 會員已登入且持有有效的主網域 Session Cookie
+    And 第三方應用 "consent-email-app" 已核准下列欄位設定：
+      | field    | required | purpose |
+      | nickname | true     | 顯示名稱 |
+      | email    | false    | 寄送通知 |
+    And 第三方應用 "no-email-app" 已核准下列欄位設定：
+      | field    | required | purpose |
+      | nickname | true     | 顯示名稱 |
+    When 會員對第三方應用 "consent-email-app" 發起含 offline_access 的授權並勾選欄位 "nickname、email" 同意且換票
+    Then 第三方 ID Token 應包含欄位 "account_type、email、email_verified"
+    When 以第三方 Refresh Token 對應用 "consent-email-app" 續約
+    Then 第三方 ID Token 應包含欄位 "account_type、email、email_verified"
+    When 會員對第三方應用 "no-email-app" 發起含 offline_access 的授權並勾選欄位 "nickname" 同意且換票
+    Then 第三方 ID Token 應包含欄位 "account_type" 且不包含 "email、email_verified"
+    When 以第三方 Refresh Token 對應用 "no-email-app" 續約
+    Then 第三方 ID Token 應包含欄位 "account_type" 且不包含 "email、email_verified"
+
+  Scenario: 第一方應用程式換票與續約的 ID Token 維持包含 email 與 email_verified
+    Given 會員已登入且持有有效的主網域 Session Cookie
+    And 已以 Client "member-web-spa" 取得 Authorization Code
+    When 以 Client "member-web-spa" 及正確的 code_verifier 兌換 Token
+    Then 回應狀態碼應為 200
+    And 第一方 ID Token 應包含欄位 "account_type、email、email_verified"
+    When 以 Refresh Token 續約
+    Then 回應狀態碼應為 200
+    And 第一方 ID Token 應包含欄位 "account_type、email、email_verified"
+
+  Scenario Outline: 同意畫面取得後核准新增必要欄位或變更目的，送出舊畫面不記錄未顯示內容且再次詢問
+    Given 會員已登入且持有有效的主網域 Session Cookie
+    And 第三方應用 "field-consent-app" 已核准下列欄位設定：
+      | field    | required | purpose |
+      | nickname | true     | 顯示名稱 |
+      | email    | false    | 寄送通知 |
+    When 會員對第三方應用 "field-consent-app" 發起授權並取得同意資訊
+    Then 回應狀態碼應為 200
+    When 第三方應用 "field-consent-app" 將欄位設定變更為 "<變更類型>"
+    And 會員送出已取得的同意表單並勾選欄位 "nickname、email"
+    Then 授權端點應再次要求同意而非直接核發授權碼
+    And 以第三方應用 "field-consent-app" 帶 prompt=none 發起授權應回傳 consent_required
+    When 會員查詢已連結應用程式清單
+    Then 回應狀態碼應為 200
+    And 已連結應用 "field-consent-app" 應列出授權欄位：
+      | field    | label | required | purpose |
+      | nickname | 暱稱   | true     | 顯示名稱 |
+      | email    | Email | false    | 寄送通知 |
+
+    Examples:
+      | 變更類型     |
+      | 核准新增必要欄位 |
+      | 變更使用目的   |

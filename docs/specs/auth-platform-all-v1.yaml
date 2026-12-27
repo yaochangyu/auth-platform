@@ -4831,7 +4831,9 @@ paths:
       tags:
         - '[Auth Server] Consent Ticket'
       summary: 查詢第三方授權同意頁面詳情
-      description: 供 `member-web` 的 `/oauth/consent` 頁面憑 URL 中的 `consent_id` 與瀏覽器 Session Cookie 取得應用名稱及請求的範疇清單（5 分鐘有效、必須屬於當前登入會員）。
+      description: >-
+        供 `member-web` 的 `/oauth/consent` 頁面憑 URL 中的 `consent_id` 與瀏覽器 Session Cookie 取得應用名稱、請求的範疇與核准欄位設定（5
+        分鐘有效、必須屬於當前登入會員；簽發 `consent_id` 時已保存當下的核准欄位設定快照，顯示與送出紀錄皆使用同一份設定）。
       operationId: getConsentDetails
       security:
         - Auth_SessionCookie: []
@@ -4878,8 +4880,9 @@ paths:
 
         - 每個 `consent_id` 僅能消費一次。
 
-        - 當 `decision=approve` 時，僅在原票證請求範疇內允許縮減，且 `openid` 不可被移除；必要欄位強制保留，選填欄位依會員勾選 `field` 寫入授權紀錄後 302 導回
-        `/connect/authorize` 完成發碼（`super_admin` 尚未啟用二階段驗證時，核准改以 302 導向 member-web `/two-factor`，不建立授權；拒絕照常）。
+        - 當 `decision=approve` 時，僅在原票證請求範疇內允許縮減，且 `openid` 不可被移除；僅記錄票證快照中顯示過的欄位、必要／選填與使用目的（必要欄位強制保留，選填欄位依會員勾選 `field`
+        寫入授權紀錄），再 302 導回 `/connect/authorize`。若同意期間核准設定已變更，回到授權端點後依規則再次詢問會員，不得直接發出授權碼。（`super_admin` 尚未啟用二階段驗證時，核准改以 302
+        導向 member-web `/two-factor`，不建立授權；拒絕照常）。
 
         - 當 `decision=deny` 時，302 導回 `redirect_uri?error=access_denied`，且不影響會員先前已同意的授權紀錄與欄位。
       operationId: submitConsentDecision
@@ -7511,7 +7514,9 @@ components:
           example: openid profile email
         id_token:
           type: string
-          description: 若授權包含 `openid` 時簽發之 OIDC ID Token（含 `account_type`，授權 `email` 範疇時含 `email` 與依驗證狀態計算之 `email_verified`）
+          description: >-
+            若授權包含 `openid` 時簽發之 OIDC ID Token（含 `account_type`。第一方授權 `email` 範疇時含 `email` 與依驗證狀態計算之
+            `email_verified`；第三方僅在 `email` 為生效中的核准欄位且會員已同意並未收回時才含 `email` 與 `email_verified`，授權碼換票與 Refresh Token 續約皆適用）
         refresh_token:
           type: string
           description: 若授權包含 `offline_access` 時簽發之輪替式 Refresh Token（30 天滑動）

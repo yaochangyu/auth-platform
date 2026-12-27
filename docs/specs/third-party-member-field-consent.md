@@ -7,7 +7,7 @@
 本規格建立細粒度的「第三方會員資料欄位授權」機制：
 - 開發者必須逐欄申請所需會員資料、標明**必要**或**選填**並填寫**使用目的**，經平台管理員審核通過後才能向會員請求授權。
 - 會員在授權同意畫面可清楚看到每個欄位的用途與「尚未填寫」狀態，可取消選填欄位，並可於事後在「已連結的應用程式」頁面個別收回選填欄位。
-- `GET /connect/userinfo` 與 `GET /api/v1/member/profile` 對第三方應用程式套用同一套欄位授權過濾規則，且不再暴露內部欄位；1111 自家第一方網站與 App（`ConsentTypes.Implicit`）完全不受影響。
+- `GET /connect/userinfo`、`GET /api/v1/member/profile` 與 OIDC `ID Token`（`email`、`email_verified`）對第三方應用程式套用同一套欄位授權過濾規則，且 UserInfo / Profile 不再暴露內部欄位；1111 自家第一方網站與 App（`ConsentTypes.Implicit`）完全不受影響。
 
 ---
 
@@ -41,7 +41,7 @@
 ### 3.3 上線後（`Active`）變更規則
 應用程式核准上線後，區分「生效中設定（Approved）」與「待審變更設定（Pending）」：
 1. **縮減變更（移除欄位、必要改選填）**：
-   - **移除欄位立即生效**：不需管理員重審，立即從生效中設定移除，UserInfo 與 `GET /api/v1/member/profile` 立即停止回傳該欄位。
+   - **移除欄位立即生效**：不需管理員重審，立即從生效中設定移除，UserInfo、`GET /api/v1/member/profile` 與 ID Token（換票／續約）立即停止回傳該欄位。
 2. **擴張／實質變更（增加欄位、選填改必要、變更任一欄位的使用目的）**：
    - 必須送交管理員重新審核；**審核期間應用程式維持 `Active` 且照原生效中設定運作**，不中斷既有授權與登入。
    - 若管理員**核准**變更：新設定取代生效中設定；既有會員若未同意新增欄位、未同意由選填改為必要的欄位、或目的已變更，下次登入該應用時須重新進入同意畫面。
@@ -61,6 +61,10 @@
   - **必要欄位**：預設勾選且不可取消；會員若不同意必要欄位，只能點擊「拒絕」中止本次授權。
   - **選填欄位**：會員可自由取消勾選，不影響其他欄位與授權通過。
   - **會員尚未填寫的欄位**：標示「尚未填寫」，仍可照常授權，後續由 API 回傳 `null`（空值）。
+- **同意紀錄與畫面一致**：
+  - 簽發 `consent_id` 票證時保存當下的核准欄位設定快照，同意畫面顯示與送出紀錄皆使用同一份設定。
+  - 送出時僅記錄畫面上顯示過的欄位、必要／選填與使用目的，不得記錄會員未看到的新增欄位或新目的。
+  - 若同意期間管理員核准了欄位變更，送出導回授權端點後依現有規則重新詢問會員，不得直接發出授權碼。
 
 ### 4.2 會員拒絕「新增的必要欄位」
 - 當已授權過該應用的會員因應用新增必要欄位（或選填改必要／目的變更）而重新看到同意畫面並選擇「拒絕」時：
@@ -69,18 +73,18 @@
 
 ### 4.3 事後收回（`ConnectedAppsController` / `ConnectedAppsView.vue`）
 - 在會員中心「已連結的應用程式」頁面，顯示每個已授權應用目前同意的欄位清單（標明必要／選填）。
-- **選填欄位**：會員可個別點擊收回，立即生效，該應用持有的現有 Token 再次讀取 UserInfo 或 `GET /api/v1/member/profile` 時立即不再回傳該欄位。
+- **選填欄位**：會員可個別點擊收回，立即生效，該應用持有的現有 Token 再次讀取 UserInfo、`GET /api/v1/member/profile` 或換票／續約取得 ID Token 時立即不再回傳該欄位。
 - **必要欄位**：不可單獨收回，介面提示會員「必要欄位僅能透過解除整個應用程式連結來收回」。
 
 ---
 
-## 5. 資料讀取統一規則（UserInfo 與 `GET /api/v1/member/profile`）
+## 5. 資料讀取統一規則（UserInfo、`GET /api/v1/member/profile` 與 ID Token）
 
 ### 5.1 第一方與第三方分流
-- **1111 自家第一方網站與 App（`ConsentTypes.Implicit`）**：不受本規格限制，維持現有完整資料回傳行為。
-- **第三方應用程式（具會員授權之 Access Token，非 `Implicit` Client）**：
-  - `GET /connect/userinfo` 與 `GET /api/v1/member/profile` 共用同一套欄位授權檢查邏輯。
-  - 僅回傳同時符合以下兩條件的欄位：
+- **1111 自家第一方網站與 App（`ConsentTypes.Implicit`）**：不受本規格限制，維持現有完整資料與 ID Token `email` 回傳行為。
+- **第三方應用程式（具會員授權之 Access Token / Refresh Token，非 `Implicit` Client）**：
+  - `GET /connect/userinfo`、`GET /api/v1/member/profile` 與 `POST /connect/token` 簽發的 ID Token（授權碼換票與 Refresh Token 續約，僅限 `email`、`email_verified`）共用同一套欄位授權檢查邏輯。
+  - 僅在同時符合以下兩條件時回傳該欄位（或於 ID Token 帶出 `email`、`email_verified`）：
     1. 該欄位仍在應用程式「目前生效核准設定」中。
     2. 該會員「已同意且尚未收回」該欄位。
   - 若欄位已授權但會員尚未填寫（或 `phone_number` 未驗證），該欄位值回傳 `null`。
