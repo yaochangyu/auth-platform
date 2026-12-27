@@ -1,0 +1,142 @@
+@field-consent
+Feature: 第三方會員資料欄位授權同意、UserInfo/Profile 統一過濾與個別收回
+  身為會員與授權伺服器
+  我希望在授權第三方應用程式時能逐欄檢視使用目的並控制選填欄位
+  且 UserInfo 與 Member Profile API 遵循同一套授權過濾規則
+
+  Background:
+    Given 初始化 Auth Server 測試伺服器
+
+  Scenario: 同意資訊逐欄列出欄位設定、使用目的與尚未填寫狀態
+    Given 會員已登入且持有有效的主網域 Session Cookie
+    And 該會員未填寫生日且手機號碼尚未驗證，但已填寫暱稱與學歷
+    And 第三方應用 "field-consent-app" 已核准下列欄位設定：
+      | field        | required | purpose        |
+      | nickname     | true     | 顯示您的帳號名稱   |
+      | birthday     | false    | 提供生日祝福優惠   |
+      | phone_number | false    | 簡訊通知職缺進度   |
+      | education    | false    | 媒合適當職缺     |
+    When 會員對第三方應用 "field-consent-app" 發起授權並取得同意資訊
+    Then 回應狀態碼應為 200
+    And 同意資訊的欄位清單應符合：
+      | field        | label | required | purpose        | isFilled |
+      | nickname     | 暱稱   | true     | 顯示您的帳號名稱   | true     |
+      | birthday     | 生日   | false    | 提供生日祝福優惠   | false    |
+      | phone_number | 手機號碼 | false    | 簡訊通知職缺進度   | false    |
+      | education    | 學歷   | false    | 媒合適當職缺     | true     |
+
+  Scenario: 會員僅勾選部分選填欄位時，UserInfo 與 Profile 僅回傳已同意欄位且不洩漏內部欄位
+    Given 會員已登入且持有有效的主網域 Session Cookie
+    And 該會員已填寫暱稱 "王大明"、學歷 "碩士" 與職稱 "工程師"
+    And 第三方應用 "field-consent-app" 已核准下列欄位設定：
+      | field     | required | purpose      |
+      | nickname  | true     | 顯示帳號名稱   |
+      | education | false    | 媒合學歷條件   |
+      | job_title | false    | 媒合職稱條件   |
+    When 會員對第三方應用 "field-consent-app" 發起授權並僅勾選欄位 "nickname、education" 同意
+    And 以取得的第三方 Access Token 呼叫 GET /connect/userinfo
+    Then 回應狀態碼應為 200
+    And 第三方資料回應應包含欄位 "sub、account_type、nickname、education" 且不包含 "job_title、email"
+    When 以取得的第三方 Access Token 呼叫 GET /api/v1/member/profile
+    Then 回應狀態碼應為 200
+    And 第三方資料回應應包含欄位 "id、nickname、education" 且不包含 "job_title、email、status、authSource、createdAt、updatedAt"
+
+  Scenario: 必要欄位不可於表單提交時被省略或取消
+    Given 會員已登入且持有有效的主網域 Session Cookie
+    And 第三方應用 "field-consent-app" 已核准下列欄位設定：
+      | field    | required | purpose    |
+      | nickname | true     | 必要識別名稱 |
+      | email    | false    | 寄送通知信   |
+    When 會員對第三方應用 "field-consent-app" 發起授權並嘗試只勾選欄位 "email" 提交同意
+    And 以取得的第三方 Access Token 呼叫 GET /connect/userinfo
+    Then 回應狀態碼應為 200
+    And 第三方資料回應應包含欄位 "sub、account_type、nickname、email"
+
+  Scenario: 已授權但未填寫的欄位與未驗證的手機號碼於 UserInfo 與 Profile 均回傳 null
+    Given 會員已登入且持有有效的主網域 Session Cookie
+    And 該會員未填寫生日且手機號碼 "0912345678" 尚未驗證
+    And 第三方應用 "field-consent-app" 已核准下列欄位設定：
+      | field        | required | purpose    |
+      | nickname     | true     | 顯示名稱     |
+      | birthday     | false    | 生日優惠     |
+      | phone_number | false    | 聯絡電話     |
+    When 會員對第三方應用 "field-consent-app" 發起授權並勾選欄位 "nickname、birthday、phone_number" 同意
+    And 以取得的第三方 Access Token 呼叫 GET /connect/userinfo
+    Then 回應狀態碼應為 200
+    And 第三方資料回應的欄位 "birthday" 應為 null
+    And 第三方資料回應的欄位 "phone_number" 應為 null
+    When 以取得的第三方 Access Token 呼叫 GET /api/v1/member/profile
+    Then 回應狀態碼應為 200
+    And 第三方資料回應的欄位 "birthday" 應為 null
+    And 第三方資料回應的欄位 "phone_number" 應為 null
+    When 該會員完成手機號碼驗證
+    And 以取得的第三方 Access Token 呼叫 GET /connect/userinfo
+    Then 回應狀態碼應為 200
+    And 第三方資料回應的欄位 "phone_number" 應為 "0912345678"
+
+  Scenario: 應用核准變更後須重新同意，若會員拒絕則不影響既有授權與欄位
+    Given 會員已登入且持有有效的主網域 Session Cookie
+    And 第三方應用 "field-consent-app" 已核准下列欄位設定：
+      | field    | required | purpose  |
+      | nickname | true     | 顯示名稱   |
+      | email    | false    | 寄送通知   |
+    When 會員對第三方應用 "field-consent-app" 發起授權並勾選欄位 "nickname、email" 同意
+    And 第三方應用 "field-consent-app" 的核准欄位新增 "birthday" 設為必要且目的為 "年齡驗證"
+    Then 以第三方應用 "field-consent-app" 帶 prompt=none 發起授權應回傳 consent_required
+    When 會員對第三方應用 "field-consent-app" 再次發起授權並按下拒絕
+    Then 應導回第三方 redirect_uri 且 error 為 "access_denied"
+    When 以原本取得的第三方 Access Token 呼叫 GET /connect/userinfo
+    Then 回應狀態碼應為 200
+    And 第三方資料回應應包含欄位 "sub、account_type、nickname、email" 且不包含 "birthday"
+
+  Scenario: 應用移除欄位後，既有 Token 立即停止回傳該欄位
+    Given 會員已登入且持有有效的主網域 Session Cookie
+    And 該會員已填寫暱稱 "王大明"、學歷 "碩士" 與職稱 "工程師"
+    And 第三方應用 "field-consent-app" 已核准下列欄位設定：
+      | field     | required | purpose  |
+      | nickname  | true     | 顯示名稱   |
+      | education | false    | 學歷媒合   |
+    When 會員對第三方應用 "field-consent-app" 發起授權並勾選欄位 "nickname、education" 同意
+    And 第三方應用 "field-consent-app" 移除已核准欄位 "education"
+    And 以取得的第三方 Access Token 呼叫 GET /connect/userinfo
+    Then 回應狀態碼應為 200
+    And 第三方資料回應應包含欄位 "sub、account_type、nickname" 且不包含 "education"
+    When 以取得的第三方 Access Token 呼叫 GET /api/v1/member/profile
+    Then 回應狀態碼應為 200
+    And 第三方資料回應應包含欄位 "id、nickname" 且不包含 "education"
+
+  Scenario: 第一方應用程式（Implicit）完全不受第三方欄位授權限制
+    Given 會員已登入且持有有效的主網域 Session Cookie
+    And 已以 Client "member-web-spa" 取得僅含範疇 "openid、profile、email" 的 Access Token
+    When 以第一方 Access Token 呼叫 GET /api/v1/member/profile
+    Then 回應狀態碼應為 200
+    And 第三方資料回應應包含欄位 "id、email、displayName、status、authSource、createdAt"
+
+  Scenario: 已連結應用程式列出授權欄位，會員可個別收回選填欄位但不可單獨收回必要欄位
+    Given 會員已登入且持有有效的主網域 Session Cookie
+    And 第三方應用 "field-consent-app" 已核准下列欄位設定：
+      | field    | required | purpose  |
+      | nickname | true     | 顯示名稱   |
+      | email    | false    | 寄送通知   |
+    When 會員對第三方應用 "field-consent-app" 發起授權並勾選欄位 "nickname、email" 同意
+    And 會員查詢已連結應用程式清單
+    Then 回應狀態碼應為 200
+    And 已連結應用 "field-consent-app" 應列出授權欄位：
+      | field    | label | required | purpose |
+      | nickname | 暱稱   | true     | 顯示名稱  |
+      | email    | Email | false    | 寄送通知  |
+    When 會員持第三方 Access Token 嘗試收回應用 "field-consent-app" 的欄位 "email"
+    Then 回應狀態碼應為 403
+    When 會員以 Session Cookie 收回應用 "field-consent-app" 的選填欄位 "email"
+    Then 回應狀態碼應為 204
+    When 以取得的第三方 Access Token 呼叫 GET /connect/userinfo
+    Then 回應狀態碼應為 200
+    And 第三方資料回應應包含欄位 "sub、account_type、nickname" 且不包含 "email"
+    When 以取得的第三方 Access Token 呼叫 GET /api/v1/member/profile
+    Then 回應狀態碼應為 200
+    And 第三方資料回應應包含欄位 "id、nickname" 且不包含 "email"
+    When 會員以 Session Cookie 嘗試收回應用 "field-consent-app" 的必要欄位 "nickname"
+    Then 回應狀態碼應為 400
+    When 以取得的第三方 Access Token 呼叫 GET /connect/userinfo
+    Then 回應狀態碼應為 200
+    And 第三方資料回應應包含欄位 "sub、account_type、nickname"

@@ -837,6 +837,8 @@ paths:
       description: |
         檢視目前已登入會員的基本資訊、狀態與信箱驗證時間。
         支援第一方瀏覽器會話 Cookie 或攜帶 profile scope 之 Bearer Token 雙軌鑑權調用。
+        - 第一方來源（Cookie 或 `Implicit` Client Bearer Token）：回傳完整 `MemberProfileResponse`（含 `status`、`authSource`、`createdAt`、`updatedAt` 等）。
+        - 第三方來源（非 `Implicit` Client Bearer Token）：套用與 `/connect/userinfo` 相同的細粒度欄位授權過濾，回傳 `ThirdPartyMemberProfileResponse`（僅含 `id` 與「應用生效核准且會員已同意未收回」之欄位；未填寫或手機未驗證回傳 `null`；不回傳內部欄位）。
       operationId: getMemberProfile
       security:
         - SessionCookieAuth: []
@@ -848,7 +850,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/MemberProfileResponse'
+                oneOf:
+                  - $ref: '#/components/schemas/MemberProfileResponse'
+                  - $ref: '#/components/schemas/ThirdPartyMemberProfileResponse'
         '401':
           description: 未提供憑據、憑據無效或會話已因安全戳記更新而失效
           content:
@@ -1961,6 +1965,61 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
         '404':
           description: 查無該已連結應用程式授權紀錄
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+
+  /api/v1/member/connected-apps/{appId}/fields/{field}:
+    delete:
+      tags:
+        - Connected Apps
+      summary: 個別收回已連結應用程式的選填欄位授權 (Revoke Connected App Optional Field)
+      description: |
+        會員主動收回已連結第三方應用程式的單一選填欄位授權，立即生效；該應用持有的現有 Token 再次讀取 `/connect/userinfo` 或 `GET /api/v1/member/profile` 時立即不再回傳該欄位。
+        - 必要欄位不可單獨收回，回傳 400 Problem Details。
+        - 僅限第一方瀏覽器會話 Cookie（`FirstPartyOnly`）存取；持 Bearer Token 呼叫一律回傳 403。
+      operationId: revokeConnectedAppField
+      security:
+        - SessionCookieAuth: []
+      parameters:
+        - name: appId
+          in: path
+          required: true
+          description: 已連結應用程式的唯一識別碼 (UUID)
+          schema:
+            type: string
+            format: uuid
+        - name: field
+          in: path
+          required: true
+          description: 欲收回的選填欄位代碼
+          schema:
+            type: string
+            enum: [nickname, email, birthday, education, job_title, address, phone_number]
+      responses:
+        '204':
+          description: 選填欄位授權收回成功，立即生效
+        '400':
+          description: 必要欄位不可單獨收回（`…/errors/required-field-cannot-be-revoked`），或欄位代碼無效
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: 未登入或會話已過期失效
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: 權限不足，收回欄位授權僅限第一方瀏覽器會話 (Cookie) 存取
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: 查無該已連結應用程式授權紀錄，或該欄位未授權／已收回
           content:
             application/problem+json:
               schema:
@@ -4017,6 +4076,40 @@ components:
           description: 目前職稱（自由流動欄位）
           example: "資深軟體工程師"
 
+    ThirdPartyMemberProfileResponse:
+      type: object
+      description: 第三方應用程式呼叫 GET /api/v1/member/profile 的過濾後回應（僅含 id 與已核准且會員同意未收回的欄位，不含內部狀態欄位）
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: 會員識別碼
+        nickname:
+          type: string
+          nullable: true
+        email:
+          type: string
+          format: email
+          nullable: true
+        birthday:
+          type: string
+          format: date
+          nullable: true
+        education:
+          type: string
+          nullable: true
+        job_title:
+          type: string
+          nullable: true
+        address:
+          type: string
+          nullable: true
+        phone_number:
+          type: string
+          nullable: true
+
     UpdateMemberProfileRequest:
       type: object
       description: 增量補填個人檔案請求參數（所有欄位均為可選）
@@ -4151,6 +4244,24 @@ components:
           type: string
           example: "密碼變更成功，已更新安全戳記並廢止其他歷史登入會話。"
 
+    ConnectedAppFieldConsentDto:
+      type: object
+      required:
+        - field
+        - label
+        - required
+        - purpose
+      properties:
+        field:
+          type: string
+          enum: [nickname, email, birthday, education, job_title, address, phone_number]
+        label:
+          type: string
+        required:
+          type: boolean
+        purpose:
+          type: string
+
     ConnectedAppDto:
       type: object
       required:
@@ -4158,6 +4269,7 @@ components:
         - appName
         - appIdentifier
         - scopes
+        - consentedFields
         - authorizedAt
       properties:
         appId:
@@ -4196,6 +4308,11 @@ components:
           nullable: true
           description: 應用程式最後存取時間
           example: "2026-09-28T09:40:12Z"
+        consentedFields:
+          type: array
+          description: 會員已同意且尚未收回（且仍於應用生效核准設定中）的資料欄位清單
+          items:
+            $ref: '#/components/schemas/ConnectedAppFieldConsentDto'
 
     SessionListResponse:
       type: object

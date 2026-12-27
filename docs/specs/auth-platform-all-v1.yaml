@@ -1429,9 +1429,16 @@ paths:
       tags:
         - '[Member] Member Profile'
       summary: 取得會員個人檔案 (Get Member Profile)
-      description: |
+      description: >
         檢視目前已登入會員的基本資訊、狀態與信箱驗證時間。
+
         支援第一方瀏覽器會話 Cookie 或攜帶 profile scope 之 Bearer Token 雙軌鑑權調用。
+
+        - 第一方來源（Cookie 或 `Implicit` Client Bearer Token）：回傳完整 `MemberProfileResponse`（含
+        `status`、`authSource`、`createdAt`、`updatedAt` 等）。
+
+        - 第三方來源（非 `Implicit` Client Bearer Token）：套用與 `/connect/userinfo` 相同的細粒度欄位授權過濾，回傳
+        `ThirdPartyMemberProfileResponse`（僅含 `id` 與「應用生效核准且會員已同意未收回」之欄位；未填寫或手機未驗證回傳 `null`；不回傳內部欄位）。
       operationId: getMemberProfile
       security:
         - Member_SessionCookieAuth: []
@@ -1443,7 +1450,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Member_MemberProfileResponse'
+                oneOf:
+                  - $ref: '#/components/schemas/Member_MemberProfileResponse'
+                  - $ref: '#/components/schemas/Member_ThirdPartyMemberProfileResponse'
         '401':
           description: 未提供憑據、憑據無效或會話已因安全戳記更新而失效
           content:
@@ -2776,6 +2785,77 @@ paths:
                 $ref: '#/components/schemas/Member_ProblemDetails'
         '404':
           description: 查無該已連結應用程式授權紀錄
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+    servers:
+      - url: http://member.1111.com.tw:8080
+        description: 本地 Docker Compose 開發／驗收環境
+      - url: https://member.1111.com.tw
+        description: 正式營運環境 (Production)
+      - url: https://auth-staging.1111.com.tw
+        description: 測試/預發環境 (Staging)
+  /api/v1/member/connected-apps/{appId}/fields/{field}:
+    delete:
+      tags:
+        - '[Member] Connected Apps'
+      summary: 個別收回已連結應用程式的選填欄位授權 (Revoke Connected App Optional Field)
+      description: >
+        會員主動收回已連結第三方應用程式的單一選填欄位授權，立即生效；該應用持有的現有 Token 再次讀取 `/connect/userinfo` 或 `GET /api/v1/member/profile`
+        時立即不再回傳該欄位。
+
+        - 必要欄位不可單獨收回，回傳 400 Problem Details。
+
+        - 僅限第一方瀏覽器會話 Cookie（`FirstPartyOnly`）存取；持 Bearer Token 呼叫一律回傳 403。
+      operationId: revokeConnectedAppField
+      security:
+        - Member_SessionCookieAuth: []
+      parameters:
+        - name: appId
+          in: path
+          required: true
+          description: 已連結應用程式的唯一識別碼 (UUID)
+          schema:
+            type: string
+            format: uuid
+        - name: field
+          in: path
+          required: true
+          description: 欲收回的選填欄位代碼
+          schema:
+            type: string
+            enum:
+              - nickname
+              - email
+              - birthday
+              - education
+              - job_title
+              - address
+              - phone_number
+      responses:
+        '204':
+          description: 選填欄位授權收回成功，立即生效
+        '400':
+          description: 必要欄位不可單獨收回（`…/errors/required-field-cannot-be-revoked`），或欄位代碼無效
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '401':
+          description: 未登入或會話已過期失效
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '403':
+          description: 權限不足，收回欄位授權僅限第一方瀏覽器會話 (Cookie) 存取
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Member_ProblemDetails'
+        '404':
+          description: 查無該已連結應用程式授權紀錄，或該欄位未授權／已收回
           content:
             application/problem+json:
               schema:
@@ -4455,7 +4535,7 @@ paths:
 
         3. 若已登入：
            - 第一方（`ConsentType=Implicit`）建立 Ad-hoc 授權紀錄後直接核發 `code`（效期 1 分鐘）並 302 導回 `redirect_uri`。
-           - 第三方（`ConsentType=Explicit`）若尚未存在涵蓋本次 Scopes 的有效 Permanent 授權，且 `prompt!=none`，則簽發 5 分鐘加密 `consent_id` 並 302 導向會員中心同意頁。
+           - 第三方（`ConsentType=Explicit`）若尚未存在涵蓋本次 Scopes 的有效 Permanent 授權，或應用程式生效中的欄位設定有新增欄位、選填改必要或變更使用目的而會員尚未重新同意，且 `prompt!=none`，則簽發 5 分鐘加密 `consent_id` 並 302 導向會員中心同意頁。
         4. **密碼到期（#113）**：密碼登入建立的 Session 且會員密碼超過 180 天未變更時不發授權碼，302 導向 member-web
         `/password-expired?returnUrl=<原授權網址>`；`prompt=none` 時導回
         `redirect_uri?error=interaction_required&error_uri=https://auth.1111.com.tw/errors/password-expired`。社群登入建立的
@@ -4627,9 +4707,13 @@ paths:
       tags:
         - '[Auth Server] OIDC UserInfo'
       summary: 取得已認證會員資訊 (GET)
-      description: >-
-        依 Access Token 內已核准之 Scopes（`openid` 必填，外加 `email`、`profile`）最小揭露會員身分欄位；回應附帶 `Cache-Control: no-store`。Access
-        Token 帶 `sid` 時檢查該 Session，已撤銷或過期回 `401`（`invalid_token`）。
+      description: >
+        依存取類型回傳會員身分欄位；回應附帶 `Cache-Control: no-store`。Access Token 帶 `sid` 時檢查該 Session，已撤銷或過期回 `401`（`invalid_token`）。
+
+        - 第一方應用（`ConsentType=Implicit`）：依 Access Token 內已核准之 Scopes（`openid`、`email`、`profile`）回傳標準 OIDC Claims。
+
+        - 第三方應用（`ConsentType=Explicit`）：依應用程式生效核准欄位設定與會員已同意未收回之欄位交集過濾；已授權但會員尚未填寫（或 `phone_number` 未驗證）時回傳
+        `null`；未授權、被移除或已收回的欄位不出現在回應中。
       operationId: getUserInfo
       security:
         - Auth_BearerAuth: []
@@ -4784,10 +4868,10 @@ paths:
 
         - 每個 `consent_id` 僅能消費一次。
 
-        - 當 `decision=approve` 時，僅在原票證請求範疇內允許縮減，且 `openid` 不可被移除；寫入 Permanent 授權後 302 導回 `/connect/authorize`
-        完成發碼（`super_admin` 尚未啟用二階段驗證時，核准改以 302 導向 member-web `/two-factor`，不建立授權；拒絕照常）。
+        - 當 `decision=approve` 時，僅在原票證請求範疇內允許縮減，且 `openid` 不可被移除；必要欄位強制保留，選填欄位依會員勾選 `field` 寫入授權紀錄後 302 導回
+        `/connect/authorize` 完成發碼（`super_admin` 尚未啟用二階段驗證時，核准改以 302 導向 member-web `/two-factor`，不建立授權；拒絕照常）。
 
-        - 當 `decision=deny` 時，302 導回 `redirect_uri?error=access_denied`。
+        - 當 `decision=deny` 時，302 導回 `redirect_uri?error=access_denied`，且不影響會員先前已同意的授權紀錄與欄位。
       operationId: submitConsentDecision
       security:
         - Auth_SessionCookie: []
@@ -6514,6 +6598,39 @@ components:
           nullable: true
           description: 目前職稱（自由流動欄位）
           example: 資深軟體工程師
+    Member_ThirdPartyMemberProfileResponse:
+      type: object
+      description: 第三方應用程式呼叫 GET /api/v1/member/profile 的過濾後回應（僅含 id 與已核准且會員同意未收回的欄位，不含內部狀態欄位）
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: 會員識別碼
+        nickname:
+          type: string
+          nullable: true
+        email:
+          type: string
+          format: email
+          nullable: true
+        birthday:
+          type: string
+          format: date
+          nullable: true
+        education:
+          type: string
+          nullable: true
+        job_title:
+          type: string
+          nullable: true
+        address:
+          type: string
+          nullable: true
+        phone_number:
+          type: string
+          nullable: true
     Member_UpdateMemberProfileRequest:
       type: object
       description: 增量補填個人檔案請求參數（所有欄位均為可選）
@@ -6645,6 +6762,30 @@ components:
         message:
           type: string
           example: 密碼變更成功，已更新安全戳記並廢止其他歷史登入會話。
+    Member_ConnectedAppFieldConsentDto:
+      type: object
+      required:
+        - field
+        - label
+        - required
+        - purpose
+      properties:
+        field:
+          type: string
+          enum:
+            - nickname
+            - email
+            - birthday
+            - education
+            - job_title
+            - address
+            - phone_number
+        label:
+          type: string
+        required:
+          type: boolean
+        purpose:
+          type: string
     Member_ConnectedAppDto:
       type: object
       required:
@@ -6652,6 +6793,7 @@ components:
         - appName
         - appIdentifier
         - scopes
+        - consentedFields
         - authorizedAt
       properties:
         appId:
@@ -6692,6 +6834,11 @@ components:
           nullable: true
           description: 應用程式最後存取時間
           example: '2026-09-28T09:40:12Z'
+        consentedFields:
+          type: array
+          description: 會員已同意且尚未收回（且仍於應用生效核准設定中）的資料欄位清單
+          items:
+            $ref: '#/components/schemas/Member_ConnectedAppFieldConsentDto'
     Member_SessionListResponse:
       type: object
       required:
@@ -7275,17 +7422,41 @@ components:
         email:
           type: string
           format: email
-          description: 需具 `email` 範疇
+          nullable: true
+          description: 需具 `email` 範疇（第一方）或已授權 `email` 欄位（第三方；未填寫時為 `null`）
         email_verified:
           type: boolean
-          description: 需具 `email` 範疇
+          nullable: true
+          description: 需具 `email` 範疇（第一方）或已授權 `email` 欄位（第三方）
         nickname:
           type: string
-          description: 會員暱稱（需具 `profile` 範疇）
+          nullable: true
+          description: 會員暱稱（需具 `profile` 範疇或已授權 `nickname` 欄位；未填寫時為 `null`）
         updated_at:
           type: integer
           format: int64
-          description: 資料最後更新 Unix Timestamp（需具 `profile` 範疇）
+          description: 資料最後更新 Unix Timestamp（第一方具 `profile` 範疇時回傳）
+        birthday:
+          type: string
+          format: date
+          nullable: true
+          description: 生日（第三方已授權 `birthday` 欄位時回傳；未填寫時為 `null`）
+        education:
+          type: string
+          nullable: true
+          description: 學歷（第三方已授權 `education` 欄位時回傳；未填寫時為 `null`）
+        job_title:
+          type: string
+          nullable: true
+          description: 職稱（第三方已授權 `job_title` 欄位時回傳；未填寫時為 `null`）
+        address:
+          type: string
+          nullable: true
+          description: 通訊地址（第三方已授權 `address` 欄位時回傳；未填寫時為 `null`）
+        phone_number:
+          type: string
+          nullable: true
+          description: 手機號碼（第三方已授權 `phone_number` 欄位且會員手機已驗證時回傳；未驗證或未填寫時為 `null`）
     Auth_ScopeItem:
       type: object
       required:
@@ -7298,11 +7469,44 @@ components:
         description:
           type: string
           example: 讀取您的基本個人資料（暱稱）
+    Auth_FieldConsentItem:
+      type: object
+      required:
+        - field
+        - label
+        - required
+        - purpose
+        - isFilled
+      properties:
+        field:
+          type: string
+          enum:
+            - nickname
+            - email
+            - birthday
+            - education
+            - job_title
+            - address
+            - phone_number
+          example: email
+        label:
+          type: string
+          example: Email
+        required:
+          type: boolean
+          description: '`true` 代表必要欄位（不可取消勾選），`false` 代表選填欄位'
+        purpose:
+          type: string
+          example: 用於寄送帳單通知
+        isFilled:
+          type: boolean
+          description: 會員是否已填寫該欄位（`phone_number` 僅已驗證時為 `true`）
     Auth_ConsentDetails:
       type: object
       required:
         - applicationName
         - scopes
+        - fields
       properties:
         applicationName:
           type: string
@@ -7311,6 +7515,11 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Auth_ScopeItem'
+        fields:
+          type: array
+          description: 應用程式目前生效核准的會員資料欄位申請清單
+          items:
+            $ref: '#/components/schemas/Auth_FieldConsentItem'
     Auth_ConsentDecisionForm:
       type: object
       required:
@@ -7327,6 +7536,11 @@ components:
           items:
             type: string
           description: 會員勾選保留授權的範疇清單（`openid` 會自動保留）
+        field:
+          type: array
+          items:
+            type: string
+          description: 會員勾選同意授權的欄位代碼清單（必要欄位不可被移除）
     Auth_OAuthErrorResponse:
       type: object
       required:

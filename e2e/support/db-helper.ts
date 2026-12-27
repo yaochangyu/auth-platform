@@ -91,3 +91,22 @@ export function seedMissingMemberDriftAuditLog(targetMemberId: string) {
   if (!GUID.test(targetMemberId)) throw new Error(`非法 targetMemberId：${targetMemberId}`)
   psql(`INSERT INTO audit_logs (occurred_at, actor_member_id, client_ip, action, target_type, target_id, details_json) VALUES (now(), '00000000-0000-0000-0000-000000000000', 'system', 'ldap.drift', 'member', '${targetMemberId}', '{"reason":"entry_missing","authSource":"ldap"}'::jsonb)`)
 }
+
+const CONSENT_FIELD = /^(nickname|email|birthday|education|job_title|address|phone_number)$/
+
+/** 寫入應用程式已核准（approved）的會員資料欄位申請設定 */
+export function seedApprovedFieldConsents(
+  appId: string,
+  fields: Array<{ field: string; required: boolean; purpose: string }>,
+) {
+  if (!GUID.test(appId)) throw new Error(`非法 appId：${appId}`)
+  psql(`DELETE FROM developer_application_field_consents WHERE application_id='${appId}' AND stage='approved'`)
+  for (const item of fields) {
+    if (!CONSENT_FIELD.test(item.field)) throw new Error(`非法欄位代碼：${item.field}`)
+    if (item.purpose.includes("'")) throw new Error(`非法使用目的：${item.purpose}`)
+    psql(
+      `INSERT INTO developer_application_field_consents (id, application_id, stage, field, required, purpose) ` +
+        `VALUES (gen_random_uuid(), '${appId}', 'approved', '${item.field}', ${item.required ? 'true' : 'false'}, '${item.purpose}')`,
+    )
+  }
+}
