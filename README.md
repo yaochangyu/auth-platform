@@ -15,10 +15,10 @@
 | **核心資料庫** | `postgres` | `5432` | PostgreSQL 16 | 實體共享資料庫，各服務獨立維護 Migration 歷程表記錄；內建防篡改觸發器。 |
 | **會員中心** | `identity-api`<br>`member-web` | **`8080`**<br>`member.1111.com.tw:8080` | .NET 10 Web API<br>Vue 3 + Tailwind + Nginx | 自然人註冊、Email 驗證、防暴力破解退避與停用、密碼重設；核發主網域 SSO Cookie。 |
 | **授權中心** | 併入 `identity-api`（ADR 0013） | **`8091`**<br>`auth.1111.com.tw:8091` | OpenIddict + .NET 10 | OAuth 2.1 發號核心：強制 PKCE、JWKS 非對稱驗證、換票、Refresh Token 輪替、UserInfo。與會員中心同一個服務、同一個程序，另開 8091 埠供對外的 auth 網域使用。 |
-| **開發者後台** | `developer-api`<br>`developer-web` | **`8092`**<br>`developer.1111.com.tw:8092` | .NET 10 Web API<br>Vue 3 + shadcn-vue + Nginx | 應用專案 CRUD (Application Ownership)、OAuth 客戶端設定、雙金鑰過渡輪替、API 金鑰。 |
-| **管理員後台** | `admin-api`<br>`admin-web` | **`8093`**<br>`admin.1111.com.tw:8093` | .NET 10 Web API<br>Vue 3 + shadcn-vue + Nginx | 限定 `role: admin` 或 `super_admin` 存取（管理員人事異動僅限已啟用 2FA 的 `super_admin`），全域應用審核、一鍵斷路器 (Circuit Breaker)、不可篡改 Audit Log。 |
+| **開發者後台** | `developer-api`<br>`developer-web` | **`8092`**<br>`developer.1111.com.tw:8092` | .NET 10 Web API<br>Vue 3 + shadcn-vue + Nginx | 應用專案 CRUD (Application Ownership)、OAuth 客戶端設定、雙金鑰過渡輪替、API 金鑰、HMAC-SHA256 請求簽章驗證中介軟體（`apps/developer-api/Security/Hmac/`）。 |
+| **管理後台** | `admin-api`<br>`admin-web` | **`8093`**<br>`admin.1111.com.tw:8093` | .NET 10 Web API<br>Vue 3 + shadcn-vue + Nginx | 限定 `role: admin` 或 `super_admin` 存取（管理員人事異動僅限已啟用 2FA 的 `super_admin`），全域應用審核、一鍵斷路器 (Circuit Breaker)、不可篡改 Audit Log。 |
 | **員工目錄** | `openldap` | 不對主機開 port（內部 `ldaps://openldap:636`） | Debian trixie slapd ＋ ppm（`tools/openldap`） | 員工帳號的密碼與密碼政策；`identity-api` 以 LDAPS 連接（登入、改密碼、重設密碼）。 |
-| **共用程式庫** | `apps/auth-shared` | *(Class Library)* | .NET 10 (LTS) | 共享 OpenIddict 資料模型、通用 HMAC-SHA256 請求簽章中介軟體。 |
+| **共用程式庫** | `apps/auth-shared` | *(Class Library)* | .NET 10 (LTS) | 共享 OpenIddict 資料模型、應用專案狀態與緊急斷路器（`ApplicationCircuitBreaker`）。 |
 
 ---
 
@@ -92,7 +92,7 @@ docker compose ps
 - 會員中心：`http://member.1111.com.tw:8080`
 - 授權伺服器：`http://auth.1111.com.tw:8091`
 - 開發者後台：`http://developer.1111.com.tw:8092`
-- 管理員後台：`http://admin.1111.com.tw:8093`
+- 管理後台：`http://admin.1111.com.tw:8093`
 
 ---
 
@@ -173,7 +173,7 @@ identity-api（TOTP 密鑰、Session Cookie）、developer-api（API Secret）�
   - 會員中心：[`docs/specs/identity-api-v1.yaml`](docs/specs/identity-api-v1.yaml)
   - 授權伺服器：[`docs/specs/auth-server-v1.yaml`](docs/specs/auth-server-v1.yaml)
   - 開發者後台：[`docs/specs/developer-api-v1.yaml`](docs/specs/developer-api-v1.yaml)
-  - 管理員後台：[`docs/specs/admin-api-v1.yaml`](docs/specs/admin-api-v1.yaml)
+  - 管理後台：[`docs/specs/admin-api-v1.yaml`](docs/specs/admin-api-v1.yaml)
 - 🏛️ **架構決策記錄 (Architecture Decision Records, ADR)**：
   - 位於 [`docs/adr/`](docs/adr/)，完整記錄 ADR 0001 至 ADR 0018 之技術選型與取捨權衡（含社群登入，見 ADR 0014）。
 - 📚 **領域模型與統一語言**：
@@ -181,16 +181,16 @@ identity-api（TOTP 密鑰、Session Cookie）、developer-api（API Secret）�
 
 ---
 
-## 未來藍圖與待辦功能 (Roadmap / Backlog)
+## 已擴充的 Phase 3 能力（#21、#22）
 
-以下功能已完成架構設計與決策（見 [ADR 0008](docs/adr/0008-identity-api-protection-and-native-app-auth.md)），保留於 Backlog 待後續排程實作：
+以下功能已完成架構設計與實作（見 [ADR 0008](docs/adr/0008-member-api-protection-and-native-app-auth.md)）：
 
-- 📱 **手機號碼與簡訊 SMS OTP 驗證**（詳見 Issue [#21](https://github.com/yaochangyu/auth-platform/issues/21) 與 [`docs/specs/mobile-phone-sms-otp-spec.md`](docs/specs/mobile-phone-sms-otp-spec.md)）：
-  - 資料庫擴充手機欄位與唯一索引。
-  - SMS Transactional Outbox 派發機制與 OTP 驗證端點。
+- 📱 **手機號碼與簡訊 SMS OTP 驗證**（Issue [#21](https://github.com/yaochangyu/auth-platform/issues/21) 與 [`docs/specs/mobile-phone-sms-otp-spec.md`](docs/specs/mobile-phone-sms-otp-spec.md)）：
+  - 資料庫擴充手機欄位與已驗證手機唯一索引。
+  - 簡訊 OTP 驗證端點（實作採用 `sms_otps` 資料表，未採用規格原列的 `sms_outbox_messages`）。
   - 支援「Email 或 手機號碼」雙軌識別登入。
-- 🛡️ **identity-api 雙軌鑑權、Native App 授權與欄位增量補填**（詳見母規格 Issue [#22](https://github.com/yaochangyu/auth-platform/issues/22) 與 [`docs/specs/phase3-dual-scheme-and-native-app-spec.md`](docs/specs/phase3-dual-scheme-and-native-app-spec.md)）：
+- 🛡️ **identity-api 雙軌鑑權、Native App 授權與欄位增量補填**（Issue [#22](https://github.com/yaochangyu/auth-platform/issues/22) 與 [`docs/specs/phase3-dual-scheme-and-native-app-spec.md`](docs/specs/phase3-dual-scheme-and-native-app-spec.md)）：
   - 為 Native App 與第三方提供 Bearer JWT 離線驗證通道。
-  - 第一方客戶端資料增量補填（`PATCH /api/v1/user/profile`）與防弊欄位 Write-Once 保護。
+  - 第一方客戶端資料增量補填（`PATCH /api/v1/member/profile`）與防弊欄位 Write-Once 保護。
   - 全鏈路權杖撤銷與安全戳記連動。
 
