@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import AppHeader from '@/components/AppHeader.vue'
 import ChunkErrorBanner from '@/components/ChunkErrorBanner.vue'
-import { useChunkRecovery } from '@/lib/chunkRecovery'
+import { useChunkRecovery } from '@/composables/useChunkRecovery'
 
 const { failedTargetPath, reloadTarget } = useChunkRecovery()
 </script>

@@ -1,6 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { fetchPasswordStatus } from '@/composables/usePasswordStatus'
-import { setupChunkRecovery } from '@/lib/chunkRecovery'
+import { setupChunkRecovery } from '@/composables/useChunkRecovery'
 import { safeReturnUrl } from '@/lib/safeReturnUrl'
 import { useAuthStore } from '@/stores/auth'
 

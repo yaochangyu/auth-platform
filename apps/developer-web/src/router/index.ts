@@ -1,6 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useOAuth } from '@/composables/useOAuth'
-import { setupChunkRecovery } from '@/lib/chunkRecovery'
+import { setupChunkRecovery } from '@/composables/useChunkRecovery'
 import { useAuthStore } from '@/stores/auth'
 
 export const router = createRouter({
