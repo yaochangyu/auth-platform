@@ -17,9 +17,8 @@
 # 需要：bash、curl（支援 --resolve）、jq、openssl、docker compose。
 set -euo pipefail
 
-cd "$(dirname "${BASH_SOURCE[0]}")/.."
-
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+cd "$SCRIPT_DIR/.."
 source "$SCRIPT_DIR/lib-smoke-env.sh"
 source "$SCRIPT_DIR/lib-mail.sh"
 
@@ -89,6 +88,7 @@ api_status() { # method url token [json]
 }
 
 step "0. 服務健康檢查"
+assert_compose_matches_http
 for url in "$MEMBER/health" "$AUTH/health" "$AUTH/.well-known/openid-configuration" "$AUTH/.well-known/jwks.json" "$DEV/" "$ADMIN/"; do
   expect_eq "GET $url" "$(http_status "$url")" 200
 done
@@ -100,7 +100,6 @@ register_and_login "$USER_EMAIL" "Phase3 User" "$WORK/user.jar"
 c -f -o /dev/null -b "$WORK/user.jar" -X PATCH "$MEMBER/api/v1/member/profile" \
   -H 'Content-Type: application/json' -d '{"education":"國立臺灣大學"}'
 register_and_login "$ADMIN_EMAIL" "Phase3 Admin" "$WORK/admin.jar"
-assert_compose_matches_http
 docker compose exec -T postgres psql -U member_api -d member_api -qtc "update members set role='admin' where email='$ADMIN_EMAIL'" >/dev/null
 ok "已將 $ADMIN_EMAIL 設為平台管理員"
 expect_eq "使用者以 Session Cookie 取得個人檔案" "$(http_status -b "$WORK/user.jar" "$MEMBER/api/v1/member/profile")" 200
@@ -136,6 +135,8 @@ case "$PLAIN_RES" in *"invalid_request"*) ok "plain 挑戰演算法遭授權端�
 LOCATION=$(c -o /dev/null -D - -b "$WORK/user.jar" "$AUTH/connect/authorize?client_id=$CLIENT_ID&response_type=code&redirect_uri=$(urlenc "$APP_UNIVERSAL_LINK")&scope=$(urlenc "$SCOPES")&state=pkce_state&code_challenge=$CHALLENGE&code_challenge_method=S256" | location_of)
 case "$LOCATION" in "$MEMBER_PUBLIC_URL/oauth/consent?consent_id="*|"$MEMBER/oauth/consent?consent_id="*) ok "導向會員授權同意頁";; *) fail "預期導向同意頁，實際：$LOCATION";; esac
 CONSENT_ID=$(query_param "$LOCATION" consent_id)
+DETAILS=$(c -f -b "$WORK/user.jar" "$MEMBER/api/v1/oauth/consent/$CONSENT_ID")
+expect_eq "同意頁列出選填的 education 且會員已填值" "$(jq -r '.fields[] | select(.field=="education") | "\(.required) \(.isFilled)"' <<<"$DETAILS")" "false true"
 
 RESUME=$(c -o /dev/null -D - -b "$WORK/user.jar" -X POST "$MEMBER/api/v1/oauth/consent/$CONSENT_ID" \
   -d decision=approve -d scope=openid -d scope=profile -d scope=email -d scope=offline_access \
@@ -158,7 +159,8 @@ PROFILE=$(api GET "$MEMBER/api/v1/member/profile" "$APP_ACCESS_TOKEN")
 expect_eq "Bearer Token 成功讀取 Profile Email" "$(jq -r .email <<<"$PROFILE")" "$USER_EMAIL"
 expect_eq "Bearer Token 成功讀取 Profile Nickname" "$(jq -r .nickname <<<"$PROFILE")" "Phase3 User"
 expect_eq "會員未同意的已核准欄位（education）不出現在 Profile" "$(jq -r 'has("education")' <<<"$PROFILE")" false
-USERINFO=$(api GET "$AUTH/connect/userinfo" "$APP_ACCESS_TOKEN")
+USERINFO=$(c -f "$AUTH/connect/userinfo" -H "Authorization: Bearer $APP_ACCESS_TOKEN")
+expect_eq "UserInfo email" "$(jq -r .email <<<"$USERINFO")" "$USER_EMAIL"
 expect_eq "會員未同意的已核准欄位（education）不出現在 UserInfo" "$(jq -r 'has("education")' <<<"$USERINFO")" false
 expect_eq "未攜帶 Bearer Token 存取 Profile 回傳 401" "$(http_status "$MEMBER/api/v1/member/profile")" 401
 
@@ -208,18 +210,21 @@ REVOKED_EXCHANGE=$(c -X POST "$AUTH/connect/token" \
 expect_eq "已撤銷 Refresh Token 換票精確回傳 invalid_grant" "$REVOKED_EXCHANGE" "invalid_grant"
 
 step "8. 業務層滑動視窗限速 (Rate Limiting) 與防爆破防護"
-RATE_TEST_IP="198.51.100.99"
 RATE_LIMIT_PERMIT="${RATE_LIMIT_PERMIT:-5}"
-# 連續快速呼叫忘記密碼端點超出限額（預設 5 次；e2e 隔離環境放寬為 1000）
-seq 1 "$RATE_LIMIT_PERMIT" | xargs -P 10 -I{} curl -sS "${RESOLVE[@]}" -o /dev/null -X POST "$MEMBER/api/v1/auth/forgot-password" \
-  -H "X-Forwarded-For: $RATE_TEST_IP" -H 'Content-Type: application/json' \
-  -d "{\"email\":\"rate-{}-$TS@1111.com.tw\"}"
-ok "前置 $RATE_LIMIT_PERMIT 次請求正常送出"
+# 忘記密碼每次至少耗時 500 毫秒，並行數要夠高，才能在額度滑出視窗前送完（預設 5 次；e2e 為 1000）。
+# 限流以真實來源 IP 計算，偽造 X-Forwarded-For 無效；短時間內重跑會有殘留，等視窗清空後重試一次。
+for ATTEMPT in 1 2; do
+  ACCEPTED=$(seq 1 "$RATE_LIMIT_PERMIT" | xargs -P 50 -I{} curl -sS "${RESOLVE[@]}" -o /dev/null -w '%{http_code}\n' -X POST "$MEMBER/api/v1/auth/forgot-password" \
+    -H 'Content-Type: application/json' -d "{\"email\":\"rate-$ATTEMPT-{}-$TS@1111.com.tw\"}" | grep -c '^200$' || true)
+  [ "$ACCEPTED" = "$RATE_LIMIT_PERMIT" ] && break
+  [ "$ATTEMPT" = 1 ] && { echo "  … 視窗內有先前的請求（受理 $ACCEPTED 次），等 70 秒後重試"; sleep 70; }
+done
+expect_eq "前置 $RATE_LIMIT_PERMIT 次請求全數受理" "$ACCEPTED" "$RATE_LIMIT_PERMIT"
 
 # 超過限額後的下一次請求應觸發 429 Too Many Requests
 RL_RESP_HEADERS="$WORK/rate_headers.txt"
 RL_STATUS=$(c -o /dev/null -w '%{http_code}' -D "$RL_RESP_HEADERS" -X POST "$MEMBER/api/v1/auth/forgot-password" \
-  -H "X-Forwarded-For: $RATE_TEST_IP" -H 'Content-Type: application/json' \
+  -H 'Content-Type: application/json' \
   -d "{\"email\":\"rate-flood-$TS@1111.com.tw\"}")
 expect_eq "第 $((RATE_LIMIT_PERMIT + 1)) 次頻率超限請求回傳 429 Too Many Requests" "$RL_STATUS" 429
 

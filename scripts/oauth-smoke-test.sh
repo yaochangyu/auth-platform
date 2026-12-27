@@ -14,10 +14,9 @@
 # 各站僅埠號不同，Cookie 不分埠號，因此與瀏覽器一樣共用同一個 SSO Session。
 set -euo pipefail
 
-# docker compose 指令需要在專案根目錄執行，不論從哪裡呼叫都先切過去。
-cd "$(dirname "${BASH_SOURCE[0]}")/.."
-
+# docker compose 指令需要在專案根目錄執行，不論從哪裡呼叫都先算出 SCRIPT_DIR 再切過去。
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+cd "$SCRIPT_DIR/.."
 source "$SCRIPT_DIR/lib-smoke-env.sh"
 source "$SCRIPT_DIR/lib-mail.sh"
 
@@ -104,6 +103,7 @@ m2m_echo_status() { # apiKey apiSecret
 }
 
 step "0. 服務健康檢查"
+assert_compose_matches_http
 for url in "$MEMBER/health" "$AUTH/health" "$AUTH/.well-known/openid-configuration" "$AUTH/.well-known/jwks.json" "$DEV/" "$ADMIN/"; do
   expect_eq "GET $url" "$(http_status "$url")" 200
 done
@@ -117,7 +117,6 @@ c -f -o /dev/null -b "$WORK/user.jar" -X PATCH "$MEMBER/api/v1/member/profile" \
 register_and_login "$ADMIN_EMAIL" "Smoke Admin" "$WORK/admin.jar"
 expect_eq "開發者取得個人檔案（Session Cookie 有效）" "$(http_status -b "$WORK/dev.jar" "$MEMBER/api/v1/member/profile")" 200
 # 管理員角色沒有自助升級管道，由營運直接更新資料庫。
-assert_compose_matches_http
 docker compose exec -T postgres psql -U member_api -d member_api -qtc "update members set role='admin' where email='$ADMIN_EMAIL'" >/dev/null
 ok "已將 $ADMIN_EMAIL 設為平台管理員"
 
@@ -161,6 +160,7 @@ CONSENT_ID=$(query_param "$LOCATION" consent_id)
 DETAILS=$(c -f -b "$WORK/user.jar" "$MEMBER/api/v1/oauth/consent/$CONSENT_ID")
 expect_eq "同意頁顯示應用程式名稱" "$(jq -r .applicationName <<<"$DETAILS")" "Smoke 第三方應用"
 expect_eq "同意頁列出的範疇" "$(jq -r '[.scopes[].name] | join(" ")' <<<"$DETAILS")" "$SCOPES"
+expect_eq "同意頁列出選填的 education 且會員已填值" "$(jq -r '.fields[] | select(.field=="education") | "\(.required) \(.isFilled)"' <<<"$DETAILS")" "false true"
 expect_eq "偽造的 consent_id 被拒絕" "$(http_status -b "$WORK/user.jar" "$MEMBER/api/v1/oauth/consent/forged-id")" 400
 RESUME=$(c -o /dev/null -D - -b "$WORK/user.jar" -X POST "$MEMBER/api/v1/oauth/consent/$CONSENT_ID" \
   -d decision=approve -d scope=openid -d scope=profile -d scope=email -d scope=offline_access \

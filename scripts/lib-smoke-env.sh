@@ -2,6 +2,12 @@
 # 端到端煙霧測試共用的環境變數解析、curl --resolve 設定與 compose/HTTP 一致性檢查。
 
 if [ -n "${E2E_COMPOSE_PROJECT:-}" ]; then
+  for _e2e_var in E2E_MEMBER_PORT E2E_AUTH_PORT E2E_DEVELOPER_PORT E2E_ADMIN_PORT E2E_MAILPIT_PORT E2E_SMSPIT_PORT; do
+    if [ -z "${!_e2e_var:-}" ]; then
+      echo "  ✘ 已設定 E2E_COMPOSE_PROJECT=$E2E_COMPOSE_PROJECT，但缺少 $_e2e_var；請設定全部六個 E2E_*_PORT 後再執行。" >&2
+      exit 1
+    fi
+  done
   export COMPOSE_PROJECT_NAME="$E2E_COMPOSE_PROJECT"
 fi
 

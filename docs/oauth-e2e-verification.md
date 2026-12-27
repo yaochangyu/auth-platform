@@ -73,7 +73,7 @@ bash scripts/oauth-smoke-test.sh
 | 0 | 各服務健康、OIDC Discovery 與 JWKS 可取得 |
 | 1–2 | 三位會員（開發者、最終使用者、管理員）註冊 ➔ 啟用 ➔ 登入；登入帶 `returnUrl`（`.1111.com.tw` 接受、外部網域拒絕） |
 | 3 | 開發者以 Dogfooding 登入 developer-web（授權碼 + PKCE）➔ 建立 App（`PendingReview`）➔ 管理員核准（`Active`）➔ 發行 Client Secret 與 API Key ➔ 以 HMAC 簽章呼叫 M2M 端點 |
-| 4 | **第三方**發起授權碼 + PKCE ➔ 導向 Consent 同意頁 ➔ 同意頁顯示應用名稱與範疇 ➔ 偽造／重送的 `consent_id` 被拒 ➔ 同意後帶著 `code` 與 `state` 回到 `redirect_uri` ➔ 以 `client_secret` + `code_verifier` 換票 ➔ 取得 Access／ID／Refresh Token ➔ 呼叫 UserInfo（`email`、`nickname`、`email_verified`、`sub`）➔ 再次授權不再詢問 |
+| 4 | **第三方**發起授權碼 + PKCE ➔ 導向 Consent 同意頁 ➔ 同意頁顯示應用名稱、範疇與選填欄位 `education`（已填值）➔ 偽造／重送的 `consent_id` 被拒 ➔ 同意後帶著 `code` 與 `state` 回到 `redirect_uri` ➔ 以 `client_secret` + `code_verifier` 換票 ➔ 取得 Access／ID／Refresh Token ➔ 呼叫 UserInfo（`email`、`nickname`、`email_verified`、`sub`，且未同意的 `education` 不出現）➔ 再次授權不再詢問 |
 | 5 | 後端服務以 `client_credentials` 換 M2M Token（15 分鐘、無 Refresh Token） |
 | 6 | 管理員登入 admin-web ➔ 看得到開發者建立的 App；一般會員、第三方的會員 Token、開發者後台的 Token 都不能呼叫管理 API（403），未帶 Token 為 401 |
 | 7 | **緊急斷路**：停用必填原因；停用後回報作廢的 API Key、授權、Token 數量 |
