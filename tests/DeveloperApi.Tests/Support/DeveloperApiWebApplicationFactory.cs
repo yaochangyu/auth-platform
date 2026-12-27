@@ -1,7 +1,10 @@
+using DeveloperApi.Infrastructure;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Time.Testing;
@@ -15,6 +18,8 @@ public class DeveloperApiWebApplicationFactory(string connectionString) : WebApp
     // 讓 BDD 情境可直接推進時間驗證 Secret 過渡期結束，不需要真的等待。
     public FakeTimeProvider TimeProvider { get; } = new(DateTimeOffset.UtcNow);
 
+    public List<IInterceptor> DbInterceptors { get; } = [];
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting("hostBuilder:reloadConfigOnChange", "false");
@@ -25,6 +30,12 @@ public class DeveloperApiWebApplicationFactory(string connectionString) : WebApp
         {
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(this.TimeProvider);
+            if (this.DbInterceptors.Count > 0)
+            {
+                services.ConfigureDbContext<DeveloperApiDbContext>(options => options.AddInterceptors(this.DbInterceptors));
+                services.ConfigureDbContext<OpenIddictStoreContext>(options => options.AddInterceptors(this.DbInterceptors));
+            }
+
             services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
             {
                 var configuration = new OpenIdConnectConfiguration { Issuer = TestJwtIssuer.Issuer };

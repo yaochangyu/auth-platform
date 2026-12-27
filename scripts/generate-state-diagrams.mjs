@@ -256,11 +256,11 @@ function genSm03() {
 }
 
 // =========================================================================
-// SM-04 & 09-admin-status-state-machine: 應用專案與審核申請單 (fcaf367 四狀態)
+// SM-04 & 09-admin-status-state-machine: 應用專案與審核申請單 (四狀態)
 // =========================================================================
 function genApplicationReviewSvg(id) {
   const zones = [
-    drawNoteBar(28, 372, 864, 34, '防呆與鎖定規則：PendingReview 鎖定開發者編輯 (409)；管理員不可設回 PendingReview (400) 或直切 Rejected (409)'),
+    drawNoteBar(28, 372, 864, 34, '防呆與鎖定規則：PendingReview 鎖定開發者編輯 (409) 且不可停用 (409)；管理員不可設回 PendingReview (400) 或直切 Rejected (409)'),
   ].join('\n  ');
 
   const arrows = [
@@ -272,8 +272,6 @@ function genApplicationReviewSvg(id) {
     `<path d="M 224,208 V 296" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
     // Rejected -> PendingReview (right vertical up)
     `<path d="M 320,296 V 208" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
-    // PendingReview -> Suspended (right -> orthogonal -> left)
-    `<path d="M 360,180 H 500 Q 508,180 508,188 V 280 Q 508,288 516,288 H 560" fill="none" stroke="var(--svg-accent)" stroke-width="1.4" marker-end="url(#${id}-arrow-accent)"/>`,
     // Suspended -> Active (dashed up, left column between the two)
     `<path d="M 616,260 V 98" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#${id}-arrow)"/>`,
     // Active -> Suspended (accent down, right column)
@@ -285,7 +283,6 @@ function genApplicationReviewSvg(id) {
     arrowLabel(404, 58, '核准 approve (擁有者須 Active)'),
     arrowLabel(116, 258, '退件 reject (Reason +信)'),
     arrowLabel(392, 258, 'POST resubmit'),
-    arrowLabel(468, 170, '直接停用 suspend (斷路)', true),
     arrowLabel(616, 224, 'activate (擁有者須 Active)'),
     arrowLabel(808, 184, '緊急斷路 suspend (全作廢)', true),
   ].join('\n  ');
@@ -302,8 +299,8 @@ function genApplicationReviewSvg(id) {
     id,
     920,
     424,
-    '應用專案與審核申請單四狀態機（對齊 fcaf367）',
-    '開發者建立應用進入 PendingReview，管理員可核准為 Active、退件為 Rejected（待開發者 resubmit）或觸發緊急斷路為 Suspended',
+    '應用專案與審核申請單四狀態機',
+    '開發者建立應用進入 PendingReview，管理員可核准為 Active 或退件為 Rejected（待開發者 resubmit）；Active 可觸發緊急斷路為 Suspended',
     [zones, arrows, labels, nodes].join('\n  ')
   );
 }

@@ -576,7 +576,7 @@ function buildStatesMastheadHtml({ docTitle, docSummaryHtml, diagramCount, embed
         </div>
         <div class="metric-cell">
           <div class="metric-val">HEAD</div>
-          <div class="metric-label">全數對齊現行程式碼（含 fcaf367 四狀態與缺口註記）</div>
+          <div class="metric-label">全數對齊現行程式碼（含四狀態與缺口註記）</div>
         </div>
         <div class="metric-cell">
           <div class="metric-val">${THEMES.length}</div>
