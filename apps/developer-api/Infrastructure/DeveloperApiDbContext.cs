@@ -10,6 +10,8 @@ public class DeveloperApiDbContext(DbContextOptions<DeveloperApiDbContext> optio
 
     public DbSet<DeveloperApplication> Applications => this.Set<DeveloperApplication>();
 
+    public DbSet<DeveloperApplicationFieldConsent> ApplicationFieldConsents => this.Set<DeveloperApplicationFieldConsent>();
+
     public DbSet<ApiKey> ApiKeys => this.Set<ApiKey>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -19,6 +21,18 @@ public class DeveloperApiDbContext(DbContextOptions<DeveloperApiDbContext> optio
             builder.ToTable("developer_applications");
             builder.HasIndex(application => application.ClientId).IsUnique();
             builder.HasIndex(application => application.OwnerMemberId);
+        });
+
+        modelBuilder.Entity<DeveloperApplicationFieldConsent>(builder =>
+        {
+            builder.ToTable("developer_application_field_consents", table =>
+            {
+                table.HasCheckConstraint("ck_developer_application_field_consents_stage", "stage IN ('approved', 'pending')");
+                table.HasCheckConstraint("ck_developer_application_field_consents_field", "field IN ('nickname', 'email', 'birthday', 'education', 'job_title', 'address', 'phone_number')");
+                table.HasCheckConstraint("ck_developer_application_field_consents_purpose", "btrim(purpose) <> ''");
+            });
+            builder.HasIndex(consent => new { consent.ApplicationId, consent.Stage, consent.Field }).IsUnique();
+            builder.HasOne<DeveloperApplication>().WithMany().HasForeignKey(consent => consent.ApplicationId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<ApiKey>(builder =>

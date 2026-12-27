@@ -23,6 +23,8 @@ public class AdminApiDbContext : OpenIddictStoreDbContext
 
     public DbSet<ManagedApplication> Applications => this.Set<ManagedApplication>();
 
+    public DbSet<ManagedApplicationFieldConsent> ApplicationFieldConsents => this.Set<ManagedApplicationFieldConsent>();
+
     public DbSet<ManagedApiKey> ApiKeys => this.Set<ManagedApiKey>();
 
     public DbSet<AuditLog> AuditLogs => this.Set<AuditLog>();
@@ -34,6 +36,11 @@ public class AdminApiDbContext : OpenIddictStoreDbContext
         base.OnModelCreating(modelBuilder);
 
         modelBuilder.Entity<ManagedApplication>().ToTable("developer_applications");
+        modelBuilder.Entity<ManagedApplicationFieldConsent>(builder =>
+        {
+            builder.ToTable("developer_application_field_consents");
+            builder.HasIndex(consent => new { consent.ApplicationId, consent.Stage, consent.Field }).IsUnique();
+        });
         modelBuilder.Entity<ManagedApiKey>().ToTable("developer_api_keys");
         modelBuilder.Entity<ManagedOutboxMessage>().ToTable("outbox_messages");
         modelBuilder.Entity<AuditLog>(builder =>

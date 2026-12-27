@@ -137,7 +137,7 @@ public class MemberSuspensionSteps(PostgreSqlTestBase testBase, FirstAdminSetupS
 
     [Given("developer_applications 資料表已不存在")]
     public Task GivenDeveloperTablesNotExist() =>
-        FirstAdminSetupSteps.ExecuteAsync(setup.ConnectionString, "drop table if exists developer_api_keys; drop table if exists developer_applications;");
+        FirstAdminSetupSteps.ExecuteAsync(setup.ConnectionString, "drop table if exists developer_api_keys; drop table if exists developer_applications cascade;");
 
     [Given("超級管理員 \"([^\"]*)\" 已撤銷 \"([^\"]*)\" 的管理員身分")]
     public async Task Given已撤銷管理員(string actor, string target)

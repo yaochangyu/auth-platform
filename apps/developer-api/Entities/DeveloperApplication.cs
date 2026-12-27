@@ -1,4 +1,5 @@
 using AuthShared;
+
 namespace DeveloperApi.Entities;
 
 public class DeveloperApplication
@@ -29,6 +30,10 @@ public class DeveloperApplication
     public DateTimeOffset? ReviewedAt { get; set; }
 
     public ApplicationStatus Status { get; set; }
+
+    public FieldChangeStatus FieldChangeStatus { get; set; }
+
+    public string? FieldChangeReviewComment { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }
 

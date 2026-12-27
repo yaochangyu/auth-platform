@@ -43,6 +43,8 @@ public class IdentityApiDbContext(DbContextOptions<IdentityApiDbContext> options
 
     public DbSet<PasswordHistory> PasswordHistories => this.Set<PasswordHistory>();
 
+    public DbSet<MemberFieldConsent> MemberFieldConsents => this.Set<MemberFieldConsent>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Member>(builder =>
@@ -170,5 +172,16 @@ public class IdentityApiDbContext(DbContextOptions<IdentityApiDbContext> options
                 .HasForeignKey(token => token.MemberId);
         });
 
+        modelBuilder.Entity<MemberFieldConsent>(builder =>
+        {
+            builder.ToTable(table =>
+            {
+                table.HasCheckConstraint("ck_member_field_consents_field", "field IN ('nickname', 'email', 'birthday', 'education', 'job_title', 'address', 'phone_number')");
+                table.HasCheckConstraint("ck_member_field_consents_purpose", "btrim(purpose) <> ''");
+            });
+            builder.HasIndex(consent => new { consent.AuthorizationId, consent.Field }).IsUnique();
+            builder.HasIndex(consent => new { consent.MemberId, consent.ClientId });
+            builder.HasOne<Member>().WithMany().HasForeignKey(consent => consent.MemberId).OnDelete(DeleteBehavior.Cascade);
+        });
     }
 }

@@ -113,6 +113,14 @@ namespace DeveloperApi.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("description");
 
+                    b.Property<string>("FieldChangeReviewComment")
+                        .HasColumnType("text")
+                        .HasColumnName("field_change_review_comment");
+
+                    b.Property<int>("FieldChangeStatus")
+                        .HasColumnType("integer")
+                        .HasColumnName("field_change_status");
+
                     b.Property<string>("HomepageUrl")
                         .HasColumnType("text")
                         .HasColumnName("homepage_url");
@@ -168,6 +176,51 @@ namespace DeveloperApi.Infrastructure.Migrations
                     b.ToTable("developer_applications", (string)null);
                 });
 
+            modelBuilder.Entity("DeveloperApi.Entities.DeveloperApplicationFieldConsent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ApplicationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("application_id");
+
+                    b.Property<string>("Field")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("field");
+
+                    b.Property<string>("Purpose")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("purpose");
+
+                    b.Property<bool>("Required")
+                        .HasColumnType("boolean")
+                        .HasColumnName("required");
+
+                    b.Property<string>("Stage")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("stage");
+
+                    b.HasKey("Id")
+                        .HasName("pk_developer_application_field_consents");
+
+                    b.HasIndex("ApplicationId", "Stage", "Field")
+                        .IsUnique()
+                        .HasDatabaseName("ix_developer_application_field_consents_application_id_stage_f");
+
+                    b.ToTable("developer_application_field_consents", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_developer_application_field_consents_field", "field IN ('nickname', 'email', 'birthday', 'education', 'job_title', 'address', 'phone_number')");
+                            t.HasCheckConstraint("ck_developer_application_field_consents_purpose", "btrim(purpose) <> ''");
+                            t.HasCheckConstraint("ck_developer_application_field_consents_stage", "stage IN ('approved', 'pending')");
+                        });
+                });
+
             modelBuilder.Entity("DeveloperApi.Entities.ApiKey", b =>
                 {
                     b.HasOne("DeveloperApi.Entities.DeveloperApplication", null)
@@ -176,6 +229,16 @@ namespace DeveloperApi.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_developer_api_keys_developer_applications_application_id");
+                });
+
+            modelBuilder.Entity("DeveloperApi.Entities.DeveloperApplicationFieldConsent", b =>
+                {
+                    b.HasOne("DeveloperApi.Entities.DeveloperApplication", null)
+                        .WithMany()
+                        .HasForeignKey("ApplicationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_developer_application_field_consents_developer_applications");
                 });
 #pragma warning restore 612, 618
         }
