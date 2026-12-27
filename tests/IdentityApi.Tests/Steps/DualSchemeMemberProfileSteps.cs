@@ -57,6 +57,15 @@ public class DualSchemeMemberProfileSteps(PostgreSqlTestBase testBase, ScenarioC
         scenarioContext.Set(this._currentToken, "bearerToken");
     }
 
+    [Given("授權中心已為該會員簽發 Client \"([^\"]*)\"、範疇 \"([^\"]*)\" 之 Bearer Token")]
+    public void Given授權中心已為該會員簽發Client範疇之BearerToken(string clientId, string scope)
+    {
+        var member = this._currentMember ?? scenarioContext.Get<Member>("member");
+        Assert.NotNull(member);
+        this._currentToken = TestJwtIssuer.Create(member.Id, scope, clientId: clientId);
+        scenarioContext.Set(this._currentToken, "bearerToken");
+    }
+
     [Given("授權中心簽發了一組 sub 為不存在之會員 GUID 的合法 Bearer Token")]
     public void Given授權中心簽發了一組Sub為不存在之會員Guid的合法BearerToken()
     {

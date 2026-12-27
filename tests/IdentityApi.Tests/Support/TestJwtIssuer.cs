@@ -17,10 +17,11 @@ public static class TestJwtIssuer
         TimeSpan? lifetime = null,
         RsaSecurityKey? signingKey = null,
         string? sessionId = null,
-        string? role = null) =>
-        CreateWithSubject(memberId.ToString(), scope, lifetime, signingKey, sessionId, role);
+        string? role = null,
+        string? clientId = null) =>
+        CreateWithSubject(memberId.ToString(), scope, lifetime, signingKey, sessionId, role, clientId);
 
-    private static Dictionary<string, object> BuildClaims(string subject, string scope, string? sessionId, string? role)
+    private static Dictionary<string, object> BuildClaims(string subject, string scope, string? sessionId, string? role, string? clientId)
     {
         var claims = new Dictionary<string, object> { ["sub"] = subject, ["scope"] = scope };
         if (role is not null)
@@ -34,6 +35,11 @@ public static class TestJwtIssuer
             claims["sid"] = sessionId;
         }
 
+        if (clientId is not null)
+        {
+            claims["client_id"] = clientId;
+        }
+
         return claims;
     }
 
@@ -43,13 +49,14 @@ public static class TestJwtIssuer
         TimeSpan? lifetime = null,
         RsaSecurityKey? signingKey = null,
         string? sessionId = null,
-        string? role = null)
+        string? role = null,
+        string? clientId = null)
     {
         var expires = DateTime.UtcNow + (lifetime ?? TimeSpan.FromMinutes(15));
         return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
         {
             Issuer = Issuer,
-            Claims = BuildClaims(subject, scope, sessionId, role),
+            Claims = BuildClaims(subject, scope, sessionId, role, clientId),
             NotBefore = expires.AddMinutes(-15),
             Expires = expires,
             SigningCredentials = new SigningCredentials(signingKey ?? SigningKey, SecurityAlgorithms.RsaSha256),
