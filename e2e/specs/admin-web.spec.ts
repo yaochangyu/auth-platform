@@ -340,7 +340,8 @@ test('S1：待審頁遇 409 重載為已停用時清空原因；停用頁遇 409
   await expect(page.getByText('已停用', { exact: true })).toBeVisible()
   await expect(page.locator('#reason')).toHaveValue('')
 
-  // 停用頁填入取消停用原因後遇 409 重載仍為已停用，原因應保留
+  // 確認最新內容後，在停用頁填入取消停用原因並遇 409 重載仍為已停用，原因應保留
+  await page.getByRole('button', { name: '我已確認最新內容' }).click()
   await page.locator('#reason').fill('這是取消停用原因')
   await page.route(`**/api/v1/admin/applications/${id}/status`, (route) =>
     route.fulfill({
@@ -460,6 +461,7 @@ test('D1：stale-review-version 後以真實滑鼠在原位置連點兩下不會
   }
 
   const approveBtn = page.getByRole('button', { name: '核准上線' })
+  await approveBtn.scrollIntoViewIfNeeded()
   const approveBox = await approveBtn.boundingBox()
   expect(approveBox).not.toBeNull()
   const clickX = approveBox!.x + approveBox!.width / 2

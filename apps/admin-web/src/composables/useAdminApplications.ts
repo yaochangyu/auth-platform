@@ -54,7 +54,7 @@ export function useAdminApplications() {
     isLoading.value = true
     try {
       const data = (await (await run(`/api/v1/admin/applications/${encodeURIComponent(applicationId)}`))?.json()) ?? null
-      if (data !== null) {
+      if (data !== null || [401, 403, 404].includes(error.value?.status ?? 0)) {
         application.value = data
       }
     } finally {

@@ -160,7 +160,7 @@
 | 步驟 | HTTP Method & Path | 所屬服務 | 認證方式 | 關鍵規則與安全重點 |
 |---|---|---|---|---|
 | 1 | `GET /api/v1/admin/applications` | Admin API | Bearer JWT（`admin_api` + `admin`／`super_admin`） | 篩選待審核（`PendingReview`）、營運中（`Active`）、退件或停用之全平台應用清單 |
-| 2 | `GET /api/v1/admin/applications/{applicationId}` | Admin API | Bearer JWT（`admin_api` + `admin`／`super_admin`） | 檢視應用詳情、OAuth Client 設定、歷史審核紀錄與 `reviewVersion`（待審內容雜湊） |
+| 2 | `GET /api/v1/admin/applications/{applicationId}` | Admin API | Bearer JWT（`admin_api` + `admin`／`super_admin`） | 檢視應用詳情、OAuth Client 設定、歷史審核紀錄與審核版本識別 `reviewVersion` |
 | 3 | `PUT /api/v1/admin/applications/{applicationId}/status` | Admin API | Bearer JWT（`admin_api` + `admin`／`super_admin`） | **核准 (`Active`)** 寄核准信並寫 `application.approve`；**退件 (`Rejected`)** 必填 `reason` 寄退件信並寫 `application.reject`；`PendingReview` 核准／退件須帶 `reviewVersion`（未帶 `400`、不符回 `409 stale-review-version`），取消停用可省略（有帶仍比對），緊急停用忽略版本；**緊急斷路 (`Suspended`)** 鎖擁有者會員列與應用列後單交易整批作廢所有 API Key、OpenIddict Authorizations 與 Tokens；**復原 (`Active`)** 不復原舊憑證；核准與復原都要求擁有者 `Active`（否則 `409 owner-suspended`） |
 | 4 | `PUT /api/v1/admin/applications/{applicationId}/field-changes/review` | Admin API | Bearer JWT（`admin_api` + `admin`／`super_admin`） | 審核已上線應用之待審欄位擴張／變更，必填 `reviewVersion`（未帶 `400`、不符回 `409 stale-review-version`）；核准取代生效設定，退件保留當下生效中設定（已移除的欄位不恢復）並記錄理由與稽核日誌 |
 | 5 | `GET /api/v1/admin/audit-logs` | Admin API | Bearer JWT（`admin_api` + `admin`／`super_admin`） | 查詢含操作者 ID、動作、前後狀態、原因、作廢統計與真實 IP 之不可篡改稽核日誌（DB Trigger 阻擋修改刪除） |
@@ -199,6 +199,6 @@
 | **`401 Unauthorized`** | 缺少、逾期或無效之 Cookie / RS256 Bearer JWT / OAuth Client Secret / HMAC 簽章與時間窗逾 `±5m` |
 | **`403 Forbidden`** | 帳號為 `Suspended`（`member-suspended`）登入、Bearer Token 試圖呼叫 `FirstPartyCookie` 專屬高敏端點、非 `admin`／`super_admin` 呼叫 Admin API、超級管理員未啟用二階段驗證（`two-factor-required`）、密碼登入已停用（`password-login-disabled`） |
 | **`404 Not Found`** | 應用、Secret、API Key 或會員紀錄不存在（或非本人所有） |
-| **`409 Conflict`** | 完成註冊時 Email 已被非 Pending 帳號使用、Write-Once `birthday` 重寫衝突、`PendingReview` 期間編輯應用、`PendingReview` 直接停用、`Rejected` 遭管理員直接切換或未待審切換同狀態、審核版本過時（`stale-review-version`）、擁有者已停權（`owner-suspended`） |
+| **`409 Conflict`** | 完成註冊時 Email 已被非 Pending 帳號使用、Write-Once `birthday` 重寫衝突、`PendingReview` 期間編輯應用、`PendingReview` 直接停用、`Rejected` 遭管理員直接切換或未待審切換同狀態、審核版本識別過時（`stale-review-version`）、擁有者已停權（`owner-suspended`） |
 | **`410 Gone`** | Email 驗證權杖（24h）或密碼重設權杖（15m）已逾效期 |
 | **`429 Too Many Requests`** | 登入或重新輸入密碼的退避等待中（`retryAfterSeconds`）；忘記密碼或簡訊 OTP 觸發 **60 秒** 發送冷卻限制 |

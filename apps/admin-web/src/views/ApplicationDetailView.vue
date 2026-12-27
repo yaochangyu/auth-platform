@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { onMounted, shallowRef } from 'vue'
+import { computed, onMounted, shallowRef } from 'vue'
 import { useRoute } from 'vue-router'
+import type { AdminApplication, ApplicationStatus, FieldChangeDecision } from '@/types/admin'
 import ApplicationFieldConsentsPanel from '@/components/ApplicationFieldConsentsPanel.vue'
 import ErrorNotice from '@/components/ErrorNotice.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
@@ -26,8 +27,23 @@ const reason = shallowRef('')
 const fieldChangeReason = shallowRef('')
 const fieldChangeNotice = shallowRef('')
 const reviewNotice = shallowRef('')
+const needsReviewConfirmation = shallowRef(false)
+const isReviewActionDisabled = computed(
+  () => isSaving.value || isLoading.value || needsReviewConfirmation.value,
+)
 
 onMounted(() => fetchOne(applicationId))
+
+function canReviewApplication(app: AdminApplication | null): boolean {
+  if (!app) {
+    return false
+  }
+  return (
+    app.status === 'PendingReview' ||
+    app.status === 'Suspended' ||
+    (app.status === 'Active' && app.fieldChangeStatus === 'PendingReview')
+  )
+}
 
 async function reloadOnConflict(onReloaded: () => void) {
   const err = error.value
@@ -43,76 +59,71 @@ async function reloadOnConflict(onReloaded: () => void) {
   await fetchOne(applicationId)
   if (!error.value) {
     reviewNotice.value = message
+    needsReviewConfirmation.value = canReviewApplication(application.value)
     onReloaded()
   }
 }
 
-async function suspend() {
-  reviewNotice.value = ''
-  if (await changeStatus(applicationId, 'Suspended', reason.value)) {
-    reason.value = ''
-    await fetchOne(applicationId)
-  }
-}
-
-async function activate() {
-  reviewNotice.value = ''
-  if (await changeStatus(applicationId, 'Active', reason.value, application.value?.reviewVersion)) {
-    reason.value = ''
-    await fetchOne(applicationId)
-    return
-  }
-  await reloadOnConflict(() => {
-    if (application.value?.status !== 'PendingReview' && application.value?.status !== 'Suspended') {
-      reason.value = ''
-    }
-  })
-}
-
-async function reject() {
-  reviewNotice.value = ''
-  if (await changeStatus(applicationId, 'Rejected', reason.value, application.value?.reviewVersion)) {
-    reason.value = ''
-    await fetchOne(applicationId)
-    return
-  }
-  await reloadOnConflict(() => {
-    if (application.value?.status !== 'PendingReview') {
-      reason.value = ''
-    }
-  })
-}
-
-async function approveFieldChanges(reviewReason: string) {
+async function submitReview(
+  action: () => Promise<boolean>,
+  onSuccess?: () => void,
+  onConflict?: (statusBefore: ApplicationStatus | undefined) => void,
+) {
   reviewNotice.value = ''
   fieldChangeNotice.value = ''
-  if (await reviewFieldChanges(applicationId, 'Approve', reviewReason, application.value?.reviewVersion ?? '')) {
-    fieldChangeReason.value = ''
-    fieldChangeNotice.value = '已核准欄位變更'
+  needsReviewConfirmation.value = false
+  const statusBefore = application.value?.status
+  if (await action()) {
+    onSuccess?.()
     await fetchOne(applicationId)
     return
   }
-  await reloadOnConflict(() => {
-    if (application.value?.status !== 'Active' || application.value?.fieldChangeStatus !== 'PendingReview') {
-      fieldChangeReason.value = ''
-    }
-  })
+  await reloadOnConflict(() => onConflict?.(statusBefore))
 }
 
-async function rejectFieldChanges(reviewReason: string) {
-  reviewNotice.value = ''
-  fieldChangeNotice.value = ''
-  if (await reviewFieldChanges(applicationId, 'Reject', reviewReason, application.value?.reviewVersion ?? '')) {
-    fieldChangeReason.value = ''
-    fieldChangeNotice.value = '已退件欄位變更'
-    await fetchOne(applicationId)
-    return
+function clearReasonIfStatusChanged(statusBefore: ApplicationStatus | undefined) {
+  if (application.value?.status !== statusBefore) {
+    reason.value = ''
   }
-  await reloadOnConflict(() => {
-    if (application.value?.status !== 'Active' || application.value?.fieldChangeStatus !== 'PendingReview') {
+}
+
+function suspend() {
+  return submitReview(
+    () => changeStatus(applicationId, 'Suspended', reason.value),
+    () => { reason.value = '' },
+    clearReasonIfStatusChanged,
+  )
+}
+
+function activate() {
+  return submitReview(
+    () => changeStatus(applicationId, 'Active', reason.value, application.value?.reviewVersion),
+    () => { reason.value = '' },
+    clearReasonIfStatusChanged,
+  )
+}
+
+function reject() {
+  return submitReview(
+    () => changeStatus(applicationId, 'Rejected', reason.value, application.value?.reviewVersion),
+    () => { reason.value = '' },
+    clearReasonIfStatusChanged,
+  )
+}
+
+function reviewField(decision: FieldChangeDecision, noticeText: string) {
+  return submitReview(
+    () => reviewFieldChanges(applicationId, decision, fieldChangeReason.value, application.value?.reviewVersion ?? ''),
+    () => {
       fieldChangeReason.value = ''
-    }
-  })
+      fieldChangeNotice.value = noticeText
+    },
+    () => {
+      if (application.value?.status !== 'Active' || application.value?.fieldChangeStatus !== 'PendingReview') {
+        fieldChangeReason.value = ''
+      }
+    },
+  )
 }
 </script>
 
@@ -122,13 +133,22 @@ async function rejectFieldChanges(reviewReason: string) {
 
     <p v-if="isLoading" class="text-sm text-muted-foreground">載入中...</p>
     <ErrorNotice :error="error" />
-    <p
+    <div
       v-if="reviewNotice"
       role="alert"
-      class="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
+      class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
     >
-      {{ reviewNotice }}
-    </p>
+      <p>{{ reviewNotice }}</p>
+      <Button
+        v-if="needsReviewConfirmation"
+        type="button"
+        variant="outline"
+        size="sm"
+        @click="needsReviewConfirmation = false"
+      >
+        我已確認最新內容
+      </Button>
+    </div>
 
     <template v-if="application">
       <div class="space-y-3">
@@ -224,10 +244,10 @@ async function rejectFieldChanges(reviewReason: string) {
       <ApplicationFieldConsentsPanel
         v-model:reason="fieldChangeReason"
         :application="application"
-        :is-saving="isSaving"
+        :review-disabled="isReviewActionDisabled"
         :notice="fieldChangeNotice"
-        @approve="approveFieldChanges"
-        @reject="rejectFieldChanges"
+        @approve="reviewField('Approve', '已核准欄位變更')"
+        @reject="reviewField('Reject', '已退件欄位變更')"
       />
 
       <section class="space-y-3 rounded-lg border p-4">
@@ -256,8 +276,8 @@ async function rejectFieldChanges(reviewReason: string) {
           </p>
 
           <div v-if="application.status === 'PendingReview'" class="flex flex-wrap gap-2">
-            <Button :disabled="isSaving || application.ownerStatus === 'Suspended'" @click="activate">核准上線</Button>
-            <Button variant="destructive" :disabled="isSaving" @click="reject">退件申請</Button>
+            <Button :disabled="isReviewActionDisabled || application.ownerStatus === 'Suspended'" @click="activate">核准上線</Button>
+            <Button variant="destructive" :disabled="isReviewActionDisabled" @click="reject">退件申請</Button>
           </div>
 
           <div v-else class="flex flex-wrap gap-2">
@@ -282,7 +302,7 @@ async function rejectFieldChanges(reviewReason: string) {
 
             <Button
               v-if="application.status === 'Suspended'"
-              :disabled="isSaving || application.ownerStatus === 'Suspended'"
+              :disabled="isReviewActionDisabled || application.ownerStatus === 'Suspended'"
               @click="activate"
             >
               取消停用

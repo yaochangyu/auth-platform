@@ -193,7 +193,7 @@ paths:
       tags: [Applications]
       summary: 審核已上線應用專案的欄位變更申請
       description: |
-        僅適用於 `status == Active` 且 `fieldChangeStatus == PendingReview` 的應用專案，且請求必須帶回從詳情取得的 `reviewVersion`（未帶回 `400`，與目前內容不符回 `409`、`type: https://auth.1111.com.tw/errors/stale-review-version`、`title: 內容已更新，請重新確認後再審核。` 且不變更狀態、不寫審核紀錄、不寄通知），否則回 `409`。
+        僅適用於 `status == Active` 且 `fieldChangeStatus == PendingReview` 的應用專案，否則回 `409`。請求必須帶回從詳情取得的審核版本識別 `reviewVersion`：未帶回 `400`；與目前內容不符回 `409`（`type: https://auth.1111.com.tw/errors/stale-review-version`、`title: 內容已更新，請重新確認後再審核。`），且不變更狀態、不寫審核紀錄、不寄通知。
         - `Approve`：以 `pendingFieldConsents` 取代 `approvedFieldConsents`，清空 `pendingFieldConsents`，將 `fieldChangeStatus` 設為 `None`，清除舊 `fieldChangeReviewComment`（若 `reason` 有填則記錄 trimmed 值，否則 `null`），並寫入稽核紀錄（`application.field_change_approve`）。
         - `Reject`：保留當下生效中的 `approvedFieldConsents`（混合變更中已移除的欄位不恢復）與 `pendingFieldConsents` 供開發者修改重送，將 `fieldChangeStatus` 設為 `Rejected`、記錄 `fieldChangeReviewComment = reason`（退件時 `reason` 必填且不可純空白），並寫入稽核紀錄（`application.field_change_reject`）。
       operationId: reviewApplicationFieldChanges
@@ -448,7 +448,7 @@ components:
         reviewVersion:
           type: string
           description: |
-            待審內容版本識別碼（由應用專案 `status`、審核相關欄位、OAuth 設定，以及生效中與待審欄位設定以固定屬性順序序列化為 JSON 後取 SHA-256）。
+            審核版本識別（由應用專案 `status`、審核相關欄位、OAuth 設定，以及生效中與待審欄位設定以固定屬性順序序列化為 JSON 後取 SHA-256）。
             管理員送出核准或退件請求時須帶回此值；僅詳情、狀態變更與欄位變更審核端點回傳實際值，清單端點固定為空字串。
         createdAt:
           type: string

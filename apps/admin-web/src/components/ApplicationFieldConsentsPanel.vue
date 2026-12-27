@@ -7,13 +7,13 @@ import { FIELD_CONSENT_LABELS, type AdminApplication } from '@/types/admin'
 
 const props = defineProps<{
   application: AdminApplication
-  isSaving: boolean
+  reviewDisabled: boolean
   notice: string
 }>()
 
 const emit = defineEmits<{
-  approve: [reason: string]
-  reject: [reason: string]
+  approve: []
+  reject: []
 }>()
 
 const fieldChangeReason = defineModel<string>('reason', { default: '' })
@@ -31,14 +31,6 @@ const displayFieldConsents = computed(() =>
 const hasPendingFieldChange = computed(
   () => props.application.status === 'Active' && props.application.fieldChangeStatus === 'PendingReview',
 )
-
-function onApprove() {
-  emit('approve', fieldChangeReason.value)
-}
-
-function onReject() {
-  emit('reject', fieldChangeReason.value)
-}
 </script>
 
 <template>
@@ -100,8 +92,8 @@ function onReject() {
     </div>
 
     <div class="flex flex-wrap gap-2">
-      <Button type="button" :disabled="isSaving" @click="onApprove">核准欄位變更</Button>
-      <Button type="button" variant="destructive" :disabled="isSaving" @click="onReject">退件欄位變更</Button>
+      <Button type="button" :disabled="reviewDisabled" @click="emit('approve')">核准欄位變更</Button>
+      <Button type="button" variant="destructive" :disabled="reviewDisabled" @click="emit('reject')">退件欄位變更</Button>
     </div>
   </section>
 </template>

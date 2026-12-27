@@ -352,7 +352,7 @@ info:
     篩選待審核（`PendingReview`）、營運中（`Active`）、退件或停用之全平台應用清單 |
 
     | 2 | `GET /api/v1/admin/applications/{applicationId}` | Admin API | Bearer JWT（`admin_api` + `admin`／`super_admin`）
-    | 檢視應用詳情、OAuth Client 設定、歷史審核紀錄與 `reviewVersion`（待審內容雜湊） |
+    | 檢視應用詳情、OAuth Client 設定、歷史審核紀錄與審核版本識別 `reviewVersion` |
 
     | 3 | `PUT /api/v1/admin/applications/{applicationId}/status` | Admin API | Bearer JWT（`admin_api` +
     `admin`／`super_admin`） | **核准 (`Active`)** 寄核准信並寫 `application.approve`；**退件 (`Rejected`)** 必填 `reason` 寄退件信並寫
@@ -433,7 +433,8 @@ info:
     | **`404 Not Found`** | 應用、Secret、API Key 或會員紀錄不存在（或非本人所有） |
 
     | **`409 Conflict`** | 完成註冊時 Email 已被非 Pending 帳號使用、Write-Once `birthday` 重寫衝突、`PendingReview`
-    期間編輯應用、`PendingReview` 直接停用、`Rejected` 遭管理員直接切換或未待審切換同狀態、審核版本過時（`stale-review-version`）、擁有者已停權（`owner-suspended`） |
+    期間編輯應用、`PendingReview` 直接停用、`Rejected` 遭管理員直接切換或未待審切換同狀態、審核版本識別過時（`stale-review-version`）、擁有者已停權（`owner-suspended`）
+    |
 
     | **`410 Gone`** | Email 驗證權杖（24h）或密碼重設權杖（15m）已逾效期 |
 
@@ -5647,9 +5648,9 @@ paths:
         - '[Admin] Applications'
       summary: 審核已上線應用專案的欄位變更申請
       description: >
-        僅適用於 `status == Active` 且 `fieldChangeStatus == PendingReview` 的應用專案，且請求必須帶回從詳情取得的 `reviewVersion`（未帶回
-        `400`，與目前內容不符回 `409`、`type: https://auth.1111.com.tw/errors/stale-review-version`、`title: 內容已更新，請重新確認後再審核。`
-        且不變更狀態、不寫審核紀錄、不寄通知），否則回 `409`。
+        僅適用於 `status == Active` 且 `fieldChangeStatus == PendingReview` 的應用專案，否則回 `409`。請求必須帶回從詳情取得的審核版本識別
+        `reviewVersion`：未帶回 `400`；與目前內容不符回 `409`（`type: https://auth.1111.com.tw/errors/stale-review-version`、`title:
+        內容已更新，請重新確認後再審核。`），且不變更狀態、不寫審核紀錄、不寄通知。
 
         - `Approve`：以 `pendingFieldConsents` 取代 `approvedFieldConsents`，清空 `pendingFieldConsents`，將 `fieldChangeStatus`
         設為 `None`，清除舊 `fieldChangeReviewComment`（若 `reason` 有填則記錄 trimmed 值，否則
@@ -8415,7 +8416,7 @@ components:
         reviewVersion:
           type: string
           description: |
-            待審內容版本識別碼（由應用專案 `status`、審核相關欄位、OAuth 設定，以及生效中與待審欄位設定以固定屬性順序序列化為 JSON 後取 SHA-256）。
+            審核版本識別（由應用專案 `status`、審核相關欄位、OAuth 設定，以及生效中與待審欄位設定以固定屬性順序序列化為 JSON 後取 SHA-256）。
             管理員送出核准或退件請求時須帶回此值；僅詳情、狀態變更與欄位變更審核端點回傳實際值，清單端點固定為空字串。
         createdAt:
           type: string

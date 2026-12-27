@@ -158,7 +158,7 @@ public class SuspendedOwnerSteps(AdminApiTestBase testBase, AdminSteps adminStep
     [When("^等到核准請求進入等待(?:擁有者|應用)鎖後提交測試交易$")]
     public async Task When等待鎖後提交()
     {
-        // 等待資料庫中出現被測試連線阻擋的查詢（核准請求正在等 members 列的鎖）
+        // 等待資料庫中出現被測試連線阻擋的查詢（核准請求正在等擁有者或應用列的鎖）
         await using var probeConn = new NpgsqlConnection(TestRunHooks.ConnectionString);
         await probeConn.OpenAsync();
         var blockerPid = this._lockConn!.ProcessID;
@@ -179,7 +179,7 @@ public class SuspendedOwnerSteps(AdminApiTestBase testBase, AdminSteps adminStep
             await Task.Delay(25);
         }
 
-        Assert.True(isBlocked, "核准請求未在預期時間內進入等待擁有者鎖的狀態");
+        Assert.True(isBlocked, "核准請求未在預期時間內進入等待擁有者或應用鎖的狀態");
 
         await this._lockTx!.CommitAsync();
         var response = await this._pendingApproval!;

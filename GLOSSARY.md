@@ -176,6 +176,10 @@ _避免使用_: Project (專案), Product (產品), Tenant (租戶)
 應用專案的審核與營運階段：`PendingReview` 待審核、`Active` 啟用中、`Rejected` 已退件（可修改後重新送審）、`Suspended` 已停用（由緊急斷路造成）。只有啟用中能發行憑證與取得授權。應用專案的 `Suspended` 一律稱「停用」，「停權」只用於會員。
 _避免使用_: Approval Status (審核狀態), 停權 (指會員停權)
 
+**Review Version (審核版本識別，`reviewVersion`，#203)**:
+管理員檢視應用專案詳情時取得的待審內容 SHA-256 雜湊識別，用於核准、退件、取消停用與欄位變更審核時的樂觀鎖比對；與目前內容不符回 `409 stale-review-version`，緊急停用不檢查。
+_避免使用_: 待審內容版本識別碼, 待審內容雜湊, 審核版本
+
 **Application Ownership (應用程式擁有權)**:
 每個應用專案恰由一位會員擁有，即建立它的開發者；OAuth Client 與 API Key 沒有自己的擁有者，隨所屬的應用專案。開發者只能看到與維護自己擁有的應用專案，管理員可審核與停用所有應用專案。擁有者停權時，其啟用中的應用專案連帶停用。
 _避免使用_: TenantBinding (租戶綁定), AppUser (應用使用者)

@@ -156,7 +156,7 @@ public class FieldConsentReviewSteps(AdminApiTestBase testBase)
         await dbContext.SaveChangesAsync();
     }
 
-    [When("管理員 \"([^\"]*)\" 使用(?:先前)?記錄的版本核准專案 \"([^\"]*)\" 的欄位變更申請")]
+    [When("管理員 \"([^\"]*)\" 使用記錄的版本核准專案 \"([^\"]*)\" 的欄位變更申請")]
     public Task When使用記錄版本核准欄位變更(string admin, string project) =>
         testBase.SendAsync(
             HttpMethod.Put,
@@ -164,7 +164,7 @@ public class FieldConsentReviewSteps(AdminApiTestBase testBase)
             testBase.AdminToken(admin),
             new { decision = "Approve", reviewVersion = testBase.RecordedReviewVersion });
 
-    [When("管理員 \"([^\"]*)\" 使用(?:先前)?記錄的版本退件專案 \"([^\"]*)\" 的欄位變更申請，原因 \"([^\"]*)\"")]
+    [When("管理員 \"([^\"]*)\" 使用記錄的版本退件專案 \"([^\"]*)\" 的欄位變更申請，原因 \"([^\"]*)\"")]
     public Task When使用記錄版本退件欄位變更(string admin, string project, string reason) =>
         testBase.SendAsync(
             HttpMethod.Put,
@@ -204,14 +204,6 @@ public class FieldConsentReviewSteps(AdminApiTestBase testBase)
         var fetched = await testBase.TryGetReviewVersionAsync("Root", project);
         Assert.Equal(fetched, returned);
     }
-
-    [When("管理員 \"([^\"]*)\" 送出未帶版本的欄位變更 \"([^\"]*)\" 請求給專案 \"([^\"]*)\"，原因 \"([^\"]*)\"")]
-    public Task When送出未帶版本的欄位變更請求(string admin, string decision, string project, string reason) =>
-        testBase.SendAsync(
-            HttpMethod.Put,
-            $"{ApplicationsUrl}/{testBase.Applications[project].Id}/field-changes/review",
-            testBase.AdminToken(admin),
-            new { decision, reason = reason.Length == 0 ? null : reason });
 
     [Then("欄位變更清單應包含專案 \"([^\"]*)\" 且不包含專案 \"([^\"]*)\"，且皆為 \"([^\"]*)\"")]
     public void Then欄位變更清單應包含且不包含(string included, string excluded, string expectedStatus)

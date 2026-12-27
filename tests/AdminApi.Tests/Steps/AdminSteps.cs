@@ -291,7 +291,7 @@ public class AdminSteps(AdminApiTestBase testBase)
             testBase.AdminToken(admin),
             new { status, reason = reason.Length == 0 ? null : reason });
 
-    [When("^(?:超級)?管理員 \"([^\"]*)\" 使用(?:先前)?記錄的版本將專案 \"([^\"]*)\" 的狀態改為 \"([^\"]*)\"，原因 \"([^\"]*)\"$")]
+    [When("^(?:超級)?管理員 \"([^\"]*)\" 使用記錄的版本將專案 \"([^\"]*)\" 的狀態改為 \"([^\"]*)\"，原因 \"([^\"]*)\"$")]
     public Task When使用記錄版本變更狀態(string admin, string project, string status, string reason) =>
         testBase.SendAsync(
             HttpMethod.Put,
