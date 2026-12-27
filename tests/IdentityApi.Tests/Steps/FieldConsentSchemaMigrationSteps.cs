@@ -24,12 +24,12 @@ public class FieldConsentSchemaMigrationSteps
 {
     private static readonly string[] ExpectedFieldCodes =
     [
-        "nickname",
-        "email",
+        "address",
         "birthday",
         "education",
+        "email",
         "job_title",
-        "address",
+        "nickname",
         "phone_number",
     ];
 
@@ -37,6 +37,7 @@ public class FieldConsentSchemaMigrationSteps
     private readonly Dictionary<string, Guid> _memberIds = [];
     private readonly Dictionary<string, string> _oauthAppIds = [];
     private readonly Dictionary<string, Guid> _devAppIds = [];
+    private readonly Dictionary<(string Email, string ClientId), string> _authorizationIds = [];
     private string? _connectionString;
 
     [AfterScenario("field-consent-migration")]
@@ -57,60 +58,31 @@ public class FieldConsentSchemaMigrationSteps
         this._databases.Clear();
     }
 
-    [Then("AuthShared 應定義完整的 7 個可申請會員資料欄位代碼")]
+    [Then("AuthShared.MemberConsentFields.All 應精確包含這 7 個可申請會員資料欄位代碼")]
     public void ThenAuthShared定義欄位代碼()
     {
         var assembly = typeof(ApplicationStatus).Assembly;
-        var candidateTypes = assembly.GetExportedTypes()
-            .Where(t => (t.Name.Contains("Field", StringComparison.Ordinal) || t.Name.Contains("Consent", StringComparison.Ordinal))
-                && t != typeof(ClientProperties)
-                && t != typeof(ApplicationStatus))
-            .ToList();
+        var type = assembly.GetType("AuthShared.MemberConsentFields", throwOnError: false);
+        Assert.NotNull(type);
+        Assert.True(type!.IsPublic, "AuthShared.MemberConsentFields 必須為 public。");
 
-        Assert.True(candidateTypes.Count > 0, "預期 AuthShared 應定義可申請會員資料欄位的公開型別（名稱含 Field 或 Consent），但未找到任何型別。");
+        var allMember = (MemberInfo?)type.GetProperty("All", BindingFlags.Public | BindingFlags.Static)
+            ?? type.GetField("All", BindingFlags.Public | BindingFlags.Static);
+        Assert.NotNull(allMember);
 
-        var collectedValues = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var type in candidateTypes)
+        var rawValue = allMember switch
         {
-            foreach (var field in type.GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy))
-            {
-                if (field.FieldType == typeof(string) && field.GetValue(null) is string value && !string.IsNullOrWhiteSpace(value))
-                {
-                    collectedValues.Add(value);
-                }
-                else if (field.GetValue(null) is IEnumerable<string> items)
-                {
-                    foreach (var item in items)
-                    {
-                        collectedValues.Add(item);
-                    }
-                }
-            }
+            PropertyInfo p => p.GetValue(null),
+            FieldInfo f => f.GetValue(null),
+            _ => null,
+        };
+        var items = Assert.IsAssignableFrom<IEnumerable<string>>(rawValue);
+        var actual = items.OrderBy(x => x, StringComparer.Ordinal).ToList();
 
-            foreach (var prop in type.GetProperties(BindingFlags.Public | BindingFlags.Static))
-            {
-                if (prop.PropertyType == typeof(string) && prop.GetValue(null) is string value && !string.IsNullOrWhiteSpace(value))
-                {
-                    collectedValues.Add(value);
-                }
-                else if (prop.GetValue(null) is IEnumerable<string> items)
-                {
-                    foreach (var item in items)
-                    {
-                        collectedValues.Add(item);
-                    }
-                }
-            }
-        }
-
-        foreach (var expected in ExpectedFieldCodes)
-        {
-            Assert.Contains(expected, collectedValues);
-        }
+        Assert.Equal(ExpectedFieldCodes, actual);
     }
 
     [Given("一個全新的空白資料庫")]
-    [Given("另一個全新的空白資料庫")]
     public async Task Given空白資料庫()
     {
         var dbName = $"field_consent_{Guid.NewGuid():N}";
@@ -159,6 +131,7 @@ public class FieldConsentSchemaMigrationSteps
             var status = (int)Enum.Parse<ApplicationStatus>(row["專案狀態"]);
             var consentType = row["ConsentType"];
             var scopes = row["Scopes"].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var writeDevApp = row["寫入開發者專案"] == "是";
             var permissions = JsonSerializer.Serialize(
                 new[] { "ept:authorization", "ept:token", "gt:authorization_code", "rst:code" }
                     .Concat(scopes.Select(s => $"scp:{s}")));
@@ -182,8 +155,7 @@ public class FieldConsentSchemaMigrationSteps
                 await cmd.ExecuteNonQueryAsync();
             }
 
-            // 第一方內建 Client 不一定有 developer_applications 紀錄；其餘第三方應用皆有 developer_applications。
-            if (consentType != "implicit")
+            if (writeDevApp)
             {
                 var devAppId = Guid.NewGuid();
                 this._devAppIds[clientId] = devAppId;
@@ -212,6 +184,8 @@ public class FieldConsentSchemaMigrationSteps
         {
             var clientId = row["ClientId"];
             var oauthAppId = this._oauthAppIds[clientId];
+            var authorizationId = Guid.NewGuid().ToString();
+            this._authorizationIds[(email, clientId)] = authorizationId;
             var scopes = JsonSerializer.Serialize(
                 row["Scopes"].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
 
@@ -219,7 +193,7 @@ public class FieldConsentSchemaMigrationSteps
                 "insert into openiddict_authorizations (id, application_id, creation_date, scopes, status, subject, type) "
                 + "values (@id, @appId, now(), @scopes, @status, @subject, @type)",
                 conn);
-            cmd.Parameters.AddWithValue("id", Guid.NewGuid().ToString());
+            cmd.Parameters.AddWithValue("id", authorizationId);
             cmd.Parameters.AddWithValue("appId", oauthAppId);
             cmd.Parameters.AddWithValue("scopes", scopes);
             cmd.Parameters.AddWithValue("status", row["Status"]);
@@ -245,6 +219,22 @@ public class FieldConsentSchemaMigrationSteps
 
         await using var devDb = this.Developer();
         await devDb.Database.MigrateAsync();
+    }
+
+    [When("依 DeveloperApi、AdminApi、AuthServer、IdentityApi 順序升級套用欄位授權功能的資料庫 Migration")]
+    public async Task When反向順序套用所有Migration()
+    {
+        await using var devDb = this.Developer();
+        await devDb.Database.MigrateAsync();
+
+        await using var adminDb = this.Admin();
+        await adminDb.Database.MigrateAsync();
+
+        await using var oauth = this.AuthServer();
+        await oauth.Database.MigrateAsync();
+
+        await using var identity = this.Identity();
+        await identity.Database.MigrateAsync();
     }
 
     [When("單獨套用 DeveloperApi 的最新 EF Core Migration")]
@@ -291,6 +281,75 @@ public class FieldConsentSchemaMigrationSteps
         }
     }
 
+    [Then("資料表 {string} 的欄位 {string} 型別應為 {string}")]
+    public async Task Then欄位型別應為(string tableName, string columnName, string expectedType)
+    {
+        Assert.True(await this.TableExistsAsync(tableName), $"預期資料表 \"{tableName}\" 應已建立，但資料庫中不存在。");
+
+        await using var conn = new NpgsqlConnection(this._connectionString);
+        await conn.OpenAsync();
+        await using var cmd = new NpgsqlCommand(
+            "select data_type from information_schema.columns where table_schema = 'public' and table_name = @table and column_name = @column",
+            conn);
+        cmd.Parameters.AddWithValue("table", tableName);
+        cmd.Parameters.AddWithValue("column", columnName);
+        var actualType = (string?)await cmd.ExecuteScalarAsync();
+        Assert.Equal(expectedType, actualType);
+    }
+
+    [Then("資料表 {string} 應允許同一欄位同時存在 {string} 與 {string}，但同 stage 重複寫入時應觸發唯一約束錯誤")]
+    public async Task Then應用欄位唯一約束(string tableName, string stage1, string stage2)
+    {
+        Assert.True(await this.TableExistsAsync(tableName), $"預期資料表 \"{tableName}\" 應已建立，但資料庫中不存在。");
+
+        var appId = Guid.NewGuid();
+        var ownerId = Guid.NewGuid();
+        await using var conn = new NpgsqlConnection(this._connectionString);
+        await conn.OpenAsync();
+
+        await using (var appCmd = new NpgsqlCommand(
+            "insert into developer_applications (id, owner_member_id, client_id, name, description, contact_email, purpose, status, created_at, updated_at) "
+            + "values (@id, @ownerId, @clientId, 'c-app', 'desc', 'dev@example.com', 'purpose', 0, now(), now())",
+            conn))
+        {
+            appCmd.Parameters.AddWithValue("id", appId);
+            appCmd.Parameters.AddWithValue("ownerId", ownerId);
+            appCmd.Parameters.AddWithValue("clientId", $"c-app-{appId:N}");
+            await appCmd.ExecuteNonQueryAsync();
+        }
+
+        await InsertAppFieldConsentAsync(conn, appId, stage1, "nickname");
+        await InsertAppFieldConsentAsync(conn, appId, stage2, "nickname");
+
+        var ex = await Assert.ThrowsAsync<PostgresException>(() => InsertAppFieldConsentAsync(conn, appId, stage1, "nickname"));
+        Assert.Equal(PostgresErrorCodes.UniqueViolation, ex.SqlState);
+    }
+
+    [Then("資料表 {string} 針對同一授權重複寫入相同欄位時應觸發唯一約束錯誤")]
+    public async Task Then會員欄位唯一約束(string tableName)
+    {
+        Assert.True(await this.TableExistsAsync(tableName), $"預期資料表 \"{tableName}\" 應已建立，但資料庫中不存在。");
+
+        var memberId = Guid.NewGuid();
+        var authId = Guid.NewGuid().ToString();
+        await using var conn = new NpgsqlConnection(this._connectionString);
+        await conn.OpenAsync();
+
+        await using (var memberCmd = new NpgsqlCommand(
+            "insert into members (id, security_stamp, email, display_name, created_at, status, role) "
+            + "values (@id, 'stamp', @email, '會員', now(), 0, 'member')",
+            conn))
+        {
+            memberCmd.Parameters.AddWithValue("id", memberId);
+            memberCmd.Parameters.AddWithValue("email", $"uniq_{memberId:N}@1111.com.tw");
+            await memberCmd.ExecuteNonQueryAsync();
+        }
+
+        await InsertMemberFieldConsentAsync(conn, authId, memberId, "app-uniq", "nickname");
+        var ex = await Assert.ThrowsAsync<PostgresException>(() => InsertMemberFieldConsentAsync(conn, authId, memberId, "app-uniq", "nickname"));
+        Assert.Equal(PostgresErrorCodes.UniqueViolation, ex.SqlState);
+    }
+
     [Then("應用程式 {string} 的生效中授權欄位應僅包含 {string}，皆為選填且具預設使用目的")]
     public async Task Then應用程式生效欄位應為(string clientId, string expectedCsv)
     {
@@ -320,6 +379,17 @@ public class FieldConsentSchemaMigrationSteps
         Assert.Empty(rows);
     }
 
+    [Then("應用程式 {string} 的生效中授權欄位筆數仍應為 {int}")]
+    public async Task Then應用程式生效欄位筆數(string clientId, int expectedCount)
+    {
+        Assert.True(
+            await this.TableExistsAsync("developer_application_field_consents"),
+            "預期資料表 \"developer_application_field_consents\" 應已建立，但資料庫中不存在。");
+
+        var rows = await this.GetApprovedAppFieldConsentsAsync(clientId);
+        Assert.Equal(expectedCount, rows.Count);
+    }
+
     [Then("上述所有應用程式皆不應具有 {string} 的授權欄位")]
     public async Task Then不應包含欄位(string forbiddenCsv)
     {
@@ -339,7 +409,7 @@ public class FieldConsentSchemaMigrationSteps
         }
     }
 
-    [Then("會員 {string} 對應用程式 {string} 應有生效中的同意欄位 {string}，且皆為選填並具預設使用目的")]
+    [Then("會員 {string} 對應用程式 {string} 應有生效中的同意欄位 {string}，且皆為選填、具預設使用目的並對應原授權編號")]
     public async Task Then會員生效同意欄位應為(string email, string clientId, string expectedCsv)
     {
         Assert.True(
@@ -347,12 +417,14 @@ public class FieldConsentSchemaMigrationSteps
             "預期資料表 \"member_field_consents\" 應已建立，但資料庫中不存在。");
 
         var memberId = this._memberIds[email];
+        var expectedAuthId = this._authorizationIds[(email, clientId)];
         var expected = expectedCsv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Order().ToList();
         var rows = await this.GetActiveMemberFieldConsentsAsync(memberId, clientId);
 
         Assert.Equal(expected, rows.Select(r => r.Field).Order().ToList());
         foreach (var row in rows)
         {
+            Assert.Equal(expectedAuthId, row.AuthorizationId);
             Assert.False(row.Required);
             Assert.False(string.IsNullOrWhiteSpace(row.Purpose));
             Assert.NotNull(row.ConsentedAt);
@@ -382,6 +454,33 @@ public class FieldConsentSchemaMigrationSteps
         var memberId = this._memberIds[email];
         var rows = await this.GetActiveMemberFieldConsentsAsync(memberId, clientId);
         Assert.Equal(expectedCount, rows.Count);
+    }
+
+    private static async Task InsertAppFieldConsentAsync(NpgsqlConnection conn, Guid appId, string stage, string field)
+    {
+        await using var cmd = new NpgsqlCommand(
+            "insert into developer_application_field_consents (id, application_id, stage, field, required, purpose) "
+            + "values (@id, @appId, @stage, @field, false, '預設用途')",
+            conn);
+        cmd.Parameters.AddWithValue("id", Guid.NewGuid());
+        cmd.Parameters.AddWithValue("appId", appId);
+        cmd.Parameters.AddWithValue("stage", stage);
+        cmd.Parameters.AddWithValue("field", field);
+        await cmd.ExecuteNonQueryAsync();
+    }
+
+    private static async Task InsertMemberFieldConsentAsync(NpgsqlConnection conn, string authId, Guid memberId, string clientId, string field)
+    {
+        await using var cmd = new NpgsqlCommand(
+            "insert into member_field_consents (id, authorization_id, member_id, client_id, field, required, purpose, consented_at) "
+            + "values (@id, @authId, @memberId, @clientId, @field, false, '預設用途', now())",
+            conn);
+        cmd.Parameters.AddWithValue("id", Guid.NewGuid());
+        cmd.Parameters.AddWithValue("authId", authId);
+        cmd.Parameters.AddWithValue("memberId", memberId);
+        cmd.Parameters.AddWithValue("clientId", clientId);
+        cmd.Parameters.AddWithValue("field", field);
+        await cmd.ExecuteNonQueryAsync();
     }
 
     private async Task<bool> TableExistsAsync(string tableName)
@@ -434,14 +533,14 @@ public class FieldConsentSchemaMigrationSteps
         return result;
     }
 
-    private async Task<List<(string Field, bool Required, string Purpose, DateTimeOffset? ConsentedAt)>> GetActiveMemberFieldConsentsAsync(Guid memberId, string clientId)
+    private async Task<List<(string? AuthorizationId, string Field, bool Required, string Purpose, DateTimeOffset? ConsentedAt)>> GetActiveMemberFieldConsentsAsync(Guid memberId, string clientId)
     {
-        var result = new List<(string, bool, string, DateTimeOffset?)>();
+        var result = new List<(string?, string, bool, string, DateTimeOffset?)>();
         await using var conn = new NpgsqlConnection(this._connectionString);
         await conn.OpenAsync();
         await using var cmd = new NpgsqlCommand(
             """
-            select field, required, purpose, consented_at
+            select authorization_id, field, required, purpose, consented_at
             from member_field_consents
             where member_id = @memberId and client_id = @clientId and revoked_at is null
             """,
@@ -452,10 +551,11 @@ public class FieldConsentSchemaMigrationSteps
         while (await reader.ReadAsync())
         {
             result.Add((
-                reader.GetString(0),
-                reader.GetBoolean(1),
-                reader.GetString(2),
-                reader.IsDBNull(3) ? null : reader.GetFieldValue<DateTimeOffset>(3)));
+                reader.IsDBNull(0) ? null : reader.GetString(0),
+                reader.GetString(1),
+                reader.GetBoolean(2),
+                reader.GetString(3),
+                reader.IsDBNull(4) ? null : reader.GetFieldValue<DateTimeOffset>(4)));
         }
 
         return result;
