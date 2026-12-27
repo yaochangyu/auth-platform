@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import ApplicationForm from '@/components/ApplicationForm.vue'
 import ApplicationStatusBadge from '@/components/ApplicationStatusBadge.vue'
@@ -10,9 +10,10 @@ import type { ApplicationRequest, CreateApplicationRequest } from '@/types/appli
 
 const applicationId = String(useRoute().params.applicationId)
 const { isLoading, isSaving, error, application, fetchOne, update, resubmit } = useApplications()
-const { client, fetchClient } = useOAuthClient(applicationId)
+const { client, error: clientError, fetchClient } = useOAuthClient(applicationId)
 const saved = ref(false)
 const resubmitted = ref(false)
+const displayError = computed(() => error.value ?? (clientError.value?.status === 0 ? clientError.value : null))
 
 onMounted(async () => {
   await Promise.all([fetchOne(applicationId), fetchClient()])
@@ -84,7 +85,7 @@ async function onSubmitResubmit(request: CreateApplicationRequest) {
         <p class="mt-1">所有授權、Token 與 API Key 皆已失效，若有疑問請洽平台管理員。</p>
       </div>
 
-      <p v-if="error && !error.errors" class="text-sm text-destructive">{{ error.title }}</p>
+      <p v-if="displayError && !displayError.errors" class="text-sm text-destructive">{{ displayError.title }}</p>
       <p v-if="saved" class="text-sm text-emerald-700">已儲存變更。</p>
       <p v-if="resubmitted" class="text-sm text-emerald-700">已重新送出審核申請，目前狀態為「待審核」。</p>
 

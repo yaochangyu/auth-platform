@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { clearConnectionError, showConnectionError } from '@/composables/useConnectionBanner'
 import { fetchPasswordStatus } from '@/composables/usePasswordStatus'
 import { setupChunkRecovery } from '@/composables/useChunkRecovery'
 import { safeReturnUrl } from '@/lib/safeReturnUrl'
@@ -62,10 +63,17 @@ export const router = createRouter({
 // Auth Guard：受保護路由先向後端確認 Session Cookie 仍有效（GET /api/v1/member/profile），
 // 不通過就導回登入頁並帶上 returnUrl，讓登入成功後能導回原本想去的頁面。
 router.beforeEach(async (to) => {
+  clearConnectionError()
+  const retry = () => void router.replace({ path: to.path, query: to.query, hash: to.hash, force: true })
+
   if (to.meta.guestOnly) {
-    if (await useAuthStore().fetchProfile()) {
+    const profileStatus = await useAuthStore().fetchProfile()
+    if (profileStatus === 'ok') {
       window.location.replace(safeReturnUrl(to.query.returnUrl))
       return false
+    }
+    if (profileStatus === 'connection-error') {
+      showConnectionError(retry)
     }
     return true
   }
@@ -75,13 +83,22 @@ router.beforeEach(async (to) => {
   }
 
   const store = useAuthStore()
-  const ok = await store.fetchProfile()
-  if (!ok) {
+  const profileStatus = await store.fetchProfile()
+  if (profileStatus === 'connection-error') {
+    showConnectionError(retry)
+    return false
+  }
+  if (profileStatus === 'unauthenticated') {
     return { path: '/login', query: { returnUrl: to.fullPath } }
   }
 
   // 密碼到期的 Session 只能先改密碼。同意頁交給它自己處理，才能帶回原授權網址。
-  if (to.path !== '/oauth/consent' && (await fetchPasswordStatus())?.changeRequired) {
+  const pwStatus = await fetchPasswordStatus()
+  if (pwStatus === 'connection-error') {
+    showConnectionError(retry)
+    return false
+  }
+  if (to.path !== '/oauth/consent' && pwStatus?.changeRequired) {
     return { path: '/password-expired', query: { returnUrl: to.fullPath } }
   }
 

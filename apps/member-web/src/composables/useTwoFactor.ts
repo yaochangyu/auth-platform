@@ -1,6 +1,7 @@
 import { ref } from 'vue'
 import type { ProblemDetails, TotpSetup, TwoFactorStatus } from '@/types/auth'
 import { apiFetch } from '@/lib/apiFetch'
+import { isConnectionError } from '@/lib/connectionError'
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? ''
 const BASE = `${API_BASE}/api/v1/member/two-factor`
@@ -37,10 +38,13 @@ export function useTwoFactor() {
   }
 
   async function fetchStatus() {
+    error.value = null
     const response = await apiFetch(BASE, { credentials: 'include' })
 
     if (response.ok) {
       status.value = (await response.json()) as TwoFactorStatus
+    } else if (isConnectionError(response)) {
+      error.value = (await response.json()) as ProblemDetails
     }
   }
 

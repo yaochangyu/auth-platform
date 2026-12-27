@@ -9,10 +9,11 @@ import { useOAuthClient } from '@/composables/useOAuthClient'
 import type { OAuthClientRequest } from '@/types/oauthClient'
 
 const applicationId = String(useRoute().params.applicationId)
-const { application, fetchOne } = useApplications()
+const { application, error: appError, fetchOne } = useApplications()
 const { isLoading, isSaving, error, client, issuedSecret, fetchClient, save, issueSecret, revokeSecret, dismissSecret } =
   useOAuthClient(applicationId)
 const saved = ref(false)
+const displayError = computed(() => error.value ?? (appError.value?.status === 0 ? appError.value : null))
 
 const isPendingReview = computed(() => application.value?.status === 'PendingReview')
 const canIssueSecret = computed(() => application.value?.status === 'Active')
@@ -50,7 +51,7 @@ async function onSubmit(request: OAuthClientRequest) {
     </div>
 
     <p v-if="isLoading && !client" class="text-sm text-muted-foreground">載入中...</p>
-    <p v-if="error && !error.errors" class="text-sm text-destructive">{{ error.title }}</p>
+    <p v-if="displayError && !displayError.errors" class="text-sm text-destructive">{{ displayError.title }}</p>
 
     <template v-if="client">
       <p class="text-sm text-muted-foreground">Client ID：<code>{{ client.clientId }}</code></p>

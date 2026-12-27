@@ -13,7 +13,8 @@ const isDatabaseUser = computed(() => store.profile?.authSource === 'database')
 const needsEmailVerification = computed(() => store.profile?.authSource === 'ldap' && !store.profile.emailVerifiedAt)
 
 onMounted(async () => {
-  const status = await fetchPasswordStatus()
+  const result = await fetchPasswordStatus()
+  const status = result !== 'connection-error' ? result : null
   expiresAt.value = status?.expiringSoon || status?.expired ? (status.expiresAt ?? null) : null
 })
 

@@ -9,10 +9,11 @@ import { useApiKeys } from '@/composables/useApiKeys'
 import { useApplications } from '@/composables/useApplications'
 
 const applicationId = String(useRoute().params.applicationId)
-const { application, fetchOne } = useApplications()
+const { application, error: appError, fetchOne } = useApplications()
 const { isLoading, isSaving, error, list, issued, fetchKeys, create, revoke, dismissIssued } = useApiKeys(applicationId)
 
 const canCreateKey = computed(() => application.value?.status === 'Active')
+const displayError = computed(() => error.value ?? (appError.value?.status === 0 ? appError.value : null))
 
 onMounted(async () => {
   await Promise.all([fetchOne(applicationId), fetchKeys()])
@@ -38,7 +39,7 @@ onMounted(async () => {
       應用程式核准上線（Active）後才可建立新的 API Key。
     </div>
 
-    <p v-if="error && !error.errors" class="text-sm text-destructive">{{ error.title }}</p>
+    <p v-if="displayError && !displayError.errors" class="text-sm text-destructive">{{ displayError.title }}</p>
 
     <IssuedApiKeyAlert v-if="issued" :issued="issued" @dismiss="dismissIssued" />
 

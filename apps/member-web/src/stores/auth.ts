@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { apiFetch } from '@/lib/apiFetch'
+import { isConnectionError } from '@/lib/connectionError'
 import { router } from '@/router'
 import type {
   CompleteRegistrationRequest,
@@ -41,8 +42,8 @@ export const useAuthStore = defineStore('auth', {
   },
 
   actions: {
-    // 回傳是否成功，供 Router Auth Guard 判斷要不要放行。
-    async fetchProfile(): Promise<boolean> {
+    // 回傳是否成功，供 Router Auth Guard 判斷要不要放行；連線失敗時保留既有 profile。
+    async fetchProfile(): Promise<'ok' | 'unauthenticated' | 'connection-error'> {
       this.isLoading = true
 
       try {
@@ -52,14 +53,18 @@ export const useAuthStore = defineStore('auth', {
 
         if (response.ok) {
           this.profile = (await response.json()) as MemberProfileResponse
-          return true
+          return 'ok'
+        }
+
+        if (isConnectionError(response)) {
+          return 'connection-error'
         }
 
         this.profile = null
-        return false
+        return 'unauthenticated'
       } catch {
         this.profile = null
-        return false
+        return 'unauthenticated'
       } finally {
         this.isLoading = false
       }

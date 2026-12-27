@@ -28,7 +28,7 @@ onMounted(fetchApps)
 
       <p v-if="isLoading" class="text-sm text-muted-foreground">載入中...</p>
 
-      <p v-else-if="apps.length === 0" class="text-sm text-muted-foreground">
+      <p v-else-if="apps.length === 0 && error?.status !== 0" class="text-sm text-muted-foreground">
         目前尚未授權任何第三方應用程式。
       </p>
 

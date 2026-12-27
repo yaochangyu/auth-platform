@@ -429,12 +429,10 @@ test('C4：member-web /account/edit 儲存顯示名稱後 GET profile 中斷，�
   await page.locator('#displayName').fill('新顯示名稱')
 
   let patchCount = 0
-  await page.route('**/api/v1/member/profile', async (route) => {
-    if (route.request().method() === 'PATCH') {
+  page.on('request', (req) => {
+    if (req.method() === 'PATCH' && new URL(req.url()).pathname === '/api/v1/member/profile') {
       patchCount += 1
-      return route.continue()
     }
-    return route.continue()
   })
 
   const profileGetState = await interceptApi(page, '**/api/v1/member/profile', { method: 'GET' })

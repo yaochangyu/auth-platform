@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { apiFetch } from '@/lib/apiFetch'
+import { isConnectionError } from '@/lib/connectionError'
 import { onMounted, ref } from 'vue'
 import ProblemNotice from '@/components/ProblemNotice.vue'
 import SetPasswordForm from '@/components/SetPasswordForm.vue'
 import SocialIdentityList from '@/components/SocialIdentityList.vue'
 import { useSocialIdentities } from '@/composables/useSocialIdentities'
-import type { SocialProviderName } from '@/types/auth'
+import type { ProblemDetails, SocialProviderName } from '@/types/auth'
 
 const { isLoading, isSubmitting, error, identities, hasPassword, codeSent, passwordSet, linkResult, fetchIdentities, link, unlink, sendSetPasswordCode, setPassword } = useSocialIdentities()
 const providers = ref<SocialProviderName[]>([])
+const providerError = ref<ProblemDetails | null>(null)
 const waiting = ref(false)
 
 onMounted(async () => {
@@ -16,6 +18,8 @@ onMounted(async () => {
   const response = await apiFetch(`${import.meta.env.VITE_API_BASE_URL ?? ''}/api/v1/auth/external/providers`)
   if (response.ok) {
     providers.value = ((await response.json()) as { providers: SocialProviderName[] }).providers
+  } else if (isConnectionError(response)) {
+    providerError.value = (await response.json()) as ProblemDetails
   }
 })
 </script>
@@ -31,6 +35,7 @@ onMounted(async () => {
 
       <template v-else>
         <SocialIdentityList
+          v-if="error?.status !== 0"
           :identities="identities"
           :providers="providers"
           :has-password="hasPassword"
@@ -38,7 +43,7 @@ onMounted(async () => {
           @link="link"
           @unlink="unlink"
         />
-        <ProblemNotice v-if="hasPassword" v-model:waiting="waiting" :error="error" />
+        <ProblemNotice v-if="hasPassword" v-model:waiting="waiting" :error="error ?? providerError" />
         <div v-if="!hasPassword" class="border-t pt-6">
           <SetPasswordForm
             :code-sent="codeSent"

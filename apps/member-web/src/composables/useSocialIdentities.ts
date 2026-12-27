@@ -2,6 +2,7 @@ import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import type { ProblemDetails, SocialIdentity, SocialProviderName } from '@/types/auth'
 import { apiFetch } from '@/lib/apiFetch'
+import { isConnectionError } from '@/lib/connectionError'
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? ''
 const BASE = `${API_BASE}/api/v1/member`
@@ -54,12 +55,15 @@ export function useSocialIdentities() {
 
   async function fetchIdentities() {
     isLoading.value = true
+    error.value = null
     try {
       const response = await apiFetch(`${BASE}/social-identities`, { credentials: 'include' })
       if (response.ok) {
         const data = (await response.json()) as { items: SocialIdentity[]; hasPassword: boolean }
         identities.value = data.items
         hasPassword.value = data.hasPassword
+      } else if (isConnectionError(response)) {
+        error.value = (await response.json()) as ProblemDetails
       }
     } finally {
       isLoading.value = false

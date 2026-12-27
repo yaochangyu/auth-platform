@@ -18,7 +18,7 @@ onMounted(fetchList)
 
     <p v-if="error" class="text-sm text-destructive">{{ error.title }}</p>
     <p v-if="isLoading" class="text-sm text-muted-foreground">載入中...</p>
-    <p v-else-if="applications.length === 0" class="text-sm text-muted-foreground">
+    <p v-else-if="applications.length === 0 && error?.status !== 0" class="text-sm text-muted-foreground">
       目前沒有應用程式，點選「申請新應用」開始填寫申請單。
     </p>
 

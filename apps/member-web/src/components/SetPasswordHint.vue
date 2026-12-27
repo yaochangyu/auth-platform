@@ -6,7 +6,7 @@ const showHint = ref(false)
 
 onMounted(async () => {
   const status = await fetchPasswordStatus()
-  showHint.value = status?.hasPassword === false
+  showHint.value = status !== 'connection-error' && status?.hasPassword === false
 })
 </script>
 

@@ -1,5 +1,6 @@
 import { ref } from 'vue'
 import { problemOf } from '@/composables/useApi'
+import { isConnectionError, safeFetch } from '@/lib/connectionError'
 import type { ProblemDetails } from '@/types/problem'
 
 export interface FirstAdminForm {
@@ -10,15 +11,20 @@ export interface FirstAdminForm {
   displayName: string
 }
 
+export type SetupCheckResult = 'required' | 'not-required' | 'connection-error'
+
 // 初始設定不需要登入，不走 apiRequest（它會帶 Token 並在 401 時重新登入）。
-// 查詢失敗視為不需要：照常走登入流程。
-export async function isSetupRequired(): Promise<boolean> {
-  try {
-    const response = await fetch('/api/v1/setup')
-    return response.ok && ((await response.json()) as { required: boolean }).required
-  } catch {
-    return false
+// 伺服器回錯視為不需要：照常走登入流程；連線失敗則回報連線錯誤。
+export async function isSetupRequired(): Promise<SetupCheckResult> {
+  const response = await safeFetch('/api/v1/setup')
+  if (isConnectionError(response)) {
+    return 'connection-error'
   }
+  if (!response.ok) {
+    return 'not-required'
+  }
+  const data = (await response.json().catch(() => null)) as { required?: boolean } | null
+  return data?.required ? 'required' : 'not-required'
 }
 
 export function useSetup() {
@@ -29,7 +35,7 @@ export function useSetup() {
     isSubmitting.value = true
     error.value = null
     try {
-      const response = await fetch('/api/v1/setup/admin', {
+      const response = await safeFetch('/api/v1/setup/admin', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(form),
@@ -39,9 +45,6 @@ export function useSetup() {
       }
 
       return response.ok
-    } catch {
-      error.value = { title: '無法連線到伺服器，請稍後再試。', status: 0 }
-      return false
     } finally {
       isSubmitting.value = false
     }

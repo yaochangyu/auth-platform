@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import ChangePasswordForm from '@/components/ChangePasswordForm.vue'
 import ExpiredPasswordForm from '@/components/ExpiredPasswordForm.vue'
 import LdapExpiredResetPrompt from '@/components/LdapExpiredResetPrompt.vue'
+import { clearConnectionError, showConnectionError } from '@/composables/useConnectionBanner'
 import { fetchPasswordStatus } from '@/composables/usePasswordStatus'
 import { safeReturnUrl } from '@/lib/safeReturnUrl'
 import { useAuthStore } from '@/stores/auth'
@@ -36,18 +37,33 @@ const description = computed(() => {
   return '密碼超過 180 天未變更，請設定新密碼後繼續。新密碼不可與目前或最近 3 次用過的密碼相同。'
 })
 
-onMounted(async () => {
-  if (changeToken) {
+async function load() {
+  clearConnectionError()
+  const profileStatus = await store.fetchProfile()
+  if (profileStatus === 'connection-error') {
+    showConnectionError(load)
     return
   }
-
-  if (!(await store.fetchProfile())) {
+  if (profileStatus === 'unauthenticated') {
     router.replace({ path: '/login', query: { returnUrl: route.fullPath } })
     return
   }
 
-  expired.value = (await fetchPasswordStatus())?.changeRequired ?? false
+  const pwStatus = await fetchPasswordStatus()
+  if (pwStatus === 'connection-error') {
+    showConnectionError(load)
+    return
+  }
+
+  expired.value = pwStatus?.changeRequired ?? false
   ready.value = true
+}
+
+onMounted(() => {
+  if (changeToken) {
+    return
+  }
+  void load()
 })
 
 function finish(returnUrl: string) {

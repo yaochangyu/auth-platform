@@ -1,3 +1,4 @@
+import { safeFetch } from '@/lib/connectionError'
 import { useAuthStore } from '@/stores/auth'
 import type { ProblemDetails } from '@/types/application'
 
@@ -5,7 +6,7 @@ const API_BASE = import.meta.env.VITE_API_BASE_URL ?? ''
 
 export async function apiRequest(path: string, init: RequestInit = {}): Promise<Response> {
   const auth = useAuthStore()
-  const response = await fetch(`${API_BASE}${path}`, {
+  const response = await safeFetch(`${API_BASE}${path}`, {
     ...init,
     headers: {
       ...(init.body ? { 'Content-Type': 'application/json' } : {}),
