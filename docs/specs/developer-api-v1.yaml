@@ -161,7 +161,7 @@ paths:
     post:
       tags: [Applications]
       summary: 重新送出已退件的應用專案審核
-      description: 只有 `Rejected` 狀態的申請單可重新送審；更新基本資料與 OAuth Client 設定，清除 `reviewComment` 並將狀態設回 `PendingReview`。
+      description: 只有 `Rejected` 狀態的應用專案可重新送審；更新基本資料與 OAuth Client 設定，清除 `reviewComment` 並將狀態設回 `PendingReview`。
       operationId: resubmitApplication
       requestBody:
         required: true
@@ -545,7 +545,12 @@ components:
           nullable: true
           description: 所屬組織或公司名稱
         oauthClient:
-          $ref: '#/components/schemas/OAuthClientRequest'
+          allOf:
+            - $ref: '#/components/schemas/OAuthClientRequest'
+            - type: object
+              properties:
+                redirectUris:
+                  minItems: 1
 
     ApplicationResponse:
       type: object
@@ -861,7 +866,7 @@ components:
           schema:
             $ref: '#/components/schemas/ProblemDetails'
     Conflict:
-      description: 與目前狀態衝突（例如 Public Client 不能發行 Secret、同時有效的 Secret 已達 2 組、同時被其他請求修改）
+      description: 與目前狀態衝突（例如審核中鎖定、非 Rejected 不可重送、Public Client 不能發行 Secret、同時有效的 Secret 已達 2 組、同時被其他請求修改）
       content:
         application/problem+json:
           schema:

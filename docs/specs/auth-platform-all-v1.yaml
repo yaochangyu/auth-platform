@@ -4969,7 +4969,7 @@ paths:
       tags:
         - '[Developer] Applications'
       summary: 重新送出已退件的應用專案審核
-      description: 只有 `Rejected` 狀態的申請單可重新送審；更新基本資料與 OAuth Client 設定，清除 `reviewComment` 並將狀態設回 `PendingReview`。
+      description: 只有 `Rejected` 狀態的應用專案可重新送審；更新基本資料與 OAuth Client 設定，清除 `reviewComment` 並將狀態設回 `PendingReview`。
       operationId: resubmitApplication
       requestBody:
         required: true
@@ -7444,7 +7444,12 @@ components:
           nullable: true
           description: 所屬組織或公司名稱
         oauthClient:
-          $ref: '#/components/schemas/Developer_OAuthClientRequest'
+          allOf:
+            - $ref: '#/components/schemas/Developer_OAuthClientRequest'
+            - type: object
+              properties:
+                redirectUris:
+                  minItems: 1
     Developer_ApplicationResponse:
       type: object
       required:
@@ -7878,17 +7883,20 @@ components:
             - Public
             - Confidential
           nullable: true
-          description: OAuth 客戶端類型；尚未建立 OAuth Client 時為 null
+          description: OAuth 客戶端類型；尚未建立 OAuth Client 時為 null，變更狀態的回應固定為 null
         redirectUris:
           type: array
+          description: 僅詳情端點回傳實際值，清單與變更狀態固定為空陣列
           items:
             type: string
         postLogoutRedirectUris:
           type: array
+          description: 僅詳情端點回傳實際值，清單與變更狀態固定為空陣列
           items:
             type: string
         scopes:
           type: array
+          description: 僅詳情端點回傳實際值，清單與變更狀態固定為空陣列
           items:
             type: string
         status:
@@ -8167,7 +8175,7 @@ components:
           schema:
             $ref: '#/components/schemas/Developer_ProblemDetails'
     Developer_Conflict:
-      description: 與目前狀態衝突（例如 Public Client 不能發行 Secret、同時有效的 Secret 已達 2 組、同時被其他請求修改）
+      description: 與目前狀態衝突（例如審核中鎖定、非 Rejected 不可重送、Public Client 不能發行 Secret、同時有效的 Secret 已達 2 組、同時被其他請求修改）
       content:
         application/problem+json:
           schema:

@@ -8,7 +8,7 @@
 ## 範圍
 - 管理後台（`admin-web`）新增「管理員」頁：清單、以 Email 搜尋後指派、撤銷。
 - API 由 `identity-api` 提供（會員資料屬於它）；`admin-web` 以同源代理把 `/api/v1/admin/administrators` 導到 `identity-api`，其餘 `/api/` 仍到 `admin-api`。
-- 角色：`member`、`employee`、`admin`、`super_admin`；路徑 `member` ⇄ `admin` ⇄ `super_admin`，不可跳級。`employee` 帳號的建立屬 #125。
+- 角色：`member`、`employee`、`admin`、`super_admin`；路徑 `member` ⇄ `admin` ⇄ `super_admin`，不可跳級。`employee` 帳號的建立屬 #127。
 - 不做：邀請尚未註冊的 Email。手動改資料庫的方式保留（不寫稽核、不寄信）。停權／復權會員已由 #124 實作（見 `docs/specs/openldap-integration.md`）。
 
 ## API

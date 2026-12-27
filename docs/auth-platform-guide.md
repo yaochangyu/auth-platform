@@ -55,7 +55,7 @@
 | **開發者 API** | `developer-api` | 經 `developer-web` Nginx 代理 | .NET 10 Web API | 開發者應用專案 CRUD、OAuth Client 設定、雙 Secret 輪替、API Key 發行與 M2M HMAC 驗簽 |
 | **開發者後台** | `developer-web` | `http://developer.1111.com.tw:8092` | Vue 3 + shadcn-vue + Nginx | 採 Dogfooding（透過授權中心 SSO 登入）管理自己擁有的應用專案與金鑰 |
 | **管理員 API** | `admin-api` | 經 `admin-web` Nginx 代理 | .NET 10 Web API | 限定 `admin_api` scope 且 `role=admin` 或 `super_admin`（管理員人事異動僅限已啟用 2FA 的 `super_admin`）；全平台應用審核、一鍵緊急斷路器、不可篡改稽核日誌查詢 |
-| **管理員後台** | `admin-web` | `http://admin.1111.com.tw:8093` | Vue 3 + shadcn-vue + Nginx | 管理員審核與斷路作業操作介面 |
+| **管理後台** | `admin-web` | `http://admin.1111.com.tw:8093` | Vue 3 + shadcn-vue + Nginx | 管理員審核與斷路作業操作介面 |
 
 ### 2.2 內建種子 OAuth Client（`ClientSeeder.cs`）
 
@@ -641,7 +641,7 @@ flowchart TD
 | **ADR 0005** | 選用 OpenIddict 建構 OAuth 2.1 / OIDC 伺服器並以非對稱 RS256 / JWKS 簽章 | `docs/adr/0005-openiddict-framework-and-jwt-jwks-tokens.md` |
 | **ADR 0006** | 單一 PostgreSQL 共享實體資料庫 + 分服務 Migration 表 + Vue SPA 加密 Consent Ticket | `docs/adr/0006-auth-server-architecture-and-consent-flow.md` |
 | **ADR 0007** | 開發者與管理後台採 Dogfooding 授權登入；S2S 支援 Client Credentials 與 HMAC 雙軌 | `docs/adr/0007-oauth-admin-portal-and-server-to-server-auth.md` |
-| **ADR 0008** | Member API 採 Cookie + Bearer 雙軌鑑權、高敏操作隔離與 Write-Once 屬性補填 | `docs/adr/0008-identity-api-protection-and-native-app-auth.md` |
+| **ADR 0008** | Member API 採 Cookie + Bearer 雙軌鑑權、高敏操作隔離與 Write-Once 屬性補填 | `docs/adr/0008-member-api-protection-and-native-app-auth.md` |
 | **ADR 0009** | 整合標準 SMTP 協議與容器化 Mailpit 攔截開發／測試郵件 | `docs/adr/0009-mailpit-and-smtp-email-delivery.md` |
 | **ADR 0010** | 整合三竹簡訊（Mitake SMS）與容器化虛擬 SMSpit 攔截 6 碼 OTP | `docs/adr/0010-mitake-sms-and-virtual-sms-gateway.md` |
 | **ADR 0011** | 身分核心深度模組化（Deep Modules）與共用程式庫接縫整併（`apps/auth-shared`） | `docs/adr/0011-auth-deep-modules-and-seam-consolidation.md` |

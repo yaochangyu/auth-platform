@@ -75,7 +75,7 @@
     - `Education`、`Address`、`JobTitle`：允許直接寫入與更新。
     - `Birthday`：若當前資料庫紀錄已具備值，且請求包含相異生日值，則中斷並回傳 RFC 7807 `409 Conflict` 錯誤（生日已設定，禁止重複覆寫）。
 - **高敏感端點隔離防護**：
-  - `POST /api/v1/member/change-password` 與 `DELETE /api/v1/member/authorized-apps/{clientId}` 掛載專屬授權策略：僅允許認證方案為 Cookie 之請求，或具備第一方內部專屬標記之 Token；任何第三方持有的 Bearer Token 均禁止存取。
+  - `PUT /api/v1/member/password` 與 `DELETE /api/v1/member/connected-apps/{appId}` 掛載專屬授權策略：僅允許認證方案為 Cookie 之請求；任何 Bearer Token（含第三方持有者）均禁止存取。
 - **全鏈路權杖撤銷與安全戳記連動**：
   - 授權伺服器暴露標準 RFC 7009 `POST /connect/revocation` 端點。
   - 密碼變更或重設時刷新資料庫 `members.security_stamp`，同時發送領域事件通知授權伺服器標記撤銷該會員的所有有效 Refresh Token。
@@ -94,7 +94,7 @@
   - 測試案例編寫完成後，必須先讓使用者審核確認，方可開始進入程式碼實作。
 - **涵蓋關鍵驗收情境**：
   1. **雙軌鑑權**：同一端點（`GET /api/v1/member/profile`）分別使用 Cookie 與合規 Bearer Token 調用均能成功驗證。
-  2. **高敏感端點防禦**：使用第三方 Bearer Token 呼叫 `change-password` 端點時，精確斷言回傳 403 Forbidden。
+  2. **高敏感端點防禦**：使用第三方 Bearer Token 呼叫 `PUT /api/v1/member/password` 端點時，精確斷言回傳 403 Forbidden。
   3. **欄位可變性防護**：呼叫 `PATCH` 更新學歷成功；未填生日者補填生日成功；已填生日者再次嘗試補填不同生日斷言 409 Conflict。
   4. **PKCE 公用客戶端授權碼流程**：測試原生 App 授權碼交換之 PKCE 驗證與 Token 核發。
   5. **權杖撤銷連動**：測試密碼異動後，舊會話與 Refresh Token 全鏈路失效。
