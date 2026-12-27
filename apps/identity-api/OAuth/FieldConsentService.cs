@@ -10,7 +10,7 @@ using static OpenIddict.Abstractions.OpenIddictConstants;
 
 namespace IdentityApi.OAuth;
 
-public record ApprovedAppField(string Field, bool Required, string Purpose);
+public record ApprovedAppField(string Field, bool Required, string Purpose, DateTimeOffset? AddedAt = null);
 
 public record FieldConsentDetail(string Field, string Label, bool Required, string Purpose, bool IsFilled);
 
@@ -48,7 +48,7 @@ public class FieldConsentService(IdentityApiDbContext db, IOpenIddictApplication
     {
         return await db.Database
             .SqlQuery<ApprovedAppField>($"""
-                select f.field as "Field", f.required as "Required", f.purpose as "Purpose"
+                select f.field as "Field", f.required as "Required", f.purpose as "Purpose", f.added_at as "added_at"
                 from developer_application_field_consents f
                 inner join developer_applications a on a.id = f.application_id
                 where a.client_id = {clientId} and f.stage = {MemberConsentFields.StageApproved}
@@ -79,6 +79,11 @@ public class FieldConsentService(IdentityApiDbContext db, IOpenIddictApplication
             }
 
             if (consent.Purpose != approved.Purpose)
+            {
+                return true;
+            }
+
+            if ((consent.RevokedAt ?? consent.ConsentedAt) < approved.AddedAt)
             {
                 return true;
             }
@@ -204,16 +209,10 @@ public class FieldConsentService(IdentityApiDbContext db, IOpenIddictApplication
             return null;
         }
 
-        var application = await applications.FindByClientIdAsync(clientId, ct);
-        if (application is not null && await applications.GetConsentTypeAsync(application, ct) == ConsentTypes.Implicit)
-        {
-            return null;
-        }
-
-        return clientId;
+        return await this.IsImplicitClientAsync(clientId, ct) ? null : clientId;
     }
 
-    public async Task<bool> IsImplicitClientAsync(string? clientId, CancellationToken ct)
+    private async Task<bool> IsImplicitClientAsync(string? clientId, CancellationToken ct)
     {
         if (string.IsNullOrEmpty(clientId))
         {
@@ -224,30 +223,25 @@ public class FieldConsentService(IdentityApiDbContext db, IOpenIddictApplication
         return application is not null && await applications.GetConsentTypeAsync(application, ct) == ConsentTypes.Implicit;
     }
 
-    public async Task<bool> CanReadFieldAsync(string? clientId, string? authorizationId, string field, CancellationToken ct)
+    public async Task<bool> CanReadFieldOrImplicitAsync(string? clientId, string? authorizationId, string field, CancellationToken ct)
     {
-        var readable = await this.GetReadableApprovedFieldsAsync(clientId, authorizationId, requireExistingNonImplicitApp: true, ct);
+        if (await this.IsImplicitClientAsync(clientId, ct))
+        {
+            return true;
+        }
+
+        var readable = await this.GetReadableApprovedFieldsAsync(clientId, authorizationId, ct);
         return readable.Any(x => x.Field == field);
     }
 
     private async Task<List<ApprovedAppField>> GetReadableApprovedFieldsAsync(
         string? clientId,
         string? authorizationId,
-        bool requireExistingNonImplicitApp,
         CancellationToken ct)
     {
         if (string.IsNullOrEmpty(clientId) || string.IsNullOrEmpty(authorizationId))
         {
             return [];
-        }
-
-        if (requireExistingNonImplicitApp)
-        {
-            var application = await applications.FindByClientIdAsync(clientId, ct);
-            if (application is null || await applications.GetConsentTypeAsync(application, ct) == ConsentTypes.Implicit)
-            {
-                return [];
-            }
         }
 
         var approvedFields = await this.GetApprovedAppFieldsAsync(clientId, ct);
@@ -256,13 +250,13 @@ public class FieldConsentService(IdentityApiDbContext db, IOpenIddictApplication
             return [];
         }
 
-        var activeConsented = (await db.MemberFieldConsents
-                .Where(x => x.AuthorizationId == authorizationId && x.RevokedAt == null)
-                .Select(x => x.Field)
-                .ToListAsync(ct))
-            .ToHashSet(StringComparer.Ordinal);
+        var activeConsented = await db.MemberFieldConsents
+            .Where(x => x.AuthorizationId == authorizationId && x.RevokedAt == null)
+            .ToDictionaryAsync(x => x.Field, x => x.ConsentedAt, StringComparer.Ordinal, ct);
 
-        return approvedFields.Where(x => activeConsented.Contains(x.Field)).ToList();
+        return approvedFields
+            .Where(x => activeConsented.TryGetValue(x.Field, out var consentedAt) && !(consentedAt < x.AddedAt))
+            .ToList();
     }
 
     private async Task<Dictionary<string, object?>> BuildFilteredDataAsync(
@@ -272,7 +266,7 @@ public class FieldConsentService(IdentityApiDbContext db, IOpenIddictApplication
         bool forUserInfo,
         CancellationToken ct)
     {
-        var readableFields = await this.GetReadableApprovedFieldsAsync(clientId, authorizationId, requireExistingNonImplicitApp: false, ct);
+        var readableFields = await this.GetReadableApprovedFieldsAsync(clientId, authorizationId, ct);
 
         var result = new Dictionary<string, object?>();
         if (forUserInfo)
@@ -341,7 +335,7 @@ public class FieldConsentService(IdentityApiDbContext db, IOpenIddictApplication
         var result = new List<ConsentedAppField>();
         foreach (var c in consents)
         {
-            if (approvedMap.TryGetValue(c.Field, out var current))
+            if (approvedMap.TryGetValue(c.Field, out var current) && !(c.ConsentedAt < current.AddedAt))
             {
                 result.Add(new ConsentedAppField(c.Field, GetLabel(c.Field), c.Required && current.Required, c.Purpose));
             }

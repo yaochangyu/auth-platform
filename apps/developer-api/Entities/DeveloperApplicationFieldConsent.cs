@@ -13,4 +13,6 @@ public class DeveloperApplicationFieldConsent
     public bool Required { get; set; }
 
     public required string Purpose { get; set; }
+
+    public DateTimeOffset? AddedAt { get; set; }
 }

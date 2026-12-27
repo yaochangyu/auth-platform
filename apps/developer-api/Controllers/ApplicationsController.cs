@@ -215,27 +215,17 @@ public class ApplicationsController(
             .Where(c => c.Stage == MemberConsentFields.StageApproved)
             .ToDictionary(c => c.Field, StringComparer.Ordinal);
 
+        // 就地縮減生效中設定（移除欄位、必要改選填），保留既有欄位的 AddedAt；純縮減與混合變更共用。
+        await repository.ShrinkApprovedFieldConsentsAsync(application.Id, request.FieldConsents, cancellationToken);
+
         if (IsShrinkOnly(approved, request.FieldConsents))
         {
-            await repository.ReplaceStageFieldConsentsAsync(
-                application.Id, MemberConsentFields.StageApproved, request.FieldConsents, cancellationToken);
             await repository.DeleteStageFieldConsentsAsync(application.Id, MemberConsentFields.StagePending, cancellationToken);
             application.FieldChangeStatus = FieldChangeStatus.None;
             application.FieldChangeReviewComment = null;
         }
         else
         {
-            // 混合變更：縮減（移除欄位、必要改選填）立即套用至生效中設定，擴張／改目的留待審核。
-            var shrunkApproved = request.FieldConsents
-                .Where(item => approved.ContainsKey(item.Field))
-                .Select(item =>
-                {
-                    var current = approved[item.Field];
-                    return new FieldConsentItem(item.Field, current.Required && item.Required, current.Purpose);
-                })
-                .ToList();
-            await repository.ReplaceStageFieldConsentsAsync(
-                application.Id, MemberConsentFields.StageApproved, shrunkApproved, cancellationToken);
             await repository.ReplaceStageFieldConsentsAsync(
                 application.Id, MemberConsentFields.StagePending, request.FieldConsents, cancellationToken);
             application.FieldChangeStatus = FieldChangeStatus.PendingReview;

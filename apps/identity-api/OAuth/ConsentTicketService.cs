@@ -59,9 +59,9 @@ public class ConsentTicketService(IDataProtectionProvider dataProtection, TimePr
             using var input = new MemoryStream(compressed);
             using var brotli = new BrotliStream(input, CompressionMode.Decompress);
             var ticket = JsonSerializer.Deserialize<ConsentTicket>(brotli);
-            return ticket is not null && ticket.ExpiresAt > timeProvider.GetUtcNow() ? ticket : null;
+            return ticket is { ApprovedFields: not null } && ticket.ExpiresAt > timeProvider.GetUtcNow() ? ticket : null;
         }
-        catch (Exception ex) when (ex is CryptographicException or JsonException or FormatException or InvalidDataException)
+        catch (Exception ex) when (ex is CryptographicException or JsonException or FormatException or InvalidDataException or InvalidOperationException)
         {
             return null;
         }

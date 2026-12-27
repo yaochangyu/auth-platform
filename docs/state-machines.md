@@ -122,8 +122,8 @@ stateDiagram-v2
 | `[*]` | `POST /api/v1/applications/{id}/api-keys` | 所屬應用狀態必須為 `Active`（`PendingReview`/`Rejected`/`Suspended` 皆禁止） | `Active` | 寫入 `developer_api_keys`（含 Secret Hash 與可選 `ExpiresAt`），明文 Secret 僅回應一次 | `apps/developer-api/Controllers/ApiKeysController.cs` |
 | `Active` | 時間推移（若有設 `ExpiresAt`） | `RevokedAt == null && ExpiresAt <= now` | `Expired` | API 回應衍生狀態 `"Expired"`；`FindActiveByApiKeyAsync` 查詢自動排除 | `apps/developer-api/Contracts/ApiKeyContracts.cs`, `ApiKeyRepository.cs` |
 | `Active` | `DELETE /api/v1/applications/{id}/api-keys/{keyId}` | 金鑰尚未撤銷且屬於該開發者應用 | `Revoked` | 寫入 `RevokedAt = now`（不可逆） | `apps/developer-api/Controllers/ApiKeysController.cs` |
-| `Active` | `PUT /api/v1/applications/{applicationId}/field-consents` | 限應用擁有者；縮減/移除立即生效，擴張/改目的進 `FieldChangeStatus=PendingReview` | `Active` | 生效設定立即更新或寫入待審變更，原授權與既有 Token 不中斷 | `apps/developer-api/Controllers/ApplicationsController.cs` |
-| `Active` | `PUT /api/v1/admin/applications/{applicationId}/field-changes/review` | 管理員；限 `FieldChangeStatus=PendingReview` | `Active` | 核准取代生效設定（新增必要/目的變更觸發下次登入重同意）；退件保留原設定並寫 `audit_logs` | `apps/admin-api/Controllers/ApplicationsController.cs` |
+| `Active` | `PUT /api/v1/applications/{applicationId}/field-consents` | 限應用擁有者；縮減/移除立即生效，擴張/改目的進 `FieldChangeStatus=PendingReview`（混合變更時縮減部分立即套用至生效中設定） | `Active` | 生效設定立即更新（縮減）或寫入待審變更，原授權與既有 Token 不中斷 | `apps/developer-api/Controllers/ApplicationsController.cs` |
+| `Active` | `PUT /api/v1/admin/applications/{applicationId}/field-changes/review` | 管理員；限 `FieldChangeStatus=PendingReview` | `Active` | 核准取代生效設定（新增必要/目的變更觸發下次登入重同意）；退件保留當下生效中設定（已移除的欄位不恢復）並寫 `audit_logs` | `apps/admin-api/Controllers/ApplicationsController.cs` |
 | `Active` | `PUT /api/v1/admin/applications/{id}/status`（`Suspended`），或擁有者被停權（`POST /api/v1/admin/members/suspensions`） | 緊急斷路器 | `Revoked` | `ApplicationCircuitBreaker.TripAsync` 在同一交易批次將該應用所有未撤銷 Key 寫入 `RevokedAt` | `apps/auth-shared/ApplicationCircuitBreaker.cs` `TripAsync` |
 
 ---
@@ -133,7 +133,7 @@ stateDiagram-v2
 本狀態機為四狀態申請單審核退件工作流。`ApplicationStatus` 共有四種狀態，並與 `openiddict_applications.properties` 的 `pending_approval`、`suspended` 雙旗標及 `MultiSecretApplicationManager` 嚴格連動：
 - **新建即待審（`PendingReview`）**：建立應用同時建立 OAuth Client 並寫入 `pending_approval = true`，開發者端編輯與管理操作全面鎖定（回 `409 Conflict`），`identity-api`（OAuth 端點） 亦拒絕所有授權與換票請求。
 - **退件可修重送（`Rejected`）**：管理員退件（必填 `Reason`）維持 `pending_approval = true` 並由 identity-api 寄送退件通知信；開發者收到退件後可編輯應用基本資料與 OAuth 設定，再呼叫 `POST .../resubmit` 清空前次 `ReviewComment` 重新送審。
-- **上線後欄位變更分流（`FieldChangeStatus`）**：`Active` 應用縮減／移除會員資料欄位時**立即生效不需重審**；擴張變更（新增欄位、選填改必要、變更使用目的）則進入 `PendingReview`，審核期間維持 `Active` 並照原生效設定運作，待管理員核准或退件。
+- **上線後欄位變更分流（`FieldChangeStatus`）**：`Active` 應用縮減／移除會員資料欄位時**立即生效不需重審**；擴張變更（新增欄位、選填改必要、變更使用目的）則進入 `PendingReview`，審核期間維持 `Active` 並照原生效設定運作（同時縮減與擴張的混合變更時，縮減部分立即套用至生效中設定，擴張部分留待審核），待管理員核准或退件。
 - **只有 `Active` 可發行金鑰**：無論 OAuth Client Secret 或 S2S API Key，皆強制要求 `ApplicationStatus.Active`。
 - **緊急斷路不可逆作廢（`Suspended`）**：僅可從 `Active` 切換為 `Suspended`（`PendingReview` 直接停用回 `409 Conflict`，不核准請改用退件）。呼叫端在交易內先鎖擁有者會員列、再以 `SELECT ... FOR UPDATE` 鎖應用列，然後由 `TripAsync`（本身不鎖列）於同一交易作廢全部 API Key、OpenIddict Authorizations 與 Tokens；日後即使復原為 `Active`，已作廢憑證**不會復原**。
 
@@ -157,8 +157,8 @@ stateDiagram-v2
 | `PendingReview` | `PUT /api/v1/admin/applications/{id}/status`（`Active`） | 管理員（`admin_api` + `role=admin` 或 `super_admin`）；非同狀態；擁有者須 `Active`（否則 `409`） | `Active` (`0`) | 清除 `pending_approval`/`suspended`；寫 `ReviewComment`/`ReviewedAt`、`audit_logs`（`application.approve`），同交易將核准信寫入 `outbox_messages` | `apps/admin-api/Services/ApplicationStatusService.cs` `ChangeAsync` |
 | `PendingReview` | `PUT /api/v1/admin/applications/{id}/status`（`Rejected`） | `Reason` 必填（400）；限 `PendingReview`（他態轉入回 409） | `Rejected` (`3`) | 維持 `pending_approval=true`；寫 `ReviewComment`/`ReviewedAt`、`audit_logs`（`application.reject`），同交易將退件信寫入 `outbox_messages` | `apps/admin-api/Services/ApplicationStatusService.cs` `ChangeAsync`, `StatusChangeRequestValidator.cs` |
 | `Rejected` | `POST /api/v1/applications/{id}/resubmit` | 僅限 `Rejected` 狀態且應用歸屬該開發者（他態回 409） | `PendingReview` (`1`) | 先以 `FOR UPDATE` 鎖應用列再檢查狀態；清空前次 `ReviewComment`、更新 OAuth Client 設定並維持 `pending_approval = true` | `apps/developer-api/Controllers/ApplicationsController.cs` |
-| `Active` | `PUT /api/v1/applications/{applicationId}/field-consents` | 限應用擁有者；縮減/移除立即生效，擴張/改目的進 `FieldChangeStatus=PendingReview` | `Active` | 生效設定立即更新或寫入待審變更，原授權與既有 Token 不中斷 | `apps/developer-api/Controllers/ApplicationsController.cs` |
-| `Active` | `PUT /api/v1/admin/applications/{applicationId}/field-changes/review` | 管理員；限 `FieldChangeStatus=PendingReview` | `Active` | 核准取代生效設定（新增必要/目的變更觸發下次登入重同意）；退件保留原設定並寫 `audit_logs` | `apps/admin-api/Controllers/ApplicationsController.cs` |
+| `Active` | `PUT /api/v1/applications/{applicationId}/field-consents` | 限應用擁有者；縮減/移除立即生效，擴張/改目的進 `FieldChangeStatus=PendingReview`（混合變更時縮減部分立即套用至生效中設定） | `Active` | 生效設定立即更新（縮減）或寫入待審變更，原授權與既有 Token 不中斷 | `apps/developer-api/Controllers/ApplicationsController.cs` |
+| `Active` | `PUT /api/v1/admin/applications/{applicationId}/field-changes/review` | 管理員；限 `FieldChangeStatus=PendingReview` | `Active` | 核准取代生效設定（新增必要/目的變更觸發下次登入重同意）；退件保留當下生效中設定（已移除的欄位不恢復）並寫 `audit_logs` | `apps/admin-api/Controllers/ApplicationsController.cs` |
 | `Active` | `PUT /api/v1/admin/applications/{id}/status`（`Suspended`） | `Reason` 必填（400）；僅限 `Active`（`PendingReview` 轉入回 409） | `Suspended` (`2`) | 鎖擁有者會員列（`FOR SHARE`）→ 應用列（`FOR UPDATE`）後執行 `TripAsync`：撤銷全 `developer_api_keys`、`openiddict_authorizations`、`openiddict_tokens`，設 `suspended=true`，寫 `application.suspend` | `apps/admin-api/Services/ApplicationStatusService.cs` `ChangeAsync`, `apps/auth-shared/ApplicationCircuitBreaker.cs` `TripAsync` |
 | `Active` | `POST /api/v1/admin/members/suspensions`（擁有者停權） | 僅擁有者的 `Active` 應用 | `Suspended` (`2`) | 鎖擁有者會員列 → 應用列（`FOR UPDATE`）後執行 `TripAsync`，寫 `application.suspend` | `apps/identity-api/Handlers/MemberSuspensionHandler.cs` |
 | `Suspended` | `PUT /api/v1/admin/applications/{id}/status`（`Active`） | 不可由 `Rejected` 切出（409）；不可設為 `PendingReview`（400）；擁有者須 `Active`（否則 `409`） | `Active` (`0`) | 清除 `pending_approval` 與 `suspended`，寫 `audit_logs`（`application.activate`）；**舊金鑰與 Token 不復原** | `apps/admin-api/Services/ApplicationStatusService.cs` `ChangeAsync` |
@@ -327,12 +327,12 @@ stateDiagram-v2
 | 所屬模型 | 起點狀態 | 觸發事件 / API 端點 | 前置條件 / 權限限制 | 目標狀態 | 副作用 / 實作邊界 | 程式碼位置 |
 |---|---|---|---|---|---|---|
 | `ConsentTicket` | `[*]` | `GET/POST /connect/authorize` | Explicit Client 且無既有涵蓋授權 | `Issued` | Brotli 壓縮後以 Data Protection（`v2`）加密 `consent_id`，內含 5 分鐘過期時間戳與核准欄位快照 | `apps/identity-api/OAuth/ConsentTicketService.cs` `Issue`, `AuthorizationController.cs` |
-| `ConsentTicket` | `Issued` | `GET /api/v1/oauth/consent/{consentId}` | 票證未過期且未消費（否則 400） | `Issued` | 唯讀回傳票證快照的應用資訊、申請欄位（必要/選填/目的/尚未填寫）與請求 Scopes，**不消費**票證 | `apps/identity-api/OAuth/Controllers/ConsentController.cs` `Get` |
+| `ConsentTicket` | `Issued` | `GET /api/v1/oauth/consent/{consentId}` | 票證未過期且未消費（否則 400） | `Issued` | 唯讀回傳即時查詢的應用名稱、票證快照的申請欄位（必要/選填/目的/尚未填寫）與請求 Scopes，**不消費**票證 | `apps/identity-api/OAuth/Controllers/ConsentController.cs` `Get` |
 | `ConsentTicket` | `Issued` | `POST /api/v1/oauth/consent/{consentId}`（`approve`） | `TryConsume` 首次成功且必要欄位未取消（重送回 400） | `Consumed (Approved)` | 僅依票證快照建立或更新 `Permanent` Authorization 與已同意欄位並導回 `/connect/authorize`（有需重問變更則再次詢問，否則簽發 Code） | `apps/identity-api/OAuth/Controllers/ConsentController.cs` `Post` |
 | `ConsentTicket` | `Issued` | `POST /api/v1/oauth/consent/{consentId}`（`deny`） | `TryConsume` 首次成功 | `Consumed (Denied)` | 導回 `redirect_uri?error=access_denied`（原有效授權與已同意欄位不受影響） | `apps/identity-api/OAuth/Controllers/ConsentController.cs` `Post` |
 | `ConsentTicket` | `Issued` | 超過 5 分鐘效期 | `Read` 驗證時間戳失敗 | `Expired` | `ConsentTicketService.Read` 回傳 `null`（400） | `apps/identity-api/OAuth/ConsentTicketService.cs` `Read` |
 | 已連結授權 | `[*]` | Consent 核准（`POST ... approve`） | — | `valid` | 建立 `Permanent` Authorization 與逐欄同意紀錄 | `apps/identity-api/OAuth/Controllers/ConsentController.cs` `Post` |
-| 已連結授權 | `valid` | `DELETE /api/v1/member/connected-apps/{appId}/fields/{field}` | 限第一方 Cookie 本人且為選填欄位（必要欄位回 `400`） | `valid`（移除該欄位） | 立即從已同意欄位移除；現有 Token 呼叫 UserInfo / Profile 立即不再回傳 | `apps/identity-api/Repositories/ConnectedAppRepository.cs` |
+| 已連結授權 | `valid` | `DELETE /api/v1/member/connected-apps/{appId}/fields/{field}` | 限第一方 Cookie 本人且為選填欄位（必要欄位回 `400`） | `valid`（移除該欄位） | 立即從已同意欄位移除；現有 Token 呼叫 UserInfo / Profile 與換票／續約取得 ID Token 立即不再回傳 | `apps/identity-api/Repositories/ConnectedAppRepository.cs` |
 | 已連結授權 | `valid` | `DELETE /api/v1/member/connected-apps/{appId}` | 限第一方 Cookie 會員本人（查無、非本人、已撤銷回 `404`） | `revoked` | 撤銷該授權下所有 Token 與授權本體 | `apps/identity-api/Repositories/ConnectedAppRepository.cs` `RevokeGrantAsync` |
 
 ---

@@ -79,7 +79,7 @@
 |---|---|---|---|---|
 | 1 | `GET /.well-known/openid-configuration` | Auth Server | 匿名 | 探索 `authorization_endpoint`、`token_endpoint`、`jwks_uri`、`userinfo_endpoint` 與支援的 `S256` PKCE 方法 |
 | 2 | `GET /connect/authorize` | Auth Server | Cookie（`FirstPartyCookie`） | 須帶 `code_challenge` 與 `code_challenge_method=S256`。若已存在有效授權則直接 302 回傳授權碼（Silent SSO）；否則簽發 **5 分鐘** 加密 `consent_id` 導向 `member-web` |
-| 3 | `GET /api/v1/oauth/consent/{consentId}` | Auth Server | Cookie | 會員中心唯讀查詢票證快照內的申請應用資訊、逐欄申請清單（必要/選填、目的與「尚未填寫」標記）與請求 Scopes（**不消費**票證；逾 5 分鐘或舊格式回 `400`） |
+| 3 | `GET /api/v1/oauth/consent/{consentId}` | Auth Server | Cookie | 會員中心唯讀查詢即時查詢的應用名稱、票證快照內的逐欄申請清單（必要/選填、目的與「尚未填寫」標記）與請求 Scopes（**不消費**票證；逾 5 分鐘或舊格式回 `400`） |
 | 4 | `POST /api/v1/oauth/consent/{consentId}` | Auth Server | Cookie | 記憶體 `TryConsume` 原子單次消費；僅記錄票證快照顯示過的欄位、必要／選填與目的（必要不可取消、選填可取消），再導回 `/connect/authorize`（若同意期間發生需重問的變更則再次詢問，否則簽發 1 分鐘 AuthCode；若 `deny` 原授權不受影響） |
 | 5 | `POST /connect/token` | Auth Server | Client Secret / Public + `code_verifier` | `grant_type=authorization_code`（與 `refresh_token` 續約）換發 RS256 Access Token（15m）、ID Token（第三方 `email` / `email_verified` 套用欄位授權過濾）與 Refresh Token（30d） |
 | 6 | `GET` / `POST /connect/userinfo` | Auth Server | Bearer JWT | 第三方 Token 與 `GET /api/v1/member/profile` 共用欄位過濾規則，僅回傳「應用生效核准且會員已同意未收回」的欄位（未填寫回傳 `null`） |
@@ -129,7 +129,7 @@
 | 2 | `GET /api/v1/applications` / `GET /api/v1/applications/{applicationId}` | Developer API | Bearer JWT | 查詢名下應用列表、目前審核狀態與審核意見（`reviewComment`） |
 | 3 | `PUT /api/v1/applications/{applicationId}` / `POST .../resubmit` | Developer API | Bearer JWT | **`PendingReview` 期間鎖定編輯（`409`）**；若遭管理員退件為 `Rejected`，可修改基本資料與 OAuth 設定後呼叫 `resubmit` 重新送審 |
 | 4 | `PUT /api/v1/applications/{applicationId}/oauth-client` | Developer API | Bearer JWT | 設定 `clientType`（`Confidential` / `Public`）、`redirectUris` 與申請 `scopes`（由 `Confidential` 改 `Public` 會清除所有 Secret） |
-| 5 | `PUT /api/v1/applications/{applicationId}/field-consents` | Developer API | Bearer JWT | 設定申請欄位、必要/選填與使用目的；`Active` 應用縮減立即生效，擴張或改目的進待審 |
+| 5 | `PUT /api/v1/applications/{applicationId}/field-consents` | Developer API | Bearer JWT | 設定申請欄位、必要/選填與使用目的；`Active` 應用縮減（移除／必要改選填）立即生效（混合變更時亦同），擴張或改目的進待審 |
 | 6 | `POST /api/v1/applications/{applicationId}/oauth-client/secrets` | Developer API | Bearer JWT | **僅限 `Active` 應用與 `Confidential` Client**；明文 Secret 僅回應一次；上限 2 把，發新金鑰時舊 `Active` 自動轉 `Expiring`（24h 寬限並存） |
 | 7 | `DELETE /api/v1/applications/{applicationId}/oauth-client/secrets/{secretId}` | Developer API | Bearer JWT | 輪替完成後手動作廢舊金鑰，狀態轉為不可逆之 `Revoked` |
 
@@ -162,7 +162,7 @@
 | 1 | `GET /api/v1/admin/applications` | Admin API | Bearer JWT（`admin_api` + `admin`／`super_admin`） | 篩選待審核（`PendingReview`）、營運中（`Active`）、退件或停用之全平台應用清單 |
 | 2 | `GET /api/v1/admin/applications/{applicationId}` | Admin API | Bearer JWT（`admin_api` + `admin`／`super_admin`） | 檢視應用詳情、OAuth Client 設定與歷史審核紀錄 |
 | 3 | `PUT /api/v1/admin/applications/{applicationId}/status` | Admin API | Bearer JWT（`admin_api` + `admin`／`super_admin`） | **核准 (`Active`)** 寄核准信並寫 `application.approve`；**退件 (`Rejected`)** 必填 `reason` 寄退件信並寫 `application.reject`；**緊急斷路 (`Suspended`)** 鎖擁有者會員列與應用列後單交易整批作廢所有 API Key、OpenIddict Authorizations 與 Tokens；**復原 (`Active`)** 不復原舊憑證；核准與復原都要求擁有者 `Active`（否則 `409 owner-suspended`） |
-| 4 | `PUT /api/v1/admin/applications/{applicationId}/field-changes/review` | Admin API | Bearer JWT（`admin_api` + `admin`／`super_admin`） | 審核已上線應用之待審欄位擴張／變更（核准取代生效設定，退件保留原設定並記錄理由與稽核日誌） |
+| 4 | `PUT /api/v1/admin/applications/{applicationId}/field-changes/review` | Admin API | Bearer JWT（`admin_api` + `admin`／`super_admin`） | 審核已上線應用之待審欄位擴張／變更（核准取代生效設定，退件保留當下生效中設定（已移除的欄位不恢復）並記錄理由與稽核日誌） |
 | 5 | `GET /api/v1/admin/audit-logs` | Admin API | Bearer JWT（`admin_api` + `admin`／`super_admin`） | 查詢含操作者 ID、動作、前後狀態、原因、作廢統計與真實 IP 之不可篡改稽核日誌（DB Trigger 阻擋修改刪除） |
 
 ---

@@ -66,6 +66,18 @@ public class ApplicationRepository(DeveloperApiDbContext dbContext)
         return rows.GroupBy(c => c.ApplicationId).ToDictionary(g => g.Key, g => g.ToList());
     }
 
+    public async Task ShrinkApprovedFieldConsentsAsync(
+        Guid applicationId, IReadOnlyList<FieldConsentItem> target, CancellationToken cancellationToken)
+    {
+        var kept = target.Select(x => x.Field).ToHashSet(StringComparer.Ordinal);
+        var optional = target.Where(x => !x.Required).Select(x => x.Field).ToHashSet(StringComparer.Ordinal);
+        var approved = dbContext.ApplicationFieldConsents
+            .Where(c => c.ApplicationId == applicationId && c.Stage == MemberConsentFields.StageApproved);
+        await approved.Where(c => !kept.Contains(c.Field)).ExecuteDeleteAsync(cancellationToken);
+        await approved.Where(c => optional.Contains(c.Field))
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.Required, false), cancellationToken);
+    }
+
     public async Task ReplaceStageFieldConsentsAsync(
         Guid applicationId, string stage, IReadOnlyList<FieldConsentItem> items, CancellationToken cancellationToken)
     {

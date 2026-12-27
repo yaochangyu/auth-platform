@@ -54,6 +54,8 @@ public class ManagedApplicationFieldConsent
     public bool Required { get; set; }
 
     public required string Purpose { get; set; }
+
+    public DateTimeOffset? AddedAt { get; set; }
 }
 
 // developer-api 擁有的 developer_api_keys 表；斷路時把該專案所有金鑰標為已撤銷。

@@ -183,6 +183,10 @@ namespace DeveloperApi.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<DateTimeOffset?>("AddedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("added_at");
+
                     b.Property<Guid>("ApplicationId")
                         .HasColumnType("uuid")
                         .HasColumnName("application_id");
@@ -216,7 +220,9 @@ namespace DeveloperApi.Infrastructure.Migrations
                     b.ToTable("developer_application_field_consents", null, t =>
                         {
                             t.HasCheckConstraint("ck_developer_application_field_consents_field", "field IN ('nickname', 'email', 'birthday', 'education', 'job_title', 'address', 'phone_number')");
+
                             t.HasCheckConstraint("ck_developer_application_field_consents_purpose", "btrim(purpose) <> ''");
+
                             t.HasCheckConstraint("ck_developer_application_field_consents_stage", "stage IN ('approved', 'pending')");
                         });
                 });

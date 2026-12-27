@@ -184,7 +184,7 @@ info:
     `code_challenge_method=S256`。若已存在有效授權則直接 302 回傳授權碼（Silent SSO）；否則簽發 **5 分鐘** 加密 `consent_id` 導向 `member-web` |
 
     | 3 | `GET /api/v1/oauth/consent/{consentId}` | Auth Server | Cookie |
-    會員中心唯讀查詢票證快照內的申請應用資訊、逐欄申請清單（必要/選填、目的與「尚未填寫」標記）與請求 Scopes（**不消費**票證；逾 5 分鐘或舊格式回 `400`） |
+    會員中心唯讀查詢即時查詢的應用名稱、票證快照內的逐欄申請清單（必要/選填、目的與「尚未填寫」標記）與請求 Scopes（**不消費**票證；逾 5 分鐘或舊格式回 `400`） |
 
     | 4 | `POST /api/v1/oauth/consent/{consentId}` | Auth Server | Cookie | 記憶體 `TryConsume`
     原子單次消費；僅記錄票證快照顯示過的欄位、必要／選填與目的（必要不可取消、選填可取消），再導回 `/connect/authorize`（若同意期間發生需重問的變更則再次詢問，否則簽發 1 分鐘 AuthCode；若 `deny`
@@ -289,7 +289,7 @@ info:
     `clientType`（`Confidential` / `Public`）、`redirectUris` 與申請 `scopes`（由 `Confidential` 改 `Public` 會清除所有 Secret） |
 
     | 5 | `PUT /api/v1/applications/{applicationId}/field-consents` | Developer API | Bearer JWT |
-    設定申請欄位、必要/選填與使用目的；`Active` 應用縮減立即生效，擴張或改目的進待審 |
+    設定申請欄位、必要/選填與使用目的；`Active` 應用縮減（移除／必要改選填）立即生效（混合變更時亦同），擴張或改目的進待審 |
 
     | 6 | `POST /api/v1/applications/{applicationId}/oauth-client/secrets` | Developer API | Bearer JWT | **僅限 `Active`
     應用與 `Confidential` Client**；明文 Secret 僅回應一次；上限 2 把，發新金鑰時舊 `Active` 自動轉 `Expiring`（24h 寬限並存） |
@@ -360,7 +360,7 @@ info:
     (`Active`)** 不復原舊憑證；核准與復原都要求擁有者 `Active`（否則 `409 owner-suspended`） |
 
     | 4 | `PUT /api/v1/admin/applications/{applicationId}/field-changes/review` | Admin API | Bearer JWT（`admin_api` +
-    `admin`／`super_admin`） | 審核已上線應用之待審欄位擴張／變更（核准取代生效設定，退件保留原設定並記錄理由與稽核日誌） |
+    `admin`／`super_admin`） | 審核已上線應用之待審欄位擴張／變更（核准取代生效設定，退件保留當下生效中設定（已移除的欄位不恢復）並記錄理由與稽核日誌） |
 
     | 5 | `GET /api/v1/admin/audit-logs` | Admin API | Bearer JWT（`admin_api` + `admin`／`super_admin`） | 查詢含操作者
     ID、動作、前後狀態、原因、作廢統計與真實 IP 之不可篡改稽核日誌（DB Trigger 阻擋修改刪除） |
@@ -5642,8 +5642,9 @@ paths:
         設為 `None`，清除舊 `fieldChangeReviewComment`（若 `reason` 有填則記錄 trimmed 值，否則
         `null`），並寫入稽核紀錄（`application.field_change_approve`）。
 
-        - `Reject`：保留原 `approvedFieldConsents` 與 `pendingFieldConsents` 供開發者修改重送，將 `fieldChangeStatus` 設為 `Rejected`、記錄
-        `fieldChangeReviewComment = reason`（退件時 `reason` 必填且不可純空白），並寫入稽核紀錄（`application.field_change_reject`）。
+        - `Reject`：保留當下生效中的 `approvedFieldConsents`（混合變更中已移除的欄位不恢復）與 `pendingFieldConsents` 供開發者修改重送，將
+        `fieldChangeStatus` 設為 `Rejected`、記錄 `fieldChangeReviewComment = reason`（退件時 `reason`
+        必填且不可純空白），並寫入稽核紀錄（`application.field_change_reject`）。
       operationId: reviewApplicationFieldChanges
       requestBody:
         required: true

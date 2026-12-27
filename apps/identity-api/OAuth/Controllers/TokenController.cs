@@ -98,8 +98,8 @@ public class TokenController(
             if (principal.HasScope(Scopes.Email))
             {
                 var ct = this.HttpContext.RequestAborted;
-                var canIncludeEmail = await fieldConsents.IsImplicitClientAsync(request.ClientId, ct)
-                    || await fieldConsents.CanReadFieldAsync(request.ClientId, principal.GetAuthorizationId(), MemberConsentFields.Email, ct);
+                var canIncludeEmail = await fieldConsents.CanReadFieldOrImplicitAsync(
+                    request.ClientId, principal.GetAuthorizationId(), MemberConsentFields.Email, ct);
                 if (canIncludeEmail)
                 {
                     if (!string.IsNullOrWhiteSpace(member.Email))

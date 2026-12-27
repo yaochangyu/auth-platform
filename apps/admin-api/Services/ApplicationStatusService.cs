@@ -242,6 +242,15 @@ public class ApplicationStatusService(
 
         if (decision == FieldChangeDecision.Approve)
         {
+            var approvedRows = dbContext.ApplicationFieldConsents
+                .Where(a => a.ApplicationId == application.Id && a.Stage == MemberConsentFields.StageApproved);
+            await dbContext.ApplicationFieldConsents
+                .Where(c => c.ApplicationId == application.Id && c.Stage == MemberConsentFields.StagePending)
+                .ExecuteUpdateAsync(s => s.SetProperty(
+                    c => c.AddedAt,
+                    c => approvedRows.Any(a => a.Field == c.Field)
+                        ? approvedRows.Where(a => a.Field == c.Field).Select(a => a.AddedAt).FirstOrDefault()
+                        : now), cancellationToken);
             await dbContext.ApplicationFieldConsents
                 .Where(c => c.ApplicationId == application.Id && c.Stage == MemberConsentFields.StageApproved)
                 .ExecuteDeleteAsync(cancellationToken);

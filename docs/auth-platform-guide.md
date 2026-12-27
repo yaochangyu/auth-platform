@@ -296,7 +296,7 @@ sequenceDiagram
   3. **Consent 分流**：
      - **第一方應用（`ConsentType=Implicit`）**：無感跳過同意頁，直接建立 Ad-hoc 授權紀錄並核發 1 分鐘有效 `code`，302 導回 `redirect_uri`。
      - **第三方應用（`ConsentType=Explicit`）**：若尚無涵蓋本次 Scopes 與生效中必要欄位／使用目的之 Permanent 授權，將請求上下文與當下核准欄位設定快照以 Brotli 壓縮後經 Data Protection 加密簽章成 **5 分鐘單次有效 `consent_id`**，302 導向 `member-web` 的 `/oauth/consent?consent_id=...`。
-  4. **逐欄知情同意與最小揭露**：`member-web` 透過同源代理呼叫 `GET /api/v1/oauth/consent/{consentId}` 顯示票證快照內的應用名稱、逐欄申請清單（必要/選填、開發者填寫之使用目的、會員尚未填寫或手機未驗證之「尚未填寫」標記）；會員可取消勾選選填欄位（必要欄位不可取消），並以瀏覽器原生表單 `POST /api/v1/oauth/consent/{consentId}` 提交（`application/x-www-form-urlencoded`），僅依票證快照寫入 Permanent 授權與已同意欄位後 302 回 `/connect/authorize`（若同意期間發生需重問的變更則再次詢問，否則完成發碼）。若應用上線後核准新增必要欄位而會員點擊拒絕，僅本次導回 `access_denied`，原有效授權不受影響。
+  4. **逐欄知情同意與最小揭露**：`member-web` 透過同源代理呼叫 `GET /api/v1/oauth/consent/{consentId}` 顯示即時查詢的應用名稱、票證快照內的逐欄申請清單（必要/選填、開發者填寫之使用目的、會員尚未填寫或手機未驗證之「尚未填寫」標記）；會員可取消勾選選填欄位（必要欄位不可取消），並以瀏覽器原生表單 `POST /api/v1/oauth/consent/{consentId}` 提交（`application/x-www-form-urlencoded`），僅依票證快照寫入 Permanent 授權與已同意欄位後 302 回 `/connect/authorize`（若同意期間發生需重問的變更則再次詢問，否則完成發碼）。若應用上線後核准新增必要欄位而會員點擊拒絕，僅本次導回 `access_denied`，原有效授權不受影響。
   5. **PKCE 換票與統一欄位過濾**：客戶端帶 `code` + `code_verifier`（Confidential Client 另附 `client_secret`）呼叫 `POST /connect/token`，取得 15 分鐘 Access Token、ID Token 與 Refresh Token；第三方於 ID Token（`email`、`email_verified`，含換票與續約）、`/connect/userinfo` 與 `GET /api/v1/member/profile` 共用同一套欄位授權過濾規則，僅回傳「應用生效核准且會員已同意未收回」的欄位（UserInfo/Profile 未填寫回傳 `null` 且不回傳內部狀態欄位；ID Token 未填寫時省略 `email` 並設 `email_verified=false`）。
 - **對應 API 端點**：
   - `GET /connect/authorize`、`GET /api/v1/oauth/consent/{consentId}`、`POST /api/v1/oauth/consent/{consentId}`
@@ -445,7 +445,7 @@ sequenceDiagram
   1. **Dogfooding 無感登入**：開啟 `developer.1111.com.tw:8092`，`developer-web` 以自己向 `identity-api`（OAuth 端點） 申請的 `client_id=developer-web` 發起 PKCE 流程；因已有 `.1111.com.tw` Session Cookie 且為 Implicit 第一方，無需重新輸入密碼即取得帶 `developer_api` 範疇的 Access Token。
   2. **Application Ownership 隔離**：開發者建立應用專案（`POST /api/v1/applications`），系統自動綁定 `OwnerMemberId = sub` 並產生唯一 `clientId`（初始狀態為 `PendingReview`）。任何查詢或修改他人的專案一律回 `404 Not Found`（不洩漏資源存在）。
   3. **OAuth Client 設定與雙金鑰無縫輪替**：透過 `PUT /api/v1/applications/{id}/oauth-client` 設定 Confidential / Public、Redirect URIs 與允許 Scopes。發行 Client Secret（`POST .../secrets`）時，明文僅於建立當下顯示一次（資料庫僅存 SHA-256 雜湊）。`MultiSecretApplicationManager` 支援**最多 2 組同時有效 Secret**：先產新金鑰 → 部署更新後端 → 再呼叫 `DELETE .../secrets/{oldId}` 撤銷舊金鑰，達成零停機輪替。
-  4. **會員資料欄位申請與上線後變更**：開發者透過 `PUT /api/v1/applications/{applicationId}/field-consents` 逐欄設定申請欄位、必要/選填與使用目的。上線後移除欄位立即生效；新增欄位、選填改必要或變更目的則進入待審（審核期間照原設定運作）。
+  4. **會員資料欄位申請與上線後變更**：開發者透過 `PUT /api/v1/applications/{applicationId}/field-consents` 逐欄設定申請欄位、必要/選填與使用目的。上線後縮減（移除欄位、必要改選填）立即生效；擴張／改目的（新增欄位、選填改必要或變更目的）則進入待審；同時縮減與擴張的混合變更時，縮減部分立即套用至生效中設定，擴張部分留待審核。
   5. **M2M API Key 發行**：呼叫 `POST /api/v1/applications/{id}/api-keys` 發行帶環境前綴的 `apiKey`（`ak_live_...` / `ak_test_...`，存單向雜湊）與用於簽章的 `apiSecret`（`as_...`，Data Protection 加密保存），兩者明文皆僅於發行當下回傳一次。
 - **對應 API 端點**：
   - `GET|POST /api/v1/applications`、`GET|PUT /api/v1/applications/{applicationId}`、`PUT /api/v1/applications/{applicationId}/field-consents`
