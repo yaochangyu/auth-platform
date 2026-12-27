@@ -30,6 +30,15 @@ public class ApplicationRepository(DeveloperApiDbContext dbContext)
         return await this.FindAsync(ownerMemberId, applicationId, cancellationToken);
     }
 
+    // 必須在交易內呼叫：先以 FOR UPDATE 鎖住應用列再讀最新狀態，避免與核准／重送並行時覆蓋最新結果。
+    public async Task<DeveloperApplication?> FindForUpdateAsync(Guid ownerMemberId, Guid applicationId, CancellationToken cancellationToken)
+    {
+        await dbContext.Database.ExecuteSqlAsync(
+            $"select 1 from developer_applications where id = {applicationId} and owner_member_id = {ownerMemberId} for update",
+            cancellationToken);
+        return await this.FindAsync(ownerMemberId, applicationId, cancellationToken);
+    }
+
     public void Add(DeveloperApplication application) => dbContext.Applications.Add(application);
 
     public Task SaveChangesAsync(CancellationToken cancellationToken) => dbContext.SaveChangesAsync(cancellationToken);

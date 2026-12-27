@@ -143,22 +143,29 @@ public class OAuthClientRepository(
     public async Task<(IssueSecretOutcome Outcome, string? Plaintext, ClientSecretEntry? Entry)> IssueSecretAsync(
         string clientId, CancellationToken cancellationToken)
     {
-        if (await applications.FindByClientIdAsync(clientId, cancellationToken) is not { } application
-            || await applications.GetClientTypeAsync(application, cancellationToken) != ClientTypes.Confidential)
+        (IssueSecretOutcome Outcome, string? Plaintext, ClientSecretEntry? Entry) result = default;
+        await this.InCurrentTransactionAsync(async () =>
         {
-            return (IssueSecretOutcome.NotConfidential, null, null);
-        }
+            if (await applications.FindByClientIdAsync(clientId, cancellationToken) is not { } application
+                || await applications.GetClientTypeAsync(application, cancellationToken) != ClientTypes.Confidential)
+            {
+                result = (IssueSecretOutcome.NotConfidential, null, null);
+                return;
+            }
 
-        var secrets = await this.ReadSecretsAsync(application, cancellationToken);
-        var now = timeProvider.GetUtcNow();
-        if (secrets.ActiveCount(now) >= ClientSecretSet.MaxActive)
-        {
-            return (IssueSecretOutcome.LimitReached, null, null);
-        }
+            var secrets = await this.ReadSecretsAsync(application, cancellationToken);
+            var now = timeProvider.GetUtcNow();
+            if (secrets.ActiveCount(now) >= ClientSecretSet.MaxActive)
+            {
+                result = (IssueSecretOutcome.LimitReached, null, null);
+                return;
+            }
 
-        var (updated, plaintext, entry) = secrets.Issue(now, this.GracePeriod);
-        await this.WriteSecretsAsync(application, updated, cancellationToken);
-        return (IssueSecretOutcome.Issued, plaintext, entry);
+            var (updated, plaintext, entry) = secrets.Issue(now, this.GracePeriod);
+            await this.WriteSecretsAsync(application, updated, cancellationToken);
+            result = (IssueSecretOutcome.Issued, plaintext, entry);
+        }, cancellationToken);
+        return result;
     }
 
     public async Task<bool> RevokeSecretAsync(string clientId, Guid secretId, CancellationToken cancellationToken)

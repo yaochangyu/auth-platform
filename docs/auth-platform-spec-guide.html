@@ -3146,7 +3146,7 @@ node scripts/build-docs.mjs --theme nord</code></pre>
 <td><code>POST /api/v1/applications/{id}/oauth-client/secrets</code></td>
 <td>應用須為 <code>Active</code>、<code>ClientType == Confidential</code>、未過期有效金鑰數 <code>&lt; 2</code></td>
 <td><code>Active</code>（<code>RevokedAt=null, ExpiresAt=null</code>）</td>
-<td>產生高熵隨機明文密鑰（僅此回應顯示一次），儲存雜湊進 <code>client_secrets</code></td>
+<td>先以 <code>FOR SHARE</code> 鎖應用列再檢查狀態；產生高熵隨機明文密鑰（僅此回應顯示一次），儲存雜湊進 <code>client_secrets</code></td>
 <td><code>apps/developer-api/Controllers/OAuthClientController.cs</code></td>
 </tr>
 <tr>
@@ -3414,7 +3414,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs</code>）分為 <code>Active</
 <td><code>POST /api/v1/applications/{id}/resubmit</code></td>
 <td>僅限 <code>Rejected</code> 狀態且應用歸屬該開發者（他態回 409）</td>
 <td><code>PendingReview</code> (<code>1</code>)</td>
-<td>清空前次 <code>ReviewComment</code>、更新 OAuth Client 設定並維持 <code>pending_approval = true</code></td>
+<td>先以 <code>FOR UPDATE</code> 鎖應用列再檢查狀態；清空前次 <code>ReviewComment</code>、更新 OAuth Client 設定並維持 <code>pending_approval = true</code></td>
 <td><code>apps/developer-api/Controllers/ApplicationsController.cs</code></td>
 </tr>
 <tr>

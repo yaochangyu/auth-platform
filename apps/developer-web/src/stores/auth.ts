@@ -104,24 +104,31 @@ export const useAuthStore = defineStore('auth', () => {
       return null
     }
 
-    const response = await fetch(TOKEN_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        grant_type: 'authorization_code',
-        code: query.code,
-        client_id: CLIENT_ID,
-        redirect_uri: redirectUri(),
-        code_verifier: verifier,
-      }),
-    })
+    let token: { access_token: string; expires_in: number }
+    try {
+      const response = await fetch(TOKEN_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'authorization_code',
+          code: query.code,
+          client_id: CLIENT_ID,
+          redirect_uri: redirectUri(),
+          code_verifier: verifier,
+        }),
+      })
 
-    if (!response.ok) {
+      if (!response.ok) {
+        error.value = '無法取得存取權杖，請重新登入。'
+        return null
+      }
+
+      token = (await response.json()) as { access_token: string; expires_in: number }
+    } catch {
       error.value = '無法取得存取權杖，請重新登入。'
       return null
     }
 
-    const token = (await response.json()) as { access_token: string; expires_in: number }
     setToken(token.access_token, token.expires_in)
     await fetchProfile()
     sessionStorage.setItem(LAST_LOGIN_KEY, String(Date.now()))

@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useOAuth } from '@/composables/useOAuth'
 import { isSetupRequired } from '@/composables/useSetup'
+import { setupChunkRecovery } from '@/composables/useChunkRecovery'
 import { useAuthStore } from '@/stores/auth'
 
 export const router = createRouter({
@@ -42,3 +43,5 @@ router.beforeEach(async (to) => {
   await useOAuth().startLogin(to.fullPath)
   return false
 })
+
+setupChunkRecovery(router)
