@@ -14,8 +14,9 @@ Feature: 第三方會員資料欄位授權資料模型、Migration 與存量應�
     Given 一個全新的空白資料庫
     When 依序套用 IdentityApi、AuthServer、AdminApi 與 DeveloperApi 的最新 EF Core Migration
     Then 所有 DbContext 皆應無待套用之 Migration
-    And 資料庫應存在資料表 "developer_application_field_consents" 且包含欄位 "id,application_id,stage,field,required,purpose"
+    And 資料庫應存在資料表 "developer_application_field_consents" 且包含欄位 "id,application_id,stage,field,required,purpose,added_at"
     And 資料表 "developer_application_field_consents" 的欄位 "stage" 型別應為 "text"
+    And 資料表 "developer_application_field_consents" 的欄位 "added_at" 型別應為 "timestamp with time zone"
     And 資料表 "developer_applications" 應包含待審欄位變更欄位 "field_change_status,field_change_review_comment"
     And 資料庫應存在資料表 "member_field_consents" 且包含欄位 "id,authorization_id,member_id,client_id,field,required,purpose,consented_at,revoked_at"
     And 資料表 "developer_application_field_consents" 應允許同一欄位同時存在 "approved" 與 "pending"，但同 stage 重複寫入時應觸發唯一約束錯誤
@@ -26,7 +27,7 @@ Feature: 第三方會員資料欄位授權資料模型、Migration 與存量應�
     Then 資料表 "developer_application_field_consents" 與 "member_field_consents" 應已移除
     When 依序套用 IdentityApi、AuthServer、AdminApi 與 DeveloperApi 的最新 EF Core Migration
     Then 所有 DbContext 皆應無待套用之 Migration
-    And 資料庫應存在資料表 "developer_application_field_consents" 且包含欄位 "id,application_id,stage,field,required,purpose"
+    And 資料庫應存在資料表 "developer_application_field_consents" 且包含欄位 "id,application_id,stage,field,required,purpose,added_at"
     And 資料庫應存在資料表 "member_field_consents" 且包含欄位 "id,authorization_id,member_id,client_id,field,required,purpose,consented_at,revoked_at"
 
   Scenario: 既有已核准第三方應用程式遷移後僅保留原授權對應的 nickname 與 email，其餘 5 欄位不具授權
@@ -95,8 +96,18 @@ Feature: 第三方會員資料欄位授權資料模型、Migration 與存量應�
   Scenario: 單獨執行 DeveloperApi Migration 且其他服務資料表不存在時仍可順利升級
     Given 一個全新的空白資料庫
     When 單獨套用 DeveloperApi 的最新 EF Core Migration
-    Then 資料庫應存在資料表 "developer_application_field_consents" 且包含欄位 "id,application_id,stage,field,required,purpose"
+    Then 資料庫應存在資料表 "developer_application_field_consents" 且包含欄位 "id,application_id,stage,field,required,purpose,added_at"
     And 資料表 "developer_applications" 應包含待審欄位變更欄位 "field_change_status,field_change_review_comment"
+
+  Scenario: 既有欄位授權資料升級至 added_at Migration 後為 null 且回滾 Down 可移除該欄位
+    Given 資料庫停在 "20261227120000_AddApplicationFieldConsents" 版本且已有生效中欄位設定
+    When 單獨套用 DeveloperApi 的最新 EF Core Migration
+    Then 所有 DbContext 中 DeveloperApi 應無待套用之 Migration
+    And 既有生效中欄位設定的 added_at 皆應為 null
+    When 將 DeveloperApi 回滾至 "20261227120000_AddApplicationFieldConsents" 版本
+    Then 資料表 "developer_application_field_consents" 不應包含欄位 "added_at"
+    When 單獨套用 DeveloperApi 的最新 EF Core Migration
+    Then 資料表 "developer_application_field_consents" 應包含欄位 "added_at"
 
   Scenario: 單獨執行 IdentityApi Migration 且其他服務資料表不存在時仍可順利升級
     Given 一個全新的空白資料庫

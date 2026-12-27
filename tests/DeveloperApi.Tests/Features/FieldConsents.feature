@@ -281,3 +281,22 @@ Feature: 開發者逐欄申請會員資料欄位與上線後變更規則
       | nickname | true     | 顯示暱稱 |
     And 回應的欄位變更狀態應為 "None"
     And 回應的待審欄位應有 0 筆
+
+  Scenario: 已上線專案純縮減或混合變更後，保留的生效中欄位 added_at 仍維持原值
+    Given 開發者 "Alice" 已建立含欄位授權的專案 "保留時間應用"，欄位為：
+      | field     | required | purpose    |
+      | nickname  | true     | 顯示暱稱   |
+      | email     | false    | 寄送通知信 |
+      | education | false    | 學歷媒合   |
+    And 專案 "保留時間應用" 的欄位申請已核准上線且已記錄既有 added_at
+    When 開發者 "Alice" 更新已上線專案 "保留時間應用" 的欄位設定為：
+      | field    | required | purpose  |
+      | nickname | false    | 顯示暱稱 |
+    Then 回應狀態碼應為 200
+    And 專案 "保留時間應用" 生效中欄位 "nickname" 的 added_at 應維持原值
+    When 開發者 "Alice" 更新已上線專案 "保留時間應用" 的欄位設定為：
+      | field    | required | purpose  |
+      | nickname | false    | 顯示暱稱 |
+      | birthday | false    | 生日優惠 |
+    Then 回應狀態碼應為 200
+    And 專案 "保留時間應用" 生效中欄位 "nickname" 的 added_at 應維持原值

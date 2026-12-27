@@ -13,6 +13,32 @@ namespace DeveloperApi.Tests.Steps;
 [Binding]
 public class FieldConsentSteps(DeveloperApiTestBase testBase)
 {
+    private DateTimeOffset _recordedAddedAt;
+
+    [Given("專案 \"([^\"]*)\" 的欄位申請已核准上線且已記錄既有 added_at")]
+    public async Task Given欄位申請已核准上線且記錄AddedAt(string name)
+    {
+        await this.Given欄位申請已核准上線(name);
+        this._recordedAddedAt = new DateTimeOffset(2026, 12, 1, 10, 0, 0, TimeSpan.Zero);
+        await using var scope = testBase.Factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<DeveloperApiDbContext>();
+        var id = testBase.ApplicationIds[name];
+        await dbContext.Database.ExecuteSqlAsync(
+            $"update developer_application_field_consents set added_at = {this._recordedAddedAt} where application_id = {id} and stage = 'approved'");
+    }
+
+    [Then("專案 \"([^\"]*)\" 生效中欄位 \"([^\"]*)\" 的 added_at 應維持原值")]
+    public async Task Then生效中欄位AddedAt維持原值(string name, string field)
+    {
+        await using var scope = testBase.Factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<DeveloperApiDbContext>();
+        var id = testBase.ApplicationIds[name];
+        var actual = await dbContext.Database
+            .SqlQuery<DateTimeOffset?>($"select added_at as \"Value\" from developer_application_field_consents where application_id = {id} and stage = 'approved' and field = {field}")
+            .SingleAsync();
+        Assert.Equal(this._recordedAddedAt, actual);
+    }
+
     [When("開發者 \"([^\"]*)\" 送出含欄位授權的申請單，名稱 \"([^\"]*)\"，欄位為：")]
     public Task When送出含欄位申請單(string developer, string name, Table table)
     {

@@ -64,6 +64,37 @@ public class FieldConsentReviewSteps(AdminApiTestBase testBase)
             testBase.AdminToken(admin),
             new { decision = "Approve" });
 
+    [When("推進時間並由管理員 \"([^\"]*)\" 核准專案 \"([^\"]*)\" 的欄位變更申請")]
+    public Task When推進時間並核准欄位變更(string admin, string project)
+    {
+        testBase.Factory.TimeProvider.Advance(TimeSpan.FromSeconds(1));
+        return this.When核准欄位變更(admin, project);
+    }
+
+    [Then("專案 \"([^\"]*)\" 生效中欄位 \"([^\"]*)\" 的 added_at 應為 null")]
+    public async Task Then生效中欄位AddedAt為Null(string project, string field)
+    {
+        var addedAt = await this.QueryApprovedAddedAtAsync(project, field);
+        Assert.Null(addedAt);
+    }
+
+    [Then("專案 \"([^\"]*)\" 生效中欄位 \"([^\"]*)\" 的 added_at 應不為 null")]
+    public async Task Then生效中欄位AddedAt不為Null(string project, string field)
+    {
+        var addedAt = await this.QueryApprovedAddedAtAsync(project, field);
+        Assert.NotNull(addedAt);
+    }
+
+    private async Task<DateTimeOffset?> QueryApprovedAddedAtAsync(string project, string field)
+    {
+        await using var scope = testBase.Factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<AdminApiDbContext>();
+        var appId = testBase.Applications[project].Id;
+        return await dbContext.Database
+            .SqlQuery<DateTimeOffset?>($"select added_at as \"Value\" from developer_application_field_consents where application_id = {appId} and stage = 'approved' and field = {field}")
+            .SingleAsync();
+    }
+
     [When("管理員 \"([^\"]*)\" 退件專案 \"([^\"]*)\" 的欄位變更申請，原因 \"([^\"]*)\"")]
     public Task When退件欄位變更(string admin, string project, string reason) =>
         testBase.SendAsync(

@@ -268,6 +268,7 @@ public class FieldConsentSchemaMigrationSteps
 
     [Then("資料庫應存在資料表 {string} 且包含欄位 {string}")]
     [Then("資料表 {string} 應包含待審欄位變更欄位 {string}")]
+    [Then("資料表 {string} 應包含欄位 {string}")]
     public async Task Then資料表應包含欄位(string tableName, string columnsCsv)
     {
         await this.AssertTableExistsAsync(tableName);
@@ -277,6 +278,52 @@ public class FieldConsentSchemaMigrationSteps
         {
             Assert.Contains(expectedColumn, actualColumns);
         }
+    }
+
+    [Then("資料表 {string} 不應包含欄位 {string}")]
+    public async Task Then資料表不應包含欄位(string tableName, string columnName)
+    {
+        await this.AssertTableExistsAsync(tableName);
+        var actualColumns = await this.GetTableColumnsAsync(tableName);
+        Assert.DoesNotContain(columnName, actualColumns);
+    }
+
+    [Given("資料庫停在 {string} 版本且已有生效中欄位設定")]
+    public async Task Given資料庫停在指定版本且已有欄位(string migrationId)
+    {
+        await this.Given空白資料庫();
+        await using var devDb = this.Developer();
+        await devDb.GetService<IMigrator>().MigrateAsync(migrationId);
+
+        var appId = Guid.NewGuid();
+        await using var conn = new NpgsqlConnection(this._connectionString);
+        await conn.OpenAsync();
+        await InsertDeveloperAppAsync(conn, appId, $"legacy-fc-{appId:N}");
+        await InsertAppFieldConsentAsync(conn, appId, MemberConsentFields.StageApproved, MemberConsentFields.Nickname, "顯示暱稱");
+    }
+
+    [Then("所有 DbContext 中 DeveloperApi 應無待套用之 Migration")]
+    public async Task ThenDeveloperApi無待套用Migration()
+    {
+        await using var devDb = this.Developer();
+        Assert.Empty(await devDb.Database.GetPendingMigrationsAsync());
+    }
+
+    [Then("既有生效中欄位設定的 added_at 皆應為 null")]
+    public async Task Then既有欄位AddedAt皆為Null()
+    {
+        await using var conn = new NpgsqlConnection(this._connectionString);
+        await conn.OpenAsync();
+        await using var cmd = new NpgsqlCommand("select count(*) from developer_application_field_consents where added_at is not null", conn);
+        var nonNullCount = (long)(await cmd.ExecuteScalarAsync())!;
+        Assert.Equal(0, nonNullCount);
+    }
+
+    [When("將 DeveloperApi 回滾至 {string} 版本")]
+    public async Task WhenDeveloperApi回滾至(string migrationId)
+    {
+        await using var devDb = this.Developer();
+        await devDb.GetService<IMigrator>().MigrateAsync(migrationId);
     }
 
     [Then("資料表 {string} 的欄位 {string} 型別應為 {string}")]

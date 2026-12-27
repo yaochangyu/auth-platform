@@ -122,3 +122,18 @@ Feature: 管理後台會員資料欄位申請與上線後變更審核
     And 存在一般會員 "Eve"
     When 一般會員 "Eve" 嘗試核准專案 "LiveApp" 的欄位變更申請
     Then 回應狀態碼應為 403
+
+  Scenario: 核准已上線應用欄位變更後，只有新加入的欄位設定 added_at，既有欄位保留原值
+    Given 平台上有應用專案 "LiveApp"，擁有者 "Alice"，狀態 "Active"
+    And 專案 "LiveApp" 具有 "approved" 階段的欄位設定：
+      | field    | required | purpose  |
+      | nickname | true     | 顯示暱稱 |
+    And 專案 "LiveApp" 具有 "pending" 階段的欄位設定：
+      | field        | required | purpose      |
+      | nickname     | true     | 顯示暱稱     |
+      | phone_number | false    | 簡訊安全通知 |
+    And 專案 "LiveApp" 的欄位變更狀態為 "PendingReview"
+    When 推進時間並由管理員 "Root" 核准專案 "LiveApp" 的欄位變更申請
+    Then 回應狀態碼應為 200
+    And 專案 "LiveApp" 生效中欄位 "nickname" 的 added_at 應為 null
+    And 專案 "LiveApp" 生效中欄位 "phone_number" 的 added_at 應不為 null

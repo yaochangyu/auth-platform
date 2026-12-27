@@ -495,3 +495,101 @@ Feature: 第三方會員資料欄位授權同意、UserInfo/Profile 統一過濾
     When 會員查詢已連結應用程式清單
     Then 回應狀態碼應為 200
     And 已連結應用程式清單應不包含 "field-consent-app"
+
+  Scenario Outline: 移除欄位後再次核准，無論是否曾經同意或目的異同，未重新同意前均不提供且須重問
+    Given 會員已登入且持有有效的主網域 Session Cookie
+    And 第三方應用 "field-consent-app" 已核准下列欄位設定：
+      | field    | required | purpose |
+      | nickname | true     | 顯示名稱 |
+      | email    | false    | 寄送通知 |
+    When 會員對第三方應用 "field-consent-app" 發起含 offline_access 的授權並勾選欄位 "<初始同意欄位>" 同意且換票
+    And 第三方應用 "field-consent-app" 移除已核准欄位 "email"
+    And 第三方應用 "field-consent-app" 重新核准欄位 "email"，必要 "<新必要>"，目的 "<新目的>"
+    Then 以第三方應用 "field-consent-app" 帶 prompt=none 發起授權應回傳 consent_required
+    When 以第三方 Refresh Token 對應用 "field-consent-app" 續約
+    Then 第三方 ID Token 應包含欄位 "account_type" 且不包含 "email、email_verified"
+    When 以取得的第三方 Access Token 呼叫 GET /connect/userinfo
+    Then 回應狀態碼應為 200
+    And 資料回應應包含欄位 "sub、account_type、nickname" 且不包含 "email、email_verified"
+
+    Examples:
+      | 初始同意欄位         | 新必要 | 新目的   |
+      | nickname、email | false | 寄送通知 |
+      | nickname、email | true  | 寄送通知 |
+      | nickname、email | false | 行銷通知 |
+      | nickname       | false | 寄送通知 |
+
+  Scenario: 移除欄位後再次核准並重新同意後，恢復提供且不再重複詢問
+    Given 會員已登入且持有有效的主網域 Session Cookie
+    And 第三方應用 "field-consent-app" 已核准下列欄位設定：
+      | field    | required | purpose |
+      | nickname | true     | 顯示名稱 |
+      | email    | false    | 寄送通知 |
+    When 會員對第三方應用 "field-consent-app" 發起含 offline_access 的授權並勾選欄位 "nickname、email" 同意且換票
+    And 第三方應用 "field-consent-app" 移除已核准欄位 "email"
+    And 第三方應用 "field-consent-app" 重新核准欄位 "email"，必要 "false"，目的 "寄送通知"
+    Then 以第三方應用 "field-consent-app" 帶 prompt=none 發起授權應回傳 consent_required
+    When 會員對第三方應用 "field-consent-app" 再次發起授權並勾選 "nickname、email" 完成重新同意
+    Then 以第三方應用 "field-consent-app" 帶 prompt=none 發起授權應直接核發授權碼
+    When 以第三方 Refresh Token 對應用 "field-consent-app" 續約
+    Then 第三方 ID Token 應包含欄位 "account_type、email、email_verified"
+    When 以取得的第三方 Access Token 呼叫 GET /connect/userinfo
+    Then 回應狀態碼應為 200
+    And 資料回應應包含欄位 "sub、account_type、nickname、email、email_verified"
+
+  Scenario: 必要欄位改為選填且未收回時再改回必要，無須重問且繼續提供並恢復為不可收回
+    Given 會員已登入且持有有效的主網域 Session Cookie
+    And 第三方應用 "field-consent-app" 已核准下列欄位設定：
+      | field    | required | purpose |
+      | nickname | true     | 顯示名稱 |
+      | email    | true     | 寄送通知 |
+    When 會員對第三方應用 "field-consent-app" 發起含 offline_access 的授權並勾選欄位 "nickname、email" 同意且換票
+    And 第三方應用 "field-consent-app" 將欄位 "email" 改為選填
+    And 第三方應用 "field-consent-app" 將欄位 "email" 改為必要
+    Then 以第三方應用 "field-consent-app" 帶 prompt=none 發起授權應直接核發授權碼
+    When 以第三方 Refresh Token 對應用 "field-consent-app" 續約
+    Then 第三方 ID Token 應包含欄位 "account_type、email、email_verified"
+    When 會員查詢已連結應用程式清單
+    Then 回應狀態碼應為 200
+    And 已連結應用 "field-consent-app" 應列出授權欄位：
+      | field    | label | required | purpose |
+      | nickname | 暱稱   | true     | 顯示名稱 |
+      | email    | Email | true     | 寄送通知 |
+    When 會員以 Session Cookie 嘗試收回應用 "field-consent-app" 的必要欄位 "email"
+    Then 回應狀態碼應為 400
+
+  Scenario: 必要欄位改為選填且已收回後再改回必要，不提供且須重新詢問
+    Given 會員已登入且持有有效的主網域 Session Cookie
+    And 第三方應用 "field-consent-app" 已核准下列欄位設定：
+      | field    | required | purpose |
+      | nickname | true     | 顯示名稱 |
+      | email    | true     | 寄送通知 |
+    When 會員對第三方應用 "field-consent-app" 發起含 offline_access 的授權並勾選欄位 "nickname、email" 同意且換票
+    And 第三方應用 "field-consent-app" 將欄位 "email" 改為選填
+    And 會員查詢已連結應用程式清單
+    Then 回應狀態碼應為 200
+    And 已連結應用 "field-consent-app" 應列出授權欄位：
+      | field    | label | required | purpose |
+      | nickname | 暱稱   | true     | 顯示名稱 |
+      | email    | Email | false    | 寄送通知 |
+    When 會員以 Session Cookie 收回應用 "field-consent-app" 的選填欄位 "email"
+    Then 回應狀態碼應為 204
+    When 第三方應用 "field-consent-app" 將欄位 "email" 改為必要
+    Then 以第三方應用 "field-consent-app" 帶 prompt=none 發起授權應回傳 consent_required
+    When 以第三方 Refresh Token 對應用 "field-consent-app" 續約
+    Then 第三方 ID Token 應包含欄位 "account_type" 且不包含 "email、email_verified"
+
+  Scenario Outline: 票證格式損毀或缺少 ApprovedFields 時，GET 與 POST 皆回傳 400 而非 500
+    Given 會員已登入且持有有效的主網域 Session Cookie
+    And 持有 "<票證異常類型>" 的 consent_id
+    When 以該 consent_id 呼叫 GET 同意資訊
+    Then 回應狀態碼應為 400
+    When 以該 consent_id 送出同意決定 "approve"
+    Then 回應狀態碼應為 400
+    When 以該 consent_id 送出同意決定 "deny"
+    Then 回應狀態碼應為 400
+
+    Examples:
+      | 票證異常類型                 |
+      | v2 金鑰加密但非 Brotli 資料    |
+      | v2 金鑰加密但缺少 ApprovedFields |

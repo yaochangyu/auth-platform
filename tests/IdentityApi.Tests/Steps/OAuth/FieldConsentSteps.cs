@@ -197,6 +197,42 @@ public class FieldConsentSteps(AuthServerTestBase testBase, AuthorizeSteps autho
         Assert.Equal(1, affected);
     }
 
+    [When("第三方應用 {string} 將欄位 {string} 改為必要")]
+    public async Task When應用將欄位改為必要(string clientId, string field)
+    {
+        await using var conn = new NpgsqlConnection(TestRunHooks.ConnectionString);
+        await conn.OpenAsync();
+        await using var cmd = new NpgsqlCommand(
+            "update developer_application_field_consents set required = true where application_id = @appId and stage = 'approved' and field = @field",
+            conn);
+        var appId = this._apps.TryGetValue(clientId, out var app) ? app.AppId : this._developerAppId;
+        cmd.Parameters.AddWithValue("appId", appId);
+        cmd.Parameters.AddWithValue("field", field);
+        var affected = await cmd.ExecuteNonQueryAsync();
+        Assert.Equal(1, affected);
+    }
+
+    [When("第三方應用 {string} 重新核准欄位 {string}，必要 {string}，目的 {string}")]
+    public async Task When應用重新核准欄位(string clientId, string field, string required, string purpose)
+    {
+        testBase.Factory.TimeProvider.Advance(TimeSpan.FromSeconds(1));
+        var now = testBase.Factory.TimeProvider.GetUtcNow();
+        await using var conn = new NpgsqlConnection(TestRunHooks.ConnectionString);
+        await conn.OpenAsync();
+        await using var cmd = new NpgsqlCommand("""
+            insert into developer_application_field_consents (id, application_id, stage, field, required, purpose, added_at)
+            values (gen_random_uuid(), @appId, 'approved', @field, @req, @purpose, @addedAt)
+            """, conn);
+        var appId = this._apps.TryGetValue(clientId, out var app) ? app.AppId : this._developerAppId;
+        cmd.Parameters.AddWithValue("appId", appId);
+        cmd.Parameters.AddWithValue("field", field);
+        cmd.Parameters.AddWithValue("req", bool.Parse(required));
+        cmd.Parameters.AddWithValue("purpose", purpose);
+        cmd.Parameters.AddWithValue("addedAt", now);
+        var affected = await cmd.ExecuteNonQueryAsync();
+        Assert.Equal(1, affected);
+    }
+
     [When("第三方應用 {string} 移除已核准欄位 {string}")]
     public async Task When應用移除欄位(string clientId, string field)
     {
@@ -216,14 +252,14 @@ public class FieldConsentSteps(AuthServerTestBase testBase, AuthorizeSteps autho
     public async Task Given核准7欄長目的設定(string clientId, int fieldCount, int purposeLength)
     {
         var fields = MemberConsentFields.All.Take(fieldCount).ToArray();
-        const string pool = "甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥天地玄黃宇宙洪荒日月盈昃辰宿列張寒來暑往秋收冬藏閏餘成歲律呂調陽雲騰致雨露結為霜金生麗水玉出崑岡劍號巨闕珠稱夜光果珍李柰菜重芥薑海鹹河淡鱗潛羽翔龍師火帝鳥官人皇始制文字乃服衣裳推位讓國有虞陶唐弔民伐罪周發殷湯坐朝問道垂拱平章愛育黎首臣伏戎羌";
+        var rng = new Random(202);
         var table = new Table("field", "required", "purpose");
         for (var i = 0; i < fields.Length; i++)
         {
             var sb = new StringBuilder(purposeLength);
             for (var j = 0; j < purposeLength; j++)
             {
-                sb.Append(pool[(i * 37 + j * 13 + j / 7) % pool.Length]);
+                sb.Append((char)rng.Next(0x4E00, 0x9FA6));
             }
 
             table.AddRow(fields[i], (i % 2 == 0).ToString().ToLowerInvariant(), sb.ToString());
@@ -561,6 +597,46 @@ public class FieldConsentSteps(AuthServerTestBase testBase, AuthorizeSteps autho
             ExpiresAt = testBase.Factory.TimeProvider.GetUtcNow().AddMinutes(5),
         };
         this._consentId = protector.Protect(JsonSerializer.Serialize(legacyPayload));
+    }
+
+    [Given("持有 {string} 的 consent_id")]
+    public void Given持有異常V2ConsentId(string kind)
+    {
+        var dp = testBase.Factory.Services.GetRequiredService<IDataProtectionProvider>();
+        var protector = dp.CreateProtector("AuthServer.ConsentTicket.v2");
+
+        byte[] rawPayload;
+        if (kind == "v2 金鑰加密但非 Brotli 資料")
+        {
+            rawPayload = "not-brotli-data"u8.ToArray();
+        }
+        else if (kind == "v2 金鑰加密但缺少 ApprovedFields")
+        {
+            var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                Id = Guid.NewGuid(),
+                MemberId = authorize.MemberId,
+                ClientId = "field-consent-app",
+                RedirectUri,
+                State = "state-no-fields",
+                Scopes = new[] { "openid", "profile" },
+                AuthorizeQuery = "?client_id=field-consent-app",
+                ExpiresAt = testBase.Factory.TimeProvider.GetUtcNow().AddMinutes(5),
+            });
+            using var output = new MemoryStream();
+            using (var brotli = new System.IO.Compression.BrotliStream(output, System.IO.Compression.CompressionLevel.Optimal, leaveOpen: true))
+            {
+                brotli.Write(jsonBytes);
+            }
+
+            rawPayload = output.ToArray();
+        }
+        else
+        {
+            throw new ArgumentOutOfRangeException(nameof(kind), kind, null);
+        }
+
+        this._consentId = WebEncoders.Base64UrlEncode(protector.Protect(rawPayload));
     }
 
     [When("以該 consent_id 呼叫 GET 同意資訊")]
