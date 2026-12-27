@@ -17,7 +17,7 @@ public static class TestClientSeeder
         IServiceProvider services, string clientId, ClientSecretSet secrets, bool clientCredentials, bool suspended, params string[] scopes) =>
         await SaveConfidentialCoreAsync(services, clientId, secrets, clientCredentials, suspended, pendingApproval: false, consentType: null, scopes);
 
-    public static async Task SaveConfidentialAsync(
+    public static async Task SaveConfidentialWithConsentTypeAsync(
         IServiceProvider services, string clientId, ClientSecretSet secrets, bool clientCredentials, bool suspended, string? consentType, params string[] scopes) =>
         await SaveConfidentialCoreAsync(services, clientId, secrets, clientCredentials, suspended, pendingApproval: false, consentType, scopes);
 

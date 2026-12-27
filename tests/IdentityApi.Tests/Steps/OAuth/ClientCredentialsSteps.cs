@@ -64,7 +64,7 @@ public class ClientCredentialsSteps(AuthServerTestBase testBase, TokenSteps toke
     {
         var (set, plaintext, _) = ClientSecretSet.Empty.Issue(this.Now, GracePeriod);
         this._secret = plaintext;
-        await TestClientSeeder.SaveConfidentialAsync(testBase.Factory.Services, clientId, set, clientCredentials, suspended, consentType, scopes.Split('、'));
+        await TestClientSeeder.SaveConfidentialWithConsentTypeAsync(testBase.Factory.Services, clientId, set, clientCredentials, suspended, consentType, scopes.Split('、'));
     }
 
     private Task PostAsync(string clientId, string? secret, string scopes) =>

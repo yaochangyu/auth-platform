@@ -66,6 +66,11 @@ Feature: 編輯顯示名稱
     Then 回應狀態碼應為 403
     And 會員 "name-edit@example.com" 讀取個人檔案的顯示名稱應為 "舊名字"
 
+  Scenario: 帶有 profile 範疇但 client_id 查無對應 Client 的 Bearer Token 不能修改顯示名稱
+    When 會員 "name-edit@example.com" 改以 Client "non-existent-client"、含 "profile" 範疇的 Bearer Token 將顯示名稱修改為 "幽靈改名"
+    Then 回應狀態碼應為 403
+    And 會員 "name-edit@example.com" 讀取個人檔案的顯示名稱應為 "舊名字"
+
   Scenario: 未登入時修改顯示名稱失敗
     When 匿名使用者將顯示名稱修改為 "路人"
     Then 回應狀態碼應為 401
