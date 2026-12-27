@@ -700,12 +700,7 @@ test('member-web 快速切頁：較晚失敗的舊導頁不可在新頁顯示過
   await expect(page).toHaveURL(/\/login-history$/)
 })
 
-test('admin-web 快速切頁：較晚失敗的舊導頁不可在新頁顯示過期連線橫幅', async ({ page, mailpit }) => {
-  await signInAsAdmin(page, mailpit)
-  const admin = new AdminPage(page)
-  await admin.gotoApplications()
-  await expect(page.getByRole('heading', { name: '全平台應用程式' })).toBeVisible()
-
+test('admin-web 快速切頁：較晚失敗的舊導頁不可在新頁顯示過期連線橫幅', async ({ page }) => {
   let releaseFirst!: () => void
   let setupCount = 0
   await page.route('**/api/v1/setup', async (route) => {
@@ -719,25 +714,25 @@ test('admin-web 快速切頁：較晚失敗的舊導頁不可在新頁顯示過�
       })
       return route.abort('failed')
     }
-    return route.continue()
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ required: true }),
+    })
   })
 
-  await page.evaluate(() => {
-    window.history.pushState({}, '', '/setup')
-    window.history.pushState({}, '', '/applications')
-  })
-  await page.goBack()
+  await page.goto(`${ADMIN_BASE}/applications`, { waitUntil: 'domcontentloaded' })
   await expect.poll(() => setupCount).toBe(1)
 
-  await page.goForward()
-  await expect(page).toHaveURL(/\/applications$/)
-  await expect(page.getByRole('heading', { name: '全平台應用程式' })).toBeVisible()
+  await page.getByRole('link', { name: '會員', exact: true }).click()
+  await expect(page).toHaveURL(/\/setup$/)
+  await expect(page.getByRole('heading', { name: '初始設定' })).toBeVisible()
 
   releaseFirst()
   await page.waitForTimeout(500)
   await expect(page.getByText(CONNECTION_ERROR_TEXT)).toHaveCount(0)
   await expect(page.getByRole('button', { name: '重試', exact: true })).toHaveCount(0)
-  await expect(page).toHaveURL(/\/applications$/)
+  await expect(page).toHaveURL(/\/setup$/)
 })
 
 test('member-web /account/edit 儲存後立即離開，較晚失敗的 GET profile 不可在會員中心顯示橫幅', async ({ page, mailpit }) => {
@@ -767,7 +762,7 @@ test('member-web /account/edit 儲存後立即離開，較晚失敗的 GET profi
   await page.getByRole('button', { name: '儲存' }).click()
   await expect.poll(() => getCount).toBe(1)
 
-  await page.getByRole('link', { name: '← 回會員中心' }).click()
+  await page.locator('header a[href="/member"]').first().click()
   await expect(page).toHaveURL(/\/member$/)
   await expect(page.getByRole('heading', { name: '會員中心' })).toBeVisible()
 
@@ -826,7 +821,7 @@ test('member-web /oauth/consent 不查詢 password/status 且不被其中斷擋�
 
 test('member-web /login-history 與 developer-web API Key 頁連線失敗時隱藏沒有資料文字', async ({ page, mailpit }) => {
   await signInMemberToProfile(page, mailpit)
-  await interceptApi(page, '**/api/v1/member/login-history*', { method: 'GET' })
+  await interceptApi(page, '**/api/v1/member/login-attempts*', { method: 'GET' })
   await page.goto(`${MEMBER_BASE}/login-history`)
   await expect(page.getByText(CONNECTION_ERROR_TEXT)).toBeVisible()
   await expect(page.getByText('近 90 天沒有登入紀錄。')).toHaveCount(0)
