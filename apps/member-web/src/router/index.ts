@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { fetchPasswordStatus } from '@/composables/usePasswordStatus'
+import { setupChunkRecovery } from '@/composables/useChunkRecovery'
 import { safeReturnUrl } from '@/lib/safeReturnUrl'
 import { useAuthStore } from '@/stores/auth'
 
@@ -95,3 +96,5 @@ router.beforeEach(async (to) => {
 router.afterEach(() => {
   useAuthStore().clearFeedback()
 })
+
+setupChunkRecovery(router)
