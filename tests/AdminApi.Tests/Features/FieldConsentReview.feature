@@ -32,13 +32,25 @@ Feature: 管理後台會員資料欄位申請與上線後變更審核
       | nickname | true     | 顯示您的公開暱稱 |
     And 檢視專案 "FieldApp" 的待審欄位應有 0 筆
 
+  Scenario: 退件初始待審核專案時申請欄位維持於待審且不轉為生效中
+    Given 平台上有應用專案 "FieldApp"，擁有者 "Alice"，狀態 "PendingReview"
+    And 專案 "FieldApp" 具有 "pending" 階段的欄位設定：
+      | field    | required | purpose          |
+      | nickname | true     | 顯示您的公開暱稱 |
+    When 管理員 "Root" 將專案 "FieldApp" 的狀態改為 "Rejected"，原因 "請補充說明"
+    Then 回應狀態碼應為 200
+    And 檢視專案 "FieldApp" 的生效中欄位應有 0 筆
+    And 檢視專案 "FieldApp" 的待審欄位應包含：
+      | field    | required | purpose          |
+      | nickname | true     | 顯示您的公開暱稱 |
+
   Scenario: 管理員可依待審欄位變更狀態篩選應用程式
     Given 平台上有應用專案 "NormalApp"，擁有者 "Alice"，狀態 "Active"
     And 平台上有應用專案 "ChangeApp"，擁有者 "Bob"，狀態 "Active"
     And 專案 "ChangeApp" 的欄位變更狀態為 "PendingReview"
     When 管理員 "Root" 查詢欄位變更狀態為 "PendingReview" 的應用程式
     Then 回應狀態碼應為 200
-    And 清單應包含專案 "ChangeApp" 且不包含專案 "NormalApp"
+    And 欄位變更清單應包含專案 "ChangeApp" 且不包含專案 "NormalApp"，且皆為 "PendingReview"
 
   Scenario: 管理員核准已上線應用的欄位變更申請並寫入稽核紀錄
     Given 平台上有應用專案 "LiveApp"，擁有者 "Alice"，狀態 "Active"
@@ -59,9 +71,9 @@ Feature: 管理後台會員資料欄位申請與上線後變更審核
       | nickname     | true     | 顯示暱稱     |
       | phone_number | false    | 簡訊安全通知 |
     When 管理員 "Root" 查詢專案 "LiveApp" 的稽核紀錄
-    Then 稽核紀錄應包含動作 "application.field_change_approve"
+    Then 最新稽核紀錄應為管理員 "Root" 對專案 "LiveApp" 執行 "application.field_change_approve"，且包含變更前後內容
 
-  Scenario: 管理員退件已上線應用的欄位變更申請時保留原生效設定並寫入稽核紀錄
+  Scenario: 管理員退件已上線應用的欄位變更申請時保留原生效設定與待審欄位並寫入稽核紀錄
     Given 平台上有應用專案 "LiveApp"，擁有者 "Alice"，狀態 "Active"
     And 專案 "LiveApp" 具有 "approved" 階段的欄位設定：
       | field    | required | purpose  |
@@ -77,15 +89,29 @@ Feature: 管理後台會員資料欄位申請與上線後變更審核
     And 詳情的生效中欄位應包含：
       | field    | required | purpose  |
       | nickname | true     | 顯示暱稱 |
+    And 詳情的待審欄位應包含：
+      | field   | required | purpose      |
+      | address | true     | 收集居住地址 |
     When 管理員 "Root" 查詢專案 "LiveApp" 的稽核紀錄
-    Then 稽核紀錄應包含動作 "application.field_change_reject"
+    Then 最新稽核紀錄應為管理員 "Root" 對專案 "LiveApp" 執行 "application.field_change_reject"，且原因為 "通訊地址非必要功能所需"
 
-  Scenario: 退件欄位變更申請未填寫原因時回傳 400
+  Scenario Outline: 退件欄位變更申請未填寫或純空白原因時回傳 400
     Given 平台上有應用專案 "LiveApp"，擁有者 "Alice"，狀態 "Active"
     And 專案 "LiveApp" 的欄位變更狀態為 "PendingReview"
-    When 管理員 "Root" 退件專案 "LiveApp" 的欄位變更申請，原因 ""
+    When 管理員 "Root" 退件專案 "LiveApp" 的欄位變更申請，原因 "<原因>"
     Then 回應狀態碼應為 400
     And 回應的錯誤應指出欄位 "reason"
+
+    Examples:
+      | 原因 |
+      |      |
+      |      |
+
+  Scenario: 停用中的應用程式即使有待審欄位變更仍不可審核
+    Given 平台上有應用專案 "SuspendedApp"，擁有者 "Alice"，狀態 "Suspended"
+    And 專案 "SuspendedApp" 的欄位變更狀態為 "PendingReview"
+    When 管理員 "Root" 核准專案 "SuspendedApp" 的欄位變更申請
+    Then 回應狀態碼應為 409
 
   Scenario: 無待審欄位變更的應用程式不可呼叫欄位變更審核端點
     Given 平台上有應用專案 "LiveApp"，擁有者 "Alice"，狀態 "Active"

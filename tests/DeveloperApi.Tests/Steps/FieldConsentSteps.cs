@@ -30,6 +30,16 @@ public class FieldConsentSteps(DeveloperApiTestBase testBase)
         return this.CreateWithFieldsAsync(developer, name, fieldConsents);
     }
 
+    [When("開發者 \"([^\"]*)\" 送出含超長目的（(\\d+) 字）的申請單，名稱 \"([^\"]*)\"，欄位 \"([^\"]*)\"")]
+    public Task When送出含超長目的申請單(string developer, int length, string name, string field)
+    {
+        var fieldConsents = new[]
+        {
+            new { field, required = true, purpose = new string('用', length) },
+        };
+        return this.CreateWithFieldsAsync(developer, name, fieldConsents);
+    }
+
     [Given("開發者 \"([^\"]*)\" 已建立含欄位授權的專案 \"([^\"]*)\"，欄位為：")]
     public async Task Given已建立含欄位專案(string developer, string name, Table table)
     {
@@ -39,6 +49,17 @@ public class FieldConsentSteps(DeveloperApiTestBase testBase)
         testBase.ApplicationIds[name] = testBase.LastBody.GetProperty("id").GetGuid();
         testBase.ClientIds[name] = testBase.LastBody.GetProperty("clientId").GetString()!;
         testBase.Factory.TimeProvider.Advance(TimeSpan.FromSeconds(1));
+    }
+
+    [Given("專案 \"([^\"]*)\" 的狀態為 \"([^\"]*)\"")]
+    public async Task Given專案狀態為(string name, string status)
+    {
+        var parsed = Enum.Parse<ApplicationStatus>(status);
+        await using var scope = testBase.Factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<DeveloperApiDbContext>();
+        var id = testBase.ApplicationIds[name];
+        await dbContext.Applications.Where(app => app.Id == id)
+            .ExecuteUpdateAsync(s => s.SetProperty(app => app.Status, parsed));
     }
 
     [Given("專案 \"([^\"]*)\" 的欄位申請已核准上線")]
@@ -70,6 +91,18 @@ public class FieldConsentSteps(DeveloperApiTestBase testBase)
             descriptor.Properties.Remove(ClientProperties.PendingApproval);
             await clients.UpdateAsync(client, descriptor);
         }
+    }
+
+    [Given("專案 \"([^\"]*)\" 的欄位變更已被退件，原因 \"([^\"]*)\"")]
+    public async Task Given欄位變更已被退件(string name, string reason)
+    {
+        await using var scope = testBase.Factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<DeveloperApiDbContext>();
+        var id = testBase.ApplicationIds[name];
+        await dbContext.Applications.Where(app => app.Id == id)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(app => app.FieldChangeStatus, FieldChangeStatus.Rejected)
+                .SetProperty(app => app.FieldChangeReviewComment, reason));
     }
 
     [When("開發者 \"([^\"]*)\" 重新送審專案 \"([^\"]*)\" 並更新欄位為：")]
@@ -108,11 +141,26 @@ public class FieldConsentSteps(DeveloperApiTestBase testBase)
             new { fieldConsents });
     }
 
+    [When("開發者 \"([^\"]*)\" 清空已上線專案 \"([^\"]*)\" 的全部欄位設定")]
+    public Task When清空已上線欄位設定(string developer, string project) =>
+        testBase.SendAsync(
+            HttpMethod.Put,
+            $"/api/v1/applications/{testBase.ApplicationIds[project]}/field-consents",
+            testBase.TokenFor(developer),
+            new { fieldConsents = Array.Empty<object>() });
+
     [Then("回應的欄位變更狀態應為 \"([^\"]*)\"")]
     public void Then欄位變更狀態應為(string expected)
     {
         Assert.True(testBase.LastBody.TryGetProperty("fieldChangeStatus", out var prop), $"回應缺少 fieldChangeStatus：{testBase.LastBodyText}");
         Assert.Equal(expected, prop.GetString());
+    }
+
+    [Then("回應的欄位變更退件原因應為 null")]
+    public void Then欄位變更退件原因應為Null()
+    {
+        Assert.True(testBase.LastBody.TryGetProperty("fieldChangeReviewComment", out var prop), $"回應缺少 fieldChangeReviewComment：{testBase.LastBodyText}");
+        Assert.Equal(JsonValueKind.Null, prop.ValueKind);
     }
 
     [Then("^回應的(生效中|待審)欄位應有 (\\d+) 筆$")]

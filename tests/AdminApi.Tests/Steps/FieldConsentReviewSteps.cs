@@ -1,3 +1,5 @@
+extern alias identity;
+
 using AdminApi.Entities;
 using AdminApi.Infrastructure;
 using AdminApi.Tests.Support;
@@ -12,6 +14,10 @@ namespace AdminApi.Tests.Steps;
 public class FieldConsentReviewSteps(AdminApiTestBase testBase)
 {
     private const string ApplicationsUrl = "/api/v1/admin/applications";
+
+    [Given("存在一般會員 \"([^\"]*)\"")]
+    public void Given存在一般會員(string member) =>
+        testBase.EnsureMember(member, identity::IdentityApi.Entities.MemberStatus.Active);
 
     [Given("專案 \"([^\"]*)\" 具有 \"([^\"]*)\" 階段的欄位設定：")]
     public async Task Given專案欄位設定(string project, string stage, Table table)
@@ -48,7 +54,7 @@ public class FieldConsentReviewSteps(AdminApiTestBase testBase)
 
     [When("管理員 \"([^\"]*)\" 查詢欄位變更狀態為 \"([^\"]*)\" 的應用程式")]
     public Task When依欄位變更狀態查詢(string admin, string status) =>
-        testBase.SendAsync(HttpMethod.Get, $"{ApplicationsUrl}?fieldChangeStatus={status}", testBase.AdminToken(admin));
+        testBase.SendAsync(HttpMethod.Get, $"{ApplicationsUrl}?pageSize=100&fieldChangeStatus={status}", testBase.AdminToken(admin));
 
     [When("管理員 \"([^\"]*)\" 核准專案 \"([^\"]*)\" 的欄位變更申請")]
     public Task When核准欄位變更(string admin, string project) =>
@@ -75,6 +81,17 @@ public class FieldConsentReviewSteps(AdminApiTestBase testBase)
             $"{ApplicationsUrl}/{testBase.Applications[project].Id}/field-changes/review",
             token,
             new { decision = "Approve" });
+    }
+
+    [Then("欄位變更清單應包含專案 \"([^\"]*)\" 且不包含專案 \"([^\"]*)\"，且皆為 \"([^\"]*)\"")]
+    public void Then欄位變更清單應包含且不包含(string included, string excluded, string expectedStatus)
+    {
+        var items = testBase.LastBody.GetProperty("items").EnumerateArray().ToList();
+        var ids = items.Select(item => item.GetProperty("id").GetGuid()).ToHashSet();
+        Assert.Contains(testBase.Applications[included].Id, ids);
+        Assert.DoesNotContain(testBase.Applications[excluded].Id, ids);
+        Assert.All(items, item =>
+            Assert.Equal(expectedStatus, item.GetProperty("fieldChangeStatus").GetString()));
     }
 
     [Then("詳情的欄位變更狀態應為 \"([^\"]*)\"")]
@@ -127,11 +144,29 @@ public class FieldConsentReviewSteps(AdminApiTestBase testBase)
         Assert.Equal(count, prop.GetArrayLength());
     }
 
-    [Then("稽核紀錄應包含動作 \"([^\"]*)\"")]
-    public void Then稽核紀錄應包含動作(string action)
+    [Then("最新稽核紀錄應為管理員 \"([^\"]*)\" 對專案 \"([^\"]*)\" 執行 \"([^\"]*)\"，且包含變更前後內容")]
+    public void Then最新稽核紀錄應包含變更前後內容(string admin, string project, string action) =>
+        this.AssertLatestAuditLog(admin, project, action, expectedReason: null);
+
+    [Then("最新稽核紀錄應為管理員 \"([^\"]*)\" 對專案 \"([^\"]*)\" 執行 \"([^\"]*)\"，且原因為 \"([^\"]*)\"")]
+    public void Then最新稽核紀錄應包含原因(string admin, string project, string action, string reason) =>
+        this.AssertLatestAuditLog(admin, project, action, expectedReason: reason);
+
+    private void AssertLatestAuditLog(string admin, string project, string action, string? expectedReason)
     {
         var items = testBase.LastBody.GetProperty("items").EnumerateArray().ToList();
-        Assert.Contains(items, item => item.GetProperty("action").GetString() == action);
+        Assert.NotEmpty(items);
+        var latest = items[0];
+        Assert.Equal(action, latest.GetProperty("action").GetString());
+        Assert.Equal(testBase.MemberId(admin), latest.GetProperty("actorMemberId").GetGuid());
+        Assert.Equal("application", latest.GetProperty("targetType").GetString());
+        Assert.Equal(testBase.Applications[project].Id.ToString(), latest.GetProperty("targetId").GetString());
+        Assert.NotEqual(System.Text.Json.JsonValueKind.Null, latest.GetProperty("before").ValueKind);
+        Assert.NotEqual(System.Text.Json.JsonValueKind.Null, latest.GetProperty("after").ValueKind);
+        if (expectedReason is not null)
+        {
+            Assert.Equal(expectedReason, latest.GetProperty("details").GetProperty("reason").GetString());
+        }
     }
 
     private static void AssertFieldItemsMatch(System.Text.Json.JsonElement arrayProp, Table table)

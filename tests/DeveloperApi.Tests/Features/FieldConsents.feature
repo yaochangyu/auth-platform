@@ -22,19 +22,29 @@ Feature: 開發者逐欄申請會員資料欄位與上線後變更規則
   Scenario Outline: 欄位申請格式或內容不合法時拒絕建立
     When 開發者 "Alice" 送出含單一欄位授權的申請單，名稱 "不合法欄位應用"，欄位 "<field>"、必要 "<required>"、目的 "<purpose>"
     Then 回應狀態碼應為 400
+    And 回應應為 Problem Details
 
     Examples:
-      | field        | required | purpose        |
-      | status       | true     | 內部狀態       |
-      | unknown_col  | false    | 未知欄位       |
-      | nickname     | true     |                |
+      | field       | required | purpose  |
+      | status      | true     | 內部狀態 |
+      | unknown_col | false    | 未知欄位 |
+      | nickname    | true     |          |
+
+  Scenario: 純空白或超過 200 字的使用目的時拒絕建立
+    When 開發者 "Alice" 送出含單一欄位授權的申請單，名稱 "空白目的應用"，欄位 "nickname"、必要 "true"、目的 "   "
+    Then 回應狀態碼應為 400
+    And 回應應為 Problem Details
+    When 開發者 "Alice" 送出含超長目的（201 字）的申請單，名稱 "超長目的應用"，欄位 "nickname"
+    Then 回應狀態碼應為 400
+    And 回應應為 Problem Details
 
   Scenario: 申請重複的會員資料欄位時拒絕建立
     When 開發者 "Alice" 送出含欄位授權的申請單，名稱 "重複欄位應用"，欄位為：
-      | field    | required | purpose  |
-      | nickname | true     | 用途一   |
-      | nickname | false    | 用途二   |
+      | field    | required | purpose |
+      | nickname | true     | 用途一  |
+      | nickname | false    | 用途二  |
     Then 回應狀態碼應為 400
+    And 回應應為 Problem Details
 
   Scenario: 被退件的專案重新送審時可更新申請欄位設定
     Given 開發者 "Alice" 已建立含欄位授權的專案 "退件重送應用"，欄位為：
@@ -54,9 +64,9 @@ Feature: 開發者逐欄申請會員資料欄位與上線後變更規則
 
   Scenario: 已上線專案移除欄位與必要改選填立即生效且不需重審
     Given 開發者 "Alice" 已建立含欄位授權的專案 "縮減測試應用"，欄位為：
-      | field    | required | purpose      |
-      | nickname | true     | 顯示暱稱     |
-      | email    | false    | 寄送電子報   |
+      | field    | required | purpose    |
+      | nickname | true     | 顯示暱稱   |
+      | email    | false    | 寄送電子報 |
     And 專案 "縮減測試應用" 的欄位申請已核准上線
     When 開發者 "Alice" 更新已上線專案 "縮減測試應用" 的欄位設定為：
       | field    | required | purpose  |
@@ -67,6 +77,17 @@ Feature: 開發者逐欄申請會員資料欄位與上線後變更規則
     And 回應的生效中欄位應包含：
       | field    | required | purpose  |
       | nickname | false    | 顯示暱稱 |
+
+  Scenario: 已上線專案移除全部欄位立即生效且不需重審
+    Given 開發者 "Alice" 已建立含欄位授權的專案 "全移除應用"，欄位為：
+      | field    | required | purpose  |
+      | nickname | true     | 顯示暱稱 |
+    And 專案 "全移除應用" 的欄位申請已核准上線
+    When 開發者 "Alice" 清空已上線專案 "全移除應用" 的全部欄位設定
+    Then 回應狀態碼應為 200
+    And 回應的欄位變更狀態應為 "None"
+    And 回應的生效中欄位應有 0 筆
+    And 回應的待審欄位應有 0 筆
 
   Scenario: 已上線專案新增欄位時進入待審變更且原生效設定維持不變
     Given 開發者 "Alice" 已建立含欄位授權的專案 "新增欄位應用"，欄位為：
@@ -82,6 +103,27 @@ Feature: 開發者逐欄申請會員資料欄位與上線後變更規則
     And 回應的生效中欄位應包含：
       | field    | required | purpose  |
       | nickname | true     | 顯示暱稱 |
+    And 回應的待審欄位應包含：
+      | field    | required | purpose      |
+      | nickname | true     | 顯示暱稱     |
+      | birthday | false    | 提供生日優惠 |
+
+  Scenario: 已上線專案同時縮減與擴張的混合變更整批進入待審且原生效設定維持不變
+    Given 開發者 "Alice" 已建立含欄位授權的專案 "混合變更應用"，欄位為：
+      | field    | required | purpose    |
+      | nickname | true     | 顯示暱稱   |
+      | email    | false    | 寄送通知信 |
+    And 專案 "混合變更應用" 的欄位申請已核准上線
+    When 開發者 "Alice" 更新已上線專案 "混合變更應用" 的欄位設定為：
+      | field    | required | purpose      |
+      | nickname | true     | 顯示暱稱     |
+      | birthday | false    | 提供生日優惠 |
+    Then 回應狀態碼應為 200
+    And 回應的欄位變更狀態應為 "PendingReview"
+    And 回應的生效中欄位應包含：
+      | field    | required | purpose    |
+      | nickname | true     | 顯示暱稱   |
+      | email    | false    | 寄送通知信 |
     And 回應的待審欄位應包含：
       | field    | required | purpose      |
       | nickname | true     | 顯示暱稱     |
@@ -121,12 +163,63 @@ Feature: 開發者逐欄申請會員資料欄位與上線後變更規則
       | field    | required | purpose          |
       | nickname | true     | 用於排行榜顯示名 |
 
-  Scenario: 待審核中的專案不可呼叫上線後欄位變更端點
-    Given 開發者 "Alice" 已建立專案 "待審應用"
-    When 開發者 "Alice" 更新已上線專案 "待審應用" 的欄位設定為：
+  Scenario: 欄位變更被退件後修正重送回到待審核並清除舊退件原因
+    Given 開發者 "Alice" 已建立含欄位授權的專案 "退件重送欄位應用"，欄位為：
+      | field    | required | purpose  |
+      | nickname | true     | 顯示暱稱 |
+    And 專案 "退件重送欄位應用" 的欄位申請已核准上線
+    And 專案 "退件重送欄位應用" 的欄位變更已被退件，原因 "目的說明不足"
+    When 開發者 "Alice" 更新已上線專案 "退件重送欄位應用" 的欄位設定為：
+      | field        | required | purpose          |
+      | nickname     | true     | 顯示暱稱         |
+      | phone_number | false    | 交易安全簡訊驗證 |
+    Then 回應狀態碼應為 200
+    And 回應的欄位變更狀態應為 "PendingReview"
+    And 回應的欄位變更退件原因應為 null
+    And 回應的待審欄位應包含：
+      | field        | required | purpose          |
+      | nickname     | true     | 顯示暱稱         |
+      | phone_number | false    | 交易安全簡訊驗證 |
+
+  Scenario: 更新已上線專案欄位設定驗證失敗時回傳 400 且原生效設定不變
+    Given 開發者 "Alice" 已建立含欄位授權的專案 "更新驗證應用"，欄位為：
+      | field    | required | purpose  |
+      | nickname | true     | 顯示暱稱 |
+    And 專案 "更新驗證應用" 的欄位申請已核准上線
+    When 開發者 "Alice" 更新已上線專案 "更新驗證應用" 的欄位設定為：
+      | field  | required | purpose  |
+      | status | true     | 內部狀態 |
+    Then 回應狀態碼應為 400
+    And 回應應為 Problem Details
+    When 開發者 "Alice" 更新已上線專案 "更新驗證應用" 的欄位設定為：
+      | field    | required | purpose |
+      | nickname | true     |         |
+    Then 回應狀態碼應為 400
+    And 回應應為 Problem Details
+    When 開發者 "Alice" 更新已上線專案 "更新驗證應用" 的欄位設定為：
+      | field    | required | purpose |
+      | nickname | true     | 用途一  |
+      | nickname | false    | 用途二  |
+    Then 回應狀態碼應為 400
+    And 回應應為 Problem Details
+    When 開發者 "Alice" 檢視專案 "更新驗證應用"
+    Then 回應的生效中欄位應包含：
+      | field    | required | purpose  |
+      | nickname | true     | 顯示暱稱 |
+
+  Scenario Outline: 非 Active 狀態的專案不可呼叫上線後欄位變更端點
+    Given 開發者 "Alice" 已建立專案 "非啟用應用"
+    And 專案 "非啟用應用" 的狀態為 "<狀態>"
+    When 開發者 "Alice" 更新已上線專案 "非啟用應用" 的欄位設定為：
       | field    | required | purpose  |
       | nickname | false    | 顯示暱稱 |
     Then 回應狀態碼應為 409
+
+    Examples:
+      | 狀態          |
+      | PendingReview |
+      | Rejected      |
+      | Suspended     |
 
   Scenario: 開發者無法修改他人專案的欄位授權設定
     Given 開發者 "Alice" 已建立含欄位授權的專案 "Alice-欄位專案"，欄位為：
@@ -142,3 +235,5 @@ Feature: 開發者逐欄申請會員資料欄位與上線後變更規則
     Then 回應的生效中欄位應包含：
       | field    | required | purpose  |
       | nickname | true     | 顯示暱稱 |
+    And 回應的欄位變更狀態應為 "None"
+    And 回應的待審欄位應有 0 筆

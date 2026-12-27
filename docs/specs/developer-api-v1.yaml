@@ -163,8 +163,8 @@ paths:
       summary: 更新應用專案的會員資料欄位授權設定
       description: |
         僅 `Active` 狀態的應用專案可呼叫此端點；`PendingReview`、`Rejected` 或 `Suspended` 狀態回 `409`。
-        - **縮減變更**（僅移除欄位或將必要欄位改為選填）：立即從生效中設定（`approvedFieldConsents`）套用，不需管理員重審。
-        - **擴張／實質變更**（新增欄位、選填改必要、或變更任一欄位的使用目的）：寫入待審變更設定（`pendingFieldConsents`），`fieldChangeStatus` 設為 `PendingReview` 並清除 `fieldChangeReviewComment`；審核期間 `approvedFieldConsents` 維持原狀不中斷既有授權。
+        - **縮減變更**（僅移除欄位或將必要欄位改為選填，或與目前生效設定相同）：立即從生效中設定（`approvedFieldConsents`）套用，不需管理員重審；若原本已有 `PendingReview` 或 `Rejected` 欄位變更，將一併清空 `pendingFieldConsents` 並重設 `fieldChangeStatus = None`、`fieldChangeReviewComment = null`。
+        - **擴張／實質變更**（新增欄位、選填改必要、或變更任一欄位的使用目的；含同時縮減與擴張的混合變更）：整批寫入待審變更設定（`pendingFieldConsents`），`fieldChangeStatus` 設為 `PendingReview` 並清除 `fieldChangeReviewComment`；審核期間 `approvedFieldConsents` 維持原狀不中斷既有授權。
       operationId: updateApplicationFieldConsents
       requestBody:
         required: true
@@ -201,7 +201,7 @@ paths:
     post:
       tags: [Applications]
       summary: 重新送出已退件的應用專案審核
-      description: 只有 `Rejected` 狀態的應用專案可重新送審；更新基本資料與 OAuth Client 設定，清除 `reviewComment` 並將狀態設回 `PendingReview`。
+      description: 只有 `Rejected` 狀態的應用專案可重新送審；更新基本資料、OAuth Client 設定並一併取代 `pendingFieldConsents`，清除 `reviewComment` 並將狀態設回 `PendingReview`。
       operationId: resubmitApplication
       requestBody:
         required: true
@@ -593,7 +593,7 @@ components:
                   minItems: 1
         fieldConsents:
           type: array
-          description: 申請的會員資料欄位授權清單（可省略，預設空陣列）
+          description: 申請的會員資料欄位授權清單（可省略，預設空陣列；`field` 不可重複、`purpose` 不可為純空白）
           items:
             $ref: '#/components/schemas/FieldConsentItem'
 
@@ -628,6 +628,7 @@ components:
       properties:
         fieldConsents:
           type: array
+          description: 完整的目標欄位授權清單（`field` 不可重複、`purpose` 不可為純空白）
           items:
             $ref: '#/components/schemas/FieldConsentItem'
 

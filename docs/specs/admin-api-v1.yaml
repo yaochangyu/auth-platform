@@ -133,7 +133,7 @@ paths:
       summary: 切換應用專案狀態（審核與緊急斷路）
       description: |
         允許的狀態轉換：
-        - `PendingReview` → `Active`（核准上線）或 `Rejected`（退件，須填寫 `reason`）
+        - `PendingReview` → `Active`（核准上線，並將 `pendingFieldConsents` 轉正為 `approvedFieldConsents` 後清空 `pendingFieldConsents`）或 `Rejected`（退件，須填寫 `reason`，保留 `pendingFieldConsents`）
         - `Active` ⇄ `Suspended`（緊急斷路停用／取消停用）
 
         不允許的轉換（`PendingReview` → `Suspended`、`Active`／`Suspended` → `Rejected`、`Rejected` → `Active`／`Suspended`）
@@ -192,8 +192,8 @@ paths:
       summary: 審核已上線應用專案的欄位變更申請
       description: |
         僅適用於 `status == Active` 且 `fieldChangeStatus == PendingReview` 的應用專案，否則回 `409`。
-        - `Approve`：以 `pendingFieldConsents` 取代 `approvedFieldConsents`，清空 `pendingFieldConsents`，將 `fieldChangeStatus` 設為 `None`，並寫入稽核紀錄（`application.field_change_approve`）。
-        - `Reject`：保留原 `approvedFieldConsents`，將 `fieldChangeStatus` 設為 `Rejected`、記錄 `fieldChangeReviewComment = reason`（退件時 `reason` 必填），並寫入稽核紀錄（`application.field_change_reject`）。
+        - `Approve`：以 `pendingFieldConsents` 取代 `approvedFieldConsents`，清空 `pendingFieldConsents`，將 `fieldChangeStatus` 設為 `None`，清除舊 `fieldChangeReviewComment`（若 `reason` 有填則記錄 trimmed 值，否則 `null`），並寫入稽核紀錄（`application.field_change_approve`）。
+        - `Reject`：保留原 `approvedFieldConsents` 與 `pendingFieldConsents` 供開發者修改重送，將 `fieldChangeStatus` 設為 `Rejected`、記錄 `fieldChangeReviewComment = reason`（退件時 `reason` 必填且不可純空白），並寫入稽核紀錄（`application.field_change_reject`）。
       operationId: reviewApplicationFieldChanges
       requestBody:
         required: true
@@ -217,7 +217,11 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          $ref: '#/components/responses/Conflict'
+          description: 應用專案非 `Active` 狀態或目前無待審欄位變更
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
 
   /api/v1/admin/audit-logs:
     get:
@@ -228,6 +232,7 @@ paths:
         會員密碼相關事件（#113，永久保存，`targetType=member`，`actorMemberId` 與 `targetId` 為該會員）：
         `member.login_failed`（details：`reason`、`method`）、`member.password_change`（details：`trigger`）、`member.password_reset`、`member.password_set`。
         會員停權／復權事件（#124／#190，`targetType=member`）：`member.disable`、`member.enable`（`details` 含 `authSource`）。
+        應用程式欄位變更審核事件（#199，`targetType=application`）：`application.field_change_approve`、`application.field_change_reject`。
         每筆紀錄另帶操作人的 `actorEmail`、`actorAuthSource`，以及目標為會員（`targetType=member`）時的 `targetEmail`、`targetAuthSource`；查無對應會員（例如系統操作 `Guid.Empty` 或已不存在）時欄位為 `null`。
       operationId: listAuditLogs
       parameters:
@@ -421,10 +426,12 @@ components:
           $ref: '#/components/schemas/ApplicationStatus'
         approvedFieldConsents:
           type: array
+          description: 僅詳情、狀態變更與欄位變更審核端點回傳實際值，清單端點固定為空陣列
           items:
             $ref: '#/components/schemas/FieldConsentItem'
         pendingFieldConsents:
           type: array
+          description: 僅詳情、狀態變更與欄位變更審核端點回傳實際值，清單端點固定為空陣列
           items:
             $ref: '#/components/schemas/FieldConsentItem'
         fieldChangeStatus:

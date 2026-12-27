@@ -4972,10 +4972,11 @@ paths:
       description: >
         僅 `Active` 狀態的應用專案可呼叫此端點；`PendingReview`、`Rejected` 或 `Suspended` 狀態回 `409`。
 
-        - **縮減變更**（僅移除欄位或將必要欄位改為選填）：立即從生效中設定（`approvedFieldConsents`）套用，不需管理員重審。
+        - **縮減變更**（僅移除欄位或將必要欄位改為選填，或與目前生效設定相同）：立即從生效中設定（`approvedFieldConsents`）套用，不需管理員重審；若原本已有 `PendingReview` 或
+        `Rejected` 欄位變更，將一併清空 `pendingFieldConsents` 並重設 `fieldChangeStatus = None`、`fieldChangeReviewComment = null`。
 
-        - **擴張／實質變更**（新增欄位、選填改必要、或變更任一欄位的使用目的）：寫入待審變更設定（`pendingFieldConsents`），`fieldChangeStatus` 設為 `PendingReview`
-        並清除 `fieldChangeReviewComment`；審核期間 `approvedFieldConsents` 維持原狀不中斷既有授權。
+        - **擴張／實質變更**（新增欄位、選填改必要、或變更任一欄位的使用目的；含同時縮減與擴張的混合變更）：整批寫入待審變更設定（`pendingFieldConsents`），`fieldChangeStatus` 設為
+        `PendingReview` 並清除 `fieldChangeReviewComment`；審核期間 `approvedFieldConsents` 維持原狀不中斷既有授權。
       operationId: updateApplicationFieldConsents
       requestBody:
         required: true
@@ -5019,7 +5020,9 @@ paths:
       tags:
         - '[Developer] Applications'
       summary: 重新送出已退件的應用專案審核
-      description: 只有 `Rejected` 狀態的應用專案可重新送審；更新基本資料與 OAuth Client 設定，清除 `reviewComment` 並將狀態設回 `PendingReview`。
+      description: >-
+        只有 `Rejected` 狀態的應用專案可重新送審；更新基本資料、OAuth Client 設定並一併取代 `pendingFieldConsents`，清除 `reviewComment` 並將狀態設回
+        `PendingReview`。
       operationId: resubmitApplication
       requestBody:
         required: true
@@ -5451,7 +5454,8 @@ paths:
       description: >
         允許的狀態轉換：
 
-        - `PendingReview` → `Active`（核准上線）或 `Rejected`（退件，須填寫 `reason`）
+        - `PendingReview` → `Active`（核准上線，並將 `pendingFieldConsents` 轉正為 `approvedFieldConsents` 後清空
+        `pendingFieldConsents`）或 `Rejected`（退件，須填寫 `reason`，保留 `pendingFieldConsents`）
 
         - `Active` ⇄ `Suspended`（緊急斷路停用／取消停用）
 
@@ -5532,10 +5536,11 @@ paths:
         僅適用於 `status == Active` 且 `fieldChangeStatus == PendingReview` 的應用專案，否則回 `409`。
 
         - `Approve`：以 `pendingFieldConsents` 取代 `approvedFieldConsents`，清空 `pendingFieldConsents`，將 `fieldChangeStatus`
-        設為 `None`，並寫入稽核紀錄（`application.field_change_approve`）。
+        設為 `None`，清除舊 `fieldChangeReviewComment`（若 `reason` 有填則記錄 trimmed 值，否則
+        `null`），並寫入稽核紀錄（`application.field_change_approve`）。
 
-        - `Reject`：保留原 `approvedFieldConsents`，將 `fieldChangeStatus` 設為 `Rejected`、記錄 `fieldChangeReviewComment =
-        reason`（退件時 `reason` 必填），並寫入稽核紀錄（`application.field_change_reject`）。
+        - `Reject`：保留原 `approvedFieldConsents` 與 `pendingFieldConsents` 供開發者修改重送，將 `fieldChangeStatus` 設為 `Rejected`、記錄
+        `fieldChangeReviewComment = reason`（退件時 `reason` 必填且不可純空白），並寫入稽核紀錄（`application.field_change_reject`）。
       operationId: reviewApplicationFieldChanges
       requestBody:
         required: true
@@ -5559,7 +5564,11 @@ paths:
         '404':
           $ref: '#/components/responses/Admin_NotFound'
         '409':
-          $ref: '#/components/responses/Admin_Conflict'
+          description: 應用專案非 `Active` 狀態或目前無待審欄位變更
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Admin_ProblemDetails'
       security:
         - Admin_bearerAuth: []
     servers:
@@ -5580,6 +5589,8 @@ paths:
         `member.login_failed`（details：`reason`、`method`）、`member.password_change`（details：`trigger`）、`member.password_reset`、`member.password_set`。
 
         會員停權／復權事件（#124／#190，`targetType=member`）：`member.disable`、`member.enable`（`details` 含 `authSource`）。
+
+        應用程式欄位變更審核事件（#199，`targetType=application`）：`application.field_change_approve`、`application.field_change_reject`。
 
         每筆紀錄另帶操作人的 `actorEmail`、`actorAuthSource`，以及目標為會員（`targetType=member`）時的
         `targetEmail`、`targetAuthSource`；查無對應會員（例如系統操作 `Guid.Empty` 或已不存在）時欄位為 `null`。
@@ -7557,7 +7568,7 @@ components:
                   minItems: 1
         fieldConsents:
           type: array
-          description: 申請的會員資料欄位授權清單（可省略，預設空陣列）
+          description: 申請的會員資料欄位授權清單（可省略，預設空陣列；`field` 不可重複、`purpose` 不可為純空白）
           items:
             $ref: '#/components/schemas/Developer_FieldConsentItem'
     Developer_MemberConsentField:
@@ -7602,6 +7613,7 @@ components:
       properties:
         fieldConsents:
           type: array
+          description: 完整的目標欄位授權清單（`field` 不可重複、`purpose` 不可為純空白）
           items:
             $ref: '#/components/schemas/Developer_FieldConsentItem'
     Developer_ApplicationResponse:
@@ -8125,10 +8137,12 @@ components:
           $ref: '#/components/schemas/Admin_ApplicationStatus'
         approvedFieldConsents:
           type: array
+          description: 僅詳情、狀態變更與欄位變更審核端點回傳實際值，清單端點固定為空陣列
           items:
             $ref: '#/components/schemas/Admin_FieldConsentItem'
         pendingFieldConsents:
           type: array
+          description: 僅詳情、狀態變更與欄位變更審核端點回傳實際值，清單端點固定為空陣列
           items:
             $ref: '#/components/schemas/Admin_FieldConsentItem'
         fieldChangeStatus:
