@@ -161,18 +161,26 @@ CONNECTED_APPS_STATUS=$(api_status GET "$MEMBER/api/v1/member/connected-apps" "$
 expect_eq "Bearer Token 嘗試呼叫 GET /connected-apps 遭 403 阻擋" "$CONNECTED_APPS_STATUS" 403
 
 step "6. 個人檔案增量補填 (PATCH) 與生日 Write-Once 防弊"
+# 第三方 / App Bearer Token 嘗試寫入個人檔案應遭 403 阻擋
+THIRD_PARTY_PATCH_STATUS=$(api_status PATCH "$MEMBER/api/v1/member/profile" "$APP_ACCESS_TOKEN" '{"jobTitle":"第三方嘗試寫入"}')
+expect_eq "第三方 Bearer Token 嘗試呼叫 PATCH /profile 遭 403 阻擋" "$THIRD_PARTY_PATCH_STATUS" 403
+
+# 改以第一方 Client（member-web-spa）具 profile 範疇之 Token 進行增量補填
+FIRST_PARTY_TOKEN=$(first_party_token "$WORK/user.jar" member-web-spa "$MEMBER/oauth/callback" "openid profile")
+expect_nonempty "取得第一方 member-web-spa Access Token" "$FIRST_PARTY_TOKEN"
+
 # 首次補填生日與自由流動欄位（成功 200）
-PATCH_RES=$(api PATCH "$MEMBER/api/v1/member/profile" "$APP_ACCESS_TOKEN" \
+PATCH_RES=$(api PATCH "$MEMBER/api/v1/member/profile" "$FIRST_PARTY_TOKEN" \
   '{"birthday":"1995-05-20","education":"國立臺灣大學 資訊工程研究所","jobTitle":"資深後端架構師","address":"台北市信義區信義路五段7號"}')
 expect_eq "首次補填生日成功（1995-05-20）" "$(jq -r .birthday <<<"$PATCH_RES")" "1995-05-20"
 expect_eq "更新職稱成功" "$(jq -r .jobTitle <<<"$PATCH_RES")" "資深後端架構師"
 
 # 二次嘗試以不同生日覆寫（拒絕 409 Conflict）
-CONFLICT_STATUS=$(api_status PATCH "$MEMBER/api/v1/member/profile" "$APP_ACCESS_TOKEN" '{"birthday":"1996-01-01"}')
+CONFLICT_STATUS=$(api_status PATCH "$MEMBER/api/v1/member/profile" "$FIRST_PARTY_TOKEN" '{"birthday":"1996-01-01"}')
 expect_eq "已存在生日嘗試二次覆寫不同值遭 409 拒絕" "$CONFLICT_STATUS" 409
 
 # 自由流動欄位允許隨時覆寫更新（成功 200）
-PATCH_RES2=$(api PATCH "$MEMBER/api/v1/member/profile" "$APP_ACCESS_TOKEN" '{"jobTitle":"首席安全長"}')
+PATCH_RES2=$(api PATCH "$MEMBER/api/v1/member/profile" "$FIRST_PARTY_TOKEN" '{"jobTitle":"首席安全長"}')
 expect_eq "自由流動欄位職稱再次更新成功" "$(jq -r .jobTitle <<<"$PATCH_RES2")" "首席安全長"
 expect_eq "既有生日維持原值未被篡改" "$(jq -r .birthday <<<"$PATCH_RES2")" "1995-05-20"
 

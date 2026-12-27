@@ -15,11 +15,15 @@ public static class TestClientSeeder
 
     public static async Task SaveConfidentialAsync(
         IServiceProvider services, string clientId, ClientSecretSet secrets, bool clientCredentials, bool suspended, params string[] scopes) =>
-        await SaveConfidentialCoreAsync(services, clientId, secrets, clientCredentials, suspended, pendingApproval: false, scopes);
+        await SaveConfidentialCoreAsync(services, clientId, secrets, clientCredentials, suspended, pendingApproval: false, consentType: null, scopes);
+
+    public static async Task SaveConfidentialWithConsentTypeAsync(
+        IServiceProvider services, string clientId, ClientSecretSet secrets, bool clientCredentials, bool suspended, string? consentType, params string[] scopes) =>
+        await SaveConfidentialCoreAsync(services, clientId, secrets, clientCredentials, suspended, pendingApproval: false, consentType, scopes);
 
     public static async Task SaveConfidentialPendingAsync(
         IServiceProvider services, string clientId, ClientSecretSet secrets, bool clientCredentials, params string[] scopes) =>
-        await SaveConfidentialCoreAsync(services, clientId, secrets, clientCredentials, suspended: false, pendingApproval: true, scopes);
+        await SaveConfidentialCoreAsync(services, clientId, secrets, clientCredentials, suspended: false, pendingApproval: true, consentType: null, scopes);
 
     private static async Task SaveConfidentialCoreAsync(
         IServiceProvider services,
@@ -28,6 +32,7 @@ public static class TestClientSeeder
         bool clientCredentials,
         bool suspended,
         bool pendingApproval,
+        string? consentType,
         params string[] scopes)
     {
         await using var scope = services.CreateAsyncScope();
@@ -39,7 +44,7 @@ public static class TestClientSeeder
             DisplayName = "測試 Client",
             ClientType = ClientTypes.Confidential,
             ClientSecret = PlaceholderSecret,
-            ConsentType = ConsentTypes.Implicit,
+            ConsentType = consentType ?? ConsentTypes.Implicit,
             Permissions =
             {
                 Permissions.Endpoints.Authorization,

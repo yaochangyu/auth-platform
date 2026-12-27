@@ -134,8 +134,8 @@ info:
 
     | 8 | `GET /api/v1/member/login-attempts` | Member API | `FirstPartyCookie` | 近 90 天登入紀錄（含失敗、完整 IP、地點、裝置），僅本人 |
 
-    | 9 | `PATCH /api/v1/member/profile`（`displayName`）| Member API | 第一方 Cookie 或具寫入範圍的 Bearer | 編輯顯示名稱（1–50
-    字，去除前後空白後不可為空白） |
+    | 9 | `PATCH /api/v1/member/profile`（`displayName`）| Member API | 第一方 Cookie，或第一方 Client 具 `profile` 範疇的
+    Bearer；第三方一律 `403` | 編輯顯示名稱（1–50 字，去除前後空白後不可為空白） |
 
     | 10 | `POST /api/v1/member/email-change`、`POST /api/v1/auth/confirm-email-change` | Member API |
     `FirstPartyCookie`／匿名（權杖） | 重新輸入密碼後對新 Email 寄確認信（60 秒冷卻、24 小時有效、單次）；確認前不生效，確認後換成新 Email 並通知舊 Email；新 Email 已被使用回
@@ -244,8 +244,8 @@ info:
     | 2 | `GET /api/v1/member/profile` | Member API | **Cookie 或 Bearer JWT** |
     雙軌鑑權讀取會員基本檔案（`memberId`、`email`、`displayName`、`birthday` 等） |
 
-    | 3 | `PATCH /api/v1/member/profile` | Member API | **Cookie 或 Bearer JWT** | 增量更新個人屬性；**`birthday` 具備 Write-Once
-    防弊鎖定**，初次寫入後不可修改為不同日期（否則回 `409 Conflict`） |
+    | 3 | `PATCH /api/v1/member/profile` | Member API | **第一方 Cookie，或第一方 Client 具 `profile` 範疇的 Bearer；第三方一律 `403`** |
+    增量更新個人屬性；**`birthday` 具備 Write-Once 防弊鎖定**，初次寫入後不可修改為不同日期（否則回 `409 Conflict`） |
 
     | 4 | `GET /api/v1/member/connected-apps` | Member API | **`FirstPartyCookie` 專用** | 查詢會員已授權之第三方應用清單；**安全隔離：持 Bearer
     Token 呼叫一律回 `403`** |
@@ -1470,14 +1470,12 @@ paths:
         支援增量屬性補填與欄位級可變性策略防護（Field Mutability Policies）：
         - 自由流動欄位（最高學歷、通訊地址、職稱）：可隨時自主更新。
         - 防弊特徵欄位（生日）：採 Write-Once（填寫後鎖定）原則，未填寫時允許首次補填，已存在值時嘗試覆寫將回傳 409 Conflict。
-        支援第一方瀏覽器會話 Cookie 或攜帶 profile/profile:write scope 之 Bearer Token 雙軌鑑權調用。
+        支援第一方瀏覽器會話 Cookie 或第一方 Client 攜帶 profile scope 之 Bearer Token 雙軌鑑權調用；第三方 Client Token 一律回傳 403。
       operationId: updateMemberProfile
       security:
         - Member_SessionCookieAuth: []
         - Member_OAuth2BearerAuth:
             - profile
-        - Member_OAuth2BearerAuth:
-            - profile:write
       requestBody:
         required: true
         content:
@@ -1504,7 +1502,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Member_ProblemDetails'
         '403':
-          description: 權限不足，Bearer Token 缺少必要的 profile 存取範疇 (Scope)
+          description: 權限不足，非第一方來源或 Bearer Token 缺少必要的 profile 存取範疇 (Scope)
           content:
             application/problem+json:
               schema:

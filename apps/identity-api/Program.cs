@@ -31,6 +31,7 @@ using IdentityApi.Security;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
+using OpenIddict.Abstractions;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -380,7 +381,7 @@ builder.Services.AddAuthorization(options =>
 
     options.AddPolicy("ProfileWriteAccess", policy => policy
         .RequireAuthenticatedUser()
-        .RequireAssertion(context =>
+        .RequireAssertion(async context =>
         {
             // Cookie 鑑權（第一方瀏覽器會話）：擁有完整個人檔案寫入權限
             if (context.User.Identity?.AuthenticationType == CookieAuthenticationDefaults.AuthenticationScheme)
@@ -388,10 +389,24 @@ builder.Services.AddAuthorization(options =>
                 return true;
             }
 
-            // Bearer Token 鑑權：必須具備 profile:write 或 profile scope
+            // Bearer Token 鑑權：必須具備 profile scope，且為第一方 Client（ConsentType == Implicit）
             var scopes = context.User.FindAll("scope")
                 .SelectMany(c => c.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries));
-            return scopes.Contains("profile:write") || scopes.Contains("profile");
+            if (!scopes.Contains(OpenIddictConstants.Scopes.Profile))
+            {
+                return false;
+            }
+
+            var clientId = context.User.FindFirstValue(OpenIddictConstants.Claims.ClientId);
+            if (string.IsNullOrEmpty(clientId) || context.Resource is not HttpContext httpContext)
+            {
+                return false;
+            }
+
+            var applications = httpContext.RequestServices.GetRequiredService<IOpenIddictApplicationManager>();
+            var application = await applications.FindByClientIdAsync(clientId, httpContext.RequestAborted);
+            return application is not null
+                && await applications.GetConsentTypeAsync(application, httpContext.RequestAborted) == OpenIddictConstants.ConsentTypes.Implicit;
         }));
 
     options.AddPolicy(AdministratorAccess.Policy, AdministratorAccess.Configure);
