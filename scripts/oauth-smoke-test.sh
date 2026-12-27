@@ -111,6 +111,9 @@ done
 step "1. 會員註冊 ➔ 啟用信箱 ➔ 登入（開發者、最終使用者、管理員各一位）"
 register_and_login "$DEV_EMAIL" "Smoke Developer" "$WORK/dev.jar"
 register_and_login "$USER_EMAIL" "Smoke User" "$WORK/user.jar"
+# 預先補填一項選填欄位（education），供後續驗證「應用已核准但會員未同意的欄位不會出現在 UserInfo」。
+c -f -o /dev/null -b "$WORK/user.jar" -X PATCH "$MEMBER/api/v1/member/profile" \
+  -H 'Content-Type: application/json' -d '{"education":"國立臺灣大學"}'
 register_and_login "$ADMIN_EMAIL" "Smoke Admin" "$WORK/admin.jar"
 expect_eq "開發者取得個人檔案（Session Cookie 有效）" "$(http_status -b "$WORK/dev.jar" "$MEMBER/api/v1/member/profile")" 200
 # 管理員角色沒有自助升級管道，由營運直接更新資料庫。
@@ -128,7 +131,7 @@ expect_eq "returnUrl 為外部網域時被拒絕" \
 step "3. 開發者（Dogfooding 登入開發者後台）➔ 建立 App（待審）➔ 管理員核准 ➔ 發行 Secret 與 API Key"
 DEV_TOKEN=$(first_party_token "$WORK/dev.jar" developer-web "$DEV_REDIRECT_URI" "openid profile developer_api")
 expect_nonempty "開發者取得 developer-web 的 Access Token" "$DEV_TOKEN"
-APP=$(api POST "$DEV/api/v1/applications" "$DEV_TOKEN" "{\"name\":\"Smoke 第三方應用\",\"description\":\"端到端煙霧測試\",\"contactEmail\":\"smoke@example.com\",\"purpose\":\"端到端煙霧測試驗證 OAuth 2.1 與 M2M 流程\",\"oauthClient\":{\"clientType\":\"Confidential\",\"redirectUris\":[\"$THIRD_PARTY_CALLBACK\"],\"postLogoutRedirectUris\":[],\"scopes\":[\"openid\",\"profile\",\"email\",\"offline_access\"]}}")
+APP=$(api POST "$DEV/api/v1/applications" "$DEV_TOKEN" "{\"name\":\"Smoke 第三方應用\",\"description\":\"端到端煙霧測試\",\"contactEmail\":\"smoke@example.com\",\"purpose\":\"端到端煙霧測試驗證 OAuth 2.1 與 M2M 流程\",\"oauthClient\":{\"clientType\":\"Confidential\",\"redirectUris\":[\"$THIRD_PARTY_CALLBACK\"],\"postLogoutRedirectUris\":[],\"scopes\":[\"openid\",\"profile\",\"email\",\"offline_access\"]},\"fieldConsents\":[{\"field\":\"email\",\"required\":true,\"purpose\":\"煙霧測試驗證 Email 授權\"},{\"field\":\"nickname\",\"required\":true,\"purpose\":\"煙霧測試驗證暱稱授權\"},{\"field\":\"education\",\"required\":false,\"purpose\":\"煙霧測試驗證未同意欄位不回傳\"}]}")
 APP_ID=$(jq -r .id <<<"$APP"); CLIENT_ID=$(jq -r .clientId <<<"$APP")
 expect_nonempty "建立應用專案（id）" "$APP_ID"
 expect_eq "專案初始狀態" "$(jq -r .status <<<"$APP")" PendingReview
@@ -160,7 +163,8 @@ expect_eq "同意頁顯示應用程式名稱" "$(jq -r .applicationName <<<"$DET
 expect_eq "同意頁列出的範疇" "$(jq -r '[.scopes[].name] | join(" ")' <<<"$DETAILS")" "$SCOPES"
 expect_eq "偽造的 consent_id 被拒絕" "$(http_status -b "$WORK/user.jar" "$MEMBER/api/v1/oauth/consent/forged-id")" 400
 RESUME=$(c -o /dev/null -D - -b "$WORK/user.jar" -X POST "$MEMBER/api/v1/oauth/consent/$CONSENT_ID" \
-  -d decision=approve -d scope=openid -d scope=profile -d scope=email -d scope=offline_access | location_of)
+  -d decision=approve -d scope=openid -d scope=profile -d scope=email -d scope=offline_access \
+  -d field=email -d field=nickname | location_of)
 RESUME="${RESUME/$AUTH_PUBLIC_URL/$AUTH}"
 CODE_LOCATION=$(c -o /dev/null -D - -b "$WORK/user.jar" "$RESUME" | location_of)
 case "$CODE_LOCATION" in "$THIRD_PARTY_CALLBACK?"*) ok "同意後回到第三方的 redirect_uri";; *) fail "預期回到 redirect_uri，實際：$CODE_LOCATION";; esac
@@ -181,6 +185,7 @@ expect_eq "UserInfo email" "$(jq -r .email <<<"$USERINFO")" "$USER_EMAIL"
 expect_eq "UserInfo nickname" "$(jq -r .nickname <<<"$USERINFO")" "Smoke User"
 expect_eq "UserInfo email_verified" "$(jq -r .email_verified <<<"$USERINFO")" true
 expect_nonempty "UserInfo sub" "$(jq -r .sub <<<"$USERINFO")"
+expect_eq "會員未同意的已核准欄位（education）不出現在 UserInfo" "$(jq -r 'has("education")' <<<"$USERINFO")" false
 ROTATED=$(c -f -X POST "$AUTH/connect/token" -d grant_type=refresh_token -d "refresh_token=$REFRESH_TOKEN" -d "client_id=$CLIENT_ID" -d "client_secret=$SECRET")
 REFRESH_TOKEN=$(jq -r .refresh_token <<<"$ROTATED")
 expect_nonempty "斷路前 Refresh Token 續約成功並輪替出新的 Refresh Token（正向對照）" "$REFRESH_TOKEN"

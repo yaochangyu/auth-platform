@@ -96,6 +96,9 @@ done
 step "1. 會員註冊 ➔ 啟用信箱 ➔ 登入"
 register_and_login "$DEV_EMAIL" "Phase3 Developer" "$WORK/dev.jar"
 register_and_login "$USER_EMAIL" "Phase3 User" "$WORK/user.jar"
+# 預先補填一項選填欄位（education），供後續驗證「應用已核准但會員未同意的欄位不會出現在 UserInfo / Profile」。
+c -f -o /dev/null -b "$WORK/user.jar" -X PATCH "$MEMBER/api/v1/member/profile" \
+  -H 'Content-Type: application/json' -d '{"education":"國立臺灣大學"}'
 register_and_login "$ADMIN_EMAIL" "Phase3 Admin" "$WORK/admin.jar"
 assert_compose_matches_http
 docker compose exec -T postgres psql -U member_api -d member_api -qtc "update members set role='admin' where email='$ADMIN_EMAIL'" >/dev/null
@@ -105,7 +108,7 @@ expect_eq "使用者以 Session Cookie 取得個人檔案" "$(http_status -b "$W
 step "2. 開發者建立 Native App 公用客戶端 (Public Client) ➔ 管理員核准上線"
 DEV_TOKEN=$(first_party_token "$WORK/dev.jar" developer-web "$DEV_REDIRECT_URI" "openid profile developer_api")
 expect_nonempty "取得開發者 Access Token" "$DEV_TOKEN"
-APP=$(api POST "$DEV/api/v1/applications" "$DEV_TOKEN" "{\"name\":\"Phase3 官方行動 App\",\"description\":\"原生 App PKCE 測試\",\"contactEmail\":\"app@example.com\",\"purpose\":\"Phase 3 原生 App PKCE 與雙軌鑑權煙霧測試\",\"oauthClient\":{\"clientType\":\"Public\",\"redirectUris\":[\"$APP_UNIVERSAL_LINK\"],\"postLogoutRedirectUris\":[],\"scopes\":[\"openid\",\"profile\",\"email\",\"offline_access\"]}}")
+APP=$(api POST "$DEV/api/v1/applications" "$DEV_TOKEN" "{\"name\":\"Phase3 官方行動 App\",\"description\":\"原生 App PKCE 測試\",\"contactEmail\":\"app@example.com\",\"purpose\":\"Phase 3 原生 App PKCE 與雙軌鑑權煙霧測試\",\"oauthClient\":{\"clientType\":\"Public\",\"redirectUris\":[\"$APP_UNIVERSAL_LINK\"],\"postLogoutRedirectUris\":[],\"scopes\":[\"openid\",\"profile\",\"email\",\"offline_access\"]},\"fieldConsents\":[{\"field\":\"email\",\"required\":true,\"purpose\":\"煙霧測試驗證 Email 授權\"},{\"field\":\"nickname\",\"required\":true,\"purpose\":\"煙霧測試驗證暱稱授權\"},{\"field\":\"education\",\"required\":false,\"purpose\":\"煙霧測試驗證未同意欄位不回傳\"}]}")
 APP_ID=$(jq -r .id <<<"$APP"); CLIENT_ID=$(jq -r .clientId <<<"$APP")
 expect_nonempty "建立應用專案（id）" "$APP_ID"
 expect_eq "專案初始狀態" "$(jq -r .status <<<"$APP")" PendingReview
@@ -135,7 +138,8 @@ case "$LOCATION" in "$MEMBER_PUBLIC_URL/oauth/consent?consent_id="*|"$MEMBER/oau
 CONSENT_ID=$(query_param "$LOCATION" consent_id)
 
 RESUME=$(c -o /dev/null -D - -b "$WORK/user.jar" -X POST "$MEMBER/api/v1/oauth/consent/$CONSENT_ID" \
-  -d decision=approve -d scope=openid -d scope=profile -d scope=email -d scope=offline_access | location_of)
+  -d decision=approve -d scope=openid -d scope=profile -d scope=email -d scope=offline_access \
+  -d field=email -d field=nickname | location_of)
 RESUME="${RESUME/$AUTH_PUBLIC_URL/$AUTH}"
 CODE_LOCATION=$(c -o /dev/null -D - -b "$WORK/user.jar" "$RESUME" | location_of)
 case "$CODE_LOCATION" in "$APP_UNIVERSAL_LINK?"*) ok "同意後導回 Universal Links";; *) fail "預期回到 Universal Link，實際：$CODE_LOCATION";; esac
@@ -149,10 +153,13 @@ APP_REFRESH_TOKEN=$(jq -r .refresh_token <<<"$TOKENS")
 expect_nonempty "Public Client 換得 Access Token" "$APP_ACCESS_TOKEN"
 expect_nonempty "Public Client 換得 Refresh Token" "$APP_REFRESH_TOKEN"
 
-step "4. 雙軌鑑權：以 Bearer Token 存取 Member Profile 端點"
+step "4. 雙軌鑑權：以 Bearer Token 存取 Member Profile 端點與 UserInfo"
 PROFILE=$(api GET "$MEMBER/api/v1/member/profile" "$APP_ACCESS_TOKEN")
 expect_eq "Bearer Token 成功讀取 Profile Email" "$(jq -r .email <<<"$PROFILE")" "$USER_EMAIL"
-expect_eq "Bearer Token 成功讀取 Profile DisplayName" "$(jq -r .displayName <<<"$PROFILE")" "Phase3 User"
+expect_eq "Bearer Token 成功讀取 Profile Nickname" "$(jq -r .nickname <<<"$PROFILE")" "Phase3 User"
+expect_eq "會員未同意的已核准欄位（education）不出現在 Profile" "$(jq -r 'has("education")' <<<"$PROFILE")" false
+USERINFO=$(api GET "$AUTH/connect/userinfo" "$APP_ACCESS_TOKEN")
+expect_eq "會員未同意的已核准欄位（education）不出現在 UserInfo" "$(jq -r 'has("education")' <<<"$USERINFO")" false
 expect_eq "未攜帶 Bearer Token 存取 Profile 回傳 401" "$(http_status "$MEMBER/api/v1/member/profile")" 401
 
 step "5. 客戶端信任分級與帳號治理隔離 (FirstPartyOnly)"
