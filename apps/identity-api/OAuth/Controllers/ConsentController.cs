@@ -70,9 +70,8 @@ public class ConsentController(
 
         var application = await applications.FindByClientIdAsync(ticket.ClientId);
         var name = application is null ? ticket.ClientId : await applications.GetDisplayNameAsync(application) ?? ticket.ClientId;
-        var approvedFields = await fieldConsents.GetApprovedAppFieldsAsync(ticket.ClientId, this.HttpContext.RequestAborted);
         var member = await db.Members.AsNoTracking().FirstOrDefaultAsync(x => x.Id == ticket.MemberId, this.HttpContext.RequestAborted);
-        var fields = approvedFields
+        var fields = ticket.ApprovedFields
             .Select(f => new FieldConsentDetail(
                 f.Field,
                 FieldConsentService.GetLabel(f.Field),
@@ -143,12 +142,11 @@ public class ConsentController(
                 granted,
                 now);
 
-        var approvedFields = await fieldConsents.GetApprovedAppFieldsAsync(ticket.ClientId, this.HttpContext.RequestAborted);
         await fieldConsents.SaveMemberConsentsAsync(
             authorizationId,
             ticket.MemberId,
             ticket.ClientId,
-            approvedFields,
+            ticket.ApprovedFields,
             form.Field,
             now,
             this.HttpContext.RequestAborted);

@@ -183,15 +183,16 @@ info:
     | 2 | `GET /connect/authorize` | Auth Server | Cookie（`FirstPartyCookie`） | 須帶 `code_challenge` 與
     `code_challenge_method=S256`。若已存在有效授權則直接 302 回傳授權碼（Silent SSO）；否則簽發 **5 分鐘** 加密 `consent_id` 導向 `member-web` |
 
-    | 3 | `GET /api/v1/oauth/consent/{consentId}` | Auth Server | Cookie | 會員中心唯讀查詢申請應用資訊、逐欄申請清單（必要/選填、目的與「尚未填寫」標記）與請求
-    Scopes（**不消費**票證；逾 5 分鐘回 `400`） |
+    | 3 | `GET /api/v1/oauth/consent/{consentId}` | Auth Server | Cookie |
+    會員中心唯讀查詢票證快照內的申請應用資訊、逐欄申請清單（必要/選填、目的與「尚未填寫」標記）與請求 Scopes（**不消費**票證；逾 5 分鐘或舊格式回 `400`） |
 
     | 4 | `POST /api/v1/oauth/consent/{consentId}` | Auth Server | Cookie | 記憶體 `TryConsume`
-    原子單次消費；必要欄位不可取消、選填可取消；`approve` 建立／更新 `Permanent` 授權並導回 `/connect/authorize` 簽發 1 分鐘 AuthCode（若 `deny` 新增必要欄位，僅本次回傳
-    `access_denied`，原授權不受影響） |
+    原子單次消費；僅記錄票證快照顯示過的欄位、必要／選填與目的（必要不可取消、選填可取消），再導回 `/connect/authorize`（若同意期間發生需重問的變更則再次詢問，否則簽發 1 分鐘 AuthCode；若 `deny`
+    原授權不受影響） |
 
     | 5 | `POST /connect/token` | Auth Server | Client Secret / Public + `code_verifier` |
-    `grant_type=authorization_code` 驗證 `code_verifier` 符合 PKCE，換發 RS256 Access Token（15m）與 Refresh Token（30d） |
+    `grant_type=authorization_code`（與 `refresh_token` 續約）換發 RS256 Access Token（15m）、ID Token（第三方 `email` /
+    `email_verified` 套用欄位授權過濾）與 Refresh Token（30d） |
 
     | 6 | `GET` / `POST /connect/userinfo` | Auth Server | Bearer JWT | 第三方 Token 與 `GET /api/v1/member/profile`
     共用欄位過濾規則，僅回傳「應用生效核准且會員已同意未收回」的欄位（未填寫回傳 `null`） |
@@ -2812,10 +2813,10 @@ paths:
         - '[Member] Connected Apps'
       summary: 個別收回已連結應用程式的選填欄位授權 (Revoke Connected App Optional Field)
       description: >
-        會員主動收回已連結第三方應用程式的單一選填欄位授權，立即生效；該應用持有的現有 Token 再次讀取 `/connect/userinfo` 或 `GET /api/v1/member/profile`
-        時立即不再回傳該欄位。
+        會員主動收回已連結第三方應用程式的單一選填欄位授權，立即生效；該應用持有的現有 Token 再次讀取 `/connect/userinfo`、`GET /api/v1/member/profile` 或換票／續約取得 ID
+        Token 時立即不再回傳該欄位。
 
-        - 必要欄位不可單獨收回，回傳 400 Problem Details。
+        - 必要欄位（會員同意紀錄與應用目前生效設定皆為必要）不可單獨收回，回傳 400 Problem Details；若應用已將必要改為選填，或應用已將選填改為必要但會員尚未重新同意，仍可收回（204）。
 
         - 僅限第一方瀏覽器會話 Cookie（`FirstPartyOnly`）存取；持 Bearer Token 呼叫一律回傳 403。
       operationId: revokeConnectedAppField
@@ -4881,8 +4882,9 @@ paths:
         - 每個 `consent_id` 僅能消費一次。
 
         - 當 `decision=approve` 時，僅在原票證請求範疇內允許縮減，且 `openid` 不可被移除；僅記錄票證快照中顯示過的欄位、必要／選填與使用目的（必要欄位強制保留，選填欄位依會員勾選 `field`
-        寫入授權紀錄），再 302 導回 `/connect/authorize`。若同意期間核准設定已變更，回到授權端點後依規則再次詢問會員，不得直接發出授權碼。（`super_admin` 尚未啟用二階段驗證時，核准改以 302
-        導向 member-web `/two-factor`，不建立授權；拒絕照常）。
+        寫入授權紀錄），再 302 導回
+        `/connect/authorize`。若同意期間核准設定的變更依規則需要重新同意（新增欄位、選填改必要、變更使用目的），回到授權端點後再次詢問會員，不得直接發出授權碼；移除欄位與必要改選填不重新詢問，直接核發授權碼。（`super_admin`
+        尚未啟用二階段驗證時，核准改以 302 導向 member-web `/two-factor`，不建立授權；拒絕照常）。
 
         - 當 `decision=deny` 時，302 導回 `redirect_uri?error=access_denied`，且不影響會員先前已同意的授權紀錄與欄位。
       operationId: submitConsentDecision
@@ -5072,8 +5074,12 @@ paths:
         - **縮減變更**（僅移除欄位或將必要欄位改為選填，或與目前生效設定相同）：立即從生效中設定（`approvedFieldConsents`）套用，不需管理員重審；若原本已有 `PendingReview` 或
         `Rejected` 欄位變更，將一併清空 `pendingFieldConsents` 並重設 `fieldChangeStatus = None`、`fieldChangeReviewComment = null`。
 
-        - **擴張／實質變更**（新增欄位、選填改必要、或變更任一欄位的使用目的；含同時縮減與擴張的混合變更）：整批寫入待審變更設定（`pendingFieldConsents`），`fieldChangeStatus` 設為
+        - **擴張／實質變更**（新增欄位、選填改必要、或變更任一欄位的使用目的）：將目標設定寫入待審變更設定（`pendingFieldConsents`），`fieldChangeStatus` 設為
         `PendingReview` 並清除 `fieldChangeReviewComment`；審核期間 `approvedFieldConsents` 維持原狀不中斷既有授權。
+
+        - **同時縮減與擴張的混合變更**：於同一交易內，縮減部分（移除欄位、必要改選填）立即套用至 `approvedFieldConsents`，擴張與改目的部分維持原生效值並將完整目標設定寫入
+        `pendingFieldConsents`（`fieldChangeStatus = PendingReview`）；若管理員退件，已移除的欄位不恢復；若管理員核准，則以 `pendingFieldConsents` 取代
+        `approvedFieldConsents`。
       operationId: updateApplicationFieldConsents
       requestBody:
         required: true
@@ -6896,6 +6902,7 @@ components:
           example: 密碼變更成功，已更新安全戳記並廢止其他歷史登入會話。
     Member_ConnectedAppFieldConsentDto:
       type: object
+      description: 已連結應用程式的已授權欄位項目（僅列出目前生效且會員已同意未收回之欄位；`required` 為會員同意紀錄與應用目前生效設定兩者皆為 true 才為 true，`purpose` 為會員同意時的目的）
       required:
         - field
         - label
@@ -6916,8 +6923,10 @@ components:
           type: string
         required:
           type: boolean
+          description: 會員同意紀錄與應用目前生效設定皆為必要時為 true
         purpose:
           type: string
+          description: 會員同意當下的使用目的
     Member_ConnectedAppDto:
       type: object
       required:

@@ -326,9 +326,9 @@ stateDiagram-v2
 
 | 所屬模型 | 起點狀態 | 觸發事件 / API 端點 | 前置條件 / 權限限制 | 目標狀態 | 副作用 / 實作邊界 | 程式碼位置 |
 |---|---|---|---|---|---|---|
-| `ConsentTicket` | `[*]` | `GET/POST /connect/authorize` | Explicit Client 且無既有涵蓋授權 | `Issued` | Data Protection 加密 `consent_id`，內含 5 分鐘過期時間戳 | `apps/identity-api/OAuth/ConsentTicketService.cs` `Issue`, `AuthorizationController.cs` |
-| `ConsentTicket` | `Issued` | `GET /api/v1/oauth/consent/{consentId}` | 票證未過期且未消費（否則 400） | `Issued` | 唯讀回傳應用資訊、申請欄位（必要/選填/目的/尚未填寫）與請求 Scopes，**不消費**票證 | `apps/identity-api/OAuth/Controllers/ConsentController.cs` `Get` |
-| `ConsentTicket` | `Issued` | `POST /api/v1/oauth/consent/{consentId}`（`approve`） | `TryConsume` 首次成功且必要欄位未取消（重送回 400） | `Consumed (Approved)` | 建立或更新 `Permanent` Authorization 與已同意欄位並導回 `/connect/authorize` 簽發 Code | `apps/identity-api/OAuth/Controllers/ConsentController.cs` `Post` |
+| `ConsentTicket` | `[*]` | `GET/POST /connect/authorize` | Explicit Client 且無既有涵蓋授權 | `Issued` | Brotli 壓縮後以 Data Protection（`v2`）加密 `consent_id`，內含 5 分鐘過期時間戳與核准欄位快照 | `apps/identity-api/OAuth/ConsentTicketService.cs` `Issue`, `AuthorizationController.cs` |
+| `ConsentTicket` | `Issued` | `GET /api/v1/oauth/consent/{consentId}` | 票證未過期且未消費（否則 400） | `Issued` | 唯讀回傳票證快照的應用資訊、申請欄位（必要/選填/目的/尚未填寫）與請求 Scopes，**不消費**票證 | `apps/identity-api/OAuth/Controllers/ConsentController.cs` `Get` |
+| `ConsentTicket` | `Issued` | `POST /api/v1/oauth/consent/{consentId}`（`approve`） | `TryConsume` 首次成功且必要欄位未取消（重送回 400） | `Consumed (Approved)` | 僅依票證快照建立或更新 `Permanent` Authorization 與已同意欄位並導回 `/connect/authorize`（有需重問變更則再次詢問，否則簽發 Code） | `apps/identity-api/OAuth/Controllers/ConsentController.cs` `Post` |
 | `ConsentTicket` | `Issued` | `POST /api/v1/oauth/consent/{consentId}`（`deny`） | `TryConsume` 首次成功 | `Consumed (Denied)` | 導回 `redirect_uri?error=access_denied`（原有效授權與已同意欄位不受影響） | `apps/identity-api/OAuth/Controllers/ConsentController.cs` `Post` |
 | `ConsentTicket` | `Issued` | 超過 5 分鐘效期 | `Read` 驗證時間戳失敗 | `Expired` | `ConsentTicketService.Read` 回傳 `null`（400） | `apps/identity-api/OAuth/ConsentTicketService.cs` `Read` |
 | 已連結授權 | `[*]` | Consent 核准（`POST ... approve`） | — | `valid` | 建立 `Permanent` Authorization 與逐欄同意紀錄 | `apps/identity-api/OAuth/Controllers/ConsentController.cs` `Post` |

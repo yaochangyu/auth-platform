@@ -1,7 +1,9 @@
 using System.Collections.Concurrent;
+using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.WebUtilities;
 
 namespace IdentityApi.OAuth;
 
@@ -14,23 +16,38 @@ public record ConsentTicket(
     string? State,
     string[] Scopes,
     string AuthorizeQuery,
-    DateTimeOffset ExpiresAt);
+    DateTimeOffset ExpiresAt,
+    ApprovedAppField[] ApprovedFields);
 
 public class ConsentTicketService(IDataProtectionProvider dataProtection, TimeProvider timeProvider)
 {
     private static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(5);
 
-    private readonly IDataProtector _protector = dataProtection.CreateProtector("AuthServer.ConsentTicket");
+    private readonly IDataProtector _protector = dataProtection.CreateProtector("AuthServer.ConsentTicket.v2");
 
     // ponytail: 已使用清單存在記憶體，多實例部署或重啟後同一張票（5 分鐘內）可能被再次使用；
     // 此時仍需有效 Session 與 PKCE 才能取得 Code，風險有限，需要時改存資料庫。
     private readonly ConcurrentDictionary<Guid, DateTimeOffset> _consumed = new();
 
-    public string Issue(Guid memberId, string clientId, string redirectUri, string? state, string[] scopes, string authorizeQuery)
+    public string Issue(
+        Guid memberId,
+        string clientId,
+        string redirectUri,
+        string? state,
+        string[] scopes,
+        string authorizeQuery,
+        ApprovedAppField[] approvedFields)
     {
         var ticket = new ConsentTicket(
-            Guid.NewGuid(), memberId, clientId, redirectUri, state, scopes, authorizeQuery, timeProvider.GetUtcNow() + Lifetime);
-        return this._protector.Protect(JsonSerializer.Serialize(ticket));
+            Guid.NewGuid(), memberId, clientId, redirectUri, state, scopes, authorizeQuery, timeProvider.GetUtcNow() + Lifetime, approvedFields);
+        var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(ticket);
+        using var output = new MemoryStream();
+        using (var brotli = new BrotliStream(output, CompressionLevel.Optimal, leaveOpen: true))
+        {
+            brotli.Write(jsonBytes);
+        }
+
+        return WebEncoders.Base64UrlEncode(this._protector.Protect(output.ToArray()));
     }
 
     // 偽造、竄改、過期一律回傳 null，不區分原因以免洩漏資訊。
@@ -38,10 +55,13 @@ public class ConsentTicketService(IDataProtectionProvider dataProtection, TimePr
     {
         try
         {
-            var ticket = JsonSerializer.Deserialize<ConsentTicket>(this._protector.Unprotect(consentId));
+            var compressed = this._protector.Unprotect(WebEncoders.Base64UrlDecode(consentId));
+            using var input = new MemoryStream(compressed);
+            using var brotli = new BrotliStream(input, CompressionMode.Decompress);
+            var ticket = JsonSerializer.Deserialize<ConsentTicket>(brotli);
             return ticket is not null && ticket.ExpiresAt > timeProvider.GetUtcNow() ? ticket : null;
         }
-        catch (Exception ex) when (ex is CryptographicException or JsonException or FormatException)
+        catch (Exception ex) when (ex is CryptographicException or JsonException or FormatException or InvalidDataException)
         {
             return null;
         }

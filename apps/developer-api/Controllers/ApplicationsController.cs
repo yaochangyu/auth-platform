@@ -225,6 +225,17 @@ public class ApplicationsController(
         }
         else
         {
+            // 混合變更：縮減（移除欄位、必要改選填）立即套用至生效中設定，擴張／改目的留待審核。
+            var shrunkApproved = request.FieldConsents
+                .Where(item => approved.ContainsKey(item.Field))
+                .Select(item =>
+                {
+                    var current = approved[item.Field];
+                    return new FieldConsentItem(item.Field, current.Required && item.Required, current.Purpose);
+                })
+                .ToList();
+            await repository.ReplaceStageFieldConsentsAsync(
+                application.Id, MemberConsentFields.StageApproved, shrunkApproved, cancellationToken);
             await repository.ReplaceStageFieldConsentsAsync(
                 application.Id, MemberConsentFields.StagePending, request.FieldConsents, cancellationToken);
             application.FieldChangeStatus = FieldChangeStatus.PendingReview;

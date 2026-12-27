@@ -107,7 +107,7 @@ public class ConnectedAppRepository(
             return RevokeFieldOutcome.NotFound;
         }
 
-        if (currentApproved.Required)
+        if (consent.Required && currentApproved.Required)
         {
             return RevokeFieldOutcome.RequiredFieldCannotBeRevoked;
         }

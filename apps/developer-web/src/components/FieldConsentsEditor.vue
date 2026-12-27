@@ -85,7 +85,7 @@ const fieldConsentErrors = computed(() => {
     <div class="space-y-1">
       <h2 class="text-base font-semibold text-card-foreground">會員資料欄位授權</h2>
       <p class="text-xs text-muted-foreground">
-        逐欄勾選需要向會員請求授權的資料欄位，標明必要或選填並填寫使用目的。已上線後縮減欄位立即生效，新增、改必要或改目的須經管理員重審。
+        逐欄勾選需要向會員請求授權的資料欄位，標明必要或選填並填寫使用目的。已上線後移除欄位或必要改選填會立即生效；新增欄位、選填改必要或變更使用目的須經管理員重審。
       </p>
     </div>
 
@@ -94,7 +94,7 @@ const fieldConsentErrors = computed(() => {
       class="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
     >
       <p class="font-medium">欄位變更待審核</p>
-      <p class="mt-1 text-xs">審核期間仍以目前生效中設定運作；以下顯示您送出的待審變更設定。</p>
+      <p class="mt-1 text-xs">審核期間擴張或變更目的部分仍以原生效中設定運作（移除或改為選填已立即生效）；以下顯示您送出的完整待審設定。</p>
     </div>
 
     <div

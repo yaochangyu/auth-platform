@@ -295,9 +295,9 @@ sequenceDiagram
      - 若未登入：若 `prompt=none` 回傳 `error=login_required`；否則 302 導向 `member.1111.com.tw/login?returnUrl=...`，登入完自動回跳 `/connect/authorize`。
   3. **Consent 分流**：
      - **第一方應用（`ConsentType=Implicit`）**：無感跳過同意頁，直接建立 Ad-hoc 授權紀錄並核發 1 分鐘有效 `code`，302 導回 `redirect_uri`。
-     - **第三方應用（`ConsentType=Explicit`）**：若尚無涵蓋本次 Scopes 與生效中必要欄位／使用目的之 Permanent 授權，將請求上下文以 Data Protection 加密簽章成 **5 分鐘單次有效 `consent_id`**，302 導向 `member-web` 的 `/oauth/consent?consent_id=...`。
-  4. **逐欄知情同意與最小揭露**：`member-web` 透過同源代理呼叫 `GET /api/v1/oauth/consent/{consentId}` 顯示應用名稱、逐欄申請清單（必要/選填、開發者填寫之使用目的、會員尚未填寫或手機未驗證之「尚未填寫」標記）；會員可取消勾選選填欄位（必要欄位不可取消），並以瀏覽器原生表單 `POST /api/v1/oauth/consent/{consentId}` 提交（`application/x-www-form-urlencoded`），寫入 Permanent 授權與已同意欄位後 302 回 `/connect/authorize` 完成發碼。若應用上線後核准新增必要欄位而會員點擊拒絕，僅本次導回 `access_denied`，原有效授權不受影響。
-  5. **PKCE 換票與統一欄位過濾**：客戶端帶 `code` + `code_verifier`（Confidential Client 另附 `client_secret`）呼叫 `POST /connect/token`，取得 15 分鐘 Access Token、ID Token 與 Refresh Token；第三方持 Access Token 呼叫 `/connect/userinfo` 或 `GET /api/v1/member/profile` 時，共用同一套欄位授權過濾規則，僅回傳「應用生效核准且會員已同意未收回」的欄位（未填寫回傳 `null`，且不回傳內部狀態欄位）。
+     - **第三方應用（`ConsentType=Explicit`）**：若尚無涵蓋本次 Scopes 與生效中必要欄位／使用目的之 Permanent 授權，將請求上下文與當下核准欄位設定快照以 Brotli 壓縮後經 Data Protection 加密簽章成 **5 分鐘單次有效 `consent_id`**，302 導向 `member-web` 的 `/oauth/consent?consent_id=...`。
+  4. **逐欄知情同意與最小揭露**：`member-web` 透過同源代理呼叫 `GET /api/v1/oauth/consent/{consentId}` 顯示票證快照內的應用名稱、逐欄申請清單（必要/選填、開發者填寫之使用目的、會員尚未填寫或手機未驗證之「尚未填寫」標記）；會員可取消勾選選填欄位（必要欄位不可取消），並以瀏覽器原生表單 `POST /api/v1/oauth/consent/{consentId}` 提交（`application/x-www-form-urlencoded`），僅依票證快照寫入 Permanent 授權與已同意欄位後 302 回 `/connect/authorize`（若同意期間發生需重問的變更則再次詢問，否則完成發碼）。若應用上線後核准新增必要欄位而會員點擊拒絕，僅本次導回 `access_denied`，原有效授權不受影響。
+  5. **PKCE 換票與統一欄位過濾**：客戶端帶 `code` + `code_verifier`（Confidential Client 另附 `client_secret`）呼叫 `POST /connect/token`，取得 15 分鐘 Access Token、ID Token 與 Refresh Token；第三方於 ID Token（`email`、`email_verified`，含換票與續約）、`/connect/userinfo` 與 `GET /api/v1/member/profile` 共用同一套欄位授權過濾規則，僅回傳「應用生效核准且會員已同意未收回」的欄位（UserInfo/Profile 未填寫回傳 `null` 且不回傳內部狀態欄位；ID Token 未填寫時省略 `email` 並設 `email_verified=false`）。
 - **對應 API 端點**：
   - `GET /connect/authorize`、`GET /api/v1/oauth/consent/{consentId}`、`POST /api/v1/oauth/consent/{consentId}`
   - `POST /connect/token`、`GET|POST /connect/userinfo`、`GET /api/v1/member/profile`、`GET /.well-known/jwks.json`

@@ -79,9 +79,9 @@
 |---|---|---|---|---|
 | 1 | `GET /.well-known/openid-configuration` | Auth Server | 匿名 | 探索 `authorization_endpoint`、`token_endpoint`、`jwks_uri`、`userinfo_endpoint` 與支援的 `S256` PKCE 方法 |
 | 2 | `GET /connect/authorize` | Auth Server | Cookie（`FirstPartyCookie`） | 須帶 `code_challenge` 與 `code_challenge_method=S256`。若已存在有效授權則直接 302 回傳授權碼（Silent SSO）；否則簽發 **5 分鐘** 加密 `consent_id` 導向 `member-web` |
-| 3 | `GET /api/v1/oauth/consent/{consentId}` | Auth Server | Cookie | 會員中心唯讀查詢申請應用資訊、逐欄申請清單（必要/選填、目的與「尚未填寫」標記）與請求 Scopes（**不消費**票證；逾 5 分鐘回 `400`） |
-| 4 | `POST /api/v1/oauth/consent/{consentId}` | Auth Server | Cookie | 記憶體 `TryConsume` 原子單次消費；必要欄位不可取消、選填可取消；`approve` 建立／更新 `Permanent` 授權並導回 `/connect/authorize` 簽發 1 分鐘 AuthCode（若 `deny` 新增必要欄位，僅本次回傳 `access_denied`，原授權不受影響） |
-| 5 | `POST /connect/token` | Auth Server | Client Secret / Public + `code_verifier` | `grant_type=authorization_code` 驗證 `code_verifier` 符合 PKCE，換發 RS256 Access Token（15m）與 Refresh Token（30d） |
+| 3 | `GET /api/v1/oauth/consent/{consentId}` | Auth Server | Cookie | 會員中心唯讀查詢票證快照內的申請應用資訊、逐欄申請清單（必要/選填、目的與「尚未填寫」標記）與請求 Scopes（**不消費**票證；逾 5 分鐘或舊格式回 `400`） |
+| 4 | `POST /api/v1/oauth/consent/{consentId}` | Auth Server | Cookie | 記憶體 `TryConsume` 原子單次消費；僅記錄票證快照顯示過的欄位、必要／選填與目的（必要不可取消、選填可取消），再導回 `/connect/authorize`（若同意期間發生需重問的變更則再次詢問，否則簽發 1 分鐘 AuthCode；若 `deny` 原授權不受影響） |
+| 5 | `POST /connect/token` | Auth Server | Client Secret / Public + `code_verifier` | `grant_type=authorization_code`（與 `refresh_token` 續約）換發 RS256 Access Token（15m）、ID Token（第三方 `email` / `email_verified` 套用欄位授權過濾）與 Refresh Token（30d） |
 | 6 | `GET` / `POST /connect/userinfo` | Auth Server | Bearer JWT | 第三方 Token 與 `GET /api/v1/member/profile` 共用欄位過濾規則，僅回傳「應用生效核准且會員已同意未收回」的欄位（未填寫回傳 `null`） |
 
 ---

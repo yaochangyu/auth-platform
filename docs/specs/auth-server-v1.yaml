@@ -372,7 +372,7 @@ paths:
       description: |
         由瀏覽器原生表單以 `application/x-www-form-urlencoded` 直接提交（讓瀏覽器能跟隨跨網域 302 導回第三方 `redirect_uri`）。
         - 每個 `consent_id` 僅能消費一次。
-        - 當 `decision=approve` 時，僅在原票證請求範疇內允許縮減，且 `openid` 不可被移除；僅記錄票證快照中顯示過的欄位、必要／選填與使用目的（必要欄位強制保留，選填欄位依會員勾選 `field` 寫入授權紀錄），再 302 導回 `/connect/authorize`。若同意期間核准設定已變更，回到授權端點後依規則再次詢問會員，不得直接發出授權碼。（`super_admin` 尚未啟用二階段驗證時，核准改以 302 導向 member-web `/two-factor`，不建立授權；拒絕照常）。
+        - 當 `decision=approve` 時，僅在原票證請求範疇內允許縮減，且 `openid` 不可被移除；僅記錄票證快照中顯示過的欄位、必要／選填與使用目的（必要欄位強制保留，選填欄位依會員勾選 `field` 寫入授權紀錄），再 302 導回 `/connect/authorize`。若同意期間核准設定的變更依規則需要重新同意（新增欄位、選填改必要、變更使用目的），回到授權端點後再次詢問會員，不得直接發出授權碼；移除欄位與必要改選填不重新詢問，直接核發授權碼。（`super_admin` 尚未啟用二階段驗證時，核准改以 302 導向 member-web `/two-factor`，不建立授權；拒絕照常）。
         - 當 `decision=deny` 時，302 導回 `redirect_uri?error=access_denied`，且不影響會員先前已同意的授權紀錄與欄位。
       operationId: submitConsentDecision
       security:

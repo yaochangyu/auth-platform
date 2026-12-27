@@ -1976,8 +1976,8 @@ paths:
         - Connected Apps
       summary: 個別收回已連結應用程式的選填欄位授權 (Revoke Connected App Optional Field)
       description: |
-        會員主動收回已連結第三方應用程式的單一選填欄位授權，立即生效；該應用持有的現有 Token 再次讀取 `/connect/userinfo` 或 `GET /api/v1/member/profile` 時立即不再回傳該欄位。
-        - 必要欄位不可單獨收回，回傳 400 Problem Details。
+        會員主動收回已連結第三方應用程式的單一選填欄位授權，立即生效；該應用持有的現有 Token 再次讀取 `/connect/userinfo`、`GET /api/v1/member/profile` 或換票／續約取得 ID Token 時立即不再回傳該欄位。
+        - 必要欄位（會員同意紀錄與應用目前生效設定皆為必要）不可單獨收回，回傳 400 Problem Details；若應用已將必要改為選填，或應用已將選填改為必要但會員尚未重新同意，仍可收回（204）。
         - 僅限第一方瀏覽器會話 Cookie（`FirstPartyOnly`）存取；持 Bearer Token 呼叫一律回傳 403。
       operationId: revokeConnectedAppField
       security:
@@ -4246,6 +4246,7 @@ components:
 
     ConnectedAppFieldConsentDto:
       type: object
+      description: 已連結應用程式的已授權欄位項目（僅列出目前生效且會員已同意未收回之欄位；`required` 為會員同意紀錄與應用目前生效設定兩者皆為 true 才為 true，`purpose` 為會員同意時的目的）
       required:
         - field
         - label
@@ -4259,8 +4260,10 @@ components:
           type: string
         required:
           type: boolean
+          description: 會員同意紀錄與應用目前生效設定皆為必要時為 true
         purpose:
           type: string
+          description: 會員同意當下的使用目的
 
     ConnectedAppDto:
       type: object

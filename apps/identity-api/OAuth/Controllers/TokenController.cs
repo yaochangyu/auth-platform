@@ -1,3 +1,4 @@
+using AuthShared;
 using IdentityApi.OAuth;
 using IdentityApi.Security;
 using Microsoft.AspNetCore;
@@ -11,7 +12,11 @@ using static OpenIddict.Abstractions.OpenIddictConstants;
 
 namespace IdentityApi.OAuth.Controllers;
 
-public class TokenController(IMemberDirectory members, SessionStore sessions, TwoFactorGuard twoFactorGuard) : Controller
+public class TokenController(
+    IMemberDirectory members,
+    SessionStore sessions,
+    TwoFactorGuard twoFactorGuard,
+    FieldConsentService fieldConsents) : Controller
 {
     // Code / Refresh Token 的驗證（PKCE、Client 認證、單次使用、輪替與重複使用偵測）皆由 OpenIddict 在到達此處前完成，
     // 這裡只需把已驗證票據內的身分原樣簽發成新的 Token。
@@ -81,6 +86,10 @@ public class TokenController(IMemberDirectory members, SessionStore sessions, Tw
         principal.Claims.First(claim => claim.Type == SessionClaims.TokenSessionClaim).SetDestinations(Destinations.AccessToken);
 
         // #125 §5.9：ID Token 帶 account_type（隨 openid）與 email_verified（隨 openid + email）。
+        // #202：第三方應用程式需套用欄位授權過濾；先移除既有的 email / email_verified，避免 Refresh Token 續約殘留。
+        principal.RemoveClaims(Claims.Email);
+        principal.RemoveClaims(Claims.EmailVerified);
+
         if (principal.HasScope(Scopes.OpenId))
         {
             principal.SetClaim("account_type", member.AccountType);
@@ -88,14 +97,20 @@ public class TokenController(IMemberDirectory members, SessionStore sessions, Tw
 
             if (principal.HasScope(Scopes.Email))
             {
-                if (!string.IsNullOrWhiteSpace(member.Email))
+                var ct = this.HttpContext.RequestAborted;
+                var canIncludeEmail = await fieldConsents.IsImplicitClientAsync(request.ClientId, ct)
+                    || await fieldConsents.CanReadFieldAsync(request.ClientId, principal.GetAuthorizationId(), MemberConsentFields.Email, ct);
+                if (canIncludeEmail)
                 {
-                    principal.SetClaim(Claims.Email, member.Email);
-                    principal.Claims.First(claim => claim.Type == Claims.Email).SetDestinations(Destinations.IdentityToken);
-                }
+                    if (!string.IsNullOrWhiteSpace(member.Email))
+                    {
+                        principal.SetClaim(Claims.Email, member.Email);
+                        principal.Claims.First(claim => claim.Type == Claims.Email).SetDestinations(Destinations.IdentityToken);
+                    }
 
-                principal.SetClaim(Claims.EmailVerified, !string.IsNullOrWhiteSpace(member.Email) && member.EmailVerified);
-                principal.Claims.First(claim => claim.Type == Claims.EmailVerified).SetDestinations(Destinations.IdentityToken);
+                    principal.SetClaim(Claims.EmailVerified, !string.IsNullOrWhiteSpace(member.Email) && member.EmailVerified);
+                    principal.Claims.First(claim => claim.Type == Claims.EmailVerified).SetDestinations(Destinations.IdentityToken);
+                }
             }
         }
 

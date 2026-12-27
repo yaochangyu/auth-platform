@@ -164,7 +164,8 @@ paths:
       description: |
         僅 `Active` 狀態的應用專案可呼叫此端點；`PendingReview`、`Rejected` 或 `Suspended` 狀態回 `409`。
         - **縮減變更**（僅移除欄位或將必要欄位改為選填，或與目前生效設定相同）：立即從生效中設定（`approvedFieldConsents`）套用，不需管理員重審；若原本已有 `PendingReview` 或 `Rejected` 欄位變更，將一併清空 `pendingFieldConsents` 並重設 `fieldChangeStatus = None`、`fieldChangeReviewComment = null`。
-        - **擴張／實質變更**（新增欄位、選填改必要、或變更任一欄位的使用目的；含同時縮減與擴張的混合變更）：整批寫入待審變更設定（`pendingFieldConsents`），`fieldChangeStatus` 設為 `PendingReview` 並清除 `fieldChangeReviewComment`；審核期間 `approvedFieldConsents` 維持原狀不中斷既有授權。
+        - **擴張／實質變更**（新增欄位、選填改必要、或變更任一欄位的使用目的）：將目標設定寫入待審變更設定（`pendingFieldConsents`），`fieldChangeStatus` 設為 `PendingReview` 並清除 `fieldChangeReviewComment`；審核期間 `approvedFieldConsents` 維持原狀不中斷既有授權。
+        - **同時縮減與擴張的混合變更**：於同一交易內，縮減部分（移除欄位、必要改選填）立即套用至 `approvedFieldConsents`，擴張與改目的部分維持原生效值並將完整目標設定寫入 `pendingFieldConsents`（`fieldChangeStatus = PendingReview`）；若管理員退件，已移除的欄位不恢復；若管理員核准，則以 `pendingFieldConsents` 取代 `approvedFieldConsents`。
       operationId: updateApplicationFieldConsents
       requestBody:
         required: true
