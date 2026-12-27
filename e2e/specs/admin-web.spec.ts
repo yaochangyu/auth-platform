@@ -245,3 +245,69 @@ test('稽核紀錄讀取連線失敗時顯示錯誤，不可顯示成沒有稽�
   await expect(page.getByText('載入中...')).toBeHidden()
   await expect(page.getByRole('alert')).toHaveCount(0)
 })
+
+test('管理員開著待審專案審核頁時專案被退件重送，按核准顯示內容已更新提示並保留意見，再核准成功', async ({ page, mailpit }) => {
+  const { email } = await signIn(page, mailpit, true)
+  const id = await createApp(page, email)
+
+  // 管理員先開著待審詳情頁並填入審核意見
+  const admin = new AdminPage(page)
+  await admin.gotoAppDetail(id)
+  await expect(page.getByRole('heading', { name: '審核與緊急斷路' })).toBeVisible()
+  await page.locator('#reason').fill('先填入的審核意見')
+
+  // 另一分頁先退件，開發者再修改用途重送
+  const otherPage = await page.context().newPage()
+  try {
+    const admin2 = new AdminPage(otherPage)
+    await admin2.gotoAppDetail(id)
+    await admin2.rejectApp('請補充業務說明')
+    await expect(otherPage.getByText('已退件', { exact: true })).toBeVisible()
+
+    const dev2 = new DeveloperPage(otherPage)
+    await dev2.gotoAppDetail(id)
+    await dev2.resubmitApp('退件後重送的新業務用途')
+    await expect(otherPage.getByText('待審核', { exact: true })).toBeVisible()
+  } finally {
+    await otherPage.close()
+  }
+
+  // 舊頁面按核准，應顯示內容已更新提示、更新用途且保留意見
+  await admin.clickApprove()
+  const staleAlert = page.getByRole('alert').filter({ hasText: '內容已更新' })
+  await expect(staleAlert).toBeVisible()
+  await expect(page.locator('main')).toContainText('退件後重送的新業務用途')
+  await expect(page.locator('#reason')).toHaveValue('先填入的審核意見')
+
+  // 再次確認後核准成功，提示消失
+  await admin.clickApprove()
+  await expect(staleAlert).toHaveCount(0)
+  await expect(page.getByText('啟用中', { exact: true })).toBeVisible()
+})
+
+test('管理員開著待審專案審核頁時已被其他管理員核准，按退件顯示提示並更新為已啟用狀態', async ({ page, mailpit }) => {
+  const { email } = await signIn(page, mailpit, true)
+  const id = await createApp(page, email)
+
+  const admin = new AdminPage(page)
+  await admin.gotoAppDetail(id)
+  await expect(page.getByRole('heading', { name: '審核與緊急斷路' })).toBeVisible()
+  await page.locator('#reason').fill('來不及送出的退件意見')
+
+  const otherPage = await page.context().newPage()
+  try {
+    const admin2 = new AdminPage(otherPage)
+    await admin2.gotoAppDetail(id)
+    await admin2.clickApprove()
+    await expect(otherPage.getByText('啟用中', { exact: true })).toBeVisible()
+  } finally {
+    await otherPage.close()
+  }
+
+  await admin.rejectApp('') // #reason 已預填，直接按退件申請
+  await expect(page.getByRole('alert').first()).toBeVisible()
+  await expect(page.getByText('啟用中', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '核准上線' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '退件申請' })).toHaveCount(0)
+  await expect(page.locator('#reason')).toHaveValue('')
+})

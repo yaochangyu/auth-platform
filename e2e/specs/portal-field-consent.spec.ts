@@ -201,13 +201,17 @@ test('管理員開著欄位變更審核頁時開發者重送，按核准顯示�
     await devPage.close()
   }
 
-  // 管理員在舊畫面上按核准，應顯示內容已更新提示並重新載入最新待審內容
+  // 管理員在舊畫面上按核准，應顯示內容已更新提示並保留已填意見，同時重新載入最新待審內容
+  await changeSection.locator('#fieldChangeReason').fill('先填入的欄位審核意見')
   await changeSection.getByRole('button', { name: '核准欄位變更' }).click()
-  await expect(page.getByRole('alert')).toContainText('內容已更新')
+  const staleAlert = page.getByRole('alert').filter({ hasText: '內容已更新' })
+  await expect(staleAlert).toBeVisible()
   await expect(changeSection).toContainText('交易安全與登入異常簡訊通知')
+  await expect(changeSection.locator('#fieldChangeReason')).toHaveValue('先填入的欄位審核意見')
 
-  // 管理員確認最新內容後再次核准成功
+  // 管理員確認最新內容後再次核准成功，過時提示消失
   await changeSection.getByRole('button', { name: '核准欄位變更' }).click()
+  await expect(staleAlert).toHaveCount(0)
   await expect(changeSection).toHaveCount(0)
   const adminFieldSection = page.getByRole('region', { name: '申請的會員資料欄位' })
   await expect(adminFieldSection).toContainText('手機號碼')

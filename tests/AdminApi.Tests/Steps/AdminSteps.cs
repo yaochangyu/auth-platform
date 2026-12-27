@@ -272,6 +272,17 @@ public class AdminSteps(AdminApiTestBase testBase)
             new { status, reason = reason.Length == 0 ? null : reason, reviewVersion });
     }
 
+    [When("^(?:超級)?管理員 \"([^\"]*)\" 送出版本為 \"([^\"]*)\" 的狀態變更請求給專案 \"([^\"]*)\"，狀態 \"([^\"]*)\"，原因 \"([^\"]*)\"$")]
+    public Task When送出指定版本的狀態變更請求(string admin, string version, string project, string status, string reason)
+    {
+        var url = $"{ApplicationsUrl}/{testBase.Applications[project].Id}/status";
+        var token = testBase.AdminToken(admin);
+        var reasonVal = reason.Length == 0 ? null : reason;
+        return version == "<省略>"
+            ? testBase.SendAsync(HttpMethod.Put, url, token, new { status, reason = reasonVal })
+            : testBase.SendAsync(HttpMethod.Put, url, token, new { status, reason = reasonVal, reviewVersion = version });
+    }
+
     [When("^(?:超級)?管理員 \"([^\"]*)\" 送出未帶版本的狀態變更請求給專案 \"([^\"]*)\"，狀態 \"([^\"]*)\"，原因 \"([^\"]*)\"$")]
     public Task When送出未帶版本的狀態變更請求(string admin, string project, string status, string reason) =>
         testBase.SendAsync(
@@ -280,7 +291,7 @@ public class AdminSteps(AdminApiTestBase testBase)
             testBase.AdminToken(admin),
             new { status, reason = reason.Length == 0 ? null : reason });
 
-    [When("^(?:超級)?管理員 \"([^\"]*)\" 使用先前記錄的版本將專案 \"([^\"]*)\" 的狀態改為 \"([^\"]*)\"，原因 \"([^\"]*)\"$")]
+    [When("^(?:超級)?管理員 \"([^\"]*)\" 使用(?:先前)?記錄的版本將專案 \"([^\"]*)\" 的狀態改為 \"([^\"]*)\"，原因 \"([^\"]*)\"$")]
     public Task When使用記錄版本變更狀態(string admin, string project, string status, string reason) =>
         testBase.SendAsync(
             HttpMethod.Put,
@@ -305,7 +316,6 @@ public class AdminSteps(AdminApiTestBase testBase)
             "詳情回應應包含非空的 reviewVersion");
         var current = prop.GetString();
         Assert.NotEqual(testBase.RecordedReviewVersion, current);
-        testBase.RecordedReviewVersion = current;
     }
 
     [When("開發者重送專案 \"([^\"]*)\" 的申請內容，申請用途改為 \"([^\"]*)\"")]
@@ -796,6 +806,244 @@ public class AdminSteps(AdminApiTestBase testBase)
 
     private List<Guid> ListedIds() =>
         [.. testBase.LastBody.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("id").GetGuid())];
+
+    [Given("專案 \"([^\"]*)\" 已建立完整待審核 OAuth Client，Redirect URI \"([^\"]*)\"、Post-Logout URI \"([^\"]*)\"、範疇 \"([^\"]*)\"")]
+    public async Task Given已建立完整待審核OAuthClient(string project, string redirectUris, string postLogoutUris, string scopes)
+    {
+        await using var scope = testBase.Factory.Services.CreateAsyncScope();
+        var applications = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
+        var dbContext = scope.ServiceProvider.GetRequiredService<AdminApiDbContext>();
+        var appId = testBase.Applications[project].Id;
+        var clientId = testBase.Applications[project].ClientId;
+
+        await dbContext.Applications.Where(a => a.Id == appId)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(a => a.LogoUrl, "https://example.com/logo.png")
+                .SetProperty(a => a.HomepageUrl, "https://example.com")
+                .SetProperty(a => a.OrganizationName, "測試團隊"));
+
+        var descriptor = new OpenIddictApplicationDescriptor
+        {
+            ClientId = clientId,
+            DisplayName = project,
+            ClientType = ClientTypes.Confidential,
+            ClientSecret = "placeholder-secret-for-test",
+            ConsentType = ConsentTypes.Explicit,
+            Permissions = { Permissions.Endpoints.Authorization, Permissions.Endpoints.Token },
+        };
+        foreach (var uri in redirectUris.Split('、', StringSplitOptions.RemoveEmptyEntries))
+        {
+            descriptor.RedirectUris.Add(new Uri(uri));
+        }
+
+        foreach (var uri in postLogoutUris.Split('、', StringSplitOptions.RemoveEmptyEntries))
+        {
+            descriptor.PostLogoutRedirectUris.Add(new Uri(uri));
+        }
+
+        foreach (var s in scopes.Split('、', StringSplitOptions.RemoveEmptyEntries))
+        {
+            descriptor.Permissions.Add(Permissions.Prefixes.Scope + s);
+        }
+
+        descriptor.Properties[ClientProperties.PendingApproval] = System.Text.Json.JsonSerializer.SerializeToElement(true);
+        await applications.CreateAsync(descriptor);
+    }
+
+    [When("開發者修改專案 \"([^\"]*)\" 的欄位 \"([^\"]*)\" 為 \"([^\"]*)\"")]
+    public async Task When開發者修改欄位(string project, string field, string value)
+    {
+        await using var scope = testBase.Factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<AdminApiDbContext>();
+        var clients = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
+        var appId = testBase.Applications[project].Id;
+        var clientId = testBase.Applications[project].ClientId;
+
+        switch (field)
+        {
+            case "name":
+                await dbContext.Applications.Where(a => a.Id == appId).ExecuteUpdateAsync(s => s.SetProperty(a => a.Name, value));
+                break;
+            case "description":
+                await dbContext.Applications.Where(a => a.Id == appId).ExecuteUpdateAsync(s => s.SetProperty(a => a.Description, value));
+                break;
+            case "contactEmail":
+                await dbContext.Applications.Where(a => a.Id == appId).ExecuteUpdateAsync(s => s.SetProperty(a => a.ContactEmail, value));
+                break;
+            case "logoUrl":
+                await dbContext.Applications.Where(a => a.Id == appId).ExecuteUpdateAsync(s => s.SetProperty(a => a.LogoUrl, value));
+                break;
+            case "homepageUrl":
+                await dbContext.Applications.Where(a => a.Id == appId).ExecuteUpdateAsync(s => s.SetProperty(a => a.HomepageUrl, value));
+                break;
+            case "purpose":
+                await dbContext.Applications.Where(a => a.Id == appId).ExecuteUpdateAsync(s => s.SetProperty(a => a.Purpose, value));
+                break;
+            case "organizationName":
+                await dbContext.Applications.Where(a => a.Id == appId).ExecuteUpdateAsync(s => s.SetProperty(a => a.OrganizationName, value));
+                break;
+            case "pendingFieldRequired":
+                await dbContext.ApplicationFieldConsents
+                    .Where(c => c.ApplicationId == appId && c.Stage == MemberConsentFields.StagePending)
+                    .ExecuteUpdateAsync(s => s.SetProperty(c => c.Required, bool.Parse(value)));
+                break;
+            case "pendingFieldPurpose":
+                await dbContext.ApplicationFieldConsents
+                    .Where(c => c.ApplicationId == appId && c.Stage == MemberConsentFields.StagePending)
+                    .ExecuteUpdateAsync(s => s.SetProperty(c => c.Purpose, value));
+                break;
+            default:
+            {
+                var client = (await clients.FindByClientIdAsync(clientId))!;
+                var descriptor = new OpenIddictApplicationDescriptor();
+                await clients.PopulateAsync(descriptor, client);
+                if (field == "clientType")
+                {
+                    descriptor.ClientType = value == "Public" ? ClientTypes.Public : ClientTypes.Confidential;
+                    if (descriptor.ClientType == ClientTypes.Public)
+                    {
+                        descriptor.ClientSecret = null;
+                    }
+                }
+                else if (field == "redirectUris")
+                {
+                    descriptor.RedirectUris.Clear();
+                    foreach (var u in value.Split('、', StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        descriptor.RedirectUris.Add(new Uri(u));
+                    }
+                }
+                else if (field == "postLogoutRedirectUris")
+                {
+                    descriptor.PostLogoutRedirectUris.Clear();
+                    foreach (var u in value.Split('、', StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        descriptor.PostLogoutRedirectUris.Add(new Uri(u));
+                    }
+                }
+                else if (field == "scopes")
+                {
+                    foreach (var p in descriptor.Permissions.Where(p => p.StartsWith(Permissions.Prefixes.Scope, StringComparison.Ordinal)).ToList())
+                    {
+                        descriptor.Permissions.Remove(p);
+                    }
+
+                    foreach (var s in value.Split('、', StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        descriptor.Permissions.Add(Permissions.Prefixes.Scope + s);
+                    }
+                }
+
+                await clients.UpdateAsync(client, descriptor);
+                break;
+            }
+        }
+    }
+
+    [When("開發者將專案 \"([^\"]*)\" 的名稱改為 \"([^\"]*)\" 且簡介改為 \"([^\"]*)\"")]
+    public async Task When修改名稱與簡介(string project, string name, string description)
+    {
+        await using var scope = testBase.Factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<AdminApiDbContext>();
+        var appId = testBase.Applications[project].Id;
+        await dbContext.Applications.Where(a => a.Id == appId)
+            .ExecuteUpdateAsync(s => s.SetProperty(a => a.Name, name).SetProperty(a => a.Description, description));
+    }
+
+    [When("開發者以相反順序重寫專案 \"([^\"]*)\" 的 Redirect URI、Scope 與待審欄位")]
+    public async Task When相反順序重寫(string project)
+    {
+        await using var scope = testBase.Factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<AdminApiDbContext>();
+        var clients = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
+        var appId = testBase.Applications[project].Id;
+        var client = (await clients.FindByClientIdAsync(testBase.Applications[project].ClientId))!;
+        var descriptor = new OpenIddictApplicationDescriptor();
+        await clients.PopulateAsync(descriptor, client);
+
+        var uris = descriptor.RedirectUris.Reverse().ToList();
+        descriptor.RedirectUris.Clear();
+        foreach (var u in uris)
+        {
+            descriptor.RedirectUris.Add(u);
+        }
+
+        var scopePerms = descriptor.Permissions
+            .Where(p => p.StartsWith(Permissions.Prefixes.Scope, StringComparison.Ordinal))
+            .Reverse()
+            .ToList();
+        foreach (var p in scopePerms)
+        {
+            descriptor.Permissions.Remove(p);
+        }
+
+        foreach (var p in scopePerms)
+        {
+            descriptor.Permissions.Add(p);
+        }
+
+        await clients.UpdateAsync(client, descriptor);
+
+        var pending = await dbContext.ApplicationFieldConsents
+            .AsNoTracking()
+            .Where(c => c.ApplicationId == appId && c.Stage == MemberConsentFields.StagePending)
+            .OrderByDescending(c => c.Field)
+            .ToListAsync();
+        await dbContext.ApplicationFieldConsents
+            .Where(c => c.ApplicationId == appId && c.Stage == MemberConsentFields.StagePending)
+            .ExecuteDeleteAsync();
+        foreach (var item in pending)
+        {
+            dbContext.ApplicationFieldConsents.Add(new ManagedApplicationFieldConsent
+            {
+                Id = Guid.NewGuid(),
+                ApplicationId = appId,
+                Stage = MemberConsentFields.StagePending,
+                Field = item.Field,
+                Required = item.Required,
+                Purpose = item.Purpose,
+            });
+        }
+
+        await dbContext.SaveChangesAsync();
+    }
+
+    [When("專案 \"([^\"]*)\" 經其他途徑變為 \"([^\"]*)\"（含 Client 停用標記）")]
+    public async Task When專案經其他途徑變為停用(string project, string status)
+    {
+        await using var scope = testBase.Factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<AdminApiDbContext>();
+        var clients = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
+        var appId = testBase.Applications[project].Id;
+        var parsed = Enum.Parse<ApplicationStatus>(status);
+        await dbContext.Applications.Where(a => a.Id == appId).ExecuteUpdateAsync(s => s.SetProperty(a => a.Status, parsed));
+
+        var client = (await clients.FindByClientIdAsync(testBase.Applications[project].ClientId))!;
+        var descriptor = new OpenIddictApplicationDescriptor();
+        await clients.PopulateAsync(descriptor, client);
+        descriptor.Properties[ClientProperties.PendingApproval] = System.Text.Json.JsonSerializer.SerializeToElement(false);
+        descriptor.Properties[ClientProperties.Suspended] = System.Text.Json.JsonSerializer.SerializeToElement(parsed == ApplicationStatus.Suspended);
+        await clients.UpdateAsync(client, descriptor);
+    }
+
+    [Then("回應的應用程式版本識別應等於再次查詢詳情的版本識別")]
+    public async Task Then回應應用程式版本等於詳情()
+    {
+        var returned = testBase.LastBody.GetProperty("application").GetProperty("reviewVersion").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(returned));
+        var fetched = await testBase.TryGetReviewVersionAsync("Root", testBase.Applications.Single(kv => kv.Value.Id == testBase.LastBody.GetProperty("application").GetProperty("id").GetGuid()).Key);
+        Assert.Equal(fetched, returned);
+    }
+
+    [Then("清單中所有專案的版本識別應為空字串")]
+    public void Then清單版本應為空字串()
+    {
+        foreach (var item in testBase.LastBody.GetProperty("items").EnumerateArray())
+        {
+            Assert.True(item.TryGetProperty("reviewVersion", out var prop));
+            Assert.Equal(string.Empty, prop.GetString());
+        }
+    }
 
     private async Task<List<ManagedApiKey>> LoadApiKeysAsync(string project)
     {

@@ -156,7 +156,7 @@ public class FieldConsentReviewSteps(AdminApiTestBase testBase)
         await dbContext.SaveChangesAsync();
     }
 
-    [When("管理員 \"([^\"]*)\" 使用先前記錄的版本核准專案 \"([^\"]*)\" 的欄位變更申請")]
+    [When("管理員 \"([^\"]*)\" 使用(?:先前)?記錄的版本核准專案 \"([^\"]*)\" 的欄位變更申請")]
     public Task When使用記錄版本核准欄位變更(string admin, string project) =>
         testBase.SendAsync(
             HttpMethod.Put,
@@ -164,13 +164,46 @@ public class FieldConsentReviewSteps(AdminApiTestBase testBase)
             testBase.AdminToken(admin),
             new { decision = "Approve", reviewVersion = testBase.RecordedReviewVersion });
 
-    [When("管理員 \"([^\"]*)\" 使用先前記錄的版本退件專案 \"([^\"]*)\" 的欄位變更申請，原因 \"([^\"]*)\"")]
+    [When("管理員 \"([^\"]*)\" 使用(?:先前)?記錄的版本退件專案 \"([^\"]*)\" 的欄位變更申請，原因 \"([^\"]*)\"")]
     public Task When使用記錄版本退件欄位變更(string admin, string project, string reason) =>
         testBase.SendAsync(
             HttpMethod.Put,
             $"{ApplicationsUrl}/{testBase.Applications[project].Id}/field-changes/review",
             testBase.AdminToken(admin),
             new { decision = "Reject", reason, reviewVersion = testBase.RecordedReviewVersion });
+
+    [When("管理員 \"([^\"]*)\" 送出版本為 \"([^\"]*)\" 的欄位變更 \"([^\"]*)\" 請求給專案 \"([^\"]*)\"，原因 \"([^\"]*)\"")]
+    public Task When送出指定版本的欄位變更請求(string admin, string version, string decision, string project, string reason)
+    {
+        var url = $"{ApplicationsUrl}/{testBase.Applications[project].Id}/field-changes/review";
+        var token = testBase.AdminToken(admin);
+        var reasonVal = reason.Length == 0 ? null : reason;
+        return version == "<省略>"
+            ? testBase.SendAsync(HttpMethod.Put, url, token, new { decision, reason = reasonVal })
+            : testBase.SendAsync(HttpMethod.Put, url, token, new { decision, reason = reasonVal, reviewVersion = version });
+    }
+
+    [When("開發者移除專案 \"([^\"]*)\" 生效中的欄位 \"([^\"]*)\"")]
+    public async Task When開發者移除生效中欄位(string project, string field)
+    {
+        await using var scope = testBase.Factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<AdminApiDbContext>();
+        var appId = testBase.Applications[project].Id;
+        await dbContext.ApplicationFieldConsents
+            .Where(c => c.ApplicationId == appId && c.Stage == MemberConsentFields.StageApproved && c.Field == field)
+            .ExecuteDeleteAsync();
+    }
+
+    [Then("回應的欄位變更審核版本識別應等於再次查詢詳情的版本識別")]
+    public async Task Then欄位變更審核回應版本等於詳情()
+    {
+        var returned = testBase.LastBody.GetProperty("reviewVersion").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(returned));
+        var appId = testBase.LastBody.GetProperty("id").GetGuid();
+        var project = testBase.Applications.Single(kv => kv.Value.Id == appId).Key;
+        var fetched = await testBase.TryGetReviewVersionAsync("Root", project);
+        Assert.Equal(fetched, returned);
+    }
 
     [When("管理員 \"([^\"]*)\" 送出未帶版本的欄位變更 \"([^\"]*)\" 請求給專案 \"([^\"]*)\"，原因 \"([^\"]*)\"")]
     public Task When送出未帶版本的欄位變更請求(string admin, string decision, string project, string reason) =>

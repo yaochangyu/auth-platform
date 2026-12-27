@@ -156,7 +156,17 @@ public sealed class DeveloperSteps(E2EWorld world)
     private async Task SetStatusAsync(string admin, string app, string status, string? reason)
     {
         this._lastReviewAt = world.Time.GetUtcNow();
-        await world.SendAsync(world.AdminClient, HttpMethod.Put, $"/api/v1/admin/applications/{App(app).Id}/status", Dev(admin).Bearer, json: new { status, reason });
+        string? reviewVersion = null;
+        if (status is "Active" or "Rejected")
+        {
+            await world.SendAsync(world.AdminClient, HttpMethod.Get, $"/api/v1/admin/applications/{App(app).Id}", Dev(admin).Bearer);
+            if (world.LastResponse.IsSuccessStatusCode && world.LastBody.TryGetProperty("reviewVersion", out var prop))
+            {
+                reviewVersion = prop.GetString();
+            }
+        }
+
+        await world.SendAsync(world.AdminClient, HttpMethod.Put, $"/api/v1/admin/applications/{App(app).Id}/status", Dev(admin).Bearer, json: new { status, reason, reviewVersion });
         if (status == "Active" && world.LastResponse.IsSuccessStatusCode)
         {
             await SeedDefaultApprovedFieldsAsync(App(app));

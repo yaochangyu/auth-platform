@@ -186,8 +186,9 @@ Feature: 全平台應用程式審核與緊急斷路器
     Then 回應狀態碼應為 200
     And 記錄詳情的版本識別
     When 開發者重送專案 "B1" 的申請內容，申請用途改為 "更新後的業務用途說明"
-    And 管理員 "Root" 使用先前記錄的版本將專案 "B1" 的狀態改為 "Active"，原因 "准予上線"
+    And 管理員 "Root" 使用記錄的版本將專案 "B1" 的狀態改為 "Active"，原因 "准予上線"
     Then 回應狀態碼應為 409
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/stale-review-version"
     And 專案 "B1" 的狀態仍為 "PendingReview"
     And 專案 "B1" 的 OAuth Client 應仍標記為待審核
     When 管理員 "Root" 查詢專案 "B1" 的稽核紀錄
@@ -201,8 +202,9 @@ Feature: 全平台應用程式審核與緊急斷路器
     Then 回應狀態碼應為 200
     And 記錄詳情的版本識別
     When 開發者重送專案 "B1" 的申請內容，申請用途改為 "更新後的業務用途說明"
-    And 管理員 "Root" 使用先前記錄的版本將專案 "B1" 的狀態改為 "Rejected"，原因 "舊版退件"
+    And 管理員 "Root" 使用記錄的版本將專案 "B1" 的狀態改為 "Rejected"，原因 "舊版退件"
     Then 回應狀態碼應為 409
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/stale-review-version"
     And 專案 "B1" 的狀態仍為 "PendingReview"
     And 專案 "B1" 的 OAuth Client 應仍標記為待審核
     When 管理員 "Root" 查詢專案 "B1" 的稽核紀錄
@@ -221,21 +223,132 @@ Feature: 全平台應用程式審核與緊急斷路器
     And 管理員 "Root" 查看專案 "B1" 的詳情
     Then 回應狀態碼應為 200
     And 詳情的版本識別應與先前記錄的版本不同
-    When 管理員 "Root" 使用先前記錄的版本將專案 "B1" 的狀態改為 "Active"，原因 "資料齊全，准予上線"
+    And 記錄詳情的版本識別
+    When 管理員 "Root" 使用記錄的版本將專案 "B1" 的狀態改為 "Active"，原因 "資料齊全，准予上線"
     Then 回應狀態碼應為 200
     And 回應的專案狀態應為 "Active"
+    And 回應的應用程式版本識別應等於再次查詢詳情的版本識別
     And 專案 "B1" 的 OAuth Client 不應標記為待審核
+    When 管理員 "Root" 查詢全平台應用程式
+    Then 清單中所有專案的版本識別應為空字串
 
   Scenario Outline: 審核待審專案未帶版本識別時回傳 400
     Given 平台上有應用專案 "B1"，擁有者 "Bob"，狀態 "PendingReview"
     And 專案 "B1" 已建立待審核 OAuth Client，Redirect URI "https://b1.example.com/cb"、範疇 "openid"
-    When 管理員 "Root" 送出未帶版本的狀態變更請求給專案 "B1"，狀態 "<目標狀態>"，原因 "<原因>"
+    When 管理員 "Root" 送出版本為 "<版本>" 的狀態變更請求給專案 "B1"，狀態 "<目標狀態>"，原因 "<原因>"
     Then 回應狀態碼應為 400
     And 回應的錯誤應指出欄位 "reviewVersion"
     And 專案 "B1" 的狀態仍為 "PendingReview"
+    When 管理員 "Root" 查詢專案 "B1" 的稽核紀錄
+    Then 稽核紀錄應有 0 筆
     And 不應寄出任何審核通知信
 
     Examples:
-      | 目標狀態 | 原因       |
-      | Active   | 准予上線   |
-      | Rejected | 請補充說明 |
+      | 目標狀態 | 原因       | 版本   |
+      | Active   | 准予上線   | <省略> |
+      | Rejected | 請補充說明 | <省略> |
+      | Active   | 准予上線   |        |
+
+  Scenario: 待審頁載入後專案已被核准並緊急停用，以舊版本核准應回傳 409 且仍為停用
+    Given 平台上有應用專案 "B1"，擁有者 "Bob"，狀態 "PendingReview"
+    And 專案 "B1" 已建立待審核 OAuth Client，Redirect URI "https://b1.example.com/cb"、範疇 "openid"
+    When 管理員 "Root" 查看專案 "B1" 的詳情
+    Then 回應狀態碼應為 200
+    And 記錄詳情的版本識別
+    When 專案 "B1" 經其他途徑變為 "Suspended"（含 Client 停用標記）
+    And 管理員 "Root" 使用記錄的版本將專案 "B1" 的狀態改為 "Active"，原因 "舊待審頁誤按核准"
+    Then 回應狀態碼應為 409
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/stale-review-version"
+    And 專案 "B1" 的狀態仍為 "Suspended"
+    And 專案 "B1" 的 OAuth Client 已被標記為停用
+    When 管理員 "Root" 查詢專案 "B1" 的稽核紀錄
+    Then 稽核紀錄應有 0 筆
+
+  Scenario: 取消停用不帶版本識別應回傳 200
+    Given 平台上有應用專案 "B1"，擁有者 "Bob"，狀態 "Suspended"
+    And 專案 "B1" 已建立對應狀態的 OAuth Client
+    When 管理員 "Root" 送出未帶版本的狀態變更請求給專案 "B1"，狀態 "Active"，原因 "確認修復後恢復"
+    Then 回應狀態碼應為 200
+    And 回應的專案狀態應為 "Active"
+
+  Scenario: 帶舊版本進行緊急停用應回傳 200
+    Given 平台上有應用專案 "B1"，擁有者 "Bob"，狀態 "Active"
+    And 專案 "B1" 已建立對應狀態的 OAuth Client
+    When 管理員 "Root" 查看專案 "B1" 的詳情
+    Then 回應狀態碼應為 200
+    And 記錄詳情的版本識別
+    When 開發者修改專案 "B1" 的欄位 "purpose" 為 "停用前已被修改的用途"
+    And 管理員 "Root" 使用記錄的版本將專案 "B1" 的狀態改為 "Suspended"，原因 "緊急斷路"
+    Then 回應狀態碼應為 200
+    And 回應的專案狀態應為 "Suspended"
+
+  Scenario Outline: 任何審核相關欄位異動後以舊版本核准皆應回傳 409
+    Given 平台上有應用專案 "B1"，擁有者 "Bob"，狀態 "PendingReview"
+    And 專案 "B1" 已建立完整待審核 OAuth Client，Redirect URI "https://b1.example.com/cb"、Post-Logout URI "https://b1.example.com/logout"、範疇 "openid、profile"
+    And 專案 "B1" 具有 "pending" 階段的欄位設定：
+      | field    | required | purpose  |
+      | nickname | true     | 顯示暱稱 |
+    When 管理員 "Root" 查看專案 "B1" 的詳情
+    Then 回應狀態碼應為 200
+    And 記錄詳情的版本識別
+    When 開發者修改專案 "B1" 的欄位 "<欄位>" 為 "<新值>"
+    And 管理員 "Root" 使用記錄的版本將專案 "B1" 的狀態改為 "Active"，原因 "准予上線"
+    Then 回應狀態碼應為 409
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/stale-review-version"
+
+    Examples:
+      | 欄位                   | 新值                               |
+      | name                   | 新應用名稱                         |
+      | description            | 新應用簡介                         |
+      | contactEmail           | updated-contact@example.com        |
+      | logoUrl                | https://example.com/logo-v2.png    |
+      | homepageUrl            | https://v2.example.com             |
+      | organizationName       | 新測試團隊                         |
+      | clientType             | Public                             |
+      | redirectUris           | https://b1.example.com/cb-v2       |
+      | postLogoutRedirectUris | https://b1.example.com/logout-v2   |
+      | scopes                 | openid、email                      |
+      | pendingFieldRequired   | false                              |
+      | pendingFieldPurpose    | 更新後的暱稱使用目的               |
+
+  Scenario: 相鄰字串欄位拼接邊界異動時以舊版本核准應回傳 409
+    Given 平台上有應用專案 "B1"，擁有者 "Bob"，狀態 "PendingReview"
+    When 開發者修改專案 "B1" 的欄位 "description" 為 "2測試"
+    And 管理員 "Root" 查看專案 "B1" 的詳情
+    Then 回應狀態碼應為 200
+    And 記錄詳情的版本識別
+    When 開發者將專案 "B1" 的名稱改為 "B12" 且簡介改為 "測試"
+    And 管理員 "Root" 使用記錄的版本將專案 "B1" 的狀態改為 "Active"，原因 "准予上線"
+    Then 回應狀態碼應為 409
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/stale-review-version"
+
+  Scenario: 僅改變集合順序時版本應維持不變並核准成功
+    Given 平台上有應用專案 "B1"，擁有者 "Bob"，狀態 "PendingReview"
+    And 專案 "B1" 已建立完整待審核 OAuth Client，Redirect URI "https://b1.example.com/cb1、https://b1.example.com/cb2"、Post-Logout URI "https://b1.example.com/logout"、範疇 "openid、profile"
+    And 專案 "B1" 具有 "pending" 階段的欄位設定：
+      | field    | required | purpose  |
+      | nickname | true     | 顯示暱稱 |
+      | email    | false    | 寄送通知 |
+    When 管理員 "Root" 查看專案 "B1" 的詳情
+    Then 回應狀態碼應為 200
+    And 記錄詳情的版本識別
+    When 開發者以相反順序重寫專案 "B1" 的 Redirect URI、Scope 與待審欄位
+    And 管理員 "Root" 使用記錄的版本將專案 "B1" 的狀態改為 "Active"，原因 "准予上線"
+    Then 回應狀態碼應為 200
+    And 回應的專案狀態應為 "Active"
+
+  @stale-review-lock
+  Scenario: 取得應用列鎖期間內容被修改提交後，以舊版本核准應回傳 409
+    Given 平台上有應用專案 "B1"，擁有者 "Bob"，狀態 "PendingReview"
+    And 專案 "B1" 已建立待審核 OAuth Client，Redirect URI "https://b1.example.com/cb"、範疇 "openid"
+    When 管理員 "Root" 查看專案 "B1" 的詳情
+    Then 回應狀態碼應為 200
+    And 記錄詳情的版本識別
+    Given 測試連線先鎖住專案 "B1" 並修改用途（尚未提交）
+    When 管理員 "Root" 使用記錄的版本非同步送出將專案 "B1" 的狀態改為 "Active"，原因 "准予上線"
+    And 等到核准請求進入等待應用鎖後提交測試交易
+    Then 回應狀態碼應為 409
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/stale-review-version"
+    And 專案 "B1" 的狀態仍為 "PendingReview"
+    When 管理員 "Root" 查詢專案 "B1" 的稽核紀錄
+    Then 稽核紀錄應有 0 筆

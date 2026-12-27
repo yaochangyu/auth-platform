@@ -149,7 +149,8 @@ paths:
         （使用者需重新授權，開發者需重新發行 API Key）。
 
         停用與退件皆必須填寫 `reason`。
-        審核待審申請單（`PendingReview` → `Active` 核准或 `PendingReview` → `Rejected` 退件）時必須帶回從詳情取得的 `reviewVersion`：未帶回 `400`，與目前內容不符回 `409`（不變更狀態、不寫審核紀錄、不寄通知）。停用與取消停用不須帶 `reviewVersion`。
+        審核待審申請單（`PendingReview` → `Active` 核准或 `PendingReview` → `Rejected` 退件）時必須帶回從詳情取得的 `reviewVersion`：未帶回 `400`，與目前內容不符回 `409`（`type: https://auth.1111.com.tw/errors/stale-review-version`，`title: 內容已更新，請重新確認後再審核。`，不變更狀態、不寫審核紀錄、不寄通知）。
+        目標為 `Active` 或 `Rejected` 時只要有帶 `reviewVersion` 一律比對（取消停用 `Suspended` → `Active` 可省略，有帶仍會比對）；目標為 `Suspended`（緊急停用）時忽略 `reviewVersion`。
         擁有者為 `Suspended` 狀態時，不可核准（`PendingReview` → `Active`）或取消停用（`Suspended` → `Active`），回 `409`（`errors/owner-suspended`）。
       operationId: changeApplicationStatus
       requestBody:
@@ -174,7 +175,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: 狀態沒有改變、不合法的狀態轉換、`reviewVersion` 與目前內容不符，或擁有者已停權無法核准／取消停用（errors/owner-suspended）
+          description: 狀態沒有改變、不合法的狀態轉換、`reviewVersion` 與目前內容不符（`https://auth.1111.com.tw/errors/stale-review-version`，title「內容已更新，請重新確認後再審核。」），或擁有者已停權無法核准／取消停用（errors/owner-suspended）
           content:
             application/problem+json:
               schema:
@@ -192,7 +193,7 @@ paths:
       tags: [Applications]
       summary: 審核已上線應用專案的欄位變更申請
       description: |
-        僅適用於 `status == Active` 且 `fieldChangeStatus == PendingReview` 的應用專案，且請求必須帶回從詳情取得的 `reviewVersion`（未帶回 `400`，與目前內容不符回 `409` 且不變更狀態、不寫審核紀錄、不寄通知），否則回 `409`。
+        僅適用於 `status == Active` 且 `fieldChangeStatus == PendingReview` 的應用專案，且請求必須帶回從詳情取得的 `reviewVersion`（未帶回 `400`，與目前內容不符回 `409`、`type: https://auth.1111.com.tw/errors/stale-review-version`、`title: 內容已更新，請重新確認後再審核。` 且不變更狀態、不寫審核紀錄、不寄通知），否則回 `409`。
         - `Approve`：以 `pendingFieldConsents` 取代 `approvedFieldConsents`，清空 `pendingFieldConsents`，將 `fieldChangeStatus` 設為 `None`，清除舊 `fieldChangeReviewComment`（若 `reason` 有填則記錄 trimmed 值，否則 `null`），並寫入稽核紀錄（`application.field_change_approve`）。
         - `Reject`：保留當下生效中的 `approvedFieldConsents`（混合變更中已移除的欄位不恢復）與 `pendingFieldConsents` 供開發者修改重送，將 `fieldChangeStatus` 設為 `Rejected`、記錄 `fieldChangeReviewComment = reason`（退件時 `reason` 必填且不可純空白），並寫入稽核紀錄（`application.field_change_reject`）。
       operationId: reviewApplicationFieldChanges
@@ -218,7 +219,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: 應用專案非 `Active` 狀態、目前無待審欄位變更，或 `reviewVersion` 與目前內容不符
+          description: 應用專案非 `Active` 狀態、目前無待審欄位變更，或 `reviewVersion` 與目前內容不符（`https://auth.1111.com.tw/errors/stale-review-version`，title「內容已更新，請重新確認後再審核。」）
           content:
             application/problem+json:
               schema:
@@ -447,7 +448,7 @@ components:
         reviewVersion:
           type: string
           description: |
-            待審內容版本識別碼（由應用專案審核相關欄位與待審欄位設定計算之雜湊值）。
+            待審內容版本識別碼（由應用專案 `status`、審核相關欄位、OAuth 設定，以及生效中與待審欄位設定以固定屬性順序序列化為 JSON 後取 SHA-256）。
             管理員送出核准或退件請求時須帶回此值；僅詳情、狀態變更與欄位變更審核端點回傳實際值，清單端點固定為空字串。
         createdAt:
           type: string
@@ -486,7 +487,7 @@ components:
         reviewVersion:
           type: string
           nullable: true
-          description: 審核待審申請單（`PendingReview` → `Active` 核准或 `PendingReview` → `Rejected` 退件）時必填，須與目前 `reviewVersion` 相符，否則回 `409`；停用或取消停用不須填寫
+          description: 審核待審申請單（`PendingReview` → `Active` 核准或 `PendingReview` → `Rejected` 退件）時必填，須與目前 `reviewVersion` 相符，否則回 `409`；取消停用可省略（有帶仍會比對）；停用（`Suspended`）時忽略
 
     CircuitBreakerResult:
       type: object

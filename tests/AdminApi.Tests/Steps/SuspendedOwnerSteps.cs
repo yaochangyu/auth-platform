@@ -27,6 +27,7 @@ public class SuspendedOwnerSteps(AdminApiTestBase testBase, AdminSteps adminStep
     private Task<HttpResponseMessage>? _pendingApproval;
 
     [AfterScenario("suspended-owner-application-review")]
+    [AfterScenario("stale-review-lock")]
     public async Task CleanupLockAsync()
     {
         if (this._lockTx is not null)
@@ -114,7 +115,47 @@ public class SuspendedOwnerSteps(AdminApiTestBase testBase, AdminSteps adminStep
         this._pendingApproval = testBase.Client.SendAsync(request);
     }
 
-    [When("等到核准請求進入等待擁有者鎖後提交測試交易")]
+    [Given("測試連線先鎖住專案 \"([^\"]*)\" 並修改用途（尚未提交）")]
+    public async Task Given鎖住專案未提交(string project)
+    {
+        this._lockConn = new NpgsqlConnection(TestRunHooks.ConnectionString);
+        await this._lockConn.OpenAsync();
+        this._lockTx = await this._lockConn.BeginTransactionAsync();
+
+        var appId = testBase.Applications[project].Id;
+        await using var cmd = new NpgsqlCommand(
+            "update developer_applications set purpose = '鎖內修改後的用途' where id = @id",
+            this._lockConn,
+            this._lockTx);
+        cmd.Parameters.AddWithValue("id", appId);
+        await cmd.ExecuteNonQueryAsync();
+    }
+
+    [When("管理員 \"([^\"]*)\" 使用記錄的版本非同步送出將專案 \"([^\"]*)\" 的狀態改為 \"([^\"]*)\"，原因 \"([^\"]*)\"")]
+    public void When使用記錄版本非同步送出狀態變更(string admin, string project, string status, string reason)
+    {
+        var token = testBase.AdminToken(admin);
+        var request = new HttpRequestMessage(HttpMethod.Put, $"{ApplicationsUrl}/{testBase.Applications[project].Id}/status")
+        {
+            Content = JsonContent.Create(new { status, reason, reviewVersion = testBase.RecordedReviewVersion }),
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        this._pendingApproval = testBase.Client.SendAsync(request);
+    }
+
+    [When("管理員 \"([^\"]*)\" 使用記錄的版本非同步送出核准專案 \"([^\"]*)\" 的欄位變更申請")]
+    public void When使用記錄版本非同步送出核准欄位變更(string admin, string project)
+    {
+        var token = testBase.AdminToken(admin);
+        var request = new HttpRequestMessage(HttpMethod.Put, $"{ApplicationsUrl}/{testBase.Applications[project].Id}/field-changes/review")
+        {
+            Content = JsonContent.Create(new { decision = "Approve", reviewVersion = testBase.RecordedReviewVersion }),
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        this._pendingApproval = testBase.Client.SendAsync(request);
+    }
+
+    [When("等到核准請求進入等待(?:擁有者|應用)鎖後提交測試交易")]
     public async Task When等待鎖後提交()
     {
         // 等待資料庫中出現被測試連線阻擋的查詢（核准請求正在等 members 列的鎖）
