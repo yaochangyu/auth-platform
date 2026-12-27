@@ -400,7 +400,7 @@ sequenceDiagram
   3. **欄位可變性策略（Write-Once 防弊）**：如 `displayName`、聯絡資料等常態欄位可重複更新；防弊特徵欄位 **`birthday`（生日）採 Write-Once 原則**——首次未填時可補寫，一旦已有值後再次試圖修改，後端回傳 `409 Conflict`（`attribute-conflict`）。
 - **對應 API 端點**：
   - `GET /api/v1/member/profile`、`PATCH /api/v1/member/profile`
-  - `PUT /api/v1/member/password`、`GET /api/v1/member/connected-apps`、`DELETE /api/v1/member/connected-apps/{appId}`
+  - `PUT /api/v1/member/password`、`GET /api/v1/member/connected-apps`、`DELETE /api/v1/member/connected-apps/{appId}`、`DELETE /api/v1/member/connected-apps/{appId}/fields/{field}`
 
 <!-- diagram: 06-native-app-dual-scheme | Native App 雙軌鑑權與 Write-Once 屬性補填 -->
 ```mermaid
@@ -445,9 +445,10 @@ sequenceDiagram
   1. **Dogfooding 無感登入**：開啟 `developer.1111.com.tw:8092`，`developer-web` 以自己向 `identity-api`（OAuth 端點） 申請的 `client_id=developer-web` 發起 PKCE 流程；因已有 `.1111.com.tw` Session Cookie 且為 Implicit 第一方，無需重新輸入密碼即取得帶 `developer_api` 範疇的 Access Token。
   2. **Application Ownership 隔離**：開發者建立應用專案（`POST /api/v1/applications`），系統自動綁定 `OwnerMemberId = sub` 並產生唯一 `clientId`（初始狀態為 `PendingReview`）。任何查詢或修改他人的專案一律回 `404 Not Found`（不洩漏資源存在）。
   3. **OAuth Client 設定與雙金鑰無縫輪替**：透過 `PUT /api/v1/applications/{id}/oauth-client` 設定 Confidential / Public、Redirect URIs 與允許 Scopes。發行 Client Secret（`POST .../secrets`）時，明文僅於建立當下顯示一次（資料庫僅存 SHA-256 雜湊）。`MultiSecretApplicationManager` 支援**最多 2 組同時有效 Secret**：先產新金鑰 → 部署更新後端 → 再呼叫 `DELETE .../secrets/{oldId}` 撤銷舊金鑰，達成零停機輪替。
-  4. **M2M API Key 發行**：呼叫 `POST /api/v1/applications/{id}/api-keys` 發行帶環境前綴的 `apiKey`（`ak_live_...` / `ak_test_...`，存單向雜湊）與用於簽章的 `apiSecret`（`as_...`，Data Protection 加密保存），兩者明文皆僅於發行當下回傳一次。
+  4. **會員資料欄位申請與上線後變更**：開發者透過 `PUT /api/v1/applications/{applicationId}/field-consents` 逐欄設定申請欄位、必要/選填與使用目的。上線後移除欄位立即生效；新增欄位、選填改必要或變更目的則進入待審（審核期間照原設定運作）。
+  5. **M2M API Key 發行**：呼叫 `POST /api/v1/applications/{id}/api-keys` 發行帶環境前綴的 `apiKey`（`ak_live_...` / `ak_test_...`，存單向雜湊）與用於簽章的 `apiSecret`（`as_...`，Data Protection 加密保存），兩者明文皆僅於發行當下回傳一次。
 - **對應 API 端點**：
-  - `GET|POST /api/v1/applications`、`GET|PUT /api/v1/applications/{applicationId}`
+  - `GET|POST /api/v1/applications`、`GET|PUT /api/v1/applications/{applicationId}`、`PUT /api/v1/applications/{applicationId}/field-consents`
   - `GET|PUT /api/v1/applications/{applicationId}/oauth-client`、`POST .../secrets`、`DELETE .../secrets/{secretId}`
   - `GET|POST /api/v1/applications/{applicationId}/api-keys`、`DELETE .../api-keys/{keyId}`
 
@@ -556,7 +557,7 @@ sequenceDiagram
   4. **不可篡改 Audit Log**：每次核准／退件／停用／恢復成功後，同步寫入 `audit_logs`（含操作人 `actorMemberId`、動作、前後狀態、原因、作廢統計與受信任 Proxy 解析出的真實 IP）。PostgreSQL 觸發器在資料庫層直接阻擋任何 `UPDATE`、`DELETE` 與 `TRUNCATE` 操作，確保稽核軌跡無法被銷毀。
 - **對應 API 端點**：
   - `GET /api/v1/admin/applications`、`GET /api/v1/admin/applications/{applicationId}`
-  - `PUT /api/v1/admin/applications/{applicationId}/status`
+  - `PUT /api/v1/admin/applications/{applicationId}/status`、`PUT /api/v1/admin/applications/{applicationId}/field-changes/review`
   - `POST /api/v1/applications/{applicationId}/resubmit`（退件修正重送）
   - `GET /api/v1/admin/audit-logs`
 
@@ -567,6 +568,7 @@ stateDiagram-v2
   PendingReview --> Active: 管理員核准 (擁有者須 Active；application.approve + 核准信)
   PendingReview --> Rejected: 管理員退件 (application.reject + Reason + 退件信)
   Rejected --> PendingReview: 開發者修正重送 (POST .../resubmit)
+  Active --> Active: 欄位變更分流 (縮減直生 / 擴張進 FieldChangeStatus=PendingReview)
   Active --> Suspended: 緊急斷路 (單交易作廢全部 API Key / Authorizations / Tokens)
   Suspended --> Active: 管理員解除停用 (擁有者須 Active；application.activate，舊憑證不復原)
 ```

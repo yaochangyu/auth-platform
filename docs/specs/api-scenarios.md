@@ -109,10 +109,11 @@
 | 步驟 | HTTP Method & Path | 所屬服務 | 認證方式 | 關鍵規則與安全重點 |
 |---|---|---|---|---|
 | 1 | `GET /.well-known/jwks.json` | Auth Server | 匿名 | 供後端資源伺服器（如 Member API）下載非對稱公鑰進行離線 RS256 JWT 驗簽 |
-| 2 | `GET /api/v1/member/profile` | Member API | **Cookie 或 Bearer JWT** | 雙軌鑑權讀取會員基本檔案（`memberId`、`email`、`displayName`、`birthday` 等） |
+| 2 | `GET /api/v1/member/profile` | Member API | **Cookie 或 Bearer JWT** | 雙軌鑑權讀取會員基本檔案；第三方 Token 與 `/connect/userinfo` 共用逐欄授權過濾規則（僅回傳生效核准且會員同意未收回的欄位，不回傳內部狀態欄位） |
 | 3 | `PATCH /api/v1/member/profile` | Member API | **第一方 Cookie，或第一方 Client 具 `profile` 範疇的 Bearer；第三方一律 `403`** | 增量更新個人屬性；**`birthday` 具備 Write-Once 防弊鎖定**，初次寫入後不可修改為不同日期（否則回 `409 Conflict`） |
-| 4 | `GET /api/v1/member/connected-apps` | Member API | **`FirstPartyCookie` 專用** | 查詢會員已授權之第三方應用清單；**安全隔離：持 Bearer Token 呼叫一律回 `403`** |
-| 5 | `DELETE /api/v1/member/connected-apps/{appId}` | Member API | **`FirstPartyCookie` 專用** | 撤銷該會員對此應用的 OpenIddict 授權與其下所有 Token |
+| 4 | `GET /api/v1/member/connected-apps` | Member API | **`FirstPartyCookie` 專用** | 查詢會員已授權之第三方應用與已同意欄位清單；**安全隔離：持 Bearer Token 呼叫一律回 `403`** |
+| 5 | `DELETE /api/v1/member/connected-apps/{appId}/fields/{field}` | Member API | **`FirstPartyCookie` 專用** | 個別收回選填欄位並立即生效（必要欄位不可單獨收回，回 `400`） |
+| 6 | `DELETE /api/v1/member/connected-apps/{appId}` | Member API | **`FirstPartyCookie` 專用** | 撤銷該會員對此應用的 OpenIddict 授權與其下所有 Token |
 
 ---
 
@@ -128,8 +129,9 @@
 | 2 | `GET /api/v1/applications` / `GET /api/v1/applications/{applicationId}` | Developer API | Bearer JWT | 查詢名下應用列表、目前審核狀態與審核意見（`reviewComment`） |
 | 3 | `PUT /api/v1/applications/{applicationId}` / `POST .../resubmit` | Developer API | Bearer JWT | **`PendingReview` 期間鎖定編輯（`409`）**；若遭管理員退件為 `Rejected`，可修改基本資料與 OAuth 設定後呼叫 `resubmit` 重新送審 |
 | 4 | `PUT /api/v1/applications/{applicationId}/oauth-client` | Developer API | Bearer JWT | 設定 `clientType`（`Confidential` / `Public`）、`redirectUris` 與申請 `scopes`（由 `Confidential` 改 `Public` 會清除所有 Secret） |
-| 5 | `POST /api/v1/applications/{applicationId}/oauth-client/secrets` | Developer API | Bearer JWT | **僅限 `Active` 應用與 `Confidential` Client**；明文 Secret 僅回應一次；上限 2 把，發新金鑰時舊 `Active` 自動轉 `Expiring`（24h 寬限並存） |
-| 6 | `DELETE /api/v1/applications/{applicationId}/oauth-client/secrets/{secretId}` | Developer API | Bearer JWT | 輪替完成後手動作廢舊金鑰，狀態轉為不可逆之 `Revoked` |
+| 5 | `PUT /api/v1/applications/{applicationId}/field-consents` | Developer API | Bearer JWT | 設定申請欄位、必要/選填與使用目的；`Active` 應用縮減立即生效，擴張或改目的進待審 |
+| 6 | `POST /api/v1/applications/{applicationId}/oauth-client/secrets` | Developer API | Bearer JWT | **僅限 `Active` 應用與 `Confidential` Client**；明文 Secret 僅回應一次；上限 2 把，發新金鑰時舊 `Active` 自動轉 `Expiring`（24h 寬限並存） |
+| 7 | `DELETE /api/v1/applications/{applicationId}/oauth-client/secrets/{secretId}` | Developer API | Bearer JWT | 輪替完成後手動作廢舊金鑰，狀態轉為不可逆之 `Revoked` |
 
 ---
 
@@ -160,7 +162,8 @@
 | 1 | `GET /api/v1/admin/applications` | Admin API | Bearer JWT（`admin_api` + `admin`／`super_admin`） | 篩選待審核（`PendingReview`）、營運中（`Active`）、退件或停用之全平台應用清單 |
 | 2 | `GET /api/v1/admin/applications/{applicationId}` | Admin API | Bearer JWT（`admin_api` + `admin`／`super_admin`） | 檢視應用詳情、OAuth Client 設定與歷史審核紀錄 |
 | 3 | `PUT /api/v1/admin/applications/{applicationId}/status` | Admin API | Bearer JWT（`admin_api` + `admin`／`super_admin`） | **核准 (`Active`)** 寄核准信並寫 `application.approve`；**退件 (`Rejected`)** 必填 `reason` 寄退件信並寫 `application.reject`；**緊急斷路 (`Suspended`)** 鎖擁有者會員列與應用列後單交易整批作廢所有 API Key、OpenIddict Authorizations 與 Tokens；**復原 (`Active`)** 不復原舊憑證；核准與復原都要求擁有者 `Active`（否則 `409 owner-suspended`） |
-| 4 | `GET /api/v1/admin/audit-logs` | Admin API | Bearer JWT（`admin_api` + `admin`／`super_admin`） | 查詢含操作者 ID、動作、前後狀態、原因、作廢統計與真實 IP 之不可篡改稽核日誌（DB Trigger 阻擋修改刪除） |
+| 4 | `PUT /api/v1/admin/applications/{applicationId}/field-changes/review` | Admin API | Bearer JWT（`admin_api` + `admin`／`super_admin`） | 審核已上線應用之待審欄位擴張／變更（核准取代生效設定，退件保留原設定並記錄理由與稽核日誌） |
+| 5 | `GET /api/v1/admin/audit-logs` | Admin API | Bearer JWT（`admin_api` + `admin`／`super_admin`） | 查詢含操作者 ID、動作、前後狀態、原因、作廢統計與真實 IP 之不可篡改稽核日誌（DB Trigger 阻擋修改刪除） |
 
 ---
 

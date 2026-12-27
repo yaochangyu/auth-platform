@@ -260,7 +260,7 @@ function genSm03() {
 // =========================================================================
 function genApplicationReviewSvg(id) {
   const zones = [
-    drawNoteBar(28, 372, 864, 34, '防呆與鎖定規則：PendingReview 鎖定開發者編輯 (409) 且不可停用 (409)；管理員不可設回 PendingReview (400) 或直切 Rejected (409)'),
+    drawNoteBar(28, 372, 864, 34, '規則：PendingReview 鎖定編輯 (409) 且不可停用；Active 縮減欄位直生，擴張/改目的進 FieldChangeStatus=PendingReview 不中斷運作'),
   ].join('\n  ');
 
   const arrows = [
@@ -290,7 +290,7 @@ function genApplicationReviewSvg(id) {
   const nodes = [
     drawStartDot(48, 180),
     drawNode(184, 152, 176, 56, 'PendingReview', 'pending_approval=true'),
-    drawNode(560, 42, 200, 56, 'Active', '可發 Secret / API Key'),
+    drawNode(560, 42, 224, 56, 'Active', '可發金鑰 · 欄位變更分流'),
     drawNode(184, 296, 176, 56, 'Rejected', '可編輯重送 · 不可發金鑰'),
     drawNode(560, 260, 212, 56, 'Suspended', 'suspended=true · 憑證全作廢', { accent: true }),
   ].join('\n  ');
@@ -474,7 +474,7 @@ function genSm08() {
   const id = 'sm08';
   const zones = [
     drawZone(24, 20, 872, 222, '授權同意票證 (ConsentTicket · Data Protection 加密 + 記憶體 _consumed · 效期 5 分鐘)'),
-    drawZone(24, 260, 872, 116, '會員已連結應用授權 (OpenIddict Authorization · Permanent)'),
+    drawZone(24, 260, 872, 132, '會員已連結應用授權 (OpenIddict Authorization · Permanent)'),
   ].join('\n  ');
 
   const arrows = [
@@ -486,8 +486,9 @@ function genSm08() {
     `<path d="M 380,150 H 428 Q 436,150 436,158 V 190 Q 436,198 444,198 H 644" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
 
     // Zone 2
-    `<path d="M 54,332 H 208" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
-    `<path d="M 380,332 H 604" fill="none" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#${id}-arrow-accent)"/>`,
+    `<path d="M 54,328 H 208" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
+    `<path d="M 264,354 V 370 Q 264,378 272,378 H 320 Q 328,378 328,370 V 354" fill="none" stroke="var(--svg-stroke)" stroke-width="1.2" marker-end="url(#${id}-arrow)"/>`,
+    `<path d="M 380,328 H 604" fill="none" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#${id}-arrow-accent)"/>`,
   ].join('\n  ');
 
   const labels = [
@@ -497,8 +498,9 @@ function genSm08() {
     arrowLabel(528, 128, 'POST deny (access_denied)', true),
     arrowLabel(528, 214, '逾 5 分鐘 (Read 回 null · 400)'),
 
-    arrowLabel(131, 322, 'Consent 核准'),
-    arrowLabel(492, 322, '撤銷授權與 Token (DELETE)', true),
+    arrowLabel(131, 318, 'Consent 核准'),
+    arrowLabel(296, 388, '收回選填欄位 (DELETE .../fields/{field})'),
+    arrowLabel(492, 318, '撤銷授權與 Token (DELETE)', true),
   ].join('\n  ');
 
   const nodes = [
@@ -508,15 +510,15 @@ function genSm08() {
     drawNode(644, 110, 224, 48, 'Consumed (Denied)', 'redirect ?error=access_denied', { accent: true }),
     drawNode(644, 174, 224, 48, 'Expired (Ticket)', '逾 5 分鐘失效'),
 
-    drawStartDot(48, 332),
-    drawNode(208, 306, 172, 52, 'Valid', 'status = valid'),
-    drawNode(604, 306, 236, 52, 'Revoked', 'status = revoked', { accent: true }),
+    drawStartDot(48, 328),
+    drawNode(208, 302, 172, 52, 'Valid', 'status = valid · 逐欄紀錄'),
+    drawNode(604, 302, 236, 52, 'Revoked', 'status = revoked', { accent: true }),
   ].join('\n  ');
 
   return svgWrap(
     id,
     920,
-    396,
+    412,
     'Consent Ticket 與已連結應用授權狀態機',
     'Consent Ticket 具有 5 分鐘效期且單次消費，已連結應用為 OpenIddict 永久授權，撤銷時授權與其 Token 一併失效',
     [zones, arrows, labels, nodes].join('\n  ')

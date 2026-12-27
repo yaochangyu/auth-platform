@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 632" role="img" aria-labelledby="d04-title d04-desc" style="min-width:920px;width:100%;height:auto;display:block">
   <title id="d04-title">Silent SSO、OAuth 2.1 PKCE 與 5 分鐘 Consent Ticket</title>
-  <desc id="d04-desc">展示瀏覽器 302 重定向隔離、Consent 範圍縮減與 PKCE S256 換票</desc>
+  <desc id="d04-desc">展示瀏覽器 302 重定向隔離、逐欄知情同意與 PKCE S256 換票</desc>
   <defs>
     <marker id="d04-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
       <polygon points="0 0, 8 3, 0 6" fill="var(--svg-stroke)"/>
@@ -43,7 +43,7 @@
   <rect x="366" y="264" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
   <text x="464" y="276" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">GET /api/v1/oauth/consent/{id} 顯示欄位與目的</text>
   <rect x="246" y="308" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
-  <text x="344" y="320" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">原生表單 POST 決策 (必選不可取消 / 選填可取消)</text>
+  <text x="344" y="320" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">原生表單 POST 決策 (必要不可取消 / 選填可取消)</text>
   <rect x="246" y="352" width="196" height="16" rx="2" fill="var(--svg-paper)"/>
   <text x="344" y="364" fill="var(--ink2)" font-size="12" font-weight="500" font-family="'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif" text-anchor="middle">302 回 /connect/authorize</text>
   <rect x="64" y="180" width="52" height="18" rx="2" fill="var(--svg-paper)" stroke="var(--rule-strong)" stroke-width="1"/>

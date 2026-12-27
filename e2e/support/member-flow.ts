@@ -9,14 +9,14 @@ export const newEmail = () => `e2e-${randomUUID()}@1111.com.tw`
 export const newPhone = () => `09${Math.floor(Math.random() * 1e8).toString().padStart(8, '0')}`
 
 /** 註冊並以信件 Token 完成設定密碼啟用 */
-export async function registerAndActivate(member: MemberPage, mailpit: MailpitClient, email: string) {
+export async function registerAndActivate(member: MemberPage, mailpit: MailpitClient, email: string, phoneNumber?: string) {
   await member.gotoRegister()
   await member.fillRegisterForm(email)
   await member.submitRegister()
   await expect(member.page.getByText('請到信箱收信，依信中說明完成下一步。')).toBeVisible()
   const token = await mailpit.waitForToken(email, '請驗證您的會員信箱')
   await member.gotoCompleteRegister(token)
-  await member.fillCompleteRegisterForm({ displayName: 'E2E 測試員', password: PASSWORD })
+  await member.fillCompleteRegisterForm({ displayName: 'E2E 測試員', password: PASSWORD, phoneNumber })
   await member.submitCompleteRegister()
   await expect(member.page.getByText('會員狀態：Active')).toBeVisible()
 }

@@ -7,7 +7,7 @@ import { DeveloperPage } from '../pages/developer-page'
 import { AdminPage } from '../pages/admin-page'
 import { AuthorizeConsentPage } from '../pages/authorize-consent-page'
 import { promoteToAdmin } from '../support/db-helper'
-import { newEmail, registerAndActivate, login, PASSWORD, seedAdmin } from '../support/member-flow'
+import { newEmail, newPhone, registerAndActivate, login, PASSWORD, seedAdmin } from '../support/member-flow'
 import type { MailpitClient } from '../support/mailpit-client'
 
 const CALLBACK_URL = 'https://example.com/callback'
@@ -171,9 +171,9 @@ test('第三方會員資料欄位授權跨系統端到端流程（申請審核�
     const clientSecret = await dev.getIssuedSecretText()
     const clientId = await dev.getClientId()
 
-    // 2. 會員於同意畫面看到目的與「尚未填寫」標示並取消部分選填
+    // 2. 會員（含已填寫但未驗證的手機號碼）於同意畫面看到目的與「尚未填寫」標示並取消部分選填
     const userEmail = newEmail()
-    await registerAndActivate(new MemberPage(userPage), mailpit, userEmail)
+    await registerAndActivate(new MemberPage(userPage), mailpit, userEmail, newPhone())
     await memberCtx.clearCookies()
 
     const pkce1 = createPkce()
@@ -198,20 +198,21 @@ test('第三方會員資料欄位授權跨系統端到端流程（申請審核�
 
     await expect(userPage.locator('#field-nickname')).toBeChecked()
     await expect(userPage.locator('#field-nickname')).toBeDisabled()
-    await userPage.locator('#field-phone_number').uncheck()
+    await expect(userPage.locator('#field-phone_number')).toBeChecked()
+    await userPage.locator('#field-education').uncheck()
 
     const cb1 = await submitAndCaptureCallback(userPage, () => consent.approve())
     const token1 = await exchangeCode(clientId, clientSecret, cb1.searchParams.get('code')!, pkce1.verifier)
     expect(token1.status).toBe(200)
     const accessToken = token1.body.access_token as string
 
-    // 3. 第三方呼叫 UserInfo 與 GET /api/v1/member/profile 驗證僅得已同意欄位且無內部欄位
+    // 3. 第三方呼叫 UserInfo 與 GET /api/v1/member/profile 驗證僅得已同意欄位且無內部欄位（未驗證手機回傳 null）
     const step3 = await fetchUserInfoAndProfile(accessToken)
     for (const payload of [step3.userInfo, step3.profile]) {
       expect(payload.nickname).toBe('E2E 測試員')
       expect(payload.email).toBe(userEmail)
-      expect(payload.education).toBeNull()
-      expect(payload.phone_number).toBeUndefined()
+      expect(payload.phone_number).toBeNull()
+      expect(payload.education).toBeUndefined()
     }
     expect(step3.profile.status).toBeUndefined()
     expect(step3.profile.authSource).toBeUndefined()
@@ -226,16 +227,16 @@ test('第三方會員資料欄位授權跨系統端到端流程（申請審核�
     await expect(userPage.getByText('必要欄位僅能透過解除整個應用程式連結來收回')).toBeVisible()
     await expect(userPage.getByRole('button', { name: '收回 暱稱' })).toHaveCount(0)
 
-    const revokeEduBtn = userPage.getByRole('button', { name: '收回 學歷' })
-    await expect(revokeEduBtn).toBeVisible()
-    await revokeEduBtn.click()
-    await expect(revokeEduBtn).toBeHidden()
+    const revokePhoneBtn = userPage.getByRole('button', { name: '收回 手機號碼' })
+    await expect(revokePhoneBtn).toBeVisible()
+    await revokePhoneBtn.click()
+    await expect(revokePhoneBtn).toBeHidden()
 
     const step4 = await fetchUserInfoAndProfile(accessToken)
     for (const payload of [step4.userInfo, step4.profile]) {
       expect(payload.nickname).toBe('E2E 測試員')
       expect(payload.email).toBe(userEmail)
-      expect(payload.education).toBeUndefined()
+      expect(payload.phone_number).toBeUndefined()
     }
 
     // 5. 上線後開發者新增必要欄位送重審（審核中照原設定運作）→ 核准後會員拒絕新增必要欄位（無法登入但原授權不受影響）
