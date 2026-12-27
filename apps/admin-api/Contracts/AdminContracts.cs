@@ -19,7 +19,10 @@ public enum FieldChangeDecision
     Reject,
 }
 
-public record FieldChangeReviewRequest([property: JsonRequired] FieldChangeDecision Decision, string? Reason);
+public record FieldChangeReviewRequest(
+    [property: JsonRequired] FieldChangeDecision Decision,
+    string? Reason,
+    string? ReviewVersion = null);
 
 public record AdminApplicationResponse(
     Guid Id,
@@ -44,6 +47,7 @@ public record AdminApplicationResponse(
     IReadOnlyList<FieldConsentItem> PendingFieldConsents,
     FieldChangeStatus FieldChangeStatus,
     string? FieldChangeReviewComment,
+    string ReviewVersion,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt)
 {
@@ -54,7 +58,8 @@ public record AdminApplicationResponse(
         IReadOnlyList<string>? redirectUris = null,
         IReadOnlyList<string>? postLogoutRedirectUris = null,
         IReadOnlyList<string>? scopes = null,
-        IReadOnlyList<ManagedApplicationFieldConsent>? fieldConsents = null) => new(
+        IReadOnlyList<ManagedApplicationFieldConsent>? fieldConsents = null,
+        string reviewVersion = "") => new(
         application.Id,
         application.OwnerMemberId,
         ownerStatus,
@@ -79,13 +84,17 @@ public record AdminApplicationResponse(
             .Select(c => new FieldConsentItem(c.Field, c.Required, c.Purpose)).ToList() ?? [],
         application.FieldChangeStatus,
         application.FieldChangeReviewComment,
+        reviewVersion,
         application.CreatedAt,
         application.UpdatedAt);
 }
 
 public record AdminApplicationListResponse(IReadOnlyList<AdminApplicationResponse> Items, int Total, int Page, int PageSize);
 
-public record StatusChangeRequest([property: JsonRequired] ApplicationStatus Status, string? Reason);
+public record StatusChangeRequest(
+    [property: JsonRequired] ApplicationStatus Status,
+    string? Reason,
+    string? ReviewVersion = null);
 
 // 斷路連帶作廢的數量，同時寫進稽核紀錄的補充資訊。
 public record CircuitBreakerResult(int RevokedApiKeys, long RevokedAuthorizations, long RevokedTokens);

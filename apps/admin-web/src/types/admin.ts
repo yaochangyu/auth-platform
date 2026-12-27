@@ -52,6 +52,7 @@ export interface AdminApplication {
   pendingFieldConsents: FieldConsentItem[]
   fieldChangeStatus: FieldChangeStatus
   fieldChangeReviewComment: string | null
+  reviewVersion: string
   createdAt: string
   updatedAt: string
 }

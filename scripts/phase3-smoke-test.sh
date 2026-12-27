@@ -112,7 +112,9 @@ expect_eq "專案初始狀態" "$(jq -r .status <<<"$APP")" PendingReview
 
 ADMIN_TOKEN=$(first_party_token "$WORK/admin.jar" admin-web "$ADMIN_REDIRECT_URI" "openid profile admin_api")
 expect_nonempty "取得管理員 Access Token" "$ADMIN_TOKEN"
-APPROVED=$(api PUT "$ADMIN/api/v1/admin/applications/$APP_ID/status" "$ADMIN_TOKEN" '{"status":"Active","reason":"Phase 3 煙霧測試核准上線"}')
+REVIEW_VERSION=$(api GET "$ADMIN/api/v1/admin/applications/$APP_ID" "$ADMIN_TOKEN" | jq -r .reviewVersion)
+expect_nonempty "取得審核版本識別" "$REVIEW_VERSION"
+APPROVED=$(api PUT "$ADMIN/api/v1/admin/applications/$APP_ID/status" "$ADMIN_TOKEN" "{\"status\":\"Active\",\"reason\":\"Phase 3 煙霧測試核准上線\",\"reviewVersion\":\"$REVIEW_VERSION\"}")
 expect_eq "管理員核准後狀態" "$(jq -r .application.status <<<"$APPROVED")" Active
 
 # 驗證 OAuth Client 設定（Public Client，使用 HTTPS Universal Links）

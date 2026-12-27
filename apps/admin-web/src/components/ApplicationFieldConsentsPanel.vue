@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
@@ -16,7 +16,7 @@ const emit = defineEmits<{
   reject: [reason: string]
 }>()
 
-const fieldChangeReason = ref('')
+const fieldChangeReason = defineModel<string>('reason', { default: '' })
 const isInitialReviewStage = computed(
   () => props.application.status === 'PendingReview' || props.application.status === 'Rejected',
 )
@@ -34,12 +34,10 @@ const hasPendingFieldChange = computed(
 
 function onApprove() {
   emit('approve', fieldChangeReason.value)
-  fieldChangeReason.value = ''
 }
 
 function onReject() {
   emit('reject', fieldChangeReason.value)
-  fieldChangeReason.value = ''
 }
 </script>
 

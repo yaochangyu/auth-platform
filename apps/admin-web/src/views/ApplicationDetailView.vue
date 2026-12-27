@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, shallowRef } from 'vue'
 import { useRoute } from 'vue-router'
 import ApplicationFieldConsentsPanel from '@/components/ApplicationFieldConsentsPanel.vue'
 import ErrorNotice from '@/components/ErrorNotice.vue'
@@ -22,12 +22,33 @@ import { useAdminApplications } from '@/composables/useAdminApplications'
 
 const applicationId = String(useRoute().params.applicationId)
 const { isLoading, isSaving, error, application, lastChange, fetchOne, changeStatus, reviewFieldChanges } = useAdminApplications()
-const reason = ref('')
-const fieldChangeNotice = ref('')
+const reason = shallowRef('')
+const fieldChangeReason = shallowRef('')
+const fieldChangeNotice = shallowRef('')
+const reviewNotice = shallowRef('')
 
 onMounted(() => fetchOne(applicationId))
 
+async function reloadOnConflict(onReloaded: () => void) {
+  const err = error.value
+  const isStale = err?.status === 409 && err.type?.endsWith('/stale-review-version')
+  const isConflict = err?.status === 409 && !err.type?.endsWith('/owner-suspended') && !isStale
+  if (!isStale && !isConflict) {
+    return
+  }
+
+  const message = isStale
+    ? '內容已更新，請重新確認後再審核'
+    : (err?.title || '內容已變更，請重新確認')
+  await fetchOne(applicationId)
+  if (!error.value) {
+    reviewNotice.value = message
+    onReloaded()
+  }
+}
+
 async function suspend() {
+  reviewNotice.value = ''
   if (await changeStatus(applicationId, 'Suspended', reason.value)) {
     reason.value = ''
     await fetchOne(applicationId)
@@ -35,33 +56,63 @@ async function suspend() {
 }
 
 async function activate() {
-  if (await changeStatus(applicationId, 'Active', reason.value)) {
+  reviewNotice.value = ''
+  if (await changeStatus(applicationId, 'Active', reason.value, application.value?.reviewVersion)) {
     reason.value = ''
     await fetchOne(applicationId)
+    return
   }
+  await reloadOnConflict(() => {
+    if (application.value?.status !== 'PendingReview' && application.value?.status !== 'Suspended') {
+      reason.value = ''
+    }
+  })
 }
 
 async function reject() {
-  if (await changeStatus(applicationId, 'Rejected', reason.value)) {
+  reviewNotice.value = ''
+  if (await changeStatus(applicationId, 'Rejected', reason.value, application.value?.reviewVersion)) {
     reason.value = ''
     await fetchOne(applicationId)
+    return
   }
+  await reloadOnConflict(() => {
+    if (application.value?.status !== 'PendingReview') {
+      reason.value = ''
+    }
+  })
 }
 
 async function approveFieldChanges(reviewReason: string) {
+  reviewNotice.value = ''
   fieldChangeNotice.value = ''
-  if (await reviewFieldChanges(applicationId, 'Approve', reviewReason)) {
+  if (await reviewFieldChanges(applicationId, 'Approve', reviewReason, application.value?.reviewVersion ?? '')) {
+    fieldChangeReason.value = ''
     fieldChangeNotice.value = '已核准欄位變更'
     await fetchOne(applicationId)
+    return
   }
+  await reloadOnConflict(() => {
+    if (application.value?.status !== 'Active' || application.value?.fieldChangeStatus !== 'PendingReview') {
+      fieldChangeReason.value = ''
+    }
+  })
 }
 
 async function rejectFieldChanges(reviewReason: string) {
+  reviewNotice.value = ''
   fieldChangeNotice.value = ''
-  if (await reviewFieldChanges(applicationId, 'Reject', reviewReason)) {
+  if (await reviewFieldChanges(applicationId, 'Reject', reviewReason, application.value?.reviewVersion ?? '')) {
+    fieldChangeReason.value = ''
     fieldChangeNotice.value = '已退件欄位變更'
     await fetchOne(applicationId)
+    return
   }
+  await reloadOnConflict(() => {
+    if (application.value?.status !== 'Active' || application.value?.fieldChangeStatus !== 'PendingReview') {
+      fieldChangeReason.value = ''
+    }
+  })
 }
 </script>
 
@@ -71,6 +122,13 @@ async function rejectFieldChanges(reviewReason: string) {
 
     <p v-if="isLoading" class="text-sm text-muted-foreground">載入中...</p>
     <ErrorNotice :error="error" />
+    <p
+      v-if="reviewNotice"
+      role="alert"
+      class="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
+    >
+      {{ reviewNotice }}
+    </p>
 
     <template v-if="application">
       <div class="space-y-3">
@@ -103,6 +161,12 @@ async function rejectFieldChanges(reviewReason: string) {
               >
                 {{ application.homepageUrl }}
               </a>
+              <span v-else class="text-muted-foreground">（未填寫）</span>
+            </dd>
+
+            <dt class="text-muted-foreground">Logo 網址</dt>
+            <dd class="break-all">
+              <span v-if="application.logoUrl">{{ application.logoUrl }}</span>
               <span v-else class="text-muted-foreground">（未填寫）</span>
             </dd>
 
@@ -158,6 +222,7 @@ async function rejectFieldChanges(reviewReason: string) {
       </div>
 
       <ApplicationFieldConsentsPanel
+        v-model:reason="fieldChangeReason"
         :application="application"
         :is-saving="isSaving"
         :notice="fieldChangeNotice"

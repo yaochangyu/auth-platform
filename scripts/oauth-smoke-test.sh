@@ -136,7 +136,9 @@ OAUTH=$(api GET "$DEV/api/v1/applications/$APP_ID/oauth-client" "$DEV_TOKEN")
 expect_eq "OAuth Client 類型" "$(jq -r .clientType <<<"$OAUTH")" Confidential
 ADMIN_TOKEN=$(first_party_token "$WORK/admin.jar" admin-web "$ADMIN_REDIRECT_URI" "openid profile admin_api")
 expect_nonempty "管理員取得 admin-web 的 Access Token" "$ADMIN_TOKEN"
-APPROVED=$(api PUT "$ADMIN/api/v1/admin/applications/$APP_ID/status" "$ADMIN_TOKEN" '{"status":"Active","reason":"煙霧測試核准上線"}')
+REVIEW_VERSION=$(api GET "$ADMIN/api/v1/admin/applications/$APP_ID" "$ADMIN_TOKEN" | jq -r .reviewVersion)
+expect_nonempty "取得審核版本識別" "$REVIEW_VERSION"
+APPROVED=$(api PUT "$ADMIN/api/v1/admin/applications/$APP_ID/status" "$ADMIN_TOKEN" "{\"status\":\"Active\",\"reason\":\"煙霧測試核准上線\",\"reviewVersion\":\"$REVIEW_VERSION\"}")
 expect_eq "管理員核准後狀態" "$(jq -r .application.status <<<"$APPROVED")" Active
 SECRET_JSON=$(api POST "$DEV/api/v1/applications/$APP_ID/oauth-client/secrets" "$DEV_TOKEN")
 SECRET=$(jq -r '.secret // empty' <<<"$SECRET_JSON" 2>/dev/null || true)

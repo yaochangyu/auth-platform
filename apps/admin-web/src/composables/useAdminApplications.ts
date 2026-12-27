@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { ref, shallowRef } from 'vue'
 import { apiRequest, problemOf } from '@/composables/useApi'
 import type {
   AdminApplication,
@@ -11,9 +11,9 @@ import type {
 import type { ProblemDetails } from '@/types/problem'
 
 export function useAdminApplications() {
-  const isLoading = ref(false)
-  const isSaving = ref(false)
-  const error = ref<ProblemDetails | null>(null)
+  const isLoading = shallowRef(false)
+  const isSaving = shallowRef(false)
+  const error = shallowRef<ProblemDetails | null>(null)
   const list = ref<AdminApplicationList>({ items: [], total: 0, page: 1, pageSize: 20 })
   const application = ref<AdminApplication | null>(null)
   const lastChange = ref<StatusChangeResponse | null>(null)
@@ -54,7 +54,7 @@ export function useAdminApplications() {
     isLoading.value = true
     try {
       const data = (await (await run(`/api/v1/admin/applications/${encodeURIComponent(applicationId)}`))?.json()) ?? null
-      if (data !== null || error.value?.status !== 0) {
+      if (data !== null) {
         application.value = data
       }
     } finally {
@@ -62,12 +62,21 @@ export function useAdminApplications() {
     }
   }
 
-  async function changeStatus(applicationId: string, status: ApplicationStatus, reason: string): Promise<boolean> {
+  async function changeStatus(
+    applicationId: string,
+    status: ApplicationStatus,
+    reason: string,
+    reviewVersion?: string,
+  ): Promise<boolean> {
     isSaving.value = true
     try {
       const response = await run(`/api/v1/admin/applications/${encodeURIComponent(applicationId)}/status`, {
         method: 'PUT',
-        body: JSON.stringify({ status, reason: reason || null }),
+        body: JSON.stringify({
+          status,
+          reason: reason || null,
+          ...(reviewVersion !== undefined ? { reviewVersion } : {}),
+        }),
       })
       if (response) {
         lastChange.value = (await response.json()) as StatusChangeResponse
@@ -84,6 +93,7 @@ export function useAdminApplications() {
     applicationId: string,
     decision: FieldChangeDecision,
     reason: string,
+    reviewVersion: string,
   ): Promise<boolean> {
     isSaving.value = true
     try {
@@ -91,7 +101,7 @@ export function useAdminApplications() {
         `/api/v1/admin/applications/${encodeURIComponent(applicationId)}/field-changes/review`,
         {
           method: 'PUT',
-          body: JSON.stringify({ decision, reason: reason || null }),
+          body: JSON.stringify({ decision, reason: reason || null, reviewVersion }),
         },
       )
       if (response) {

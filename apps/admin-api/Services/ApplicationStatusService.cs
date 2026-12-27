@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using AdminApi.Contracts;
 using AdminApi.Email;
@@ -6,6 +8,7 @@ using AdminApi.Infrastructure;
 using AuthShared;
 using Microsoft.EntityFrameworkCore;
 using OpenIddict.Abstractions;
+using static OpenIddict.Abstractions.OpenIddictConstants;
 
 namespace AdminApi.Services;
 
@@ -15,6 +18,8 @@ public enum StatusChangeOutcome
     NotFound,
     Unchanged,
     InvalidTransition,
+    MissingReviewVersion,
+    StaleReviewVersion,
     OwnerSuspended,
 }
 
@@ -33,7 +38,13 @@ public class ApplicationStatusService(
     TimeProvider timeProvider)
 {
     public async Task<StatusChangeExecutionResult> ChangeAsync(
-        Guid actorMemberId, string clientIp, Guid applicationId, ApplicationStatus newStatus, string? reason, CancellationToken cancellationToken)
+        Guid actorMemberId,
+        string clientIp,
+        Guid applicationId,
+        ApplicationStatus newStatus,
+        string? reason,
+        string? reviewVersion,
+        CancellationToken cancellationToken)
     {
         var ownerMemberId = await dbContext.Applications
             .AsNoTracking()
@@ -89,6 +100,24 @@ public class ApplicationStatusService(
                 StatusChangeOutcome.InvalidTransition,
                 null,
                 "待審核的應用程式不可停用，不核准請改用退件。");
+        }
+
+        if (before == ApplicationStatus.PendingReview && string.IsNullOrWhiteSpace(reviewVersion))
+        {
+            return new StatusChangeExecutionResult(StatusChangeOutcome.MissingReviewVersion, null);
+        }
+
+        if (newStatus is ApplicationStatus.Active or ApplicationStatus.Rejected && !string.IsNullOrWhiteSpace(reviewVersion))
+        {
+            var snapshot = await this.LoadReviewSnapshotAsync(application.Id, application.ClientId, cancellationToken);
+            var currentVersion = ComputeReviewVersion(application, snapshot);
+            if (!string.Equals(reviewVersion, currentVersion, StringComparison.Ordinal))
+            {
+                return new StatusChangeExecutionResult(
+                    StatusChangeOutcome.StaleReviewVersion,
+                    null,
+                    "內容已更新，請重新確認後再審核。");
+            }
         }
 
         if (newStatus == ApplicationStatus.Active && ownerStatus != 1)
@@ -175,16 +204,10 @@ public class ApplicationStatusService(
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
-        var consents = await dbContext.ApplicationFieldConsents
-            .AsNoTracking()
-            .Where(c => c.ApplicationId == application.Id)
-            .OrderBy(c => c.Field)
-            .ToListAsync(cancellationToken);
-        var ownerStatusText = ownerStatus switch { 0 => "Pending", 1 => "Active", _ => "Suspended" };
         return new StatusChangeExecutionResult(
             StatusChangeOutcome.Changed,
             new StatusChangeResponse(
-                AdminApplicationResponse.From(application, ownerStatusText, fieldConsents: consents),
+                await this.BuildApplicationResponseAsync(application, ownerStatus, cancellationToken),
                 breaker));
     }
 
@@ -194,6 +217,7 @@ public class ApplicationStatusService(
         Guid applicationId,
         FieldChangeDecision decision,
         string? reason,
+        string? reviewVersion,
         CancellationToken cancellationToken)
     {
         var ownerMemberId = await dbContext.Applications
@@ -221,11 +245,14 @@ public class ApplicationStatusService(
             return (StatusChangeOutcome.InvalidTransition, null, "只有啟用中且有待審欄位變更的應用程式可執行此審核。");
         }
 
-        var existingConsents = await dbContext.ApplicationFieldConsents
-            .AsNoTracking()
-            .Where(c => c.ApplicationId == application.Id)
-            .OrderBy(c => c.Field)
-            .ToListAsync(cancellationToken);
+        var snapshot = await this.LoadReviewSnapshotAsync(application.Id, application.ClientId, cancellationToken);
+        var currentVersion = ComputeReviewVersion(application, snapshot);
+        if (!string.Equals(reviewVersion, currentVersion, StringComparison.Ordinal))
+        {
+            return (StatusChangeOutcome.StaleReviewVersion, null, "內容已更新，請重新確認後再審核。");
+        }
+
+        var existingConsents = snapshot.FieldConsents;
         var beforeApproved = existingConsents
             .Where(c => c.Stage == MemberConsentFields.StageApproved)
             .Select(c => new { c.Field, c.Required, c.Purpose })
@@ -290,14 +317,100 @@ public class ApplicationStatusService(
         var ownerStatus = await dbContext.Database
             .SqlQuery<int?>($"select status as \"Value\" from members where id = {application.OwnerMemberId}")
             .SingleOrDefaultAsync(cancellationToken);
+
+        return (StatusChangeOutcome.Changed, await this.BuildApplicationResponseAsync(application, ownerStatus, cancellationToken), null);
+    }
+
+    public async Task<AdminApplicationResponse> BuildApplicationResponseAsync(
+        ManagedApplication application,
+        int? ownerStatus,
+        CancellationToken cancellationToken)
+    {
+        var snapshot = await this.LoadReviewSnapshotAsync(application.Id, application.ClientId, cancellationToken);
+        var version = ComputeReviewVersion(application, snapshot);
         var ownerStatusText = ownerStatus switch { 0 => "Pending", 1 => "Active", _ => "Suspended" };
-        var updatedConsents = await dbContext.ApplicationFieldConsents
+        return AdminApplicationResponse.From(
+            application,
+            ownerStatusText,
+            snapshot.ClientType,
+            snapshot.RedirectUris,
+            snapshot.PostLogoutRedirectUris,
+            snapshot.Scopes,
+            snapshot.FieldConsents,
+            version);
+    }
+
+    private sealed record ReviewSnapshot(
+        OAuthClientType? ClientType,
+        IReadOnlyList<string> RedirectUris,
+        IReadOnlyList<string> PostLogoutRedirectUris,
+        IReadOnlyList<string> Scopes,
+        IReadOnlyList<ManagedApplicationFieldConsent> FieldConsents);
+
+    private async Task<ReviewSnapshot> LoadReviewSnapshotAsync(Guid applicationId, string clientId, CancellationToken cancellationToken)
+    {
+        OAuthClientType? clientType = null;
+        IReadOnlyList<string> redirectUris = [];
+        IReadOnlyList<string> postLogoutRedirectUris = [];
+        IReadOnlyList<string> scopes = [];
+
+        if (await clients.FindByClientIdAsync(clientId, cancellationToken) is { } client)
+        {
+            clientType = await clients.GetClientTypeAsync(client, cancellationToken) switch
+            {
+                ClientTypes.Public => OAuthClientType.Public,
+                ClientTypes.Confidential => OAuthClientType.Confidential,
+                _ => null,
+            };
+            redirectUris = [.. await clients.GetRedirectUrisAsync(client, cancellationToken)];
+            postLogoutRedirectUris = [.. await clients.GetPostLogoutRedirectUrisAsync(client, cancellationToken)];
+            scopes =
+            [
+                .. (await clients.GetPermissionsAsync(client, cancellationToken))
+                    .Where(permission => permission.StartsWith(Permissions.Prefixes.Scope, StringComparison.Ordinal))
+                    .Select(permission => permission[Permissions.Prefixes.Scope.Length..]),
+            ];
+        }
+
+        var fieldConsents = await dbContext.ApplicationFieldConsents
             .AsNoTracking()
-            .Where(c => c.ApplicationId == application.Id)
+            .Where(c => c.ApplicationId == applicationId)
             .OrderBy(c => c.Field)
             .ToListAsync(cancellationToken);
 
-        return (StatusChangeOutcome.Changed, AdminApplicationResponse.From(application, ownerStatusText, fieldConsents: updatedConsents), null);
+        return new ReviewSnapshot(clientType, redirectUris, postLogoutRedirectUris, scopes, fieldConsents);
+    }
+
+    private static string ComputeReviewVersion(ManagedApplication application, ReviewSnapshot snapshot)
+    {
+        var payload = new
+        {
+            status = application.Status.ToString(),
+            name = application.Name,
+            description = application.Description,
+            contactEmail = application.ContactEmail,
+            logoUrl = application.LogoUrl,
+            homepageUrl = application.HomepageUrl,
+            purpose = application.Purpose,
+            organizationName = application.OrganizationName,
+            clientType = snapshot.ClientType?.ToString(),
+            redirectUris = snapshot.RedirectUris.OrderBy(u => u, StringComparer.Ordinal).ToArray(),
+            postLogoutRedirectUris = snapshot.PostLogoutRedirectUris.OrderBy(u => u, StringComparer.Ordinal).ToArray(),
+            scopes = snapshot.Scopes.OrderBy(s => s, StringComparer.Ordinal).ToArray(),
+            approvedFieldConsents = snapshot.FieldConsents
+                .Where(c => c.Stage == MemberConsentFields.StageApproved)
+                .OrderBy(c => c.Field, StringComparer.Ordinal)
+                .Select(c => new { field = c.Field, required = c.Required, purpose = c.Purpose })
+                .ToArray(),
+            pendingFieldConsents = snapshot.FieldConsents
+                .Where(c => c.Stage == MemberConsentFields.StagePending)
+                .OrderBy(c => c.Field, StringComparer.Ordinal)
+                .Select(c => new { field = c.Field, required = c.Required, purpose = c.Purpose })
+                .ToArray(),
+        };
+
+        var json = JsonSerializer.Serialize(payload);
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(json)));
     }
 
     private void EnqueueReviewEmail(ManagedApplication application, string? reason, DateTimeOffset now)

@@ -27,6 +27,9 @@ public class FieldChangeReviewRequestValidator : AbstractValidator<FieldChangeRe
     public FieldChangeReviewRequestValidator()
     {
         this.RuleFor(request => request.Decision).IsInEnum();
+        this.RuleFor(request => request.ReviewVersion)
+            .NotEmpty()
+            .WithMessage("審核欄位變更必須帶回版本識別。");
         this.RuleFor(request => request.Reason).MaximumLength(500);
         this.RuleFor(request => request.Reason)
             .Must(r => !string.IsNullOrWhiteSpace(r))

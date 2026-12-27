@@ -4,10 +4,10 @@ using AdminApi.Services;
 using AuthShared;
 using AuthShared.Web;
 using FluentValidation;
+using FluentValidation.Results;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
-using OpenIddict.Abstractions;
 using OpenIddict.EntityFrameworkCore.Models;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
@@ -17,7 +17,6 @@ namespace AdminApi.Controllers;
 [Authorize(Policy = AuthPolicies.Admin)]
 public class AdminApplicationsController(
     AdminApiDbContext dbContext,
-    IOpenIddictApplicationManager clients,
     ApplicationStatusService statusService,
     IValidator<StatusChangeRequest> validator,
     IValidator<FieldChangeReviewRequest> fieldChangeValidator) : ApiControllerBase
@@ -77,42 +76,11 @@ public class AdminApplicationsController(
             return this.NotFoundProblem();
         }
 
-        OAuthClientType? clientType = null;
-        IReadOnlyList<string> redirectUris = [];
-        IReadOnlyList<string> postLogoutRedirectUris = [];
-        IReadOnlyList<string> scopes = [];
-
-        if (await clients.FindByClientIdAsync(application.ClientId, cancellationToken) is { } client)
-        {
-            clientType = ToClientType(await clients.GetClientTypeAsync(client, cancellationToken));
-            redirectUris = [.. await clients.GetRedirectUrisAsync(client, cancellationToken)];
-            postLogoutRedirectUris = [.. await clients.GetPostLogoutRedirectUrisAsync(client, cancellationToken)];
-            scopes =
-            [
-                .. (await clients.GetPermissionsAsync(client, cancellationToken))
-                    .Where(permission => permission.StartsWith(Permissions.Prefixes.Scope, StringComparison.Ordinal))
-                    .Select(permission => permission[Permissions.Prefixes.Scope.Length..]),
-            ];
-        }
-
         var ownerStatus = await dbContext.Database
             .SqlQuery<int?>($"select status as \"Value\" from members where id = {application.OwnerMemberId}")
             .SingleOrDefaultAsync(cancellationToken);
 
-        var fieldConsents = await dbContext.ApplicationFieldConsents
-            .AsNoTracking()
-            .Where(c => c.ApplicationId == application.Id)
-            .OrderBy(c => c.Field)
-            .ToListAsync(cancellationToken);
-
-        return this.Ok(AdminApplicationResponse.From(
-            application,
-            ToMemberStatus(ownerStatus),
-            clientType,
-            redirectUris,
-            postLogoutRedirectUris,
-            scopes,
-            fieldConsents));
+        return this.Ok(await statusService.BuildApplicationResponseAsync(application, ownerStatus, cancellationToken));
     }
 
     private static string ToMemberStatus(int? status) => status switch
@@ -146,13 +114,16 @@ public class AdminApplicationsController(
 
         var clientIp = this.HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
         var execution = await statusService.ChangeAsync(
-            this.CurrentMemberId(), clientIp, applicationId, request.Status, request.Reason, cancellationToken);
+            this.CurrentMemberId(), clientIp, applicationId, request.Status, request.Reason, request.ReviewVersion, cancellationToken);
 
         return execution.Outcome switch
         {
             StatusChangeOutcome.NotFound => this.NotFoundProblem(),
             StatusChangeOutcome.Unchanged => this.ConflictProblem($"應用程式已經是 {request.Status} 狀態。"),
             StatusChangeOutcome.InvalidTransition => this.ConflictProblem(execution.ErrorMessage ?? "目前狀態不允許此轉換。"),
+            StatusChangeOutcome.MissingReviewVersion => this.ToValidationProblem(
+                new ValidationResult([new ValidationFailure("ReviewVersion", "審核待審應用程式必須帶回版本識別。")])),
+            StatusChangeOutcome.StaleReviewVersion => this.StaleReviewVersionProblem(execution.ErrorMessage),
             StatusChangeOutcome.OwnerSuspended => this.Problem(
                 type: "https://auth.1111.com.tw/errors/owner-suspended",
                 title: execution.ErrorMessage ?? "擁有者已停權，無法核准或取消停用。",
@@ -177,13 +148,19 @@ public class AdminApplicationsController(
 
         var clientIp = this.HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
         var (outcome, application, errorMessage) = await statusService.ReviewFieldChangesAsync(
-            this.CurrentMemberId(), clientIp, applicationId, request.Decision, request.Reason, cancellationToken);
+            this.CurrentMemberId(), clientIp, applicationId, request.Decision, request.Reason, request.ReviewVersion, cancellationToken);
 
         return outcome switch
         {
             StatusChangeOutcome.NotFound => this.NotFoundProblem(),
             StatusChangeOutcome.InvalidTransition => this.ConflictProblem(errorMessage ?? "目前狀態不允許審核欄位變更。"),
+            StatusChangeOutcome.StaleReviewVersion => this.StaleReviewVersionProblem(errorMessage),
             _ => this.Ok(application),
         };
     }
+
+    private ObjectResult StaleReviewVersionProblem(string? message) => this.Problem(
+        type: "https://auth.1111.com.tw/errors/stale-review-version",
+        title: message ?? "內容已更新，請重新確認後再審核。",
+        statusCode: StatusCodes.Status409Conflict);
 }
