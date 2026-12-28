@@ -25,12 +25,10 @@ public static class TestJwtIssuer
         RsaSecurityKey? signingKey = null)
     {
         var expires = DateTime.UtcNow + (lifetime ?? TimeSpan.FromMinutes(15));
-        var claims = new Dictionary<string, object> { ["sub"] = subject, ["scope"] = scope };
-
         return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
         {
             Issuer = Issuer,
-            Claims = claims,
+            Claims = new Dictionary<string, object> { ["sub"] = subject, ["scope"] = scope },
             NotBefore = expires.AddMinutes(-15),
             Expires = expires,
             SigningCredentials = new SigningCredentials(signingKey ?? SigningKey, SecurityAlgorithms.RsaSha256),

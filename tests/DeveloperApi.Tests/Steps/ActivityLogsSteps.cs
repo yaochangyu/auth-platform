@@ -271,6 +271,10 @@ public class ActivityLogsSteps(DeveloperApiTestBase testBase) : IAsyncDisposable
                 await testBase.SendAsync(HttpMethod.Get, $"/api/v1/applications/{appId}", token);
                 Assert.Equal("Rejected", testBase.LastBody.GetProperty("status").GetString());
                 Assert.Equal(project, testBase.LastBody.GetProperty("name").GetString());
+                await testBase.SendAsync(HttpMethod.Get, $"/api/v1/applications/{appId}/oauth-client", token);
+                Assert.Equal(
+                    ["https://app.example.com/callback"],
+                    testBase.LastBody.GetProperty("redirectUris").EnumerateArray().Select(x => x.GetString()).ToList());
                 break;
             case "發行 Client Secret":
                 await testBase.SendAsync(HttpMethod.Get, $"/api/v1/applications/{appId}/oauth-client", token);
@@ -379,24 +383,66 @@ public class ActivityLogsSteps(DeveloperApiTestBase testBase) : IAsyncDisposable
         Assert.True((bool)(await cmd.ExecuteScalarAsync())!);
     }
 
-    [Then("資料庫中專案 \"([^\"]*)\" 的 \"([^\"]*)\" 稽核紀錄前後值鍵集合應正確")]
-    public async Task ThenOAuth稽核鍵集合(string project, string action)
+    [Then("資料庫中專案 \"([^\"]*)\" 最新一筆 \"([^\"]*)\" 稽核紀錄的前後值應為:")]
+    public async Task ThenOAuth稽核前後值(string project, string action, Table table)
     {
-        var appId = testBase.ApplicationIds[project].ToString();
-        var expectedKeys = new HashSet<string> { "clientType", "redirectUris", "postLogoutRedirectUris", "scopes" };
+        var (before, after) = await this.ReadLatestValuesAsync(project, action);
+        var expectedKeys = table.Rows.Select(row => row["欄位"]).Order().ToList();
+        Assert.Equal(expectedKeys, before.EnumerateObject().Select(p => p.Name).Order().ToList());
+        Assert.Equal(expectedKeys, after.EnumerateObject().Select(p => p.Name).Order().ToList());
+
+        static string Flatten(JsonElement value) => value.ValueKind == JsonValueKind.Array
+            ? string.Join("、", value.EnumerateArray().Select(x => x.GetString()))
+            : value.GetString()!;
+
+        foreach (var row in table.Rows)
+        {
+            Assert.Equal(row["變更前"], Flatten(before.GetProperty(row["欄位"])));
+            Assert.Equal(row["變更後"], Flatten(after.GetProperty(row["欄位"])));
+        }
+    }
+
+    [Then("專案 \"([^\"]*)\" 最新一筆稽核紀錄的網址應與 OAuth Client 實際保存的一致")]
+    public async Task Then稽核網址等於實際保存(string project)
+    {
+        var (_, after) = await this.ReadLatestValuesAsync(project, "application.oauth_config_update");
+        await testBase.SendAsync(
+            HttpMethod.Get,
+            $"/api/v1/applications/{testBase.ApplicationIds[project]}/oauth-client",
+            testBase.TokenFor("Alice"));
+
+        foreach (var property in new[] { "redirectUris", "postLogoutRedirectUris" })
+        {
+            var saved = testBase.LastBody.GetProperty(property).EnumerateArray().Select(x => x.GetString()).Order(StringComparer.Ordinal).ToList();
+            Assert.Single(saved);
+            Assert.Equal(saved, after.GetProperty(property).EnumerateArray().Select(x => x.GetString()).ToList());
+        }
+    }
+
+    [Given("讀取稽核紀錄暫時失敗")]
+    public async Task Given讀取稽核失敗()
+    {
+        await testBase.StopAsync();
+        testBase.Start(factory => factory.DbInterceptors.Add(new AuditReadFaultInterceptor()));
+    }
+
+    [Then("Problem Details 的標題應為 \"([^\"]*)\"")]
+    public void Then標題(string title) => Assert.Equal(title, testBase.LastBody.GetProperty("title").GetString());
+
+    private async Task<(JsonElement Before, JsonElement After)> ReadLatestValuesAsync(string project, string action)
+    {
         await using var conn = new NpgsqlConnection(TestRunHooks.ConnectionString);
         await conn.OpenAsync();
         await using var cmd = new NpgsqlCommand(
             "select before_json::text, after_json::text from audit_logs where target_id = @id and action = @action order by id desc limit 1",
             conn);
-        cmd.Parameters.AddWithValue("id", appId);
+        cmd.Parameters.AddWithValue("id", testBase.ApplicationIds[project].ToString());
         cmd.Parameters.AddWithValue("action", action);
         await using var reader = await cmd.ExecuteReaderAsync();
         Assert.True(await reader.ReadAsync());
-        var beforeDoc = JsonSerializer.Deserialize<JsonElement>(reader.GetString(0));
-        var afterDoc = JsonSerializer.Deserialize<JsonElement>(reader.GetString(1));
-        Assert.Equal(expectedKeys, beforeDoc.EnumerateObject().Select(p => p.Name).ToHashSet());
-        Assert.Equal(expectedKeys, afterDoc.EnumerateObject().Select(p => p.Name).ToHashSet());
+        return (
+            JsonSerializer.Deserialize<JsonElement>(reader.GetString(0)),
+            JsonSerializer.Deserialize<JsonElement>(reader.GetString(1)));
     }
 
     [Then("資料庫中專案 \"([^\"]*)\" 最新一筆稽核紀錄的 details_json 應包含 clearedSecrets 為 (\\d+)")]
@@ -838,5 +884,27 @@ public class ActivityLogsSteps(DeveloperApiTestBase testBase) : IAsyncDisposable
             Assert.False(string.IsNullOrWhiteSpace(entry.ClientIp));
             Assert.NotNull(entry.AfterJson);
         }
+    }
+
+    [Then("AdminApiDbContext 中 Secret 發行紀錄的前後值只含實際的 secretId 與前綴，OAuth 設定紀錄的 clientType 由 \"([^\"]*)\" 改為 \"([^\"]*)\"")]
+    public async Task ThenAdminDbContext前後值(string beforeType, string afterType)
+    {
+        var appId = testBase.ApplicationIds.Values.Single().ToString();
+        var options = new DbContextOptionsBuilder<AdminApiDbContext>()
+            .UseNpgsql(TestRunHooks.ConnectionString, npgsql => npgsql.MigrationsHistoryTable(AdminApiDbContext.MigrationsHistoryTable))
+            .UseSnakeCaseNamingConvention()
+            .Options;
+        await using var adminDb = new AdminApiDbContext(options);
+        var logs = await adminDb.AuditLogs.AsNoTracking().Where(x => x.TargetId == appId).OrderBy(x => x.Id).ToListAsync();
+
+        var issue = logs.Single(x => x.Action == "application.secret_issue");
+        Assert.Null(issue.BeforeJson);
+        var issued = JsonSerializer.Deserialize<JsonElement>(issue.AfterJson!);
+        Assert.Equal(["prefix", "secretId"], issued.EnumerateObject().Select(p => p.Name).Order().ToList());
+        Assert.Equal(this._secretPrefixes.Single(), issued.GetProperty("prefix").GetString());
+
+        var config = logs.Last(x => x.Action == "application.oauth_config_update");
+        Assert.Equal(beforeType, JsonSerializer.Deserialize<JsonElement>(config.BeforeJson!).GetProperty("clientType").GetString());
+        Assert.Equal(afterType, JsonSerializer.Deserialize<JsonElement>(config.AfterJson!).GetProperty("clientType").GetString());
     }
 }

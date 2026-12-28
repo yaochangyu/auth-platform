@@ -45,7 +45,12 @@ Feature: 應用專案憑據與 OAuth 設定變更歷史（Activity Logs）
       | application.oauth_config_update | 開發者 | 建立初始 OAuth 設定     |
     And 變更歷史回應不應包含 "https://app.example.com/callback-2"
     And 變更歷史回應與資料庫稽核紀錄皆不應包含 "計費服務"
-    And 資料庫中專案 "Alice-App" 的 "application.oauth_config_update" 稽核紀錄前後值鍵集合應正確
+    And 資料庫中專案 "Alice-App" 最新一筆 "application.oauth_config_update" 稽核紀錄的前後值應為:
+      | 欄位                   | 變更前                           | 變更後                                                                    |
+      | clientType             | Public                           | Confidential                                                              |
+      | redirectUris           | https://app.example.com/callback | https://app.example.com/callback、https://app.example.com/callback-2      |
+      | postLogoutRedirectUris |                                  | https://app.example.com/logout                                            |
+      | scopes                 | openid、profile                  | email、openid、profile                                                    |
 
   Scenario: 退件後重新送審，僅 OAuth 設定有變才寫入歷史
     Given 專案 "Alice-App" 已被管理員退件，原因 "用途說明不足"
@@ -68,9 +73,29 @@ Feature: 應用專案憑據與 OAuth 設定變更歷史（Activity Logs）
     Then 回應狀態碼應為 200
     When 開發者 "Alice" 設定專案 "Alice-App" 的 OAuth Client：類型 "Confidential"、Redirect URIs "https://app.example.com/callback"、Post Logout URIs ""、範疇 "profile、openid"
     Then 回應狀態碼應為 200
+    When 開發者 "Alice" 設定專案 "Alice-App" 的 OAuth Client：類型 "Confidential"、Redirect URIs "https://app.example.com/callback、https://app.example.com/callback-2"、Post Logout URIs ""、範疇 "openid、profile"
+    Then 回應狀態碼應為 200
+    When 開發者 "Alice" 設定專案 "Alice-App" 的 OAuth Client：類型 "Confidential"、Redirect URIs "https://app.example.com/callback-2、https://app.example.com/callback"、Post Logout URIs ""、範疇 "profile、openid"
+    Then 回應狀態碼應為 200
     When 開發者 "Alice" 查詢專案 "Alice-App" 的變更歷史，第 1 頁、每頁 20 筆
     Then 回應狀態碼應為 200
-    And 變更歷史總筆數應為 2
+    And 變更歷史總筆數應為 3
+
+  Scenario: 等價網址重複送出只記錄一次，且稽核內容只含實際保存的網址
+    Given 開發者 "Alice" 已將專案 "Alice-App" 設為 Confidential Client
+    When 開發者 "Alice" 設定專案 "Alice-App" 的 OAuth Client：類型 "Confidential"、Redirect URIs "https://a.example.com、https://a.example.com/"、Post Logout URIs "https://b.example.com、https://b.example.com/"、範疇 "openid、profile"
+    Then 回應狀態碼應為 200
+    When 開發者 "Alice" 設定專案 "Alice-App" 的 OAuth Client：類型 "Confidential"、Redirect URIs "https://a.example.com、https://a.example.com/"、Post Logout URIs "https://b.example.com、https://b.example.com/"、範疇 "openid、profile"
+    Then 回應狀態碼應為 200
+    And 專案 "Alice-App" 的 "application.oauth_config_update" 稽核紀錄恰有 3 筆
+    And 專案 "Alice-App" 最新一筆稽核紀錄的網址應與 OAuth Client 實際保存的一致
+
+  Scenario: 變更歷史讀取失敗時回傳 503，且不說成變更未套用
+    Given 讀取稽核紀錄暫時失敗
+    When 開發者 "Alice" 查詢專案 "Alice-App" 的變更歷史，第 1 頁、每頁 20 筆
+    Then 回應狀態碼應為 503
+    And 回應應為 Problem Details
+    And Problem Details 的標題應為 "變更歷史暫時無法讀取，請稍後再試"
 
   Scenario: Confidential 改為 Public 清除全部有效 Secret 時，寫入一筆含 clearedSecrets 的設定變更紀錄
     Given 開發者 "Alice" 已將專案 "Alice-App" 設為 Confidential Client
@@ -242,3 +267,4 @@ Feature: 應用專案憑據與 OAuth 設定變更歷史（Activity Logs）
     Given 開發者 "Alice" 已將專案 "Alice-App" 設為 Confidential Client
     And 開發者 "Alice" 已為專案 "Alice-App" 產生 Client Secret
     Then AdminApiDbContext 的 AuditLogs 應包含專案 "Alice-App" 由開發者 "Alice" 執行的 "application.secret_issue" 與 "application.oauth_config_update" 紀錄
+    And AdminApiDbContext 中 Secret 發行紀錄的前後值只含實際的 secretId 與前綴，OAuth 設定紀錄的 clientType 由 "Public" 改為 "Confidential"

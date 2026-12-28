@@ -1,8 +1,8 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { Browser, Page } from '@playwright/test'
+import type { Browser, Locator, Page } from '@playwright/test'
 import type { MailpitClient } from '../support/mailpit-client'
 import { test, expect } from '../support/test-fixtures'
 import { MemberPage } from '../pages/member-page'
@@ -35,8 +35,8 @@ async function createApp(dev: DeveloperPage, email: string, name = `E2E 應用 $
   return { id: dev.page.url().split('/').pop()!, name }
 }
 
-/** 以另一個瀏覽器情境的平台管理員，走管理後台核准上線 */
-async function approveApp(browser: Browser, mailpit: MailpitClient, id: string) {
+/** 以另一個瀏覽器情境的平台管理員操作管理後台的應用詳情頁 */
+async function asAdmin(browser: Browser, mailpit: MailpitClient, id: string, act: (admin: AdminPage, page: Page) => Promise<void>) {
   const context = await browser.newContext()
   const page = await context.newPage()
   const email = newEmail()
@@ -47,9 +47,16 @@ async function approveApp(browser: Browser, mailpit: MailpitClient, id: string) 
   await login(member, email)
   const admin = new AdminPage(page)
   await admin.gotoAppDetail(id)
-  await admin.clickApprove()
-  await expect(page.getByText('啟用中', { exact: true })).toBeVisible()
+  await act(admin, page)
   await context.close()
+}
+
+/** 以平台管理員核准上線 */
+function approveApp(browser: Browser, mailpit: MailpitClient, id: string) {
+  return asAdmin(browser, mailpit, id, async (admin, page) => {
+    await admin.clickApprove()
+    await expect(page.getByText('啟用中', { exact: true })).toBeVisible()
+  })
 }
 
 test('SSO 身分延續：免輸入帳密且導覽列顯示會員 Email', async ({ page, mailpit }) => {
@@ -216,6 +223,78 @@ test('應用詳情頁顯示授權數、端點一鍵複製、四語言範例碼�
       expect(code).not.toMatch(secretPattern)
     }
   }
+
+  // 4. 剪貼簿不可用時提示手動複製，下次複製成功即清除
+  const copyFailure = page.getByText('無法自動複製，請手動選取內容複製。')
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true }))
+  await dev.copyEndpoint('token')
+  await expect(copyFailure).toBeVisible()
+  await page.evaluate(() => delete (navigator as { clipboard?: unknown }).clipboard)
+  await dev.copyEndpoint('token')
+  await expect(copyFailure).toHaveCount(0)
+})
+
+test('OAuth 設定未載入、讀取失敗或沒有 Redirect URI 時不產生 PKCE 範例', async ({ page, browser, mailpit }) => {
+  const { dev, email } = await signedInDeveloper(page, mailpit)
+  const { id } = await createApp(dev, email)
+  await approveApp(browser, mailpit, id)
+
+  const url = `**/api/v1/applications/${id}/oauth-client`
+  const pkce = page.getByTestId('quickstart-pkce-code')
+  const hmac = page.getByTestId('quickstart-hmac-code')
+  let release!: () => void
+  const held = new Promise<void>((resolve) => { release = resolve })
+  await page.route(url, async (route) => {
+    await held
+    await route.fulfill({ status: 500, contentType: 'application/problem+json', body: JSON.stringify({ title: '伺服器錯誤', status: 500 }) })
+  })
+
+  await dev.gotoAppDetail(id)
+  await expect(hmac).toBeVisible()
+  await expect(page.getByText('載入中...')).toBeVisible()
+  await expect(pkce).toHaveCount(0)
+
+  release()
+  await expect(page.getByText('無法取得 OAuth 設定，請重新整理')).toBeVisible()
+  await expect(pkce).toHaveCount(0)
+  await expect(hmac).toBeVisible()
+  await expect(page.getByTestId('copy-endpoint-token')).toBeVisible()
+
+  await page.unroute(url)
+  await page.route(url, async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, json: { ...(await response.json()), redirectUris: [] } })
+  })
+  await page.reload()
+  await expect(page.getByText('請先到 OAuth 設定頁填寫 Redirect URI')).toBeVisible()
+  await expect(pkce).toHaveCount(0)
+})
+
+test('退件重新送審後變更歷史立即更新；回應不是 JSON 時顯示錯誤', async ({ page, browser, mailpit }) => {
+  const { dev, email } = await signedInDeveloper(page, mailpit)
+  const { id } = await createApp(dev, email)
+  await asAdmin(browser, mailpit, id, async (admin, adminPage) => {
+    await admin.rejectApp('回調網址需調整')
+    await expect(adminPage.getByText('已退件', { exact: true })).toBeVisible()
+  })
+
+  await dev.gotoAppDetail(id)
+  await dev.waitForDetailLoaded()
+  const history = dev.getActivityLogsSection()
+  await expect(history.locator('li')).toHaveCount(1)
+
+  await page.locator('#sub-redirectUris').fill('https://example.com/callback-2')
+  await dev.resubmitApp('更換回調網址')
+  await expect(page.getByText('已重新送出審核申請')).toBeVisible()
+  await expect(history.locator('li')).toHaveCount(2)
+
+  await page.route(`**/api/v1/applications/${id}/activity-logs*`, (route) =>
+    route.fulfill({ status: 200, contentType: 'text/html', body: '<html></html>' }),
+  )
+  await page.reload()
+  await dev.waitForDetailLoaded()
+  await expect(history).toContainText('發生未預期的錯誤，請稍後再試。')
+  await expect(history).not.toContainText('尚無變更紀錄')
 })
 
 type SnippetLang = 'cURL' | 'C#' | 'TypeScript' | 'Python'
@@ -281,7 +360,7 @@ async function waitForAuthorizeUrl(proc: ChildProcessWithoutNullStreams, timeout
   })
 }
 
-async function obtainAuthCode(browser: Browser, mailpit: MailpitClient, authorizeUrl: string, memberEmail?: string) {
+async function obtainCallbackUrl(browser: Browser, mailpit: MailpitClient, authorizeUrl: string, memberEmail?: string) {
   const ctx = await browser.newContext()
   const userPage = await ctx.newPage()
   const email = memberEmail ?? newEmail()
@@ -295,24 +374,20 @@ async function obtainAuthCode(browser: Browser, mailpit: MailpitClient, authoriz
     const callbackReq = userPage.waitForRequest((req) => req.url().startsWith('https://example.com/callback'))
     const consent = new AuthorizeConsentPage(userPage)
     await consent.login(email, PASSWORD)
-    if (memberEmail) {
-      const req = await callbackReq
-      const code = new URL(req.url()).searchParams.get('code')
-      expect(code).toBeTruthy()
-      return { code: code!, email }
+    if (!memberEmail) {
+      await expect(userPage).toHaveURL(/\/oauth\/consent\?consent_id=.+/)
+      await consent.approve()
     }
-    await expect(userPage).toHaveURL(/\/oauth\/consent\?consent_id=.+/)
-    const [req] = await Promise.all([callbackReq, consent.approve()])
-    const code = new URL(req.url()).searchParams.get('code')
-    expect(code).toBeTruthy()
-    return { code: code!, email }
+    const callbackUrl = (await callbackReq).url()
+    expect(new URL(callbackUrl).searchParams.getAll('code').at(-1)).toBeTruthy()
+    return { callbackUrl, email }
   } finally {
     await ctx.close()
   }
 }
 
 test('應用詳情頁的四語言範例碼可實際執行 HMAC 與 PKCE（Public／Confidential）並更新授權會員數', async ({ page, browser, mailpit }) => {
-  test.setTimeout(180_000)
+  test.setTimeout(300_000)
   const { dev, email } = await signedInDeveloper(page, mailpit)
   const { id } = await createApp(dev, email)
   await approveApp(browser, mailpit, id)
@@ -327,8 +402,22 @@ test('應用詳情頁的四語言範例碼可實際執行 HMAC 與 PKCE（Public
   const devPort = process.env.E2E_DEVELOPER_PORT ?? '8092'
   const authPort = process.env.E2E_AUTH_PORT ?? '8091'
   const workDir = mkdtempSync(join(tmpdir(), 'e2e-192-snippets-'))
+  // 合法但含各語言字串特殊字元的網址：範例必須原樣送出，且不可執行其中任何內容
+  const redirectUri = `https://example.com/callback?t=$(touch PWNED)&u=$tenant&b=\`touch PWNED2\`&q="'\\n`
+  const assertAuthorizeUrl = (authorizeUrl: string) => {
+    const params = new URL(authorizeUrl).searchParams
+    expect(params.get('redirect_uri')).toBe(redirectUri)
+    expect(params.get('state')).toBeTruthy()
+    expect(existsSync(join(workDir, 'PWNED'))).toBe(false)
+    expect(existsSync(join(workDir, 'PWNED2'))).toBe(false)
+  }
 
   try {
+    await dev.gotoOAuth(id)
+    await dev.fillOAuthForm({ redirectUri })
+    await dev.submitOAuthForm()
+    await expect(page.getByText('已儲存 OAuth 設定。')).toBeVisible()
+
     await dev.gotoAppDetail(id)
     await dev.waitForDetailLoaded()
     const clientId = await dev.getClientId()
@@ -337,6 +426,7 @@ test('應用詳情頁的四語言範例碼可實際執行 HMAC 與 PKCE（Public
     for (const [idx, lang] of (['cURL', 'C#', 'TypeScript', 'Python'] as const).entries()) {
       const { pkce, hmac } = await dev.selectSnippetTab(lang)
       expect(pkce).not.toContain('CLIENT_SECRET')
+      if (lang === 'cURL') expect(pkce).not.toContain('python')
 
       const hmacCode = hmac.replaceAll('http://developer.1111.com.tw:8092', `http://127.0.0.1:${devPort}`)
       const hmacRun = runSnippetCommand(lang, workDir, hmacCode, { API_KEY: apiKey, API_SECRET: apiSecret })
@@ -351,7 +441,8 @@ test('應用詳情頁的四語言範例碼可實際執行 HMAC 與 PKCE（Public
       )
       const pkceRun = runSnippetCommand(lang, workDir, pkceCode, {})
       const authorizeUrl = await waitForAuthorizeUrl(pkceRun.proc)
-      const { code, email: usedEmail } = await obtainAuthCode(
+      assertAuthorizeUrl(authorizeUrl)
+      const { callbackUrl, email: usedEmail } = await obtainCallbackUrl(
         browser,
         mailpit,
         authorizeUrl,
@@ -360,11 +451,19 @@ test('應用詳情頁的四語言範例碼可實際執行 HMAC 與 PKCE（Public
       if (idx === 0) {
         firstMemberEmail = usedEmail
       }
-      pkceRun.proc.stdin.write(`${code}\n`)
+      pkceRun.proc.stdin.write(`${callbackUrl}\n`)
       pkceRun.proc.stdin.end()
       const pkceResult = await pkceRun.done
       expect(pkceResult.exitCode, `${lang} PKCE Public stderr:\n${pkceResult.stderr}`).toBe(0)
       expect(pkceResult.stdout).toContain('access_token')
+
+      const forgedRun = runSnippetCommand(lang, workDir, pkceCode, {})
+      await waitForAuthorizeUrl(forgedRun.proc)
+      forgedRun.proc.stdin.end('https://example.com/callback?code=forged&state=wrong\n')
+      const forged = await forgedRun.done
+      expect(forged.exitCode, `${lang} 錯誤 state 應以非 0 結束`).not.toBe(0)
+      expect(forged.stderr, `${lang} 錯誤 state`).toContain('state 不符')
+      expect(forged.stdout).not.toContain('invalid_grant')
 
       if (idx <= 1) {
         await page.reload()
@@ -374,7 +473,7 @@ test('應用詳情頁的四語言範例碼可實際執行 HMAC 與 PKCE（Public
     }
 
     await dev.gotoOAuth(id)
-    await dev.fillOAuthForm({ redirectUri: 'https://example.com/callback', clientType: 'Confidential' })
+    await dev.fillOAuthForm({ redirectUri, clientType: 'Confidential' })
     await dev.submitOAuthForm()
     await expect(page.getByText('已儲存 OAuth 設定。')).toBeVisible()
     await dev.issueSecret()
@@ -395,8 +494,9 @@ test('應用詳情頁的四語言範例碼可實際執行 HMAC 與 PKCE（Public
       )
       const pkceRun = runSnippetCommand(lang, workDir, pkceCode, { CLIENT_SECRET: clientSecret })
       const authorizeUrl = await waitForAuthorizeUrl(pkceRun.proc)
-      const { code } = await obtainAuthCode(browser, mailpit, authorizeUrl)
-      pkceRun.proc.stdin.write(`${code}\n`)
+      assertAuthorizeUrl(authorizeUrl)
+      const { callbackUrl } = await obtainCallbackUrl(browser, mailpit, authorizeUrl)
+      pkceRun.proc.stdin.write(`${callbackUrl}\n`)
       pkceRun.proc.stdin.end()
       const pkceResult = await pkceRun.done
       expect(pkceResult.exitCode, `${lang} PKCE Confidential stderr:\n${pkceResult.stderr}`).toBe(0)
@@ -406,6 +506,39 @@ test('應用詳情頁的四語言範例碼可實際執行 HMAC 與 PKCE（Public
     rmSync(workDir, { recursive: true, force: true })
   }
 })
+
+type ActivityItem = { id: number; occurredAt: string; action: string; summary: string; actor: string }
+
+const ACTION_LABELS: Record<string, string> = {
+  'application.secret_issue': '發行 Client Secret',
+  'application.secret_revoke': '作廢 Client Secret',
+  'application.api_key_issue': '發行 API Key',
+  'application.api_key_revoke': '撤銷 API Key',
+  'application.oauth_config_update': '變更 OAuth 設定',
+  'application.suspend': '平台停用應用程式',
+}
+
+/**
+ * 重新載入詳情頁並逐列比對 API 回應。順序只以回應的 occurredAt 判斷：
+ * 主機時鐘可能倒退，操作先後不代表時間先後。
+ */
+async function loadHistory(page: Page, history: Locator, id: string, load: () => Promise<unknown>) {
+  const responded = page.waitForResponse((res) => res.url().includes(`/applications/${id}/activity-logs`) && res.ok())
+  await load()
+  const { items } = (await (await responded).json()) as { items: ActivityItem[] }
+  const times = items.map((item) => Date.parse(item.occurredAt))
+  expect(times).toEqual([...times].sort((a, b) => b - a))
+
+  const rows = history.locator('li')
+  await expect(rows).toHaveCount(items.length)
+  for (const [index, item] of items.entries()) {
+    const time = await page.evaluate((value) => new Date(value).toLocaleString(), item.occurredAt)
+    for (const text of [ACTION_LABELS[item.action], item.summary, `${time}・${item.actor}`]) {
+      await expect(rows.nth(index)).toContainText(text)
+    }
+  }
+  return items
+}
 
 test('應用詳情頁的歷史清單顯示中文動作、前綴、分頁、管理員停用隱藏原因與後台可查紀錄', async ({ page, browser, mailpit }) => {
   const { dev, email } = await signedInDeveloper(page, mailpit)
@@ -435,24 +568,26 @@ test('應用詳情頁的歷史清單顯示中文動作、前綴、分頁、管�
   await page.getByRole('button', { name: '確定撤銷' }).click()
   await expect(page.getByText(/已撤銷/)).toBeVisible()
 
-  // 回到詳情頁驗證中文名稱、前綴與順序（由新到舊）
-  await dev.gotoAppDetail(id)
-  await dev.waitForDetailLoaded()
+  // 回到詳情頁驗證中文名稱、前綴、操作者、時間與順序
   const history = dev.getActivityLogsSection()
-  await expect(history).toBeVisible()
-  await expect(history.getByText('載入中...')).toHaveCount(0)
-
-  const items = history.locator('li')
-  await expect(items.nth(0)).toContainText('撤銷 API Key')
-  await expect(items.nth(0)).toContainText(keyPrefix)
-  await expect(items.nth(0)).toContainText('開發者')
-  await expect(items.nth(1)).toContainText('發行 API Key')
-  await expect(items.nth(1)).toContainText(keyPrefix)
-  await expect(items.nth(2)).toContainText('作廢 Client Secret')
-  await expect(items.nth(2)).toContainText(secretPrefix)
-  await expect(items.nth(3)).toContainText('發行 Client Secret')
-  await expect(items.nth(3)).toContainText(secretPrefix)
-  await expect(items.nth(4)).toContainText('變更 OAuth 設定')
+  const items = await loadHistory(page, history, id, () => dev.gotoAppDetail(id))
+  expect(items.map((item) => item.action).sort()).toEqual([
+    'application.api_key_issue',
+    'application.api_key_revoke',
+    'application.oauth_config_update',
+    'application.oauth_config_update',
+    'application.secret_issue',
+    'application.secret_revoke',
+  ])
+  expect(items.every((item) => item.actor === '開發者')).toBe(true)
+  for (const [label, prefix] of [
+    ['撤銷 API Key', keyPrefix],
+    ['發行 API Key', keyPrefix],
+    ['作廢 Client Secret', secretPrefix],
+    ['發行 Client Secret', secretPrefix],
+  ]) {
+    await expect(history.locator('li', { hasText: label })).toContainText(prefix)
+  }
   await expect(history).not.toContainText(keyName)
 
   // 管理員在畫面停用應用並填入可辨識原因；同時驗證後台稽核紀錄篩選與 clientIp
@@ -470,18 +605,22 @@ test('應用詳情頁的歷史清單顯示中文動作、前綴、分頁、管�
 
   await admin.gotoAuditLogs()
   await admin.searchLogs('application.secret_issue', id)
+  // 等清單換成篩選後的內容，避免讀到查詢前的清單
+  await expect
+    .poll(async () => {
+      const rows = await admin.getLogItems()
+      return rows.length > 0 && rows.every((row) => row.includes('application.secret_issue'))
+    })
+    .toBe(true)
   const logItems = await admin.getLogItems()
-  expect(logItems.length).toBeGreaterThan(0)
-  expect(logItems[0]).toContain('application.secret_issue')
   const netPrefix = process.env.AUTH_NET_PREFIX ?? '10.201.112'
   expect(logItems[0]).not.toMatch(new RegExp(`${netPrefix.replaceAll('.', '\\.')}\\.12(?!\\d)`))
   await adminCtx.close()
 
   // 開發者詳情頁顯示「平台停用應用程式」「平台管理員」，不含停用原因與管理員 Email
-  await page.reload()
-  await dev.waitForDetailLoaded()
-  await expect(history.locator('li').first()).toContainText('平台停用應用程式')
-  await expect(history.locator('li').first()).toContainText('平台管理員')
+  const suspendedItems = await loadHistory(page, history, id, () => page.reload())
+  expect(suspendedItems.filter((item) => item.actor === '平台管理員').map((item) => item.action)).toEqual(['application.suspend'])
+  await expect(history.locator('li', { hasText: '平台停用應用程式' })).toContainText('平台管理員')
   await expect(history).not.toContainText(suspendReason)
   await expect(history).not.toContainText(adminEmail)
 
