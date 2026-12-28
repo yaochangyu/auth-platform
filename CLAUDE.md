@@ -36,6 +36,7 @@
 - 後端 API 只寫 BDD + WebApplicationFactory + Testcontainers（真實 PostgreSQL）的情境整合測試，不寫非必要的孤立單元測試。
 - 前端行為用 `e2e/` 的 Playwright，在隔離的 compose 專案驗證（用法見 `README.md`）。
 - **完整測試**：`dotnet test AuthPlatform.slnx -m:1` 加隔離的 `npm run test:e2e`，只在併回前跑一次，其他時候只跑本單相關的測試。
+- commit 前檢查：`npm run check`，git hook 的啟用方式見 `README.md`。
 
 ### 後端（ASP.NET Core，.NET 10）
 - **API First**：先寫 OpenAPI 規格，再由契約驅動前後端實作。

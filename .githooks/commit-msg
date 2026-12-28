@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# commit 訊息檢查：不可有 Co-authored-by；工單分支（名稱以單號開頭）最後一行須為 Bundle: #N。
+set -euo pipefail
+# 去掉 `commit -v` 附的 diff 與註解行
+msg=$(sed '/^# -\{24\} >8 -\{24\}$/,$d' "$1" | git stripspace --strip-comments)
+
+if grep -qiE '^[[:space:]]*co-authored-by[[:space:]]*:' <<<"$msg"; then
+  echo "commit 訊息不可有 Co-authored-by" >&2
+  exit 1
+fi
+
+branch=$(git symbolic-ref --quiet --short HEAD || true)
+# main 與非工單分支不要求 Bundle
+[[ ${branch##*/} =~ ^([0-9]+)- ]] || exit 0
+ticket=${BASH_REMATCH[1]}
+# 合併 commit 不要求 Bundle
+if git rev-parse -q --verify MERGE_HEAD >/dev/null; then exit 0; fi
+
+if [ "$(tail -n 1 <<<"$msg")" != "Bundle: #$ticket" ]; then
+  echo "工單分支 $branch 的 commit 訊息最後一行須為 Bundle: #$ticket" >&2
+  exit 1
+fi

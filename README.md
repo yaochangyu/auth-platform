@@ -160,6 +160,12 @@ docker compose -p "$E2E_COMPOSE_PROJECT" -f docker-compose.yml -f docker-compose
 
 ---
 
+#### commit 前檢查與 CI
+
+`npm run check`（需先 `npm ci`）檢查 e2e 型別、`scripts/*.sh` 語法與文件產出物同步。啟用版控內的 git hook，每個 clone 執行一次即可（worktree 共用此設定）：`git config core.hooksPath .githooks`。GitHub Actions（`.github/workflows/ci.yml`）另建置三個前端並跑後端完整測試，不含瀏覽器測試。
+
+---
+
 ### 部署注意：Data Protection 金鑰環
 
 identity-api（TOTP 密鑰、Session Cookie）、developer-api（API Secret）把敏感資料以 ASP.NET Core Data Protection 加密保存，金鑰環一旦遺失就無法解密。

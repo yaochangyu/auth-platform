@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# 對「即將提交的內容」（index 的副本）執行 scripts/check.sh；啟用方式見 README.md。
+set -euo pipefail
+root=$(git rev-parse --show-toplevel)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+git checkout-index -a --prefix="$tmp/"
+[ -f "$tmp/scripts/check.sh" ] || exit 0
+if [ ! -d "$root/node_modules" ]; then
+  echo "commit 前檢查需要 node_modules：請先在 $root 執行 npm ci" >&2
+  exit 1
+fi
+ln -s "$root/node_modules" "$tmp/node_modules"
+env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE bash "$tmp/scripts/check.sh"

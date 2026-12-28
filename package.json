@@ -2,6 +2,7 @@
   "name": "auth-platform-e2e",
   "private": true,
   "scripts": {
+    "check": "bash scripts/check.sh",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
     "docs:diagrams": "node scripts/generate-guide-diagrams.mjs && node scripts/generate-state-diagrams.mjs && node scripts/generate-c4-diagrams.mjs",

@@ -76,8 +76,8 @@ block "check：產出物被手改" '01-system-topology\.svg' check
 reset_to main
 
 sed -i '0,/^  title: .*/s//&（已改）/' "$REPO/docs/specs/admin-api-v1.yaml"
-block "check：改了來源未重建" 'auth-platform-all-v1\.yaml' check
-allow "check 失敗時也不改動產出物" g diff --quiet -- docs/specs/auth-platform-all-v1.yaml
+block "check：改了來源未重建" 'auth-platform-spec-guide\.html' check
+allow "check 失敗時也不改動產出物" g diff --quiet -- docs/auth-platform-spec-guide.html
 reset_to main
 
 echo "== pre-commit"
@@ -89,9 +89,9 @@ echo 'const broken: number = "x"' >"$REPO/e2e/zz-type-error.ts"
 g add e2e/zz-type-error.ts
 block "型別錯誤被擋" 'TS2322' commit -m "type" -m "Bundle: #210"
 reset_to 210-ticket
-echo 'const broken: number = "x"' >"$REPO/e2e/zz-type-error.ts"
-g add e2e/zz-type-error.ts
-echo 'export const fixed = 1' >"$REPO/e2e/zz-type-error.ts"
+echo 'const broken: number = "x"' >"$REPO/e2e/zz-staged.ts"
+g add e2e/zz-staged.ts
+echo 'export const fixed = 1' >"$REPO/e2e/zz-staged.ts"
 block "已暫存錯誤、工作目錄已修好仍被擋" 'TS2322' commit -m "type" -m "Bundle: #210"
 reset_to 210-ticket
 
