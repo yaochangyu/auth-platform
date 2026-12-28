@@ -59,7 +59,7 @@ public class LoginGuard(IdentityApiDbContext dbContext, TimeProvider timeProvide
     public Task<bool?> SecondFactorAsync(Guid memberId, string? recordMethod, Func<Task<bool>>? stillValid, Func<Task<bool>> verify, CancellationToken cancellationToken) =>
         this.AttemptAsync(LoginSubject.Member(memberId), true, recordMethod, LoginFailureReasons.InvalidSecondFactor, stillValid, verify, true, cancellationToken);
 
-    // 寄第二步驗證碼前的檢查（不比對、不計次）。
+    // 寄第二步驗證碼前的檢查（不比對、不計次；時鐘回撥時可能改早放行時間）。
     public async Task EnsureSecondFactorAllowedAsync(Guid memberId, CancellationToken cancellationToken)
     {
         var key = LoginSubject.Member(memberId).Key;
@@ -72,7 +72,7 @@ public class LoginGuard(IdentityApiDbContext dbContext, TimeProvider timeProvide
         var ip = this.CurrentIp();
         var now = this.Now();
         var backoff = await dbContext.LoginBackoffs.AsNoTracking().SingleOrDefaultAsync(row => row.AccountKey == key && row.Ip == ip, cancellationToken);
-        var remaining = await this.RemainingBackoffAsync(backoff, now, cancellationToken);
+        var remaining = await this.ClampBackoffAsync(backoff, now, cancellationToken);
         if (remaining > TimeSpan.Zero)
         {
             throw new LoginBackoffException(Seconds(remaining));
@@ -119,10 +119,10 @@ public class LoginGuard(IdentityApiDbContext dbContext, TimeProvider timeProvide
             {
                 (rejected, disabled, reason) = (true, true, LoginFailureReasons.PasswordDisabled);
             }
-            else if (await this.RemainingBackoffAsync(backoff, now, cancellationToken) is var remaining && remaining > TimeSpan.Zero)
+            else if (await this.ClampBackoffAsync(backoff, now, cancellationToken) is var remaining && remaining > TimeSpan.Zero)
             {
                 (rejected, retryAfter, reason) = (true, remaining, LoginFailureReasons.Backoff);
-                // 重定的放行時間要留下；這條路徑沒呼叫 verify，不會帶出其他寫入。
+                // 重定的放行時間要留下；這條路徑沒呼叫 verify，除了帳號鎖定列（值不變）沒有其他寫入。
                 await transaction.CommitAsync(cancellationToken);
             }
             else if (await verify())
@@ -186,7 +186,7 @@ public class LoginGuard(IdentityApiDbContext dbContext, TimeProvider timeProvide
 
     // 回傳還要等多久（<= 0 即放行）。時鐘回撥後需重定放行時間時一併寫入：只改早、不算失敗；
     // 次數已變（期間有新的失敗）或已歸零則不寫。
-    private async Task<TimeSpan> RemainingBackoffAsync(LoginBackoff? backoff, DateTimeOffset now, CancellationToken cancellationToken)
+    private async Task<TimeSpan> ClampBackoffAsync(LoginBackoff? backoff, DateTimeOffset now, CancellationToken cancellationToken)
     {
         if (backoff is null)
         {
