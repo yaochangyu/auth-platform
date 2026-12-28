@@ -9,6 +9,8 @@ if [ -n "${E2E_COMPOSE_PROJECT:-}" ]; then
     fi
   done
   export COMPOSE_PROJECT_NAME="$E2E_COMPOSE_PROJECT"
+  # 隔離環境只認 E2E_*：清掉外部殘留值，避免連到別的環境（README：跑 e2e 時不可設定 *_PORT）。
+  unset MAILPIT_API_URL SMSPIT_API_URL MEMBER_PORT AUTH_PORT DEVELOPER_PORT ADMIN_PORT
 fi
 
 # 對外網址與 redirect_uri 必須依 compose 自身的 *_PORT 計算（e2e 只換主機埠，容器內設定仍用這組埠號）。
@@ -24,6 +26,7 @@ DEV_REDIRECT_URI="http://developer.1111.com.tw:${_COMPOSE_DEV_PORT}/oauth/callba
 ADMIN_REDIRECT_URI="http://admin.1111.com.tw:${_COMPOSE_ADMIN_PORT}/oauth/callback"
 
 export MAILPIT_API_URL="${MAILPIT_API_URL:-http://127.0.0.1:${E2E_MAILPIT_PORT:-${MAILPIT_PORT:-8025}}}"
+export SMSPIT_API_URL="${SMSPIT_API_URL:-http://127.0.0.1:${E2E_SMSPIT_PORT:-${SMSPIT_PORT:-8026}}}"
 
 MEMBER_PORT="${E2E_MEMBER_PORT:-$_COMPOSE_MEMBER_PORT}"
 AUTH_PORT="${E2E_AUTH_PORT:-$_COMPOSE_AUTH_PORT}"

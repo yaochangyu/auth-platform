@@ -47,6 +47,8 @@ Feature: 登入紀錄與地理位置
   Scenario: 退避等待中的嘗試也記為失敗
     Given 已存在一名狀態為 "Active" 的會員，Email 為 "history-locked@example.com"，密碼為 "P@ssw0rd2026!"
     And 從 IP "203.0.113.53" 以錯誤密碼登入 "history-locked@example.com" 4 次
+    # 紀錄只依發生時間排序：推進 1 秒（仍在等待中），「最新一筆」才確定是這次嘗試。
+    And 時間經過 1 秒
     When 會員 "history-locked@example.com" 以密碼 "P@ssw0rd2026!" 從 IP "203.0.113.53" 登入
     Then 回應狀態碼應為 429
     And 最新一筆登入紀錄應為失敗，原因為 "backoff"
