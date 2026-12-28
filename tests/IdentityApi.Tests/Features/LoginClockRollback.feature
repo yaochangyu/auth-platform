@@ -72,7 +72,7 @@ Feature: 主機時鐘回撥時的登入失敗退避
     And 以 Email "rollback@example.com" 與密碼 "P@ssw0rd2026!" 登入
     Then 回應狀態碼應為 200
 
-  # S06：回撥 3600 秒，故 89999／90000 秒＝距最後一次失敗 86399／86400 秒
+  # 回撥 3600 秒，故 89999／90000 秒＝距最後一次失敗 86399／86400 秒
   Scenario Outline: 重定放行時間不改最後一次失敗時間
     Given "rollback@example.com" 已連續失敗 5 次
     When 主機時鐘回撥 3600 秒
@@ -90,7 +90,7 @@ Feature: 主機時鐘回撥時的登入失敗退避
 
   # ---------- 停用 ----------
 
-  # S07：同一 IP 同時處於等待中與停用，才驗得到停用優先
+  # 同一 IP 同時處於等待中與停用，才驗得到停用優先
   Scenario: 等待中且已停用時回撥，仍回停用
     Given "rollback@example.com" 已連續失敗 5 次
     And 時間經過 30 秒
@@ -103,7 +103,7 @@ Feature: 主機時鐘回撥時的登入失敗退避
 
   # ---------- 剩餘秒數、帳號與來源 IP ----------
 
-  # S08：剩餘 4.5 秒，未超過 5 秒
+  # 剩餘 4.5 秒，未超過 5 秒
   Scenario: 剩餘未超過規定長度時放行時間不變，不足一秒進位
     Given "rollback@example.com" 已連續失敗 4 次
     When 時間經過 1 秒
@@ -119,7 +119,6 @@ Feature: 主機時鐘回撥時的登入失敗退避
     And 以 Email "rollback@example.com" 與密碼 "P@ssw0rd2026!" 登入
     Then 回應狀態碼應為 200
 
-  # S09
   Scenario: 不存在的帳號回撥後規則相同
     Given "ghost-208@example.com" 已連續失敗 4 次
     When 主機時鐘回撥 3600 秒
@@ -135,18 +134,21 @@ Feature: 主機時鐘回撥時的登入失敗退避
     Then 回應狀態碼應為 401
     And 回應應要求等待 30 秒
 
-  # S10
-  Scenario: 重定只影響送出請求的 IP
+  Scenario: 重定只影響該帳號與送出請求的 IP
     Given 從 IP "203.0.113.161" 以錯誤密碼登入 "rollback@example.com" 4 次
-    When 時間經過 3 秒
     And 從 IP "203.0.113.162" 以錯誤密碼登入 "rollback@example.com" 4 次
-    And 主機時鐘回撥 1 秒
+    And 從 IP "203.0.113.161" 以錯誤密碼登入 "ghost-208@example.com" 4 次
+    When 主機時鐘回撥 3600 秒
+    And 從 IP "203.0.113.161" 以密碼 "P@ssw0rd2026!" 登入 "rollback@example.com"
+    Then 回應狀態碼應為 429
+    And 回應應要求等待 5 秒
+    When 時間經過 5 秒
     And 從 IP "203.0.113.162" 以密碼 "P@ssw0rd2026!" 登入 "rollback@example.com"
     Then 回應狀態碼應為 429
     And 回應應要求等待 5 秒
-    When 從 IP "203.0.113.161" 以密碼 "P@ssw0rd2026!" 登入 "rollback@example.com"
+    When 從 IP "203.0.113.161" 以密碼 "Wrong-P@ssw0rd!" 登入 "ghost-208@example.com"
     Then 回應狀態碼應為 429
-    And 回應應要求等待 3 秒
+    And 回應應要求等待 5 秒
 
   # ---------- 登入第二步 ----------
 
@@ -221,7 +223,7 @@ Feature: 主機時鐘回撥時的登入失敗退避
       | 4    | 1    | 5   | 4      |
       | 6    | 600  | 300 | 299    |
 
-  # S16：回撥 600 秒，故 86999 秒＝距最後一次失敗 86399 秒
+  # 回撥 600 秒，故 86999 秒＝距最後一次失敗 86399 秒
   Scenario: 寄碼時重定放行時間不改最後一次失敗時間
     Given 會員 "rollback@example.com" 已以密碼 "P@ssw0rd2026!" 登入並持有 Session Cookie
     And 會員 "rollback@example.com" 的第二因子設定為 "兩者皆有"
