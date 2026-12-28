@@ -72,9 +72,10 @@ public class LoginGuard(IdentityApiDbContext dbContext, TimeProvider timeProvide
         var ip = this.CurrentIp();
         var now = this.Now();
         var backoff = await dbContext.LoginBackoffs.AsNoTracking().SingleOrDefaultAsync(row => row.AccountKey == key && row.Ip == ip, cancellationToken);
-        if (backoff is not null && backoff.RetryAt > now)
+        var remaining = await this.RemainingBackoffAsync(backoff, now, cancellationToken);
+        if (remaining > TimeSpan.Zero)
         {
-            throw new LoginBackoffException(Seconds(backoff.RetryAt - now));
+            throw new LoginBackoffException(Seconds(remaining));
         }
     }
 
@@ -118,9 +119,11 @@ public class LoginGuard(IdentityApiDbContext dbContext, TimeProvider timeProvide
             {
                 (rejected, disabled, reason) = (true, true, LoginFailureReasons.PasswordDisabled);
             }
-            else if (backoff is not null && backoff.RetryAt > now)
+            else if (await this.RemainingBackoffAsync(backoff, now, cancellationToken) is var remaining && remaining > TimeSpan.Zero)
             {
-                (rejected, retryAfter, reason) = (true, backoff.RetryAt - now, LoginFailureReasons.Backoff);
+                (rejected, retryAfter, reason) = (true, remaining, LoginFailureReasons.Backoff);
+                // 重定的放行時間要留下；這條路徑沒呼叫 verify，不會帶出其他寫入。
+                await transaction.CommitAsync(cancellationToken);
             }
             else if (await verify())
             {
@@ -179,6 +182,26 @@ public class LoginGuard(IdentityApiDbContext dbContext, TimeProvider timeProvide
         }
 
         return false;
+    }
+
+    // 回傳還要等多久（<= 0 即放行）。時鐘回撥後需重定放行時間時一併寫入：只改早、不算失敗；
+    // 次數已變（期間有新的失敗）或已歸零則不寫。
+    private async Task<TimeSpan> RemainingBackoffAsync(LoginBackoff? backoff, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (backoff is null)
+        {
+            return TimeSpan.Zero;
+        }
+
+        var retryAt = LoginBackoffPolicy.EffectiveRetryAt(backoff.RetryAt, backoff.FailedCount, now);
+        if (retryAt > now && retryAt < backoff.RetryAt)
+        {
+            await dbContext.LoginBackoffs
+                .Where(row => row.AccountKey == backoff.AccountKey && row.Ip == backoff.Ip && row.FailedCount == backoff.FailedCount && row.RetryAt > retryAt)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.RetryAt, retryAt), cancellationToken);
+        }
+
+        return retryAt - now;
     }
 
     // 回傳 true 代表這次失敗讓密碼登入停用，或讓停用中的第二步暫停。
