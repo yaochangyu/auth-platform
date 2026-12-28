@@ -5253,7 +5253,8 @@ paths:
       summary: 發行新的 Client Secret
       description: |
         僅 Confidential Client 可發行。明文只在此回應出現一次（`Cache-Control: no-store`），資料庫只保存 SHA-256 雜湊。
-        雙金鑰平滑輪替：既有有效的 Secret 進入 24 小時過渡期（期間新舊皆可向 auth-server 換發 Token）；
+        雙金鑰平滑輪替：既有有效的 Secret 進入過渡期（預設 24 小時，可用組態 `OAuthClient:SecretGraceHours` 調整；
+        期間新舊皆可向 auth-server 換發 Token，屆滿的當下即視為過期）；
         同時有效的 Secret 最多 2 組，已達上限回 `409`。
       operationId: issueClientSecret
       responses:
@@ -8349,7 +8350,16 @@ components:
           $ref: '#/components/schemas/Developer_DeveloperActivityAction'
         summary:
           type: string
-          description: 操作摘要（僅含前綴、欄位或數量，不含管理員填寫的停用原因，嚴禁包含任何明文密鑰或雜湊）
+          description: |
+            操作摘要（僅含前綴、欄位或數量，不含管理員填寫的停用原因，嚴禁包含任何明文密鑰或雜湊）。格式：
+
+            - `發行 Client Secret（前綴 {prefix}）`、`作廢 Client Secret（前綴 {prefix}）`
+            - `發行 {environment} API Key（前綴 {prefix}）`、`撤銷 API Key（前綴 {prefix}）`
+            - `停用應用程式，連帶作廢 {n} 把 API Key、{n} 筆授權、{n} 個 Token`
+            - OAuth 設定：首次為 `建立初始 OAuth 設定`；之後依下列順序以 `、` 串接有變化的項目，都沒有則為 `變更 OAuth 設定`：
+              `Client 類型由 {before} 改為 {after}`、`新增 {n} 筆 Redirect URI`、`移除 {n} 筆 Redirect URI`、
+              `新增 {n} 筆 Post-Logout Redirect URI`、`移除 {n} 筆 Post-Logout Redirect URI`、
+              `新增範疇 {scopes}`、`移除範疇 {scopes}`（多個範疇依字母序、以 `、` 分隔）、`清除 {n} 組 Client Secret`
         actor:
           type: string
           description: 操作者顯示名稱（開發者操作為「開發者」，管理員停用一律為「平台管理員」，不含管理員識別碼、姓名或 IP）

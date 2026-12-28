@@ -1,6 +1,6 @@
 # Orca 工單流程：本專案的設定
 
-流程規則在全域 `rules/workflow-v2.md`，指令樣板與 Orca 操作在全域 `rules/orca-cli-workers.md`，這裡只放本專案的值與腳本。範例以 #125、slug `ldap-login` 為例，換成實際單號。
+流程規則在全域 `rules/workflow-v2.md`，指令樣板與 Orca 操作在全域 `rules/orca-cli-workers.md`，這裡只放本專案的值與腳本（例外：第 7 節的變異測試是本專案的驗收規則）。範例以 #125、slug `ldap-login` 為例，換成實際單號。
 
 ## 1. 選單與開單
 
@@ -31,6 +31,7 @@ orca-ide worktree create --repo name:auth-platform --name 125-ldap-login --issue
 | `<工單>` | `gh issue view 125 --comments` |
 | `<測試寫法>` | `後端用 .feature（BDD），前端行為用 e2e/ 的 Playwright；API 有變更時先更新 OpenAPI 規格` |
 | `<完整測試>` | `dotnet test AuthPlatform.slnx -m:1（含 E2E.Tests），以及 npm run test:e2e` |
+| 步驟 4 審查加做 | `照 docs/agents/orca-ticket-flow.md 第 7 節做變異測試；漏洞交 worktree 對話補測試後重跑確認` |
 | `<隔離環境>` | `隔離環境：<第 4 節的 export 內容，N、S 先換成實際數字>，用完清掉` |
 | commit 格式 | 共同結尾加上「commit 訊息最後一行是 Bundle: #125」 |
 
@@ -104,66 +105,33 @@ EOF
 
 主目錄的服務正在執行時，接著在主目錄重建受影響的服務：`docker compose up -d --build <服務>`。
 
-## 7. 變異測試（草案）
+## 7. 變異測試
 
-驗收 AI Agent 寫的測試：在產品程式裡製造小錯誤，測試沒有失敗就是漏洞。工具是 Stryker.NET（local tool，版本固定在 `.config/dotnet-tools.json`）。
+在產品程式裡製造小錯誤，測試沒有失敗就是漏洞。後端用 Stryker.NET（版本固定在 `.config/dotnet-tools.json`），其餘手動做。試跑數據與已知限制見 #207 留言。
 
-### 何時跑、由誰跑
-
-步驟 4 由**審查者**執行，不由寫測試的人自評。時機是步驟 3 的相關測試通過後、併回前；補了測試要重跑確認。
-
-### 指令
+步驟 4 由**審查者**在相關測試通過後執行；漏洞由 worktree 對話補測試，審查者重跑確認。先 commit 再開始，還原才不會丟掉修改。
 
 ```bash
-# 第 4 節的 export 之後
+# 第 4 節的 export 之後；放背景執行
 scripts/mutation-test.sh "$(git merge-base main HEAD)"
 ```
 
-- 只變異基準之後改到的後端產品檔案（整個檔案，含未提交與新檔），自動對應測試專案；沒有後端變更時印出說明並以 0 結束。
-- `auth-shared` 會同時跑三個測試專案；`demo-hub` 沒有測試專案，只會印出「略過」，由審查者依下方手動作法驗收。EF Core Migration 是產生的程式，不變異。
-- 報告在 `StrykerOutput/<時間>/<專案>/reports/`（不進版控），終端機列出 `Survived`、`NoCoverage`、`Timeout`。
-- 放背景執行。concurrency 預設 4（`MUTATION_CONCURRENCY`），每個產品專案逾時 7200 秒（`MUTATION_TIMEOUT`）。
-- IdentityApi 全部測試約 5 分鐘，用 `MUTATION_FILTER_IDENTITY` 縮小範圍（`dotnet test --filter` 語法，Reqnroll 的類別名稱來自 Feature 標題）。篩選必須涵蓋所有會走到該檔案的 feature，否則會出現假的 `NoCoverage`。
-
-```bash
-MUTATION_FILTER_IDENTITY='FullyQualifiedName~登入失敗指數退避|FullyQualifiedName~重新輸入密碼' scripts/mutation-test.sh "$(git merge-base main HEAD)"
-```
-
-實測時間（32 執行緒，concurrency 4）：
-
-| 範圍 | 變異數 | 時間 |
-|---|---|---|
-| developer-api，#192 的 10 個檔案（181 個測試） | 440 | 18～24 分；主機負載約 20 且關閉變異混合時 48 分 |
-| identity-api，`LoginBackoffPolicy.cs`（篩選後 76 個測試） | 13 | 5 分 30 秒 |
-| admin-api，`StatusChangeRequestValidator.cs`（篩選後 67 個測試） | 22 | 3 分 50 秒 |
+- 只變異本單改到的行（含未提交與新檔）。環境變數與結束碼見腳本開頭；報告在 `StrykerOutput/`。
+- 改到 `identity-api` 或 `auth-shared` 時設定 `MUTATION_FILTER_IDENTITY`／`MUTATION_FILTER_SHARED`，涵蓋所有會走到該檔案的 feature；太窄會出現假的 `NoCoverage`。
 
 ### 通過標準
 
-1. 腳本結束碼 0（未變異的測試有任何失敗會直接中止）。
-2. 本單改到的程式行，每個 `Survived`、`NoCoverage` 都已處理：補情境後重跑確認被殺掉，或寫明理由。同檔案內本單沒改到的行只記錄。
-3. 每個 `Timeout` 都人工確認（照報告改原始碼、跑該專案測試、還原），確認前不算殺掉。
-4. 人工抽驗 2 個變異（1 個已殺掉、1 個存活），結果須與報告一致。
-5. 分數只當訊號，不單獨決定放行：低於 80% 時審查者要說明原因。
+1. 結束碼 0。結束碼 3 代表有改動沒有結論：照下方手動作法驗收，不算通過也不算失敗。
+2. 每個 `Survived`、`NoCoverage` 都已補 BDD 情境並重跑確認，或寫明是等價（行為不可能不同、程式走不到）還是不值得測。「目前沒有情境會觸發」不是理由。
+3. 每個 `Timeout` 都手動確認：照報告改原始碼、跑該專案測試、還原。
+4. 另抽驗 1 個已殺掉、1 個存活，須與報告一致；不一致就整份不採用。
+5. 分數低於 80% 時說明原因，不設硬門檻。不可為了分數寫沒有意義的斷言，也不可用 `// Stryker disable` 或排除檔案。
 
-理由：#192 原有測試 74%，裡面有真漏洞（他人可撤銷 API Key 沒被測到、更新 OAuth 設定清掉 Secret 沒被測到）；補完約 88%，剩下的是等價變異、錯誤訊息文字與啟動組態，訂成硬門檻只會逼出沒有意義的斷言。
+發現產品缺陷時回報，另行處理。
 
-**假的「已殺掉」與逾時是實際發生過的**：試跑中有一輪把移除 `MigrateAsync`（手動套用後 181 項全綠）判為已殺掉，並有 10 個逾時，其中 8 個在其他輪次是存活；另有一次 `dotnet test` 整批 180 項瞬間失敗、重跑即通過（原因未查明）。`scripts/stryker-config.json` 因此設 `disable-mix-mutants`（之後一輪未再出現上述誤判，但只驗過一輪）並把 `additional-timeout` 放寬到 30 秒。主機很忙時不要跑；結果可疑就照第 3 點人工確認。
+### 手動製造錯誤
 
-### 存活變異的處理
+用於前端、shell 腳本、`demo-hub` 與結束碼 3 的後端程式。一次一個，確認紅燈後 `git restore <檔案>`；回報改了什麼、哪個測試紅燈。
 
-| 判斷 | 作法 |
-|---|---|
-| 真漏洞 | 補 BDD 情境（斷言可觀察的行為），重跑確認被殺掉 |
-| 等價（行為不可能不同，或程式走不到） | 寫明理由 |
-| 不值得測（如錯誤訊息文字、log 文字、由 e2e 涵蓋的啟動組態） | 寫明理由 |
-| 產品缺陷 | 回報並另行處理，不在驗收時改產品程式 |
-
-不可為了分數寫沒有意義的斷言，也不可用 `ignore-mutations`、`// Stryker disable` 或排除檔案提高分數。
-
-### 前端與 shell 腳本：手動製造錯誤
-
-Playwright 與 shell 腳本沒有對應的 Stryker 執行器，由審查者手動做，一次只製造一個錯誤：
-
-- 前端：本單每條驗收行為至少 1 個錯誤，合計 3～8 個（反轉條件、拿掉 API 呼叫或事件處理、改掉顯示的欄位）。重建受影響的 web 容器後只跑相關的 spec，必須紅燈。
-- shell 腳本：本單新增或修改的每個檢查至少 1 個，至少 2 個（刪掉檢查、反轉條件、改期望值），執行腳本必須非 0 結束。
-- 每個做完立即 `git checkout -- <檔案>`，最後 `git status --porcelain` 應無輸出；回報列出改了什麼、哪個測試紅燈。沒有紅燈的比照上表處理。
+- 前端與後端：每條驗收行為至少 1 個，上限 8 個（反轉條件、拿掉 API 呼叫或事件處理、改掉顯示的欄位）；前端須重建受影響的 web 容器，只跑相關的 spec。
+- shell 腳本：每個新增或修改的檢查至少 1 個，至少 2 個，腳本必須非 0 結束。
