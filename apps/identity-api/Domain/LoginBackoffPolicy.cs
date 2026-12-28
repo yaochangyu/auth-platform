@@ -23,6 +23,13 @@ public static class LoginBackoffPolicy
         _ => TimeSpan.FromMinutes(5),
     };
 
+    // 時鐘回撥會讓剩餘等待超過規定長度：放行時間取「原值」與「現在＋規定長度」較早者（#208）。
+    public static DateTimeOffset EffectiveRetryAt(DateTimeOffset retryAt, int failedCount, DateTimeOffset now)
+    {
+        var latest = now + Delay(failedCount);
+        return retryAt < latest ? retryAt : latest;
+    }
+
     // 這一次失敗是該來源的第幾次：閒置滿 24 小時重新起算。
     public static int NextCount(int failedCount, DateTimeOffset lastFailureAt, DateTimeOffset now) =>
         now - lastFailureAt >= IdleReset ? 1 : failedCount + 1;
