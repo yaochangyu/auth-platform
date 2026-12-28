@@ -25,6 +25,35 @@ else
   failed+=("docs:build 失敗")
 fi
 
+echo "== 程式碼審查標準檢查"
+if [ ! -f CODING_STANDARDS.md ]; then
+  failed+=("缺少 CODING_STANDARDS.md")
+else
+  grep -q 'CODING_STANDARDS\.md' CLAUDE.md || failed+=("CLAUDE.md 未指引 CODING_STANDARDS.md")
+  grep -q 'CODING_STANDARDS\.md' docs/agents/orca-ticket-flow.md || failed+=("docs/agents/orca-ticket-flow.md 未指引 CODING_STANDARDS.md")
+  node -e '
+    const fs = require("fs");
+    const path = require("path");
+    const md = fs.readFileSync("CODING_STANDARDS.md", "utf8");
+    const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+    const errs = [];
+    const mdBody = md.replace(/```[\s\S]*?```/g, "");
+    for (const m of mdBody.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)) {
+      const raw = m[1].trim().split(/\s+/)[0];
+      if (/^(https?:|mailto:|#)/i.test(raw)) continue;
+      const file = raw.split("#")[0];
+      if (file && !fs.existsSync(path.resolve(file))) errs.push(`斷裂連結：${raw}`);
+    }
+    for (const m of md.matchAll(/\b(scripts\/[A-Za-z0-9_./-]+\.sh)\b/g)) {
+      if (!fs.existsSync(m[1])) errs.push(`缺少腳本：${m[1]}`);
+    }
+    for (const m of md.matchAll(/\bnpm run ([A-Za-z0-9:_-]+)\b/g)) {
+      if (!pkg.scripts || !pkg.scripts[m[1]]) errs.push(`未知 npm script：${m[1]}`);
+    }
+    if (errs.length) { console.error(errs.join("\n")); process.exit(1); }
+  ' || failed+=("CODING_STANDARDS.md 連結或本機指令檢查失敗")
+fi
+
 if [ ${#failed[@]} -gt 0 ]; then
   printf '檢查未通過：%s\n' "${failed[@]}" >&2
   exit 1

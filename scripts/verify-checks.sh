@@ -102,6 +102,36 @@ check_docs() {
   reset_to main
 }
 
+check_coding_standards() {
+  echo "== npm run check：程式碼審查標準"
+  rm -f "$REPO/CODING_STANDARDS.md"
+  block "check：缺少 CODING_STANDARDS.md" '缺少 CODING_STANDARDS\.md' check
+
+  # 在暫存 repo 模擬完整的 CODING_STANDARDS.md 與指引，驗證各類錯誤都能被擋下
+  echo "- 審查標準：[CODING_STANDARDS.md](CODING_STANDARDS.md)" >>"$REPO/CLAUDE.md"
+  echo "- 審查標準：[CODING_STANDARDS.md](../../CODING_STANDARDS.md)" >>"$REPO/docs/agents/orca-ticket-flow.md"
+  printf '# 程式審查標準\n\n- 流程：[orca-ticket-flow.md](docs/agents/orca-ticket-flow.md)\n- 檢查：`npm run check`、`scripts/check.sh`\n\n```markdown\n[範例](docs/not-real.md)\n```\n' >"$REPO/CODING_STANDARDS.md"
+  allow "check：完整 CODING_STANDARDS.md（含 code block 假連結）與指引通過" check
+
+  printf '# 程式審查標準\n\n- 壞連結：[missing](docs/no-such-file.md)\n' >"$REPO/CODING_STANDARDS.md"
+  block "check：CODING_STANDARDS 斷裂連結" '斷裂連結' check
+
+  printf '# 程式審查標準\n\n- 壞腳本：`scripts/no-such.sh`\n' >"$REPO/CODING_STANDARDS.md"
+  block "check：CODING_STANDARDS 不存在的腳本" '缺少腳本' check
+
+  printf '# 程式審查標準\n\n- 壞指令：`npm run no-such-script`\n' >"$REPO/CODING_STANDARDS.md"
+  block "check：CODING_STANDARDS 不存在的 npm script" '未知 npm script' check
+
+  printf '# 程式審查標準\n' >"$REPO/CODING_STANDARDS.md"
+  sed -i '/CODING_STANDARDS\.md/d' "$REPO/CLAUDE.md"
+  block "check：CLAUDE.md 未指引 CODING_STANDARDS.md" 'CLAUDE\.md 未指引' check
+
+  echo "- 審查標準：CODING_STANDARDS.md" >>"$REPO/CLAUDE.md"
+  sed -i '/CODING_STANDARDS\.md/d' "$REPO/docs/agents/orca-ticket-flow.md"
+  block "check：orca-ticket-flow.md 未指引 CODING_STANDARDS.md" 'orca-ticket-flow\.md 未指引' check
+  reset_to main
+}
+
 pre_commit() {
   echo "== pre-commit"
   reset_to 210-ticket
@@ -224,7 +254,7 @@ old_and_worktree() {
   block "缺 node_modules 時擋下並提示 npm ci" 'npm ci' git -C "$SEG/wt" commit -q -m "x" -m "Bundle: #77"
 }
 
-segments=(check_source check_docs pre_commit commit_msg merging old_and_worktree)
+segments=(check_source check_docs check_coding_standards pre_commit commit_msg merging old_and_worktree)
 pids=()
 for name in "${segments[@]}"; do
   (
