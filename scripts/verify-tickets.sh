@@ -275,8 +275,8 @@ seg_lifecycle() {
   allow "merge 提示詞要求每次呼叫重載 .scratch/env.sh" grep -q 'source \.scratch/env\.sh' "$wt/.scratch/prompt-merge.txt"
   allow "merge 提示詞要求後端測試結束後才跑瀏覽器測試且不可少跑或調設定" bash -c \
     "grep -qE '後端測試.*結束.*test:e2e|test:e2e.*後端測試' '$wt/.scratch/prompt-merge.txt' && grep -q '後端測試失敗仍要跑完前端' '$wt/.scratch/prompt-merge.txt' && grep -q '不可調整 workers' '$wt/.scratch/prompt-merge.txt'"
-  allow "merge 提示詞要求失敗時保存證據、重跑與 trace 判讀規則" bash -c \
-    "grep -qE 'test-results.*重跑|保存證據' '$wt/.scratch/prompt-merge.txt' && grep -q '_failureText' '$wt/.scratch/prompt-merge.txt' && grep -q 'net::ERR_NETWORK_CHANGED' '$wt/.scratch/prompt-merge.txt' && grep -q '不可寫成不穩定' '$wt/.scratch/prompt-merge.txt'"
+  allow "merge 提示詞要求失敗時保存證據、重跑整組與 trace 判讀規則" bash -c \
+    "grep -qE 'test-results.*重跑|保存證據' '$wt/.scratch/prompt-merge.txt' && ! grep -q '重跑失敗案例' '$wt/.scratch/prompt-merge.txt' && grep -q '重跑失敗的那一整組' '$wt/.scratch/prompt-merge.txt' && grep -q '整組通過' '$wt/.scratch/prompt-merge.txt' && grep -q '兩次結果' '$wt/.scratch/prompt-merge.txt' && grep -q '五組數字填重跑後' '$wt/.scratch/prompt-merge.txt' && grep -q '_failureText' '$wt/.scratch/prompt-merge.txt' && grep -q 'net::ERR_NETWORK_CHANGED' '$wt/.scratch/prompt-merge.txt' && grep -q '不可寫成不穩定' '$wt/.scratch/prompt-merge.txt'"
   allow "merge 提示詞要求不可停止或刪除其他容器" grep -qE '不可停止|其他.*容器' "$wt/.scratch/prompt-merge.txt"
   allow "merge 提示詞含五組固定格式範例" grep -q 'IdentityApi.Tests: <N> 通過, 0 失敗, <N> 略過' "$wt/.scratch/prompt-merge.txt"
 
