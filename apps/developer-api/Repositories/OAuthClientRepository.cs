@@ -5,6 +5,7 @@ using AuthShared.ClientSecrets;
 using DeveloperApi.Contracts;
 using DeveloperApi.Entities;
 using DeveloperApi.Infrastructure;
+using DeveloperApi.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using OpenIddict.Abstractions;
@@ -33,6 +34,7 @@ public class OAuthClientRepository(
     IOpenIddictApplicationManager applications,
     DeveloperApiDbContext dbContext,
     OpenIddictStoreContext openIddictContext,
+    DeveloperAudit audit,
     TimeProvider timeProvider,
     IConfiguration configuration)
 {
@@ -69,9 +71,11 @@ public class OAuthClientRepository(
         this.InCurrentTransactionAsync(async () =>
         {
             var existing = await applications.FindByClientIdAsync(project.ClientId, cancellationToken);
+            OAuthClientState? beforeState = null;
             var descriptor = new OpenIddictApplicationDescriptor();
             if (existing is not null)
             {
+                beforeState = await this.ReadStateAsync(existing, cancellationToken);
                 // 保留既有的 Secret 集合與（已雜湊的）client_secret，只改設定欄位。
                 await applications.PopulateAsync(descriptor, existing, cancellationToken);
             }
@@ -116,6 +120,7 @@ public class OAuthClientRepository(
             descriptor.Requirements.Clear();
             descriptor.Requirements.Add(Requirements.Features.ProofKeyForCodeExchange);
 
+            var clearedSecrets = 0;
             if (request.ClientType == OAuthClientType.Confidential)
             {
                 // OpenIddict 規定 Confidential Client 必須有 client_secret；這裡放一組隨機且不會被使用的佔位值。
@@ -125,6 +130,11 @@ public class OAuthClientRepository(
             }
             else
             {
+                if (beforeState is { ClientType: OAuthClientType.Confidential })
+                {
+                    clearedSecrets = beforeState.Secrets.ActiveCount(timeProvider.GetUtcNow());
+                }
+
                 // 改為 Public：不再有 Secret，既有的一併清除。
                 descriptor.ClientSecret = null;
                 descriptor.Properties.Remove(ClientSecretSet.PropertyName);
@@ -137,6 +147,21 @@ public class OAuthClientRepository(
             else
             {
                 await applications.UpdateAsync(existing, descriptor, cancellationToken);
+            }
+
+            if (beforeState is null || HasOAuthConfigChanged(beforeState, request))
+            {
+                var beforeJson = beforeState is null ? null : SerializeConfig(beforeState.ClientType, beforeState.RedirectUris, beforeState.PostLogoutRedirectUris, beforeState.Scopes);
+                var afterJson = SerializeConfig(request.ClientType, request.RedirectUris, request.PostLogoutRedirectUris, request.Scopes);
+                var detailsJson = clearedSecrets > 0 ? JsonSerializer.Serialize(new { clearedSecrets }) : null;
+                await audit.WriteAsync(
+                    project.OwnerMemberId,
+                    project.Id,
+                    DeveloperAuditActions.OAuthConfigUpdate,
+                    beforeJson,
+                    afterJson,
+                    detailsJson,
+                    cancellationToken);
             }
         }, cancellationToken);
 
@@ -168,21 +193,28 @@ public class OAuthClientRepository(
         return result;
     }
 
-    public async Task<bool> RevokeSecretAsync(string clientId, Guid secretId, CancellationToken cancellationToken)
+    public async Task<ClientSecretEntry?> RevokeSecretAsync(string clientId, Guid secretId, CancellationToken cancellationToken)
     {
-        if (await applications.FindByClientIdAsync(clientId, cancellationToken) is not { } application)
+        ClientSecretEntry? revokedEntry = null;
+        await this.InCurrentTransactionAsync(async () =>
         {
-            return false;
-        }
+            if (await applications.FindByClientIdAsync(clientId, cancellationToken) is not { } application)
+            {
+                return;
+            }
 
-        var revoked = (await this.ReadSecretsAsync(application, cancellationToken)).Revoke(secretId, timeProvider.GetUtcNow());
-        if (revoked is null)
-        {
-            return false;
-        }
+            var current = await this.ReadSecretsAsync(application, cancellationToken);
+            var target = current.Entries.FirstOrDefault(e => e.Id == secretId);
+            var revoked = current.Revoke(secretId, timeProvider.GetUtcNow());
+            if (revoked is null)
+            {
+                return;
+            }
 
-        await this.WriteSecretsAsync(application, revoked, cancellationToken);
-        return true;
+            await this.WriteSecretsAsync(application, revoked, cancellationToken);
+            revokedEntry = target;
+        }, cancellationToken);
+        return revokedEntry;
     }
 
     // 專案改名時同步顯示名稱（會員在同意畫面看到的是這個名稱）。尚未設定 OAuth Client 時不需處理。
@@ -225,6 +257,43 @@ public class OAuthClientRepository(
             openIddictContext.Database.SetConnectionString(connectionString);
         }
     }
+
+    private async Task<OAuthClientState> ReadStateAsync(object application, CancellationToken cancellationToken)
+    {
+        var properties = await applications.GetPropertiesAsync(application, cancellationToken);
+        return new OAuthClientState(
+            await applications.GetClientTypeAsync(application, cancellationToken) == ClientTypes.Confidential
+                ? OAuthClientType.Confidential
+                : OAuthClientType.Public,
+            [.. await applications.GetRedirectUrisAsync(application, cancellationToken)],
+            [.. await applications.GetPostLogoutRedirectUrisAsync(application, cancellationToken)],
+            [.. (await applications.GetPermissionsAsync(application, cancellationToken))
+                .Where(permission => permission.StartsWith(Permissions.Prefixes.Scope, StringComparison.Ordinal))
+                .Select(permission => permission[Permissions.Prefixes.Scope.Length..])],
+            properties.TryGetValue(ClientSecretSet.PropertyName, out var secrets) ? ClientSecretSet.FromJson(secrets) : ClientSecretSet.Empty);
+    }
+
+    private static bool HasOAuthConfigChanged(OAuthClientState before, OAuthClientRequest after) =>
+        before.ClientType != after.ClientType
+        || !SetEquals(before.RedirectUris, after.RedirectUris)
+        || !SetEquals(before.PostLogoutRedirectUris, after.PostLogoutRedirectUris)
+        || !SetEquals(before.Scopes, after.Scopes);
+
+    private static bool SetEquals(IEnumerable<string> a, IEnumerable<string> b) =>
+        a.ToHashSet(StringComparer.Ordinal).SetEquals(b);
+
+    private static string SerializeConfig(
+        OAuthClientType clientType,
+        IEnumerable<string> redirectUris,
+        IEnumerable<string> postLogoutRedirectUris,
+        IEnumerable<string> scopes) =>
+        JsonSerializer.Serialize(new
+        {
+            clientType = clientType.ToString(),
+            redirectUris = redirectUris.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(),
+            postLogoutRedirectUris = postLogoutRedirectUris.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(),
+            scopes = scopes.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(),
+        });
 
     private static void SetUris(ISet<Uri> target, IEnumerable<string> uris)
     {

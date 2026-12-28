@@ -105,4 +105,42 @@ public class ApplicationRepository(DeveloperApiDbContext dbContext)
             .ExecuteDeleteAsync(cancellationToken);
 
     public Task SaveChangesAsync(CancellationToken cancellationToken) => dbContext.SaveChangesAsync(cancellationToken);
+
+    public async Task<int> CountActiveMembersByClientIdAsync(string clientId, CancellationToken cancellationToken)
+    {
+        var counts = await this.CountActiveMembersByClientIdsAsync([clientId], cancellationToken);
+        return counts.GetValueOrDefault(clientId);
+    }
+
+    public async Task<Dictionary<string, int>> CountActiveMembersByClientIdsAsync(
+        IReadOnlyCollection<string> clientIds, CancellationToken cancellationToken)
+    {
+        if (clientIds.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = clientIds.Distinct(StringComparer.Ordinal).ToArray();
+        var rows = await dbContext.Database
+            .SqlQuery<ActiveMemberCountRow>(
+                $"""
+                 select a.client_id, count(distinct auth.subject)::int as active_member_count
+                 from openiddict_applications a
+                 join openiddict_authorizations auth on auth.application_id = a.id
+                 where a.client_id = any({ids})
+                   and auth.status = 'valid'
+                   and auth.type = 'permanent'
+                   and auth.subject is not null
+                 group by a.client_id
+                 """)
+            .ToListAsync(cancellationToken);
+
+        return rows.ToDictionary(r => r.ClientId, r => r.ActiveMemberCount, StringComparer.Ordinal);
+    }
+
+    private sealed class ActiveMemberCountRow
+    {
+        public required string ClientId { get; set; }
+        public int ActiveMemberCount { get; set; }
+    }
 }

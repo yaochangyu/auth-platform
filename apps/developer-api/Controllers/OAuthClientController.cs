@@ -1,8 +1,10 @@
+using System.Text.Json;
 using AuthShared;
 using AuthShared.Web;
 using DeveloperApi.Contracts;
 using DeveloperApi.Entities;
 using DeveloperApi.Repositories;
+using DeveloperApi.Security;
 using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -15,6 +17,7 @@ namespace DeveloperApi.Controllers;
 public class OAuthClientController(
     ApplicationRepository applications,
     OAuthClientRepository oauthClients,
+    DeveloperAudit audit,
     IValidator<OAuthClientRequest> validator,
     TimeProvider timeProvider) : ApiControllerBase
 {
@@ -93,29 +96,60 @@ public class OAuthClientController(
                     return this.ConflictProblem("同時有效的 Secret 已達 2 組，請先作廢舊的 Secret，或等待過渡期結束。");
             }
 
+            var payload = JsonSerializer.Serialize(new { secretId = entry!.Id, prefix = entry.Prefix });
+            await audit.WriteAsync(
+                this.CurrentMemberId(),
+                project.Id,
+                DeveloperAuditActions.SecretIssue,
+                beforeJson: null,
+                afterJson: payload,
+                detailsJson: payload,
+                cancellationToken);
+
             await transaction.CommitAsync(cancellationToken);
 
             // 明文只回應這一次，禁止任何快取。
             this.Response.Headers.CacheControl = "no-store";
             return this.StatusCode(
                 StatusCodes.Status201Created,
-                new IssuedClientSecretResponse(entry!.Id, plaintext!, entry.Prefix, entry.CreatedAt, entry.ExpiresAt));
+                new IssuedClientSecretResponse(entry.Id, plaintext!, entry.Prefix, entry.CreatedAt, entry.ExpiresAt));
         });
     }
 
     [HttpDelete("secrets/{secretId:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> RevokeSecret(Guid applicationId, Guid secretId, CancellationToken cancellationToken)
     {
-        var project = await applications.FindAsync(this.CurrentMemberId(), applicationId, cancellationToken);
+        await using var transaction = await applications.BeginTransactionAsync(cancellationToken);
+        var project = await applications.FindForUpdateAsync(this.CurrentMemberId(), applicationId, cancellationToken);
         if (project is null)
         {
             return this.NotFoundProblem();
         }
 
         return await this.HandleConcurrencyAsync(async () =>
-            await oauthClients.RevokeSecretAsync(project.ClientId, secretId, cancellationToken) ? this.NoContent() : this.NotFoundProblem());
+        {
+            var revoked = await oauthClients.RevokeSecretAsync(project.ClientId, secretId, cancellationToken);
+            if (revoked is null)
+            {
+                return this.NotFoundProblem();
+            }
+
+            var payload = JsonSerializer.Serialize(new { secretId = revoked.Id, prefix = revoked.Prefix });
+            await audit.WriteAsync(
+                this.CurrentMemberId(),
+                project.Id,
+                DeveloperAuditActions.SecretRevoke,
+                beforeJson: payload,
+                afterJson: null,
+                detailsJson: payload,
+                cancellationToken);
+
+            await transaction.CommitAsync(cancellationToken);
+            return this.NoContent();
+        });
     }
 
     private async Task<OAuthClientResponse> BuildResponseAsync(DeveloperApplication project, CancellationToken cancellationToken)

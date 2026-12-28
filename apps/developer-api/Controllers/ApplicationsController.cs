@@ -27,8 +27,13 @@ public class ApplicationsController(
         var applications = await repository.ListAsync(this.CurrentMemberId(), cancellationToken);
         var consentsByApp = await repository.ListFieldConsentsByApplicationIdsAsync(
             [.. applications.Select(a => a.Id)], cancellationToken);
+        var activeCountsByClient = await repository.CountActiveMembersByClientIdsAsync(
+            [.. applications.Select(a => a.ClientId)], cancellationToken);
         return this.Ok(new ApplicationListResponse(
-            [.. applications.Select(a => ApplicationResponse.From(a, consentsByApp.GetValueOrDefault(a.Id)))]));
+            [.. applications.Select(a => ApplicationResponse.From(
+                a,
+                consentsByApp.GetValueOrDefault(a.Id),
+                activeCountsByClient.GetValueOrDefault(a.ClientId)))]));
     }
 
     [HttpGet("{applicationId:guid}")]
@@ -43,7 +48,8 @@ public class ApplicationsController(
         }
 
         var consents = await repository.ListFieldConsentsAsync(application.Id, cancellationToken);
-        return this.Ok(ApplicationResponse.From(application, consents));
+        var activeMemberCount = await repository.CountActiveMembersByClientIdAsync(application.ClientId, cancellationToken);
+        return this.Ok(ApplicationResponse.From(application, consents, activeMemberCount));
     }
 
     [HttpPost]
@@ -131,7 +137,8 @@ public class ApplicationsController(
             await transaction.CommitAsync(cancellationToken);
 
             var consents = await repository.ListFieldConsentsAsync(application.Id, cancellationToken);
-            return this.Ok(ApplicationResponse.From(application, consents));
+            var activeMemberCount = await repository.CountActiveMembersByClientIdAsync(application.ClientId, cancellationToken);
+            return this.Ok(ApplicationResponse.From(application, consents, activeMemberCount));
         });
     }
 
@@ -180,7 +187,8 @@ public class ApplicationsController(
             await transaction.CommitAsync(cancellationToken);
 
             var consents = await repository.ListFieldConsentsAsync(application.Id, cancellationToken);
-            return this.Ok(ApplicationResponse.From(application, consents));
+            var activeMemberCount = await repository.CountActiveMembersByClientIdAsync(application.ClientId, cancellationToken);
+            return this.Ok(ApplicationResponse.From(application, consents, activeMemberCount));
         });
     }
 
@@ -237,7 +245,8 @@ public class ApplicationsController(
         await transaction.CommitAsync(cancellationToken);
 
         var updatedConsents = await repository.ListFieldConsentsAsync(application.Id, cancellationToken);
-        return this.Ok(ApplicationResponse.From(application, updatedConsents));
+        var activeMemberCount = await repository.CountActiveMembersByClientIdAsync(application.ClientId, cancellationToken);
+        return this.Ok(ApplicationResponse.From(application, updatedConsents, activeMemberCount));
     }
 
     private static bool IsShrinkOnly(

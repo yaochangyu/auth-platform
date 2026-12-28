@@ -145,6 +145,8 @@ services:
       # AUTH_PORT 改變時容器內仍是 8091，取 Discovery／JWKS 改走內部位址。
       Auth__InternalAuthority: http://identity-api:8091
       Auth__RequireHttps: "false"
+      # 稽核紀錄的客戶端 IP：只信任 developer-web 的 nginx。
+      Auth__TrustedProxies__0: ${AUTH_NET_PREFIX:-10.201.112}.12
       # API Secret 以 Data Protection 加密保存，金鑰環必須持久化，否則重建容器後所有 API Key 都無法驗證。
       Auth__DataProtectionKeyDirectory: /keys/dp
     volumes:

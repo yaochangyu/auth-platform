@@ -1,7 +1,9 @@
+using System.Text.Json;
 using AuthShared;
 using AuthShared.Web;
 using DeveloperApi.Contracts;
 using DeveloperApi.Repositories;
+using DeveloperApi.Security;
 using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -13,6 +15,7 @@ namespace DeveloperApi.Controllers;
 public class ApiKeysController(
     ApplicationRepository applications,
     ApiKeyRepository apiKeys,
+    DeveloperAudit audit,
     IValidator<ApiKeyRequest> validator,
     TimeProvider timeProvider) : ApiControllerBase
 {
@@ -59,6 +62,24 @@ public class ApiKeysController(
 
         var created = await apiKeys.CreateAsync(
             applicationId, request.Name, request.Environment, request.Scopes, timeProvider.GetUtcNow(), request.ExpiresAt, cancellationToken);
+
+        var payload = JsonSerializer.Serialize(new
+        {
+            apiKeyId = created.Entity.Id,
+            prefix = created.Entity.Prefix,
+            environment = created.Entity.Environment.ToString(),
+            scopes = created.Entity.Scopes,
+            expiresAt = created.Entity.ExpiresAt,
+        });
+        await audit.WriteAsync(
+            this.CurrentMemberId(),
+            applicationId,
+            DeveloperAuditActions.ApiKeyIssue,
+            beforeJson: null,
+            afterJson: payload,
+            detailsJson: payload,
+            cancellationToken);
+
         await transaction.CommitAsync(cancellationToken);
 
         // 明文只回應這一次，禁止任何快取。
@@ -74,7 +95,8 @@ public class ApiKeysController(
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Revoke(Guid applicationId, Guid keyId, CancellationToken cancellationToken)
     {
-        if (await applications.FindAsync(this.CurrentMemberId(), applicationId, cancellationToken) is null)
+        await using var transaction = await applications.BeginTransactionAsync(cancellationToken);
+        if (await applications.FindForUpdateAsync(this.CurrentMemberId(), applicationId, cancellationToken) is null)
         {
             return this.NotFoundProblem();
         }
@@ -87,6 +109,18 @@ public class ApiKeysController(
 
         key.RevokedAt = timeProvider.GetUtcNow();
         await apiKeys.SaveChangesAsync(cancellationToken);
+
+        var payload = JsonSerializer.Serialize(new { apiKeyId = key.Id, prefix = key.Prefix });
+        await audit.WriteAsync(
+            this.CurrentMemberId(),
+            applicationId,
+            DeveloperAuditActions.ApiKeyRevoke,
+            beforeJson: payload,
+            afterJson: null,
+            detailsJson: payload,
+            cancellationToken);
+
+        await transaction.CommitAsync(cancellationToken);
         return this.NoContent();
     }
 }

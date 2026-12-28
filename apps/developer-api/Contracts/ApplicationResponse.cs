@@ -20,12 +20,14 @@ public record ApplicationResponse(
     IReadOnlyList<FieldConsentItem> PendingFieldConsents,
     FieldChangeStatus FieldChangeStatus,
     string? FieldChangeReviewComment,
+    int ActiveMemberCount,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt)
 {
     public static ApplicationResponse From(
         DeveloperApplication application,
-        IReadOnlyList<DeveloperApplicationFieldConsent>? consents = null)
+        IReadOnlyList<DeveloperApplicationFieldConsent>? consents = null,
+        int activeMemberCount = 0)
     {
         var approved = consents?
             .Where(c => c.Stage == MemberConsentFields.StageApproved)
@@ -53,6 +55,7 @@ public record ApplicationResponse(
             pending,
             application.FieldChangeStatus,
             application.FieldChangeReviewComment,
+            activeMemberCount,
             application.CreatedAt,
             application.UpdatedAt);
     }

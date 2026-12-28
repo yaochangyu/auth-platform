@@ -1,3 +1,4 @@
+using System.Net;
 using System.Security.Claims;
 using System.Text.Json.Serialization;
 using AuthShared.Web;
@@ -11,15 +12,33 @@ using DeveloperApi.Validators;
 using DeveloperApi.Security.Hmac;
 using FluentValidation;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddControllers()
+// 稽核紀錄要記錄真正的客戶端 IP：只信任設定的反向代理（Auth:TrustedProxies / Auth:TrustedNetworks）轉送的 X-Forwarded-For。
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    foreach (var proxy in builder.Configuration.GetSection("Auth:TrustedProxies").Get<string[]>() ?? [])
+    {
+        options.KnownProxies.Add(IPAddress.Parse(proxy));
+    }
+
+    foreach (var network in builder.Configuration.GetSection("Auth:TrustedNetworks").Get<string[]>() ?? [])
+    {
+        options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network));
+    }
+});
+
+builder.Services.AddControllers(options => options.Filters.Add<AuditUnavailableExceptionFilter>())
     .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddProblemDetails();
+builder.Services.AddHttpContextAccessor();
 builder.Services.AddPlatformHealthChecks<DeveloperApiDbContext>();
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<DeveloperAudit>();
 builder.Services.AddScoped<IValidator<ApplicationRequest>, ApplicationRequestValidator>();
 builder.Services.AddScoped<IValidator<CreateApplicationRequest>, CreateApplicationRequestValidator>();
 builder.Services.AddScoped<IValidator<FieldConsentsUpdateRequest>, FieldConsentsUpdateRequestValidator>();
@@ -104,6 +123,7 @@ if (string.IsNullOrEmpty(builder.Configuration["Auth:DataProtectionKeyDirectory"
     app.Logger.LogWarning("未設定 Auth:DataProtectionKeyDirectory，重啟或重建後既有 API Key 的 API Secret 將無法解密。");
 }
 
+app.UseForwardedHeaders();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 app.UseAuthentication();

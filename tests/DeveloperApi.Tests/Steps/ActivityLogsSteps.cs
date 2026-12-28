@@ -605,7 +605,7 @@ public class ActivityLogsSteps(DeveloperApiTestBase testBase) : IAsyncDisposable
         }
     }
 
-    [AfterStep]
+    [AfterStep("activity_logs")]
     public void CaptureIssuedPlaintextSecrets()
     {
         if (testBase.LastResponse?.IsSuccessStatusCode != true || testBase.LastBody.ValueKind != JsonValueKind.Object)
@@ -620,11 +620,11 @@ public class ActivityLogsSteps(DeveloperApiTestBase testBase) : IAsyncDisposable
 
         if (testBase.LastBody.TryGetProperty("prefix", out var p) && p.GetString() is { } prefix)
         {
-            if (testBase.LastBody.TryGetProperty("secret", out _))
+            if (testBase.LastBody.TryGetProperty("secret", out _) && !this._secretPrefixes.Contains(prefix))
             {
                 this._secretPrefixes.Add(prefix);
             }
-            else if (testBase.LastBody.TryGetProperty("apiKey", out _))
+            else if (testBase.LastBody.TryGetProperty("apiKey", out _) && !this._keyPrefixes.Contains(prefix))
             {
                 this._keyPrefixes.Add(prefix);
             }

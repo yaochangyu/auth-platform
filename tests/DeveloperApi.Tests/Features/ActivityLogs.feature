@@ -1,3 +1,4 @@
+@activity_logs
 Feature: 應用專案憑據與 OAuth 設定變更歷史（Activity Logs）
   身為開發者與平台稽核人員
   我希望所有憑據發行、作廢與 OAuth 設定變更都與操作在同一交易寫入不可篡改的稽核日誌，並可在開發者後台分頁查閱
@@ -20,9 +21,9 @@ Feature: 應用專案憑據與 OAuth 設定變更歷史（Activity Logs）
   Scenario: 每一種憑據與 OAuth 設定變更各寫入一筆紀錄且摘要與前後值正確
     When 開發者 "Alice" 設定專案 "Alice-App" 的 OAuth Client：類型 "Confidential"、Redirect URIs "https://app.example.com/callback、https://app.example.com/callback-2"、Post Logout URIs "https://app.example.com/logout"、範疇 "openid、profile、email"
     Then 回應狀態碼應為 200
-    When 開發者 "Alice" 為專案 "Alice-App" 產生第 1 組 Client Secret
+    When 開發者 "Alice" 為專案 "Alice-App" 產生 Client Secret
     Then 回應狀態碼應為 201
-    When 開發者 "Alice" 為專案 "Alice-App" 產生第 2 組 Client Secret
+    When 開發者 "Alice" 為專案 "Alice-App" 產生 Client Secret
     Then 回應狀態碼應為 201
     When 開發者 "Alice" 作廢專案 "Alice-App" 的第 1 組 Secret
     Then 回應狀態碼應為 204
@@ -53,8 +54,8 @@ Feature: 應用專案憑據與 OAuth 設定變更歷史（Activity Logs）
     When 開發者 "Alice" 查詢專案 "Alice-App" 的變更歷史，第 1 頁、每頁 20 筆
     Then 回應狀態碼應為 200
     And 變更歷史總筆數應為 1
-    When 專案 "Alice-App" 已被管理員退件，原因 "需改回調網址"
-    And 開發者 "Alice" 將專案 "Alice-App" 修改為名稱 "Alice 再修版"、用途 "再補用途" 並重新送出審核
+    Given 專案 "Alice-App" 已被管理員退件，原因 "需改回調網址"
+    When 開發者 "Alice" 將專案 "Alice-App" 修改為名稱 "Alice 再修版"、用途 "再補用途" 並重新送出審核
     Then 回應狀態碼應為 200
     When 開發者 "Alice" 查詢專案 "Alice-App" 的變更歷史，第 1 頁、每頁 20 筆
     Then 回應狀態碼應為 200
@@ -89,10 +90,10 @@ Feature: 應用專案憑據與 OAuth 設定變更歷史（Activity Logs）
     Then 回應狀態碼應為 400
     When 開發者 "Alice" 為專案 "Alice-App" 產生 Client Secret
     Then 回應狀態碼應為 409
-    When 開發者 "Alice" 已將專案 "Alice-App" 設為 Confidential Client
+    Given 開發者 "Alice" 已將專案 "Alice-App" 設為 Confidential Client
     And 開發者 "Alice" 已為專案 "Alice-App" 產生 Client Secret
     And 開發者 "Alice" 已為專案 "Alice-App" 產生 Client Secret
-    And 開發者 "Alice" 為專案 "Alice-App" 產生 Client Secret
+    When 開發者 "Alice" 為專案 "Alice-App" 產生 Client Secret
     Then 回應狀態碼應為 409
     When 開發者 "Alice" 為專案 "Alice-App" 建立失敗的 API Key（空名稱）
     Then 回應狀態碼應為 400

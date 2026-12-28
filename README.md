@@ -146,7 +146,7 @@ npm run test:e2e
 docker compose -p "$E2E_COMPOSE_PROJECT" -f docker-compose.yml -f docker-compose.e2e.yml down -v --rmi local
 ```
 
-> **來源 IP 與網段**：`docker-compose.yml` 給三個前端 nginx 固定 IP，`identity-api`／`admin-api` 只信任它們轉送的 `X-Forwarded-For`（登入退避、限流、稽核都依此）。網段預設 `10.201.112.0/24`，可用 `AUTH_NET_PREFIX` 更換。從舊版升級時，先執行一次 `docker compose down`（不加 `-v`，資料保留）讓網路以新網段重建。部署到其他環境時，`Auth:TrustedProxies` 只填實際的反向代理位址。
+> **來源 IP 與網段**：`docker-compose.yml` 給三個前端 nginx 固定 IP，`identity-api`／`developer-api`／`admin-api` 只信任它們轉送的 `X-Forwarded-For`（登入退避、限流、稽核都依此）。網段預設 `10.201.112.0/24`，可用 `AUTH_NET_PREFIX` 更換。從舊版升級時，先執行一次 `docker compose down`（不加 `-v`，資料保留）讓網路以新網段重建。部署到其他環境時，`Auth:TrustedProxies` 只填實際的反向代理位址。
 >
 > 埠號變數未設定時，測試會連到預設埠（8080、8091～8093、8025、8026），也就是一般啟動的那套服務。
 >
