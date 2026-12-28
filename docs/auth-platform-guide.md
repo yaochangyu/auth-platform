@@ -648,7 +648,13 @@ flowchart TD
 | **ADR 0009** | 整合標準 SMTP 協議與容器化 Mailpit 攔截開發／測試郵件 | `docs/adr/0009-mailpit-and-smtp-email-delivery.md` |
 | **ADR 0010** | 整合三竹簡訊（Mitake SMS）與容器化虛擬 SMSpit 攔截 6 碼 OTP | `docs/adr/0010-mitake-sms-and-virtual-sms-gateway.md` |
 | **ADR 0011** | 身分核心深度模組化（Deep Modules）與共用程式庫接縫整併（`apps/auth-shared`） | `docs/adr/0011-auth-deep-modules-and-seam-consolidation.md` |
+| **ADR 0012** | 自選二階段驗證（TOTP／Email OTP）與伺服器端 Session，可列出並單獨登出裝置；第三方 Token 規則由 ADR 0018 取代 | `docs/adr/0012-two-factor-and-server-side-sessions.md` |
+| **ADR 0013** | 授權中心併入身分服務（現名 `identity-api`），對外網域、issuer 與端點路徑不變，維持單一 PostgreSQL | `docs/adr/0013-merge-auth-server-into-member-api.md` |
 | **ADR 0014** | 社群登入：身分以（提供者, sub）為準、驗證過才自動綁定（Microsoft 一律未驗證）、無密碼會員先設定密碼、解除綁定採軟刪除 | `docs/adr/0014-social-login-identity-and-linking.md` |
+| **ADR 0015** | 以「帳號＋來源 IP」指數退避與跨 IP 累計停用密碼登入，取代帳號鎖定 | `docs/adr/0015-login-backoff-replaces-lockout.md` |
+| **ADR 0016** | 既有帳號的登入失敗與密碼異動永久寫入管理稽核紀錄，平台管理員可查 | `docs/adr/0016-permanent-password-audit-trail.md` |
+| **ADR 0017** | 員工帳號密碼改由自建 OpenLDAP 管理；新增 `employee`、`super_admin` 角色與停權 | `docs/adr/0017-openldap-for-staff-accounts-and-super-admin.md` |
+| **ADR 0018** | 第三方 Token 綁定會員 Session，登出、切換帳號或 Session 過期即失效 | `docs/adr/0018-bind-third-party-tokens-to-session.md` |
 
 ### 5.2 OpenAPI 規格與細部規格索引（`docs/specs/`）
 
@@ -676,8 +682,8 @@ docker compose ps
 # 2. 若需用本機瀏覽器開啟各站點，設定本機網域解析
 echo "127.0.0.1 member.1111.com.tw auth.1111.com.tw developer.1111.com.tw admin.1111.com.tw" | sudo tee -a /etc/hosts
 
-# 3. 執行後端 BDD + Testcontainers 全套測試（245 項）
-dotnet test AuthPlatform.slnx
+# 3. 執行後端 BDD + Testcontainers 全套測試
+dotnet test AuthPlatform.slnx -m:1
 
 # 4. 執行全鏈路自動化煙霧測試
 bash scripts/oauth-smoke-test.sh

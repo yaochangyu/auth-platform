@@ -113,9 +113,9 @@
 ## 補充說明 (Further Notes)
 
 - 本規格嚴格遵守與擴充以下既有成果：
-  - [ADR 0001：BDD 測試與 Testcontainers](file:///home/yao/projects/auth-platform/docs/adr/0001-bdd-and-testcontainers-for-api-testing.md)
-  - [ADR 0002：Security Stamp 會話註銷](file:///home/yao/projects/auth-platform/docs/adr/0002-security-stamp-for-session-revocation.md)
-  - [ADR 0004：OAuth 2.0 瀏覽器重定向機制與 Consent 責任邊界](file:///home/yao/projects/auth-platform/docs/adr/0004-oauth-redirection-and-consent-boundary.md)
-  - [ADR 0005：OpenIddict 框架與 RS256 JWT / JWKS 權杖架構](file:///home/yao/projects/auth-platform/docs/adr/0005-openiddict-framework-and-jwt-jwks-tokens.md)
-  - [ADR 0008：會員中心受保護 API 鑑權機制、原生 App 認證與用戶資料寫入邊界](file:///home/yao/projects/auth-platform/docs/adr/0008-member-api-protection-and-native-app-auth.md)
-  - [GLOSSARY.md 統一領域語言](file:///home/yao/projects/auth-platform/GLOSSARY.md)
+  - [ADR 0001：BDD 測試與 Testcontainers](../adr/0001-bdd-and-testcontainers-for-api-testing.md)
+  - [ADR 0002：Security Stamp 會話註銷](../adr/0002-security-stamp-for-session-revocation.md)
+  - [ADR 0004：OAuth 2.0 瀏覽器重定向機制與 Consent 責任邊界](../adr/0004-oauth-redirection-and-consent-boundary.md)
+  - [ADR 0005：OpenIddict 框架與 RS256 JWT / JWKS 權杖架構](../adr/0005-openiddict-framework-and-jwt-jwks-tokens.md)
+  - [ADR 0008：會員中心受保護 API 鑑權機制、原生 App 認證與用戶資料寫入邊界](../adr/0008-member-api-protection-and-native-app-auth.md)
+  - [GLOSSARY.md 統一領域語言](../../GLOSSARY.md)

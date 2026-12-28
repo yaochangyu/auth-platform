@@ -78,7 +78,7 @@ bash scripts/oauth-smoke-test.sh
 | 6 | 管理員登入 admin-web ➔ 看得到開發者建立的 App；一般會員、第三方的會員 Token、開發者後台的 Token 都不能呼叫管理 API（403），未帶 Token 為 401 |
 | 7 | **緊急斷路**：停用必填原因；停用後回報作廢的 API Key、授權、Token 數量 |
 | 8 | 斷路後**立即失效**：既有 Access Token 呼叫 UserInfo（401）、Refresh Token 續約（400）、`client_credentials`（400）、API Key + HMAC（401）、重新發起授權被拒 |
-| 9 | 稽核紀錄（共 2 筆：`application.approve` 與 `application.suspend`）：動作、變更前後狀態、原因、客戶端 IP、操作人；資料庫拒絕刪除稽核紀錄 |
+| 9 | 稽核紀錄（共 5 筆，由舊到新為 `application.oauth_config_update`、`application.approve`、`application.secret_issue`、`application.api_key_issue`、`application.suspend`）：動作、變更前後狀態、原因、客戶端 IP、操作人；資料庫拒絕刪除稽核紀錄 |
 | 10 | 取消停用：Client 恢復（`client_credentials` 又能換票），但已作廢的 API Key 與 Access Token 不會復原 |
 
 ## 5. 手動驗收（瀏覽器）
@@ -105,7 +105,7 @@ bash scripts/oauth-smoke-test.sh
 編排不影響既有測試：BDD 測試使用 Testcontainers 各自啟動獨立的 PostgreSQL，與 `docker compose` 環境無關。
 
 ```bash
-dotnet test AuthPlatform.slnx          # IdentityApi 1161 + DeveloperApi 86 + AdminApi 48 + E2E 19 = 1314 項
+dotnet test AuthPlatform.slnx -m:1
 for app in member-web developer-web admin-web; do (cd apps/$app && npm ci && npm run build); done
 ```
 
@@ -126,4 +126,4 @@ for app in member-web developer-web admin-web; do (cd apps/$app && npm ci && npm
 - **稽核紀錄的防篡改止於資料庫觸發器**：擋得住應用程式與一般 SQL，擋不住有 DDL 權限的人；正式環境需靠資料庫帳號權限與外部備份把關。
 - **HMAC 簽章在 ±5 分鐘視窗內可重送**：規格只要求時間戳記，沒有 nonce 快取。
 - **只有第一位超級管理員有設定頁**：之後由超級管理員在管理後台指派，或直接更新資料庫。啟動權杖只存在單一 `identity-api` 實例的記憶體，不支援多實例。
-- **驗證信不會真的寄出**：預設透過 SMTP 送往 Mailpit（http://127.0.0.1:8025 ）攔截；未啟動 Mailpit 或改用 `LoggingEmailSender` 時才寫在 `identity-api` 日誌。
+- **驗證信不會真的寄出**：預設透過 SMTP 送往 Mailpit（http://127.0.0.1:8025 ）攔截；只有改用 `LoggingEmailSender`（`Email__Provider=Logging`）時信件內容才寫在 `identity-api` 日誌；只是沒啟動 Mailpit 時，SMTP 寄送會失敗。
