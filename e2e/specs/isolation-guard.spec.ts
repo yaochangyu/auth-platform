@@ -66,6 +66,7 @@ function start(command: string, args: string[], isolation: Env) {
     kill,
     output: () => output,
     canaryRan: () => existsSync(marker),
+    browserArgs: () => (existsSync(marker) ? readFileSync(marker, 'utf8') : ''),
     requests: () => (existsSync(netlog) ? readFileSync(netlog, 'utf8').trim() : ''),
     async dispose() {
       kill()
@@ -77,7 +78,7 @@ function start(command: string, args: string[], isolation: Env) {
 
 type Entry = { name: string; command: string; args: string[] }
 const NPX: Entry = { name: 'npx playwright test', command: 'npx', args: ['--no-install', 'playwright', 'test', CANARY, '--reporter=list'] }
-const NPM: Entry = { name: 'npm run test:e2e', command: 'npm', args: ['run', 'test:e2e', '--', CANARY, '--reporter=list'] }
+const NPM: Entry = { name: 'npm run test:e2e', command: 'npm', args: ['run', '--silent', 'test:e2e', '--', CANARY, '--reporter=list'] }
 const LIST: Entry = { name: 'npx playwright test --list', command: 'npx', args: [...NPX.args, '--list'] }
 
 async function run(entry: Entry, isolation: Env) {
@@ -85,7 +86,7 @@ async function run(entry: Entry, isolation: Env) {
   const timer = setTimeout(child.kill, 60_000)
   try {
     const code = await child.exit
-    return { code, output: child.output(), canaryRan: child.canaryRan(), requests: child.requests() }
+    return { code, output: child.output(), canaryRan: child.canaryRan(), browserArgs: child.browserArgs(), requests: child.requests() }
   } finally {
     clearTimeout(timer)
     await child.dispose()
@@ -153,7 +154,7 @@ test.describe('隔離設定判斷', () => {
   // 瀏覽器會忽略無效的對應規則，改連原埠，也就是主環境
   test('無效埠號時拒絕', () => {
     for (const name of PORT_VARS) {
-      for (const value of ['abc', '20503a', '205.4', '-1', '0', '70000']) {
+      for (const value of ['abc', '20503a', '205.4', '-1', '0', '65536', '70000']) {
         expectRejected(`${name}=${value}`, { ...COMPLETE, [name]: value }, [name], otherPorts(name))
       }
     }
@@ -176,6 +177,8 @@ test.describe('隔離設定判斷', () => {
 
   test('設定完整時通過', () => {
     expect(rejection(COMPLETE)).toBe('')
+    for (const port of ['1', '65535', ' 20500 ']) expect.soft(rejection({ ...COMPLETE, E2E_MEMBER_PORT: port }), `「${port}」`).toBe('')
+    expect.soft(rejection({ ...COMPLETE, E2E_COMPOSE_PROJECT: 'auth-platform-e2e' })).toBe('')
   })
 })
 
@@ -209,7 +212,7 @@ test.describe('完全沒設定時啟動就中止', () => {
 
   // --only-changed 讓 Playwright 在開 UI 前就結束，紅燈時也不會開伺服器或瀏覽器
   test('npm run test:e2e:ui', async () => {
-    const entry = { name: 'npm run test:e2e:ui', command: 'npm', args: ['run', 'test:e2e:ui', '--', '--only-changed'] }
+    const entry = { name: 'npm run test:e2e:ui', command: 'npm', args: ['run', '--silent', 'test:e2e:ui', '--', '--only-changed'] }
     await expectAborted(entry, {}, ALL_VARS)
   })
 })
@@ -223,8 +226,11 @@ test('埠號等於主環境預設值時中止', async () => {
 })
 
 test('設定完整時 npm run test:e2e 照常執行', async () => {
-  const result = await run(NPM, COMPLETE)
+  const result = await run(NPM, { ...COMPLETE, E2E_MEMBER_PORT: ' 20500 ' })
   expect(result.code, result.output).toBe(0)
   expect(result.canaryRan).toBe(true)
+  for (const rule of ['member.1111.com.tw:8080 127.0.0.1:20500', 'auth.1111.com.tw:8091 127.0.0.1:20501', 'developer.1111.com.tw:8092 127.0.0.1:20502', 'admin.1111.com.tw:8093 127.0.0.1:20503']) {
+    expect.soft(result.browserArgs, '瀏覽器連線須對應到隔離埠').toContain(`MAP ${rule},`)
+  }
   expect(result.requests).toBe('')
 })

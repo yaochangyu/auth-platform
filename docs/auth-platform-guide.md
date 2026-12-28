@@ -682,7 +682,8 @@ dotnet test AuthPlatform.slnx
 # 4. 執行全鏈路自動化煙霧測試
 bash scripts/oauth-smoke-test.sh
 
-# 5. 執行 Playwright 瀏覽器 E2E 測試
+# 5. 執行 Playwright 瀏覽器 E2E 測試：不可對上面啟動的主環境執行
+# 依 README.md「執行瀏覽器端到端測試」啟動隔離環境並設定 E2E_* 後，再執行
 npm run test:e2e
 ```
 

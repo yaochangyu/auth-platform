@@ -134,7 +134,15 @@ dotnet test AuthPlatform.slnx
 
 #### 執行瀏覽器端到端測試（Playwright）
 
-在**隔離的 compose 專案**上執行，避免污染平常使用的資料。`E2E_COMPOSE_PROJECT` 與六個 `E2E_*_PORT` 全部必填，請挑未被占用的埠。Playwright 載入設定時會檢查，缺任何一個、專案名稱是主環境的 `auth-platform`、埠號是主環境預設值（8080、8091～8093、8025、8026）、不是 1～65535 的數字或彼此重複，就在送出請求前中止；`--list`、UI 模式與 IDE 的測試清單也一樣要先設定。`docker-compose.e2e.yml` 需 Docker Compose 2.24 以上。
+在**隔離的 compose 專案**上執行，避免污染平常使用的資料。`E2E_COMPOSE_PROJECT` 與六個 `E2E_*_PORT` 全部必填，請挑未被占用的埠。`docker-compose.e2e.yml` 需 Docker Compose 2.24 以上。
+
+Playwright 載入設定時會檢查，符合下列任一條件就在送出請求前中止（`--list`、UI 模式與 IDE 的測試清單也一樣要先設定）：
+
+- 上述變數缺任何一個
+- 專案名稱是主環境的 `auth-platform`
+- 埠號是主環境預設值（8080、8091～8093、8025、8026）
+- 埠號不是 1～65535 的數字
+- 埠號彼此重複
 
 ```bash
 export E2E_COMPOSE_PROJECT=auth-e2e

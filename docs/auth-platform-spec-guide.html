@@ -2581,7 +2581,8 @@ dotnet test AuthPlatform.slnx
 # 4. 執行全鏈路自動化煙霧測試
 bash scripts/oauth-smoke-test.sh
 
-# 5. 執行 Playwright 瀏覽器 E2E 測試
+# 5. 執行 Playwright 瀏覽器 E2E 測試：不可對上面啟動的主環境執行
+# 依 README.md「執行瀏覽器端到端測試」啟動隔離環境並設定 E2E_* 後，再執行
 npm run test:e2e</code></pre>
 </div>
 <h3 id="62-更新文件並重新產生整合-html資料驅動流程"><a class="anchor-link" href="#62-更新文件並重新產生整合-html資料驅動流程" aria-label="章節連結">#</a>6.2 更新文件並重新產生整合 HTML（資料驅動流程）</h3>
