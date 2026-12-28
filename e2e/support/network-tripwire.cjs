@@ -1,5 +1,5 @@
 // 由 isolation-guard.spec.ts 以 NODE_OPTIONS=--require 注入子行程（含 Playwright worker）：
-// 記錄並阻擋所有 TCP 連出與 docker 指令，使「沒有送出任何請求」可驗證，紅燈狀態下也碰不到主環境。
+// 記錄並阻擋 node 行程的 TCP 連出與 docker 指令；瀏覽器、curl 等非 node 行程不在範圍，安全性靠探針不做任何連線。
 const net = require('node:net')
 const childProcess = require('node:child_process')
 const { appendFileSync } = require('node:fs')
@@ -23,7 +23,8 @@ net.Socket.prototype.connect = function (...args) {
 for (const name of ['spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'execFileSync']) {
   const original = childProcess[name]
   childProcess[name] = function (command, ...rest) {
-    if (/^(\S*\/)?docker(\s|$)/.test(String(command))) block(`${name} docker`)
+    const line = [command, ...(Array.isArray(rest[0]) ? rest[0] : [])].join(' ')
+    if (/(^|[\s/&;|])docker([\s.-]|$)/.test(line)) block(`${name} docker`)
     return original.call(this, command, ...rest)
   }
 }

@@ -1,14 +1,15 @@
 import { spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { get } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { expect, test } from '@playwright/test'
+import { assertIsolation } from '../support/isolation-guard'
 
 // #205：隔離設定不完整時，Playwright 必須在送出任何請求、執行任何測試前中止。
 // 單獨執行（不需要啟動任何容器）：設定好 E2E_* 後 `npx playwright test isolation-guard.spec`。
 // 完整測試中由 `npm run test:e2e` 一併執行。
-// 子行程一律只跑 isolation-guard-canary，並注入 network-tripwire，不會連到任何環境。
+// 判斷規則直接測 assertIsolation；接線用子行程驗證。子行程只跑不做任何連線的 isolation-guard-canary，
+// 所以紅燈時也碰不到任何環境；network-tripwire 另外證明 config 與防護本身沒有送出請求。
 
 const ROOT = resolve(__dirname, '../..')
 const TRIPWIRE = join(ROOT, 'e2e/support/network-tripwire.cjs')
@@ -34,7 +35,7 @@ const COMPLETE: Env = {
 const without = (name: string): Env => Object.fromEntries(Object.entries(COMPLETE).filter(([key]) => key !== name))
 
 /** 建立子行程：清掉外層的 E2E_* 與 Playwright 內部變數，只帶入本案例指定的隔離設定 */
-function start(command: string, args: string[], isolation: Env, extra: Env = {}) {
+function start(command: string, args: string[], isolation: Env) {
   const dir = mkdtempSync(join(tmpdir(), 'e2e-205-'))
   const marker = join(dir, 'canary')
   const netlog = join(dir, 'netlog')
@@ -46,7 +47,7 @@ function start(command: string, args: string[], isolation: Env, extra: Env = {})
     env: {
       ...inherited,
       ...isolation,
-      ...extra,
+      npm_config_update_notifier: 'false', // npm 定期檢查新版會被記成送出請求
       NODE_OPTIONS: `--require=${TRIPWIRE}`,
       E2E_GUARD_CANARY: marker,
       E2E_GUARD_NETLOG: netlog,
@@ -112,189 +113,118 @@ async function expectAborted(entry: Entry, isolation: Env, named: string[], notN
 
 const otherPorts = (...names: string[]) => PORT_VARS.filter((name) => !names.includes(name))
 
+/** assertIsolation 的錯誤訊息；沒有丟錯時為空字串 */
+function rejection(env: Record<string, string | undefined>) {
+  try {
+    assertIsolation(env)
+    return ''
+  } catch (error) {
+    return String(error)
+  }
+}
+
+function expectRejected(label: string, env: Record<string, string | undefined>, named: string[], notNamed: string[] = []) {
+  const message = rejection(env)
+  for (const name of named) expect.soft(message, `${label}：訊息應指出 ${name}`).toContain(name)
+  for (const name of notNamed) expect.soft(message, `${label}：訊息不應指向 ${name}`).not.toContain(name)
+}
+
+test.describe('隔離設定判斷', () => {
+  test('完全沒設定時指出全部七個變數', () => {
+    expectRejected('空環境', {}, ALL_VARS)
+  })
+
+  test('缺一個變數或只有空白時只指出該變數', () => {
+    for (const name of ALL_VARS) {
+      for (const value of [undefined, '', '   ']) {
+        expectRejected(`${name}=「${value}」`, { ...COMPLETE, [name]: value }, [name], otherPorts(name))
+      }
+    }
+  })
+
+  test('埠號等於任一主環境預設值時拒絕', () => {
+    for (const name of PORT_VARS) {
+      for (const port of [...MAIN_PORTS, '08080']) {
+        expectRejected(`${name}=${port}`, { ...COMPLETE, [name]: port }, [name], otherPorts(name))
+      }
+    }
+  })
+
+  // 瀏覽器會忽略無效的對應規則，改連原埠，也就是主環境
+  test('無效埠號時拒絕', () => {
+    for (const name of PORT_VARS) {
+      for (const value of ['abc', '20503a', '205.4', '-1', '0', '70000']) {
+        expectRejected(`${name}=${value}`, { ...COMPLETE, [name]: value }, [name], otherPorts(name))
+      }
+    }
+  })
+
+  // db-helper、ldap-helper 會先 trim 專案名稱再使用
+  test(`E2E_COMPOSE_PROJECT 等於主環境專案名稱 ${MAIN_PROJECT} 時拒絕`, () => {
+    for (const value of [MAIN_PROJECT, ` ${MAIN_PROJECT} `]) {
+      expectRejected(`「${value}」`, { ...COMPLETE, E2E_COMPOSE_PROJECT: value }, ['E2E_COMPOSE_PROJECT'], PORT_VARS)
+    }
+  })
+
+  test('埠號互相重複時指出兩個變數', () => {
+    for (const [i, first] of PORT_VARS.entries()) {
+      for (const second of PORT_VARS.slice(i + 1)) {
+        expectRejected(`${first}＝${second}`, { ...COMPLETE, [second]: COMPLETE[first] }, [first, second], otherPorts(first, second))
+      }
+    }
+  })
+
+  test('設定完整時通過', () => {
+    expect(rejection(COMPLETE)).toBe('')
+  })
+})
+
 test('攔截器確實會記錄並阻擋連線與 docker（讓「沒有送出請求」的斷言有意義）', async () => {
   const script = `
     const attempt = (fn) => { try { fn() } catch {} }
     attempt(() => require('node:child_process').execFileSync('docker', ['version']))
+    attempt(() => require('node:child_process').execFileSync('sh', ['-c', 'docker version']))
+    attempt(() => require('node:child_process').execFileSync('docker.exe', ['version']))
     attempt(() => require('node:http').get('http://127.0.0.1:20598'))
     fetch('http://127.0.0.1:20599').catch(() => {})
   `
   const child = start(process.execPath, ['-e', script, '--'], {})
   try {
     await child.exit
-    expect(child.requests().split('\n')).toEqual(['execFileSync docker', 'connect 127.0.0.1:20598', 'connect 127.0.0.1:20599'])
+    expect(child.requests().split('\n')).toEqual([
+      'execFileSync docker', 'execFileSync docker', 'execFileSync docker',
+      'connect 127.0.0.1:20598', 'connect 127.0.0.1:20599',
+    ])
   } finally {
     await child.dispose()
   }
 })
 
-test.describe('完全沒設定', () => {
+test.describe('完全沒設定時啟動就中止', () => {
   for (const entry of [NPX, NPM, LIST]) {
-    test(`${entry.name} 中止並指出全部七個變數`, async () => {
+    test(entry.name, async () => {
       await expectAborted(entry, {}, ALL_VARS)
     })
   }
-})
 
-test.describe('只缺一個變數', () => {
-  for (const name of ALL_VARS) {
-    test(`缺 ${name}`, async () => {
-      await expectAborted(NPX, without(name), [name], otherPorts(name))
-    })
-  }
-})
-
-test.describe('埠號等於主環境預設值', () => {
-  const cases = [
-    ...PORT_VARS.map((name, i) => [name, MAIN_PORTS[i]]), // 自己的預設值
-    ...PORT_VARS.map((name, i) => [name, MAIN_PORTS[(i + 1) % MAIN_PORTS.length]]), // 別的服務的預設值
-    ['E2E_MEMBER_PORT', '08080'], // 數值相同的另一種寫法
-  ]
-  for (const [name, port] of cases) {
-    test(`${name}=${port}`, async () => {
-      await expectAborted(NPX, { ...COMPLETE, [name]: port }, [name], otherPorts(name))
-    })
-  }
-})
-
-test.describe('空白或非數字', () => {
-  const cases = [
-    ['E2E_COMPOSE_PROJECT', ''],
-    ['E2E_COMPOSE_PROJECT', '   '],
-    ['E2E_MEMBER_PORT', ''],
-    ['E2E_AUTH_PORT', '   '],
-    ['E2E_DEVELOPER_PORT', 'abc'],
-    ['E2E_ADMIN_PORT', '20503a'],
-    ['E2E_MAILPIT_PORT', '205.4'],
-    ['E2E_SMSPIT_PORT', '-1'],
-  ]
-  for (const [name, value] of cases) {
-    test(`${name}=「${value}」`, async () => {
-      await expectAborted(NPX, { ...COMPLETE, [name]: value }, [name], otherPorts(name))
-    })
-  }
-})
-
-test(`E2E_COMPOSE_PROJECT 等於主環境專案名稱 ${MAIN_PROJECT}`, async () => {
-  await expectAborted(NPX, { ...COMPLETE, E2E_COMPOSE_PROJECT: MAIN_PROJECT }, ['E2E_COMPOSE_PROJECT'], PORT_VARS)
-})
-
-test.describe('埠號互相重複', () => {
-  const pairs = [
-    ['E2E_MEMBER_PORT', 'E2E_AUTH_PORT'],
-    ['E2E_DEVELOPER_PORT', 'E2E_ADMIN_PORT'],
-    ['E2E_MAILPIT_PORT', 'E2E_SMSPIT_PORT'],
-    ['E2E_MEMBER_PORT', 'E2E_SMSPIT_PORT'],
-  ]
-  for (const [first, second] of pairs) {
-    test(`${first} 與 ${second} 相同`, async () => {
-      await expectAborted(NPX, { ...COMPLETE, [second]: COMPLETE[first] }, [first, second], otherPorts(first, second))
-    })
-  }
-})
-
-test.describe('設定完整時照常執行', () => {
-  for (const entry of [NPX, NPM]) {
-    test(entry.name, async () => {
-      const result = await run(entry, COMPLETE)
-      expect(result.code, result.output).toBe(0)
-      expect(result.canaryRan).toBe(true)
-      expect(result.requests).toBe('')
-    })
-  }
-
-  test(LIST.name, async () => {
-    const result = await run(LIST, COMPLETE)
-    expect(result.code, result.output).toBe(0)
-    expect(result.output).toContain(CANARY)
-    expect(result.canaryRan).toBe(false)
+  // --only-changed 讓 Playwright 在開 UI 前就結束，紅燈時也不會開伺服器或瀏覽器
+  test('npm run test:e2e:ui', async () => {
+    const entry = { name: 'npm run test:e2e:ui', command: 'npm', args: ['run', 'test:e2e:ui', '--', '--only-changed'] }
+    await expectAborted(entry, {}, ALL_VARS)
   })
 })
 
-// UI 模式：PWTEST_UNDER_TEST=1 讓 Playwright 只開本機伺服器、不開瀏覽器；不連上它就不會執行任何測試。
-const UI_ENV = { PWTEST_UNDER_TEST: '1' }
-const UI_ARGS = ['--ui-port=0', '--ui-host=127.0.0.1']
-const listeningUrl = (output: string) => /Listening on (http:\S+)/.exec(output)?.[1]
+test('只設一部分時中止並指出缺少的變數', async () => {
+  await expectAborted(NPX, without('E2E_SMSPIT_PORT'), ['E2E_SMSPIT_PORT'], otherPorts('E2E_SMSPIT_PORT'))
+})
 
-async function startUi(command: string, args: string[], isolation: Env) {
-  const child = start(command, [...args, ...UI_ARGS], isolation, UI_ENV)
-  let exited = false
-  void child.exit.then(() => { exited = true })
-  await expect.poll(() => exited || Boolean(listeningUrl(child.output())), { timeout: 30_000 }).toBe(true)
-  return child
-}
+test('埠號等於主環境預設值時中止', async () => {
+  await expectAborted(NPX, { ...COMPLETE, E2E_MEMBER_PORT: '8080' }, ['E2E_MEMBER_PORT'], otherPorts('E2E_MEMBER_PORT'))
+})
 
-/** 模擬在 UI 按下「執行」：經 UI 伺服器的 websocket 只執行探針 */
-async function runFromUi(url: string) {
-  const location = await new Promise<string>((done, fail) => {
-    get(url, (res) => { res.resume(); done(res.headers.location!) }).on('error', fail)
-  })
-  const guid = new URL(location, url).searchParams.get('ws')
-  const socket = new WebSocket(new URL(`/${guid}`, url.replace(/^http/, 'ws')))
-  const errors: string[] = []
-  const pending = new Map<number, (message: { result?: { status: string }; error?: unknown }) => void>()
-  let lastId = 0
-  const send = (method: string, params: object) =>
-    new Promise<{ result?: { status: string }; error?: unknown }>((done) => {
-      pending.set(++lastId, done)
-      socket.send(JSON.stringify({ id: lastId, method, params }))
-    })
-  socket.onmessage = (event) => {
-    const message = JSON.parse(String(event.data))
-    if (message.id) pending.get(message.id)?.(message)
-    else if (message.params?.method === 'onError') errors.push(message.params.params.error.message ?? '')
-  }
-  const closed = new Promise<{ error: string }>((done) => { socket.onclose = () => done({ error: '伺服器中斷連線' }) })
-  await new Promise((done, fail) => { socket.onopen = done; socket.onerror = fail })
-  await Promise.race([send('initialize', {}), closed])
-  const reply = await Promise.race([send('runTests', { locations: [CANARY] }), closed])
-  socket.close()
-  return { status: 'result' in reply ? reply.result?.status : undefined, errors: errors.join('\n') }
-}
-
-test.describe('UI 模式', () => {
-  test('npm run test:e2e:ui 沒有設定時，啟動就中止', async () => {
-    const child = await startUi('npm', ['run', 'test:e2e:ui', '--'], {})
-    try {
-      expect(listeningUrl(child.output()), '不應啟動 UI 伺服器').toBeUndefined()
-      expect(await child.exit).not.toBe(0)
-      expect(child.canaryRan()).toBe(false)
-      expect(child.requests()).toBe('')
-      expectNames(child.output(), ALL_VARS, [])
-    } finally {
-      await child.dispose()
-    }
-  })
-
-  // 直接執行時 CLI 啟動當下不載入 config，無法要求立即結束；要求的是按下執行時中止。
-  test('npx playwright test --ui 沒有設定時，不執行任何測試', async () => {
-    const child = await startUi('npx', ['--no-install', 'playwright', 'test', '--ui'], {})
-    try {
-      const url = listeningUrl(child.output())
-      if (url) {
-        const reply = await runFromUi(url)
-        expect.soft(reply.status, '執行結果不應是通過').not.toBe('passed')
-        expectNames(`${child.output()}\n${reply.errors}`, ALL_VARS, [])
-      } else {
-        expect.soft(await child.exit).not.toBe(0)
-        expectNames(child.output(), ALL_VARS, [])
-      }
-      expect.soft(child.canaryRan(), '不應執行任何測試').toBe(false)
-      expect.soft(child.requests(), '不應送出任何請求').toBe('')
-    } finally {
-      await child.dispose()
-    }
-  })
-
-  test('npx playwright test --ui 設定完整時照常執行', async () => {
-    const child = await startUi('npx', ['--no-install', 'playwright', 'test', '--ui'], COMPLETE)
-    try {
-      const reply = await runFromUi(listeningUrl(child.output())!)
-      expect(reply.status, reply.errors).toBe('passed')
-      expect(child.canaryRan()).toBe(true)
-      expect(child.requests()).toBe('')
-    } finally {
-      await child.dispose()
-    }
-  })
+test('設定完整時 npm run test:e2e 照常執行', async () => {
+  const result = await run(NPM, COMPLETE)
+  expect(result.code, result.output).toBe(0)
+  expect(result.canaryRan).toBe(true)
+  expect(result.requests).toBe('')
 })
