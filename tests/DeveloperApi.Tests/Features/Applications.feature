@@ -50,6 +50,7 @@ Feature: 應用專案申請單管理與 Application Ownership 資料隔離
     Given 開發者 "Alice" 已建立專案 "Alice-1"
     When 開發者 "Alice" 將專案 "Alice-1" 更新為名稱 "審核中偷改"
     Then 回應狀態碼應為 409
+    And 回應的 Problem Details 應包含訊息 "申請單審核中，鎖定無法修改。"
     When 開發者 "Alice" 設定專案 "Alice-1" 的 OAuth Client：類型 "Public"、Redirect URIs "https://evil.example.com/cb"、Post Logout URIs ""、範疇 "openid"
     Then 回應狀態碼應為 409
 
@@ -75,6 +76,7 @@ Feature: 應用專案申請單管理與 Application Ownership 資料隔離
     Given 開發者 "Alice" 已建立專案 "Alice-1"
     When 開發者 "Alice" 將專案 "Alice-1" 修改為名稱 "重送"、用途 "重送" 並重新送出審核
     Then 回應狀態碼應為 409
+    And 回應的 Problem Details 應包含訊息 "只有已退件的申請單才能重新送出審核。"
 
   Scenario: 開發者無法檢視他人的專案
     Given 開發者 "Alice" 已建立專案 "Alice-1"
@@ -102,3 +104,36 @@ Feature: 應用專案申請單管理與 Application Ownership 資料隔離
       | 使用未知金鑰簽署的 Access Token     | 401    |
       | 缺少 developer_api 範疇的 Access Token | 403 |
       | sub 不是有效會員識別碼的 Access Token | 403 |
+
+  Scenario: 修改內容驗證失敗時回傳 400 且不套用
+    Given 開發者 "Alice" 已建立專案 "Alice-1"
+    And 專案 "Alice-1" 已通過管理員審核
+    When 開發者 "Alice" 將專案 "Alice-1" 更新為名稱 ""
+    Then 回應狀態碼應為 400
+    And 開發者 "Alice" 檢視專案 "Alice-1" 的名稱應為 "Alice-1"
+
+  Scenario: 重新送審驗證失敗回傳 400，他人重新送審回傳 404
+    Given 開發者 "Alice" 已建立專案 "Alice-1"
+    And 專案 "Alice-1" 已通過管理員審核
+    Given 專案 "Alice-1" 已被管理員退件，原因 "用途不明"
+    When 開發者 "Alice" 將專案 "Alice-1" 修改為名稱 ""、用途 "補充用途" 並重新送出審核
+    Then 回應狀態碼應為 400
+    When 開發者 "Bob" 將專案 "Alice-1" 修改為名稱 "搶走"、用途 "補充用途" 並重新送出審核
+    Then 回應狀態碼應為 404
+    And 開發者 "Alice" 檢視專案 "Alice-1" 的名稱應為 "Alice-1"
+    When 開發者 "Alice" 檢視專案 "Alice-1"
+    Then 回應的專案狀態應為 "Rejected"
+
+  Scenario: 選填網址傳空字串視為未填，未申請欄位時回傳空陣列
+    When 開發者 "Alice" 以空字串的 Logo、官網與團隊建立專案 "空白選填"
+    Then 回應狀態碼應為 201
+    And 回應的 logoUrl、homepageUrl、organizationName 應為 null
+    And 回應的生效中欄位應有 0 筆
+    And 回應的待審欄位應有 0 筆
+
+  Scenario: 未預期的錯誤回傳 500 Problem Details 且不洩漏例外細節
+    Given 讀取應用專案時發生未預期的錯誤
+    When 開發者 "Alice" 取得自己的專案清單
+    Then 回應狀態碼應為 500
+    And 回應應為 Problem Details
+    And 回應內容不應含有例外訊息與例外型別

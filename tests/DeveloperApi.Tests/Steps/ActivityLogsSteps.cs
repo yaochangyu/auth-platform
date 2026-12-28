@@ -333,7 +333,7 @@ public class ActivityLogsSteps(DeveloperApiTestBase testBase) : IAsyncDisposable
         Assert.Equal(action, items[index - 1].GetProperty("action").GetString());
     }
 
-    [Then("變更歷史應依序包含下列動作與操作者，且摘要包含關鍵字:")]
+    [Then("變更歷史應依序包含下列動作與操作者，且摘要為:")]
     public void Then動作與摘要(Table table)
     {
         var items = testBase.LastBody.GetProperty("items").EnumerateArray().ToList();
@@ -341,10 +341,10 @@ public class ActivityLogsSteps(DeveloperApiTestBase testBase) : IAsyncDisposable
         for (var i = 0; i < table.Rows.Count; i++)
         {
             var row = table.Rows[i];
-            var keyword = this.ResolvePlaceholder(row["摘要關鍵字"]);
+            var summary = this.ResolvePlaceholder(row["摘要"]);
             Assert.Equal(row["動作"], items[i].GetProperty("action").GetString());
             Assert.Equal(row["操作者"], items[i].GetProperty("actor").GetString());
-            Assert.Contains(keyword, items[i].GetProperty("summary").GetString());
+            Assert.Equal(summary, items[i].GetProperty("summary").GetString());
         }
     }
 
@@ -820,7 +820,26 @@ public class ActivityLogsSteps(DeveloperApiTestBase testBase) : IAsyncDisposable
     }
 
     [When("開發者 \"([^\"]*)\" 透過受信任代理轉送 IP \"([^\"]*)\" 將專案 \"([^\"]*)\" 設為 Confidential Client")]
-    public Task When受信任代理轉送(string developer, string forwardedIp, string project)
+    public Task When受信任代理轉送(string developer, string forwardedIp, string project) =>
+        this.SetConfidentialViaProxyAsync(developer, forwardedIp, project, ["openid", "profile"]);
+
+    [When("開發者 \"([^\"]*)\" 透過受信任代理轉送 IP \"([^\"]*)\" 將專案 \"([^\"]*)\" 設為 Confidential Client，範疇 \"([^\"]*)\"")]
+    public Task When受信任代理轉送(string developer, string forwardedIp, string project, string scope) =>
+        this.SetConfidentialViaProxyAsync(developer, forwardedIp, project, [scope]);
+
+    [When("開發者 \"([^\"]*)\" 從不受信任來源 \"([^\"]*)\" 偽造轉送 IP \"([^\"]*)\" 為專案 \"([^\"]*)\" 產生 Client Secret")]
+    [When("開發者 \"([^\"]*)\" 從受信任網段內的代理 \"([^\"]*)\" 轉送 IP \"([^\"]*)\" 為專案 \"([^\"]*)\" 產生 Client Secret")]
+    public Task When指定來源轉送(string developer, string remoteIp, string forwardedIp, string project)
+    {
+        testBase.Factory.RemoteIp = IPAddress.Parse(remoteIp);
+        return testBase.SendAsync(
+            HttpMethod.Post,
+            $"/api/v1/applications/{testBase.ApplicationIds[project]}/oauth-client/secrets",
+            testBase.TokenFor(developer),
+            headers: new Dictionary<string, string> { ["X-Forwarded-For"] = forwardedIp });
+    }
+
+    private Task SetConfidentialViaProxyAsync(string developer, string forwardedIp, string project, string[] scopes)
     {
         testBase.Factory.RemoteIp = IPAddress.Parse(DeveloperApiWebApplicationFactory.TrustedProxyIp);
         return testBase.SendAsync(
@@ -832,21 +851,19 @@ public class ActivityLogsSteps(DeveloperApiTestBase testBase) : IAsyncDisposable
                 clientType = "Confidential",
                 redirectUris = new[] { "https://app.example.com/callback" },
                 postLogoutRedirectUris = Array.Empty<string>(),
-                scopes = new[] { "openid", "profile" },
+                scopes,
             },
             new Dictionary<string, string> { ["X-Forwarded-For"] = forwardedIp });
     }
 
-    [When("開發者 \"([^\"]*)\" 從不受信任來源 \"([^\"]*)\" 偽造轉送 IP \"([^\"]*)\" 為專案 \"([^\"]*)\" 產生 Client Secret")]
-    public Task When不受信任來源偽造(string developer, string remoteIp, string forgedIp, string project)
-    {
-        testBase.Factory.RemoteIp = IPAddress.Parse(remoteIp);
-        return testBase.SendAsync(
-            HttpMethod.Post,
-            $"/api/v1/applications/{testBase.ApplicationIds[project]}/oauth-client/secrets",
-            testBase.TokenFor(developer),
-            headers: new Dictionary<string, string> { ["X-Forwarded-For"] = forgedIp });
-    }
+    [Given("測試伺服器改以信任網段 \"([^\"]*)\" 重新啟動")]
+    public Task Given信任網段(string network) => testBase.RestartWithAsync("Auth:TrustedNetworks:0", network);
+
+    [Given("連線沒有來源位址")]
+    public void Given沒有來源位址() => testBase.Factory.RemoteIp = null;
+
+    [Then("Problem Details 的類型應為 \"([^\"]*)\"")]
+    public void Then類型(string expected) => Assert.Equal(expected, testBase.LastBody.GetProperty("type").GetString());
 
     [Then("資料庫中專案 \"([^\"]*)\" 最新一筆稽核紀錄的 client_ip 應為 \"([^\"]*)\"")]
     public async Task Then最新ClientIp(string project, string expectedIp)
@@ -914,13 +931,13 @@ public class ActivityLogsSteps(DeveloperApiTestBase testBase) : IAsyncDisposable
     public void Then第N筆摘要為(int index, string expected) =>
         Assert.Equal(expected, testBase.LastBody.GetProperty("items")[index - 1].GetProperty("summary").GetString());
 
-    [Then("資料庫中專案 \"([^\"]*)\" 最新一筆稽核紀錄的 details_json 應為 null")]
-    public async Task Then最新稽核Details為Null(string project)
+    [Then("資料庫中專案 \"([^\"]*)\" 最新一筆稽核紀錄的 details_json 應不含 clearedSecrets")]
+    public async Task Then最新稽核Details不含ClearedSecrets(string project)
     {
         await using var conn = new NpgsqlConnection(TestRunHooks.ConnectionString);
         await conn.OpenAsync();
         await using var cmd = new NpgsqlCommand(
-            "select details_json is null from audit_logs where target_id = @id order by id desc limit 1", conn);
+            "select coalesce(not jsonb_exists(details_json, 'clearedSecrets'), true) from audit_logs where target_id = @id order by id desc limit 1", conn);
         cmd.Parameters.AddWithValue("id", testBase.ApplicationIds[project].ToString());
         Assert.True((bool)(await cmd.ExecuteScalarAsync())!);
     }

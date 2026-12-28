@@ -13,8 +13,8 @@ Feature: 應用專案憑據與 OAuth 設定變更歷史（Activity Logs）
     When 開發者 "Alice" 查詢專案 "Alice-App" 的變更歷史，第 1 頁、每頁 20 筆
     Then 回應狀態碼應為 200
     And 變更歷史總筆數應為 1
-    And 變更歷史應依序包含下列動作與操作者，且摘要包含關鍵字:
-      | 動作                            | 操作者 | 摘要關鍵字        |
+    And 變更歷史應依序包含下列動作與操作者，且摘要為:
+      | 動作                            | 操作者 | 摘要        |
       | application.oauth_config_update | 開發者 | 建立初始 OAuth 設定 |
     And 資料庫中專案 "Alice-App" 最新一筆稽核紀錄的 before_json 應為 null
 
@@ -34,14 +34,14 @@ Feature: 應用專案憑據與 OAuth 設定變更歷史（Activity Logs）
     When 開發者 "Alice" 查詢專案 "Alice-App" 的變更歷史，第 1 頁、每頁 20 筆
     Then 回應狀態碼應為 200
     And 變更歷史總筆數應為 7
-    And 變更歷史應依序包含下列動作與操作者，且摘要包含關鍵字:
-      | 動作                            | 操作者 | 摘要關鍵字              |
+    And 變更歷史應依序包含下列動作與操作者，且摘要為:
+      | 動作                            | 操作者 | 摘要              |
       | application.api_key_revoke      | 開發者 | 撤銷 API Key（前綴 {第1把Key前綴}） |
       | application.api_key_issue       | 開發者 | 發行 Live API Key（前綴 {第1把Key前綴}） |
       | application.secret_revoke       | 開發者 | 作廢 Client Secret（前綴 {第1組Secret前綴}） |
       | application.secret_issue        | 開發者 | 發行 Client Secret（前綴 {第2組Secret前綴}） |
       | application.secret_issue        | 開發者 | 發行 Client Secret（前綴 {第1組Secret前綴}） |
-      | application.oauth_config_update | 開發者 | 新增 1 筆 Redirect URI  |
+      | application.oauth_config_update | 開發者 | Client 類型由 Public 改為 Confidential、新增 1 筆 Redirect URI、新增 1 筆 Post-Logout Redirect URI、新增範疇 email |
       | application.oauth_config_update | 開發者 | 建立初始 OAuth 設定     |
     And 變更歷史回應不應包含 "https://app.example.com/callback-2"
     And 變更歷史回應與資料庫稽核紀錄皆不應包含 "計費服務"
@@ -294,7 +294,7 @@ Feature: 應用專案憑據與 OAuth 設定變更歷史（Activity Logs）
     When 開發者 "Alice" 設定專案 "Alice-App" 的 OAuth Client：類型 "Public"、Redirect URIs "https://b.example.com/cb"、Post Logout URIs ""、範疇 "openid"
     And 開發者 "Alice" 查詢專案 "Alice-App" 的變更歷史，第 1 頁、每頁 20 筆
     Then 變更歷史第 1 筆的摘要應為 "Client 類型由 Confidential 改為 Public"
-    And 資料庫中專案 "Alice-App" 最新一筆稽核紀錄的 details_json 應為 null
+    And 資料庫中專案 "Alice-App" 最新一筆稽核紀錄的 details_json 應不含 clearedSecrets
 
   Scenario: 資料庫 audit_logs 欄位符合管理後台查詢規格
     Given 開發者 "Alice" 已將專案 "Alice-App" 設為 Confidential Client

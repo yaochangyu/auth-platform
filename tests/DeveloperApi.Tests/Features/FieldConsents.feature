@@ -258,6 +258,7 @@ Feature: 開發者逐欄申請會員資料欄位與上線後變更規則
       | field    | required | purpose  |
       | nickname | false    | 顯示暱稱 |
     Then 回應狀態碼應為 409
+    And 回應的 Problem Details 應包含訊息 "只有啟用中的應用程式可變更會員資料欄位設定。"
 
     Examples:
       | 狀態          |
@@ -300,3 +301,54 @@ Feature: 開發者逐欄申請會員資料欄位與上線後變更規則
       | birthday | false    | 生日優惠 |
     Then 回應狀態碼應為 200
     And 專案 "保留時間應用" 生效中欄位 "nickname" 的 added_at 應維持原值
+
+  Scenario: 專案清單包含各應用專案的欄位申請
+    Given 開發者 "Alice" 已建立專案 "Alice-1"
+    And 開發者 "Alice" 已建立含欄位授權的專案 "清單欄位應用"，欄位為：
+      | field    | required | purpose  |
+      | nickname | true     | 顯示暱稱 |
+    When 開發者 "Alice" 取得自己的專案清單
+    Then 清單中專案 "清單欄位應用" 的待審欄位應為 "nickname"
+    And 清單中專案 "Alice-1" 的生效中與待審欄位應為空陣列
+
+  Scenario: 縮減一個應用專案的欄位不影響其他應用專案，並撤下本專案先前的待審申請
+    Given 開發者 "Alice" 已建立含欄位授權的專案 "甲應用"，欄位為：
+      | field    | required | purpose  |
+      | nickname | true     | 顯示暱稱 |
+      | email    | false    | 寄通知信 |
+    And 專案 "甲應用" 的欄位申請已核准上線
+    And 開發者 "Alice" 已建立含欄位授權的專案 "乙應用"，欄位為：
+      | field    | required | purpose  |
+      | nickname | true     | 顯示暱稱 |
+      | email    | false    | 寄通知信 |
+    And 專案 "乙應用" 的欄位申請已核准上線
+    When 開發者 "Alice" 更新已上線專案 "乙應用" 的欄位設定為：
+      | field    | required | purpose  |
+      | nickname | true     | 顯示暱稱 |
+      | email    | false    | 寄通知信 |
+      | birthday | false    | 生日優惠 |
+    Then 回應的欄位變更狀態應為 "PendingReview"
+    When 開發者 "Alice" 更新已上線專案 "甲應用" 的欄位設定為：
+      | field    | required | purpose  |
+      | nickname | true     | 顯示暱稱 |
+      | email    | false    | 寄通知信 |
+      | birthday | false    | 生日優惠 |
+    Then 回應的欄位變更狀態應為 "PendingReview"
+    When 開發者 "Alice" 更新已上線專案 "甲應用" 的欄位設定為：
+      | field    | required | purpose  |
+      | nickname | true     | 顯示暱稱 |
+    Then 回應的欄位變更狀態應為 "None"
+    And 回應的待審欄位應有 0 筆
+    And 回應的生效中欄位應包含：
+      | field    | required | purpose  |
+      | nickname | true     | 顯示暱稱 |
+    When 開發者 "Alice" 檢視專案 "乙應用"
+    Then 回應的生效中欄位應包含：
+      | field    | required | purpose  |
+      | nickname | true     | 顯示暱稱 |
+      | email    | false    | 寄通知信 |
+    And 回應的待審欄位應包含：
+      | field    | required | purpose  |
+      | nickname | true     | 顯示暱稱 |
+      | email    | false    | 寄通知信 |
+      | birthday | false    | 生日優惠 |

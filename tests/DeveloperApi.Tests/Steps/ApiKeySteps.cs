@@ -27,6 +27,30 @@ public class ApiKeySteps(DeveloperApiTestBase testBase) : IAsyncDisposable
     private int _lockBackendPid;
     private Task<HttpResponseMessage>? _pendingCreate;
     private bool _rowLockDenied;
+    private readonly List<DirectoryInfo> _tempDirectories = [];
+
+    [Given("測試伺服器改以暫存金鑰目錄重新啟動")]
+    public Task Given暫存金鑰目錄()
+    {
+        this._tempDirectories.Add(Directory.CreateTempSubdirectory("dp-"));
+        return testBase.RestartWithAsync("Auth:DataProtectionKeyDirectory", this._tempDirectories[0].FullName);
+    }
+
+    // Data Protection 未固定 Application Name 時以部署目錄區分，換目錄就解不開既有的 API Secret。
+    [Given("測試伺服器以同一個金鑰目錄、另一個部署目錄重新啟動")]
+    public async Task Given另一個部署目錄()
+    {
+        this._tempDirectories.Add(Directory.CreateTempSubdirectory("content-"));
+        await testBase.StopAsync();
+        testBase.Start(factory =>
+        {
+            factory.Settings["Auth:DataProtectionKeyDirectory"] = this._tempDirectories[0].FullName;
+            factory.Settings["contentRoot"] = this._tempDirectories[1].FullName;
+        });
+    }
+
+    [AfterScenario]
+    public void DeleteTempDirectories() => this._tempDirectories.ForEach(directory => directory.Delete(true));
 
     [When("開發者 \"([^\"]*)\" 為專案 \"([^\"]*)\" 建立 API Key，名稱 \"([^\"]*)\"、環境 \"([^\"]*)\"、範疇 \"([^\"]*)\"、到期 \"([^\"]*)\"")]
     public async Task When建立(string developer, string project, string name, string environment, string scopes, string expiry)

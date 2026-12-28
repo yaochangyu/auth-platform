@@ -73,6 +73,7 @@ Feature: OAuth Client 設定與 Client Secret 雙金鑰平滑輪替
   Scenario: Public Client 不能發行 Client Secret
     When 開發者 "Alice" 為專案 "Alice-1" 產生 Client Secret
     Then 回應狀態碼應為 409
+    And 回應的 Problem Details 應包含訊息 "只有 Confidential Client 可以發行 Client Secret"
 
   Scenario: Confidential Client 發行 Secret 時明文只顯示一次且資料庫只存 SHA-256 雜湊
     Given 開發者 "Alice" 已將專案 "Alice-1" 設為 Confidential Client
@@ -101,6 +102,7 @@ Feature: OAuth Client 設定與 Client Secret 雙金鑰平滑輪替
     And 開發者 "Alice" 已為專案 "Alice-1" 產生 Client Secret
     When 開發者 "Alice" 為專案 "Alice-1" 產生 Client Secret
     Then 回應狀態碼應為 409
+    And 回應的 Problem Details 應包含訊息 "同時有效的 Secret 已達 2 組"
 
   Scenario: 過渡期結束後舊 Secret 到期，可再發行新的 Secret
     Given 開發者 "Alice" 已將專案 "Alice-1" 設為 Confidential Client
@@ -151,3 +153,46 @@ Feature: OAuth Client 設定與 Client Secret 雙金鑰平滑輪替
     And 專案 "Rejected-App" 已被管理員退件，原因 "設定錯誤"
     When 開發者 "Alice" 為專案 "Rejected-App" 產生 Client Secret
     Then 回應狀態碼應為 409
+
+  Scenario: 擁有者作廢從未發行的 Secret 回傳 404
+    Given 開發者 "Alice" 已將專案 "Alice-1" 設為 Confidential Client
+    And 開發者 "Alice" 已為專案 "Alice-1" 產生 Client Secret
+    When 開發者 "Alice" 對專案 "Alice-1" 執行 作廢 Client Secret
+    Then 回應狀態碼應為 404
+
+  Scenario: 更新 OAuth 設定保留既有的 Secret，offline_access 範疇同步授予 Refresh Token
+    Given 開發者 "Alice" 已將專案 "Alice-1" 設為 Confidential Client
+    And 開發者 "Alice" 已為專案 "Alice-1" 產生 Client Secret
+    Then Auth Server 中專案 "Alice-1" 的 Client 是否允許 Refresh Token 應為 "否"
+    When 開發者 "Alice" 設定專案 "Alice-1" 的 OAuth Client：類型 "Confidential"、Redirect URIs "https://app.example.com/callback"、Post Logout URIs ""、範疇 "openid、offline_access"
+    Then 回應狀態碼應為 200
+    And 回應的 Secret 清單應有 1 組
+    And 回應的第 1 組 Secret 應為先前發行的第 1 組
+    And 第 1 組 Secret 的狀態應為 "Active"
+    And Auth Server 中專案 "Alice-1" 的 Client 是否允許 Refresh Token 應為 "是"
+
+  Scenario: 過渡期恰好屆滿的 Secret 即視為過期
+    Given 開發者 "Alice" 已將專案 "Alice-1" 設為 Confidential Client
+    And 開發者 "Alice" 已為專案 "Alice-1" 產生 Client Secret
+    And 開發者 "Alice" 已為專案 "Alice-1" 產生 Client Secret
+    And 時間已經過了 24 小時
+    When 開發者 "Alice" 取得專案 "Alice-1" 的 OAuth 設定
+    Then 第 1 組 Secret 的狀態應為 "Expired"
+
+  Scenario: Secret 過渡期依組態調整
+    Given 測試伺服器改以 Secret 過渡期 1 小時重新啟動
+    And 開發者 "Alice" 已建立專案 "Alice-2"
+    And 專案 "Alice-2" 已通過管理員審核
+    And 開發者 "Alice" 已將專案 "Alice-2" 設為 Confidential Client
+    And 開發者 "Alice" 已為專案 "Alice-2" 產生 Client Secret
+    And 開發者 "Alice" 已為專案 "Alice-2" 產生 Client Secret
+    And 時間已經過了 1 小時
+    When 開發者 "Alice" 取得專案 "Alice-2" 的 OAuth 設定
+    Then 第 1 組 Secret 的狀態應為 "Expired"
+
+  Scenario: 退件中的應用專案儲存 OAuth 設定後 Client 維持待審核
+    Given 開發者 "Alice" 已建立專案 "Alice-2"
+    And 專案 "Alice-2" 已被管理員退件，原因 "回呼網址有誤"
+    When 開發者 "Alice" 設定專案 "Alice-2" 的 OAuth Client：類型 "Public"、Redirect URIs "https://app.example.com/fixed"、Post Logout URIs ""、範疇 "openid"
+    Then 回應狀態碼應為 200
+    And Auth Server 中專案 "Alice-2" 的 Client 應標記為待審核

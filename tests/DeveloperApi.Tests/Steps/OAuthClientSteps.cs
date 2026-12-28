@@ -63,6 +63,32 @@ public class OAuthClientSteps(DeveloperApiTestBase testBase)
         _ => throw new ArgumentOutOfRangeException(nameof(action), action, "未知的動作"),
     };
 
+    [Given("測試伺服器改以 Secret 過渡期 (\\d+) 小時重新啟動")]
+    public Task Given調整過渡期(int hours) => testBase.RestartWithAsync("OAuthClient:SecretGraceHours", hours.ToString());
+
+    [Then("回應的第 (\\d+) 組 Secret 應為先前發行的第 (\\d+) 組")]
+    public void ThenSecret識別碼(int index, int issued) =>
+        Assert.Equal(this._secretIds[issued - 1], testBase.LastBody.GetProperty("secrets")[index - 1].GetProperty("id").GetGuid());
+
+    [Then("Auth Server 中專案 \"([^\"]*)\" 的 Client 是否允許 Refresh Token 應為 \"(是|否)\"")]
+    public async Task Then是否允許RefreshToken(string project, string expected)
+    {
+        await using var scope = testBase.Factory.Services.CreateAsyncScope();
+        var applications = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
+        var application = (await applications.FindByClientIdAsync(this.ClientIdOf(project)))!;
+        Assert.Equal(expected == "是", await applications.HasPermissionAsync(application, Permissions.GrantTypes.RefreshToken));
+    }
+
+    [Then("Auth Server 中專案 \"([^\"]*)\" 的 Client 應標記為待審核")]
+    public async Task Then待審核(string project)
+    {
+        await using var scope = testBase.Factory.Services.CreateAsyncScope();
+        var applications = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
+        var application = (await applications.FindByClientIdAsync(this.ClientIdOf(project)))!;
+        var properties = await applications.GetPropertiesAsync(application);
+        Assert.True(properties.TryGetValue(AuthShared.ClientProperties.PendingApproval, out var value) && value.ValueKind == System.Text.Json.JsonValueKind.True);
+    }
+
     [Given("時間已經過了 (\\d+) 小時")]
     public void Given時間已經過了(int hours) => testBase.Factory.TimeProvider.Advance(TimeSpan.FromHours(hours));
 

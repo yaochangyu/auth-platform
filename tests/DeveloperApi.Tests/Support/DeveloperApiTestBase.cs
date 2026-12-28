@@ -45,6 +45,13 @@ public class DeveloperApiTestBase
         this.Client = this._factory.CreateClient();
     }
 
+    // 以另一個組態值重新啟動受測服務；資料庫與情境狀態沿用。
+    public async Task RestartWithAsync(string key, string value)
+    {
+        await this.StopAsync();
+        this.Start(factory => factory.Settings[key] = value);
+    }
+
     public async Task SendAsync(
         HttpMethod method,
         string url,

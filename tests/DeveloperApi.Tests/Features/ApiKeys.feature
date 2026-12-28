@@ -101,6 +101,7 @@ Feature: API Key 發行與 HMAC 請求簽章驗證（Server-to-Server）
     Given 開發者 "Alice" 已建立專案 "Pending-Key-App"
     When 開發者 "Alice" 為專案 "Pending-Key-App" 建立 API Key，名稱 "後端"、環境 "Live"、範疇 "profile"、到期 ""
     Then 回應狀態碼應為 409
+    And 回應的 Problem Details 應包含訊息 "應用程式尚未核准上線，無法建立 API Key。"
     Given 專案 "Pending-Key-App" 已被管理員退件，原因 "資料不足"
     When 開發者 "Alice" 為專案 "Pending-Key-App" 建立 API Key，名稱 "後端"、環境 "Live"、範疇 "profile"、到期 ""
     Then 回應狀態碼應為 409
@@ -124,3 +125,17 @@ Feature: API Key 發行與 HMAC 請求簽章驗證（Server-to-Server）
     And 等到建立 API Key 請求卡在寫入時，嘗試鎖定專案 "Alice-1" 後放行寫入
     Then 回應狀態碼應為 201
     And 停用當時應無法取得應用列鎖
+
+  Scenario: 他人拿到真實的金鑰識別碼也無法撤銷
+    Given 開發者 "Alice" 已為專案 "Alice-1" 建立 API Key，範疇 "profile"，到期 ""
+    When 開發者 "Bob" 撤銷專案 "Alice-1" 的第 1 把 API Key
+    Then 回應狀態碼應為 404
+    When 以第 1 把 API Key 簽章呼叫 M2M 連線檢查端點
+    Then 回應狀態碼應為 200
+
+  Scenario: 換部署目錄並重新啟動後，既有的 API Key 仍能通過簽章
+    Given 測試伺服器改以暫存金鑰目錄重新啟動
+    And 開發者 "Alice" 已為專案 "Alice-1" 建立 API Key，範疇 "profile"，到期 ""
+    And 測試伺服器以同一個金鑰目錄、另一個部署目錄重新啟動
+    When 以第 1 把 API Key 簽章呼叫 M2M 連線檢查端點
+    Then 回應狀態碼應為 200

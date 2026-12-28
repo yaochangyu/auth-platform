@@ -219,6 +219,50 @@ public class ApplicationSteps(DeveloperApiTestBase testBase)
             },
         };
 
+    [When("開發者 \"([^\"]*)\" 以空字串的 Logo、官網與團隊建立專案 \"([^\"]*)\"")]
+    public Task When空字串建立(string developer, string name) =>
+        this.CreateAsync(developer, name, "測試用簡介", "dev@example.com", "", "", "串接平台單一登入服務", "", "Public", ["https://app.example.com/callback"], ["openid"]);
+
+    [Then("回應的 logoUrl、homepageUrl、organizationName 應為 null")]
+    public void Then選填為Null()
+    {
+        foreach (var property in new[] { "logoUrl", "homepageUrl", "organizationName" })
+        {
+            Assert.Equal(JsonValueKind.Null, testBase.LastBody.GetProperty(property).ValueKind);
+        }
+    }
+
+    [Then("清單中專案 \"([^\"]*)\" 的生效中與待審欄位應為空陣列")]
+    public void Then清單欄位為空陣列(string project)
+    {
+        var item = this.ListItem(project);
+        foreach (var property in new[] { "approvedFieldConsents", "pendingFieldConsents" })
+        {
+            Assert.Equal(0, item.GetProperty(property).GetArrayLength());
+        }
+    }
+
+    [Then("清單中專案 \"([^\"]*)\" 的待審欄位應為 \"([^\"]*)\"")]
+    public void Then清單待審欄位(string project, string field) =>
+        Assert.Equal([field], this.ListItem(project).GetProperty("pendingFieldConsents").EnumerateArray().Select(c => c.GetProperty("field").GetString()));
+
+    [Given("讀取應用專案時發生未預期的錯誤")]
+    public async Task Given未預期的錯誤()
+    {
+        await testBase.StopAsync();
+        testBase.Start(factory => factory.DbInterceptors.Add(new UnexpectedFaultInterceptor()));
+    }
+
+    [Then("回應內容不應含有例外訊息與例外型別")]
+    public void Then不含例外細節()
+    {
+        Assert.DoesNotContain(UnexpectedFaultInterceptor.Message, testBase.LastBodyText);
+        Assert.DoesNotContain(nameof(InvalidOperationException), testBase.LastBodyText);
+    }
+
+    private JsonElement ListItem(string project) =>
+        testBase.LastBody.GetProperty("items").EnumerateArray().Single(a => a.GetProperty("name").GetString() == project);
+
     private Task CreateAsync(
         string developer,
         string name,
