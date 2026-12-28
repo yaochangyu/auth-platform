@@ -171,7 +171,7 @@ identity-api（TOTP 密鑰、Session Cookie）、developer-api（API Secret）�
 ## 規格文件與架構指南 (Documentation & Specs)
 
 - 🌟 **平台導讀手冊與 10 大使用場景流程圖（Markdown 來源）**：
-  - [`docs/auth-platform-guide.md`](docs/auth-platform-guide.md)（涵蓋系統拓撲、核心概念、9 組實作流程圖、ADR 總覽與常用指令）
+  - [`docs/auth-platform-guide.md`](docs/auth-platform-guide.md)（涵蓋系統拓撲、核心概念、10 大使用場景流程圖、ADR 總覽與常用指令）
 - 🌐 **整合版文件中心（導讀指南 ＋ 5 套 OpenAPI UI 檢視器，支援 30 組亮暗雙主題）**：
   - [`docs/auth-platform-spec-guide.html`](docs/auth-platform-spec-guide.html)（由 `npm run docs:build` 依 `docs/auth-platform-guide.md` 與 `docs/specs/*.yaml` 自動產生；可用 `node scripts/build-docs.mjs --list-themes` / `--theme <名稱>` 指定預設 `/to-html` 配色，並支援 Scalar、Redoc、Stoplight Elements、RapiDoc、Swagger UI）
 - 📖 **端到端驗收與啟動手冊**：

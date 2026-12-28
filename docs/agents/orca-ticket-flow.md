@@ -28,7 +28,7 @@ orca-ide worktree create --repo name:auth-platform --name 125-ldap-login --issue
 | 樣板欄位 | 填入 |
 |---|---|
 | `<主分支>` | `main` |
-| `<工單>` | `gh issue view 125 --comments` |
+| `<工單>` | `gh issue view 125 --json title,body,comments` |
 | `<測試寫法>` | `後端用 .feature（BDD），前端行為用 e2e/ 的 Playwright；API 有變更時先更新 OpenAPI 規格` |
 | `<完整測試>` | `dotnet test AuthPlatform.slnx -m:1（含 E2E.Tests），以及 npm run test:e2e` |
 | `<隔離環境>` | `隔離環境：<第 4 節的 export 內容，N、S 先換成實際數字>，用完清掉` |
