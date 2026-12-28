@@ -36,11 +36,11 @@ Feature: 應用專案憑據與 OAuth 設定變更歷史（Activity Logs）
     And 變更歷史總筆數應為 7
     And 變更歷史應依序包含下列動作與操作者，且摘要包含關鍵字:
       | 動作                            | 操作者 | 摘要關鍵字              |
-      | application.api_key_revoke      | 開發者 | {第1把Key前綴}          |
-      | application.api_key_issue       | 開發者 | {第1把Key前綴}          |
-      | application.secret_revoke       | 開發者 | {第1組Secret前綴}       |
-      | application.secret_issue        | 開發者 | {第2組Secret前綴}       |
-      | application.secret_issue        | 開發者 | {第1組Secret前綴}       |
+      | application.api_key_revoke      | 開發者 | 撤銷 API Key（前綴 {第1把Key前綴}） |
+      | application.api_key_issue       | 開發者 | 發行 Live API Key（前綴 {第1把Key前綴}） |
+      | application.secret_revoke       | 開發者 | 作廢 Client Secret（前綴 {第1組Secret前綴}） |
+      | application.secret_issue        | 開發者 | 發行 Client Secret（前綴 {第2組Secret前綴}） |
+      | application.secret_issue        | 開發者 | 發行 Client Secret（前綴 {第1組Secret前綴}） |
       | application.oauth_config_update | 開發者 | 新增 1 筆 Redirect URI  |
       | application.oauth_config_update | 開發者 | 建立初始 OAuth 設定     |
     And 變更歷史回應不應包含 "https://app.example.com/callback-2"
@@ -107,7 +107,7 @@ Feature: 應用專案憑據與 OAuth 設定變更歷史（Activity Logs）
     Then 回應狀態碼應為 200
     And 變更歷史總筆數應為 5
     And 變更歷史第 1 筆的動作應為 "application.oauth_config_update"、操作者應為 "開發者"
-    And 變更歷史第 1 筆的摘要應包含 "清除 2 組 Client Secret"
+    And 變更歷史第 1 筆的摘要應為 "Client 類型由 Confidential 改為 Public、清除 2 組 Client Secret"
     And 資料庫中專案 "Alice-App" 最新一筆稽核紀錄的 details_json 應包含 clearedSecrets 為 2
 
   Scenario: 變更失敗（驗證錯誤、409 衝突、無權限）不寫入變更歷史
@@ -137,6 +137,7 @@ Feature: 應用專案憑據與 OAuth 設定變更歷史（Activity Logs）
     When 開發者 "Alice" 對專案 "Alice-App" 執行應失敗的變更 "<變更操作>"
     Then 回應狀態碼應為 503
     And 回應應為 Problem Details
+    And Problem Details 的類型應為 "https://auth.1111.com.tw/errors/audit-not-ready"
     And 回應內容不應包含任何憑據前綴明文
     And 專案 "Alice-App" 的變更狀態應維持原狀 "<變更操作>"
 
@@ -262,6 +263,38 @@ Feature: 應用專案憑據與 OAuth 設定變更歷史（Activity Logs）
     When 開發者 "Alice" 從不受信任來源 "198.51.100.99" 偽造轉送 IP "203.0.113.55" 為專案 "Alice-App" 產生 Client Secret
     Then 回應狀態碼應為 201
     And 資料庫中專案 "Alice-App" 最新一筆稽核紀錄的 client_ip 應為 "198.51.100.99"
+    When 開發者 "Alice" 透過受信任代理轉送 IP "::ffff:198.51.100.8" 將專案 "Alice-App" 設為 Confidential Client，範疇 "openid"
+    Then 回應狀態碼應為 200
+    And 資料庫中專案 "Alice-App" 最新一筆稽核紀錄的 client_ip 應為 "198.51.100.8"
+
+  Scenario: client_ip 採信受信任網段內代理轉送的 X-Forwarded-For
+    Given 測試伺服器改以信任網段 "198.18.0.0/24" 重新啟動
+    And 開發者 "Alice" 已建立專案 "Net-App"
+    And 專案 "Net-App" 已通過管理員審核
+    And 開發者 "Alice" 已將專案 "Net-App" 設為 Confidential Client
+    When 開發者 "Alice" 從受信任網段內的代理 "198.18.0.5" 轉送 IP "203.0.113.77" 為專案 "Net-App" 產生 Client Secret
+    Then 回應狀態碼應為 201
+    And 資料庫中專案 "Net-App" 最新一筆稽核紀錄的 client_ip 應為 "203.0.113.77"
+
+  Scenario: 取不到來源位址時稽核紀錄的 client_ip 記為 unknown
+    Given 連線沒有來源位址
+    And 開發者 "Alice" 已將專案 "Alice-App" 設為 Confidential Client
+    Then 資料庫中專案 "Alice-App" 最新一筆稽核紀錄的 client_ip 應為 "unknown"
+
+  Scenario: OAuth 設定變更摘要完整列出每一項差異，且沒有清除 Secret 時不記 details
+    Given 開發者 "Alice" 已將專案 "Alice-App" 設為 Confidential Client
+    When 開發者 "Alice" 查詢專案 "Alice-App" 的變更歷史，第 1 頁、每頁 20 筆
+    Then 變更歷史第 1 筆的摘要應為 "Client 類型由 Public 改為 Confidential"
+    When 開發者 "Alice" 設定專案 "Alice-App" 的 OAuth Client：類型 "Confidential"、Redirect URIs "https://b.example.com/cb、https://c.example.com/cb"、Post Logout URIs "https://app.example.com/out"、範疇 "openid、offline_access、email"
+    And 開發者 "Alice" 查詢專案 "Alice-App" 的變更歷史，第 1 頁、每頁 20 筆
+    Then 變更歷史第 1 筆的摘要應為 "新增 2 筆 Redirect URI、移除 1 筆 Redirect URI、新增 1 筆 Post-Logout Redirect URI、新增範疇 email、offline_access、移除範疇 profile"
+    When 開發者 "Alice" 設定專案 "Alice-App" 的 OAuth Client：類型 "Confidential"、Redirect URIs "https://b.example.com/cb"、Post Logout URIs ""、範疇 "openid"
+    And 開發者 "Alice" 查詢專案 "Alice-App" 的變更歷史，第 1 頁、每頁 20 筆
+    Then 變更歷史第 1 筆的摘要應為 "移除 1 筆 Redirect URI、移除 1 筆 Post-Logout Redirect URI、移除範疇 email、offline_access"
+    When 開發者 "Alice" 設定專案 "Alice-App" 的 OAuth Client：類型 "Public"、Redirect URIs "https://b.example.com/cb"、Post Logout URIs ""、範疇 "openid"
+    And 開發者 "Alice" 查詢專案 "Alice-App" 的變更歷史，第 1 頁、每頁 20 筆
+    Then 變更歷史第 1 筆的摘要應為 "Client 類型由 Confidential 改為 Public"
+    And 資料庫中專案 "Alice-App" 最新一筆稽核紀錄的 details_json 應為 null
 
   Scenario: 資料庫 audit_logs 欄位符合管理後台查詢規格
     Given 開發者 "Alice" 已將專案 "Alice-App" 設為 Confidential Client

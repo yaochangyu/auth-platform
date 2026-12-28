@@ -19,8 +19,11 @@ public class DeveloperApiWebApplicationFactory(string connectionString) : WebApp
 {
     public const string TrustedProxyIp = "203.0.113.9";
 
+    // 覆寫組態值，需在伺服器啟動前設定。
+    public Dictionary<string, string> Settings { get; } = [];
+
     // TestServer 沒有真實連線來源：預設為受信任反向代理，情境可改成不受信任來源驗證偽造標頭無效。
-    public IPAddress RemoteIp { get; set; } = IPAddress.Parse(TrustedProxyIp);
+    public IPAddress? RemoteIp { get; set; } = IPAddress.Parse(TrustedProxyIp);
 
     // 讓 BDD 情境可直接推進時間驗證 Secret 過渡期結束，不需要真的等待。
     public FakeTimeProvider TimeProvider { get; } = new(DateTimeOffset.UtcNow);
@@ -32,6 +35,11 @@ public class DeveloperApiWebApplicationFactory(string connectionString) : WebApp
         builder.UseSetting("hostBuilder:reloadConfigOnChange", "false");
         builder.UseSetting("ConnectionStrings:DeveloperApiDb", connectionString);
         builder.UseSetting("Auth:TrustedProxies:0", TrustedProxyIp);
+
+        foreach (var (key, value) in this.Settings)
+        {
+            builder.UseSetting(key, value);
+        }
 
         // 以測試金鑰取代 Authority 的 OIDC Discovery / JWKS 下載，其餘驗證規則（簽章、issuer、過期）沿用正式設定。
         builder.ConfigureTestServices(services =>

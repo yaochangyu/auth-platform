@@ -348,13 +348,15 @@ public class ActivityLogsSteps(DeveloperApiTestBase testBase) : IAsyncDisposable
         }
     }
 
-    private string ResolvePlaceholder(string value) => value switch
+    private string ResolvePlaceholder(string value)
     {
-        "{第1組Secret前綴}" => this._secretPrefixes[0],
-        "{第2組Secret前綴}" => this._secretPrefixes[1],
-        "{第1把Key前綴}" => this._keyPrefixes[0],
-        _ => value,
-    };
+        for (var i = 0; i < this._secretPrefixes.Count; i++)
+        {
+            value = value.Replace($"{{第{i + 1}組Secret前綴}}", this._secretPrefixes[i]);
+        }
+
+        return this._keyPrefixes.Count > 0 ? value.Replace("{第1把Key前綴}", this._keyPrefixes[0]) : value;
+    }
 
     [Then("變更歷史回應不應包含 \"([^\"]*)\"")]
     public void Then回應不應包含(string forbidden) =>
@@ -906,5 +908,20 @@ public class ActivityLogsSteps(DeveloperApiTestBase testBase) : IAsyncDisposable
         var config = logs.Last(x => x.Action == "application.oauth_config_update");
         Assert.Equal(beforeType, JsonSerializer.Deserialize<JsonElement>(config.BeforeJson!).GetProperty("clientType").GetString());
         Assert.Equal(afterType, JsonSerializer.Deserialize<JsonElement>(config.AfterJson!).GetProperty("clientType").GetString());
+    }
+
+    [Then("變更歷史第 (\\d+) 筆的摘要應為 \"([^\"]*)\"")]
+    public void Then第N筆摘要為(int index, string expected) =>
+        Assert.Equal(expected, testBase.LastBody.GetProperty("items")[index - 1].GetProperty("summary").GetString());
+
+    [Then("資料庫中專案 \"([^\"]*)\" 最新一筆稽核紀錄的 details_json 應為 null")]
+    public async Task Then最新稽核Details為Null(string project)
+    {
+        await using var conn = new NpgsqlConnection(TestRunHooks.ConnectionString);
+        await conn.OpenAsync();
+        await using var cmd = new NpgsqlCommand(
+            "select details_json is null from audit_logs where target_id = @id order by id desc limit 1", conn);
+        cmd.Parameters.AddWithValue("id", testBase.ApplicationIds[project].ToString());
+        Assert.True((bool)(await cmd.ExecuteScalarAsync())!);
     }
 }
