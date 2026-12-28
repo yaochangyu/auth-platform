@@ -2507,9 +2507,39 @@
 <td><code>docs/adr/0011-auth-deep-modules-and-seam-consolidation.md</code></td>
 </tr>
 <tr>
+<td><strong>ADR 0012</strong></td>
+<td>自選二階段驗證（TOTP／Email OTP）與伺服器端 Session，可列出並單獨登出裝置；第三方 Token 規則由 ADR 0018 取代</td>
+<td><code>docs/adr/0012-two-factor-and-server-side-sessions.md</code></td>
+</tr>
+<tr>
+<td><strong>ADR 0013</strong></td>
+<td>授權中心併入身分服務（現名 <code>identity-api</code>），對外網域、issuer 與端點路徑不變，維持單一 PostgreSQL</td>
+<td><code>docs/adr/0013-merge-auth-server-into-member-api.md</code></td>
+</tr>
+<tr>
 <td><strong>ADR 0014</strong></td>
 <td>社群登入：身分以（提供者, sub）為準、驗證過才自動綁定（Microsoft 一律未驗證）、無密碼會員先設定密碼、解除綁定採軟刪除</td>
 <td><code>docs/adr/0014-social-login-identity-and-linking.md</code></td>
+</tr>
+<tr>
+<td><strong>ADR 0015</strong></td>
+<td>以「帳號＋來源 IP」指數退避與跨 IP 累計停用密碼登入，取代帳號鎖定</td>
+<td><code>docs/adr/0015-login-backoff-replaces-lockout.md</code></td>
+</tr>
+<tr>
+<td><strong>ADR 0016</strong></td>
+<td>既有帳號的登入失敗與密碼異動永久寫入管理稽核紀錄，平台管理員可查</td>
+<td><code>docs/adr/0016-permanent-password-audit-trail.md</code></td>
+</tr>
+<tr>
+<td><strong>ADR 0017</strong></td>
+<td>員工帳號密碼改由自建 OpenLDAP 管理；新增 <code>employee</code>、<code>super_admin</code> 角色與停權</td>
+<td><code>docs/adr/0017-openldap-for-staff-accounts-and-super-admin.md</code></td>
+</tr>
+<tr>
+<td><strong>ADR 0018</strong></td>
+<td>第三方 Token 綁定會員 Session，登出、切換帳號或 Session 過期即失效</td>
+<td><code>docs/adr/0018-bind-third-party-tokens-to-session.md</code></td>
 </tr>
 </tbody></table>
 </div>
@@ -2575,8 +2605,8 @@ docker compose ps
 # 2. 若需用本機瀏覽器開啟各站點，設定本機網域解析
 echo &quot;127.0.0.1 member.1111.com.tw auth.1111.com.tw developer.1111.com.tw admin.1111.com.tw&quot; | sudo tee -a /etc/hosts
 
-# 3. 執行後端 BDD + Testcontainers 全套測試（245 項）
-dotnet test AuthPlatform.slnx
+# 3. 執行後端 BDD + Testcontainers 全套測試
+dotnet test AuthPlatform.slnx -m:1
 
 # 4. 執行全鏈路自動化煙霧測試
 bash scripts/oauth-smoke-test.sh

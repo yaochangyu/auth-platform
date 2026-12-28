@@ -2,32 +2,32 @@
 
 ## Problem Statement
 
-目前平台的管理後台（[`apps/admin-web`](file:///home/yao/projects/auth-platform/apps/admin-web)）承載全平台最高權限之專案審核與緊急斷路操作，但在前端狀態設計與身分管理上存在以下架構痛點：
+目前平台的管理後台（[`apps/admin-web`](../../apps/admin-web)）承載全平台最高權限之專案審核與緊急斷路操作，但在前端狀態設計與身分管理上存在以下架構痛點：
 
 1. **認證狀態分裂與淺模組（State Fragmentation & Shallow Module）**：
-   - [`stores/auth.ts`](file:///home/yao/projects/auth-platform/apps/admin-web/src/stores/auth.ts) 僅為極薄的狀態容器（只記錄 `accessToken` 與 `expiresAt`），無實質業務深度。
-   - 與登入生命週期息息相關的邏輯（PKCE 授權碼流 `startLogin`、換票 `completeLogin`、防 401 迴圈守衛 `justLoggedIn`、錯誤狀態 `error`）全部分散在 [`useOAuth.ts`](file:///home/yao/projects/auth-platform/apps/admin-web/src/composables/useOAuth.ts) 與 [`useApi.ts`](file:///home/yao/projects/auth-platform/apps/admin-web/src/composables/useApi.ts) 中。
-   - `useOAuth()` 每次調用皆重新建立局部的 `const error = ref<string | null>(null)`，導致 [`OAuthCallbackView.vue`](file:///home/yao/projects/auth-platform/apps/admin-web/src/views/OAuthCallbackView.vue) 與全域元件的錯誤狀態無法共用與連動，破壞單一真實來源（Single Source of Truth）。
+   - [`stores/auth.ts`](../../apps/admin-web/src/stores/auth.ts) 僅為極薄的狀態容器（只記錄 `accessToken` 與 `expiresAt`），無實質業務深度。
+   - 與登入生命週期息息相關的邏輯（PKCE 授權碼流 `startLogin`、換票 `completeLogin`、防 401 迴圈守衛 `justLoggedIn`、錯誤狀態 `error`）全部分散在 [`useOAuth.ts`](../../apps/admin-web/src/composables/useOAuth.ts) 與 [`useApi.ts`](../../apps/admin-web/src/composables/useApi.ts) 中。
+   - `useOAuth()` 每次調用皆重新建立局部的 `const error = ref<string | null>(null)`，導致 [`OAuthCallbackView.vue`](../../apps/admin-web/src/views/OAuthCallbackView.vue) 與全域元件的錯誤狀態無法共用與連動，破壞單一真實來源（Single Source of Truth）。
 2. **管理員身分識別缺失**：
-   - 頂部導覽列 [`AppHeader.vue`](file:///home/yao/projects/auth-platform/apps/admin-web/src/components/AppHeader.vue) 僅有「管理後台」、「應用程式」、「稽核紀錄」三個文字連結，完全未呈現當前登入之管理員帳號（Email / DisplayName）。管理員在多重視窗或共享工作站操作時，無法直觀確認目前操作的身分主體。
+   - 頂部導覽列 [`AppHeader.vue`](../../apps/admin-web/src/components/AppHeader.vue) 僅有「管理後台」、「應用程式」、「稽核紀錄」三個文字連結，完全未呈現當前登入之管理員帳號（Email / DisplayName）。管理員在多重視窗或共享工作站操作時，無法直觀確認目前操作的身分主體。
 3. **缺乏主動登出與會話註銷機制（Single Sign-Out 缺口）**：
    - 管理後台介面目前完全無「登出」按鈕。
    - 因為 `admin-web` 依賴瀏覽器 Session Cookie（`.AspNetCore.Cookies`）走 auth-server 的無感換票，即便管理員關閉分頁或手動清空前端快取，後端 Session 依然有效；共用裝置上的下一位使用者進入網址後將自動被無感換票登入，對具備停用專案與作廢金鑰特權之管理後台構成嚴重安全漏洞。
 4. **OAuth 授權範疇（Scope）缺漏**：
-   - [`auth-server/Infrastructure/ClientSeeder.cs`](file:///home/yao/projects/auth-platform/apps/auth-server/Infrastructure/ClientSeeder.cs) 在註冊 `admin-web` 時，僅設定了 `openid profile admin_api`，未授與 `Scopes.Email`，導致無法自既有 OIDC 標準端點取得管理員電子郵件。
+   - [`auth-server/Infrastructure/ClientSeeder.cs`](../../apps/identity-api/OAuth/ClientSeeder.cs) 在註冊 `admin-web` 時，僅設定了 `openid profile admin_api`，未授與 `Scopes.Email`，導致無法自既有 OIDC 標準端點取得管理員電子郵件。
 
 ---
 
 ## Solution
 
 1. **認證狀態收斂至 Pinia Store（深模組化）**：
-   - 擴充 [`apps/admin-web/src/stores/auth.ts`](file:///home/yao/projects/auth-platform/apps/admin-web/src/stores/auth.ts)，將 `accessToken`、`profile`、`error`、`isLoading` 與核心動作（`startLogin`、`completeLogin`、`fetchProfile`、`logout`、`justLoggedIn`）全數內聚於 `useAuthStore`，維持唯一的單一真實來源。
-   - 將 [`apps/admin-web/src/composables/useOAuth.ts`](file:///home/yao/projects/auth-platform/apps/admin-web/src/composables/useOAuth.ts) 轉型為純委派 Facade，對接 `useAuthStore`，確保既有呼叫端相容性，杜絕散彈式修改（Shotgun Surgery）。
+   - 擴充 [`apps/admin-web/src/stores/auth.ts`](../../apps/admin-web/src/stores/auth.ts)，將 `accessToken`、`profile`、`error`、`isLoading` 與核心動作（`startLogin`、`completeLogin`、`fetchProfile`、`logout`、`justLoggedIn`）全數內聚於 `useAuthStore`，維持唯一的單一真實來源。
+   - 將 [`apps/admin-web/src/composables/useOAuth.ts`](../../apps/admin-web/src/composables/useOAuth.ts) 轉型為純委派 Facade，對接 `useAuthStore`，確保既有呼叫端相容性，杜絕散彈式修改（Shotgun Surgery）。
 2. **利用現成 OIDC UserInfo 端點補齊管理員資訊**：
-   - 在 [`ClientSeeder.cs`](file:///home/yao/projects/auth-platform/apps/auth-server/Infrastructure/ClientSeeder.cs) 為 `admin-web` 註冊追加 `Scopes.Email`。
-   - 前端換票成功後，由 `useAuthStore` 自動調用現成的 [`auth-server/connect/userinfo`](file:///home/yao/projects/auth-platform/apps/auth-server/Controllers/UserInfoController.cs) 端點，取得管理員 `email` 與 `nickname` 並儲存於 Store。
+   - 在 [`ClientSeeder.cs`](../../apps/identity-api/OAuth/ClientSeeder.cs) 為 `admin-web` 註冊追加 `Scopes.Email`。
+   - 前端換票成功後，由 `useAuthStore` 自動調用現成的 [`auth-server/connect/userinfo`](../../apps/identity-api/OAuth/Controllers/UserInfoController.cs) 端點，取得管理員 `email` 與 `nickname` 並儲存於 Store。
 3. **實作雙軌原子化登出（Single Sign-Out）與身分導覽**：
-   - 在 [`AppHeader.vue`](file:///home/yao/projects/auth-platform/apps/admin-web/src/components/AppHeader.vue) 右上方呈現當前管理員 Email / DisplayName，並新增「登出」操作按鈕。
+   - 在 [`AppHeader.vue`](../../apps/admin-web/src/components/AppHeader.vue) 右上方呈現當前管理員 Email / DisplayName，並新增「登出」操作按鈕。
    - 僅當登出請求成功（2xx）或回傳 `401`（後端已無有效會話，包含 `/setup` 初始設定完成後呼叫 `auth.logout()`）時，才由 Store 執行原子化 `clear()` 清空記憶體中 Token 與 Profile，並安全導回登入流程；若網路連線失敗或伺服器回傳其他非 2xx 錯誤，則保留本地狀態與原頁並透過 `logoutError` 顯示錯誤訊息。
 
 ---
@@ -116,4 +116,4 @@
 
 ## Further Notes
 
-- 本規格嚴格遵循 [ADR 0011](file:///home/yao/projects/auth-platform/docs/adr/0011-auth-deep-modules-and-seam-consolidation.md) 之架構指導原則，將管理前端認證與會話收納為高內聚之深模組（Deep Module），使管理後台與會員中心（`member-web`）達到一致的狀態管理品質與安全標準。
+- 本規格嚴格遵循 [ADR 0011](../adr/0011-auth-deep-modules-and-seam-consolidation.md) 之架構指導原則，將管理前端認證與會話收納為高內聚之深模組（Deep Module），使管理後台與會員中心（`member-web`）達到一致的狀態管理品質與安全標準。

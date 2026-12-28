@@ -27,7 +27,7 @@ echo "127.0.0.1 member.1111.com.tw" | sudo tee -a /etc/hosts
 
 `scripts/smoke-test.sh` 以 curl 依序執行：申請註冊 → 驗證信箱並完成設定密碼 → 登入 → 取得個人檔案 → 變更密碼 → 忘記密碼 → 重設密碼 → 以新密碼重新登入 → 查詢已連結應用程式清單。
 
-驗證信/重設密碼信由 `LoggingEmailSender` 輸出至 `identity-api` 容器日誌（開發用途，未串接真實寄信服務），腳本會自動從日誌撈取連結中的 token。
+驗證信與重設密碼信經 SMTP 送到 Mailpit（`http://127.0.0.1:8025`），腳本從 Mailpit 取得連結中的 token。只有改用 `LoggingEmailSender`（`Email__Provider=Logging`）時信件內容才寫在 `identity-api` 日誌，腳本連不到 Mailpit 時會改讀日誌。
 
 ```bash
 bash scripts/smoke-test.sh
@@ -40,10 +40,10 @@ bash scripts/smoke-test.sh
 容器化不影響既有測試（測試使用 Testcontainers 各自啟動獨立的 PostgreSQL，與 docker-compose 環境無關）：
 
 ```bash
-dotnet test AuthPlatform.slnx
+dotnet test AuthPlatform.slnx -m:1
 ```
 
-預期：`Passed: 64, Failed: 0`。
+預期：`Failed: 0`。
 
 ## 5. 關閉環境
 

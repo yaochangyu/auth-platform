@@ -6,14 +6,14 @@
 
 工單進度與狀態一律查 [GitHub Issues](https://github.com/yaochangyu/auth-platform/issues)（操作方式見 [`docs/agents/issue-tracker.md`](docs/agents/issue-tracker.md)），本檔不記錄。以下只放接手時要讀的文件。
 
-### 社群登入（SSO）
+### 社群登入
 
 - 接手前先讀 [`docs/social-login-progress.md`](docs/social-login-progress.md)：含各提供者完成度、加新提供者的步驟、已定的設計決策（不要重新討論）與待決事項。
 - 相關文件：[`docs/specs/social-login-spec.md`](docs/specs/social-login-spec.md)、[`docs/adr/0014-social-login-identity-and-linking.md`](docs/adr/0014-social-login-identity-and-linking.md)。
 
 ### OpenLDAP 員工帳號
 
-- 接手前先讀 [`docs/specs/openldap-integration.md`](docs/specs/openldap-integration.md) 的 §4.1、§8 與 §14（`LDAP_OPT_RESTART`、整個 LDAP 操作自設期限、`Ldap__ServicePasswordFile`）。
+- 接手前先讀 [`docs/specs/openldap-integration.md`](docs/specs/openldap-integration.md) 的 §2.1、§4.1、§8 與 §14（`LDAP_OPT_RESTART`、整個 LDAP 操作自設期限、`Ldap__ServicePasswordFile`）。
 
 ## 更新規則
 

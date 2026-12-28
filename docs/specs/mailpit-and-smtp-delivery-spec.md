@@ -1,7 +1,6 @@
 # Mailpit 虛擬郵件伺服器整合與標準 SMTP 發信防護機制規格
 
 - **GitHub Issue**: [#29](https://github.com/yaochangyu/auth-platform/issues/29)
-- **狀態**: `ready-for-agent` (已驗收結案)
 
 ## Problem Statement
 

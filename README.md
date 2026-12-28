@@ -110,7 +110,7 @@ docker compose ps
 整合測試採用最高測試接縫（Single High Seam Policy），透過 Testcontainers 自動拉起真實 PostgreSQL 容器驗證業務情境：
 
 ```bash
-dotnet test AuthPlatform.slnx
+dotnet test AuthPlatform.slnx -m:1
 ```
 
 測試專案與服務的對應：

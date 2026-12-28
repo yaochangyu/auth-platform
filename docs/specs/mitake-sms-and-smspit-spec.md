@@ -1,7 +1,6 @@
 # 三竹簡訊 (Mitake SMS) 整合與容器化虛擬 SMS 攔截防護機制規格
 
 - **GitHub Issue**: [#32](https://github.com/yaochangyu/auth-platform/issues/32)
-- **狀態**: `ready-for-agent`
 
 ## Problem Statement
 

@@ -2,19 +2,19 @@
 
 ## Problem Statement
 
-目前平台的開發者後台（[`apps/developer-web`](file:///home/yao/projects/auth-platform/apps/developer-web)）提供開發者建立與管理 OAuth 應用程式、輪替 Client Secret、簽發 API Key 等關鍵管理操作，但在前端認證狀態與身分管理上存在以下架構痛點與安全風險：
+目前平台的開發者後台（[`apps/developer-web`](../../apps/developer-web)）提供開發者建立與管理 OAuth 應用程式、輪替 Client Secret、簽發 API Key 等關鍵管理操作，但在前端認證狀態與身分管理上存在以下架構痛點與安全風險：
 
 1. **認證狀態分裂與淺模組（State Fragmentation & Shallow Module）**：
-   - [`stores/auth.ts`](file:///home/yao/projects/auth-platform/apps/developer-web/src/stores/auth.ts) 僅為極薄的狀態容器（只記錄 `accessToken` 與 `expiresAt`），無實質業務深度。
-   - 與登入生命週期息息相關的邏輯（PKCE 授權碼流 `startLogin`、換票 `completeLogin`、防 401 迴圈守衛 `justLoggedIn`、錯誤狀態 `error`）全部分散在 [`useOAuth.ts`](file:///home/yao/projects/auth-platform/apps/developer-web/src/composables/useOAuth.ts) 與 [`useApi.ts`](file:///home/yao/projects/auth-platform/apps/developer-web/src/composables/useApi.ts) 中。
-   - `useOAuth()` 每次調用皆重新建立局部的 `const error = ref<string | null>(null)`，導致 [`OAuthCallbackView.vue`](file:///home/yao/projects/auth-platform/apps/developer-web/src/views/OAuthCallbackView.vue) 與全域元件的錯誤狀態無法共用與連動，破壞單一真實來源（Single Source of Truth）。
+   - [`stores/auth.ts`](../../apps/developer-web/src/stores/auth.ts) 僅為極薄的狀態容器（只記錄 `accessToken` 與 `expiresAt`），無實質業務深度。
+   - 與登入生命週期息息相關的邏輯（PKCE 授權碼流 `startLogin`、換票 `completeLogin`、防 401 迴圈守衛 `justLoggedIn`、錯誤狀態 `error`）全部分散在 [`useOAuth.ts`](../../apps/developer-web/src/composables/useOAuth.ts) 與 [`useApi.ts`](../../apps/developer-web/src/composables/useApi.ts) 中。
+   - `useOAuth()` 每次調用皆重新建立局部的 `const error = ref<string | null>(null)`，導致 [`OAuthCallbackView.vue`](../../apps/developer-web/src/views/OAuthCallbackView.vue) 與全域元件的錯誤狀態無法共用與連動，破壞單一真實來源（Single Source of Truth）。
 2. **開發者身分識別缺失**：
-   - 頂部導覽列 [`AppHeader.vue`](file:///home/yao/projects/auth-platform/apps/developer-web/src/components/AppHeader.vue) 僅有「開發者後台」文字連結，完全未呈現當前登入之開發者帳號（Email / DisplayName）。開發者在多重視窗或共享工作站操作時，無法直觀確認目前操作的身分主體。
+   - 頂部導覽列 [`AppHeader.vue`](../../apps/developer-web/src/components/AppHeader.vue) 僅有「開發者後台」文字連結，完全未呈現當前登入之開發者帳號（Email / DisplayName）。開發者在多重視窗或共享工作站操作時，無法直觀確認目前操作的身分主體。
 3. **缺乏主動登出與會話註銷機制（Single Sign-Out 缺口）**：
    - 開發者後台介面目前完全無「登出」按鈕。
    - 因為 `developer-web` 依賴瀏覽器 Session Cookie（`.AspNetCore.Cookies`）走 auth-server 的無感換票，即便開發者關閉分頁或手動清空前端快取，後端 Session 依然有效；共用裝置上的下一位使用者進入網址後將自動被無感換票登入，對管理重要 API Key 與憑證之開發者後台構成安全威脅。
 4. **OAuth 授權請求範疇（Scope）未充分索取**：
-   - [`auth-server/Infrastructure/ClientSeeder.cs`](file:///home/yao/projects/auth-platform/apps/auth-server/Infrastructure/ClientSeeder.cs#L31) 在註冊 `developer-web` 時已授權 `[Scopes.OpenId, Scopes.Profile, Scopes.Email, AuthScopes.DeveloperApi]`，但前端 `useOAuth.ts` 僅索取了 `'openid profile developer_api'`，未在授權流程帶入 `email` scope，亦未呼叫 OIDC UserInfo 端點取得身分資訊。
+   - [`auth-server/Infrastructure/ClientSeeder.cs`](../../apps/identity-api/OAuth/ClientSeeder.cs) 在註冊 `developer-web` 時已授權 `[Scopes.OpenId, Scopes.Profile, Scopes.Email, AuthScopes.DeveloperApi]`，但前端 `useOAuth.ts` 僅索取了 `'openid profile developer_api'`，未在授權流程帶入 `email` scope，亦未呼叫 OIDC UserInfo 端點取得身分資訊。
 5. **前端 `useApi.ts` 多餘的中介層轉折（Middle Man Smell）**：
    - `useApi.ts` 在 401 攔截處多呼叫了一次 `useOAuth()` 取得 `justLoggedIn` 與 `startLogin`，而同一函式早已注入 `useAuthStore()`，產生多餘轉折。
 
@@ -23,14 +23,14 @@
 ## Solution
 
 1. **認證狀態收斂至 Pinia Store（深模組化）**：
-   - 擴充 [`apps/developer-web/src/stores/auth.ts`](file:///home/yao/projects/auth-platform/apps/developer-web/src/stores/auth.ts)，將 `accessToken`、`profile`、`error`、`isLoading` 與核心動作（`startLogin`、`completeLogin`、`fetchProfile`、`logout`、`justLoggedIn`）全數內聚於 `useAuthStore`，維持唯一的單一真實來源。
-   - 將 [`apps/developer-web/src/composables/useOAuth.ts`](file:///home/yao/projects/auth-platform/apps/developer-web/src/composables/useOAuth.ts) 轉型為純委派 Facade，對接 `useAuthStore`，確保既有呼叫端相容性，杜絕散彈式修改（Shotgun Surgery）。
-   - 去中介化：改寫 [`apps/developer-web/src/composables/useApi.ts`](file:///home/yao/projects/auth-platform/apps/developer-web/src/composables/useApi.ts)，直接呼叫 `auth.justLoggedIn()` 與 `auth.startLogin(...)`。
+   - 擴充 [`apps/developer-web/src/stores/auth.ts`](../../apps/developer-web/src/stores/auth.ts)，將 `accessToken`、`profile`、`error`、`isLoading` 與核心動作（`startLogin`、`completeLogin`、`fetchProfile`、`logout`、`justLoggedIn`）全數內聚於 `useAuthStore`，維持唯一的單一真實來源。
+   - 將 [`apps/developer-web/src/composables/useOAuth.ts`](../../apps/developer-web/src/composables/useOAuth.ts) 轉型為純委派 Facade，對接 `useAuthStore`，確保既有呼叫端相容性，杜絕散彈式修改（Shotgun Surgery）。
+   - 去中介化：改寫 [`apps/developer-web/src/composables/useApi.ts`](../../apps/developer-web/src/composables/useApi.ts)，直接呼叫 `auth.justLoggedIn()` 與 `auth.startLogin(...)`。
 2. **利用現成 OIDC UserInfo 端點補齊開發者資訊**：
    - 前端發起授權請求時將 Scope 設為 `openid profile email developer_api`。
-   - 換票成功後，由 `useAuthStore` 自動調用現成的 [`auth-server/connect/userinfo`](file:///home/yao/projects/auth-platform/apps/auth-server/Controllers/UserInfoController.cs) 端點（經由同源代理），取得開發者 `email` 與 `nickname` 並儲存於 Store。
+   - 換票成功後，由 `useAuthStore` 自動調用現成的 [`auth-server/connect/userinfo`](../../apps/identity-api/OAuth/Controllers/UserInfoController.cs) 端點（經由同源代理），取得開發者 `email` 與 `nickname` 並儲存於 Store。
 3. **實作雙軌原子化登出（Single Sign-Out）與身分導覽**：
-   - 在 [`AppHeader.vue`](file:///home/yao/projects/auth-platform/apps/developer-web/src/components/AppHeader.vue) 右上方呈現當前開發者 Email / DisplayName，並新增「登出」操作按鈕。
+   - 在 [`AppHeader.vue`](../../apps/developer-web/src/components/AppHeader.vue) 右上方呈現當前開發者 Email / DisplayName，並新增「登出」操作按鈕。
    - 僅當登出請求成功（2xx）或回傳 `401`（後端已無有效會話）時，才由 Store 執行原子化 `clear()` 清空記憶體中 Token 與 Profile，並安全導回登入流程；若網路連線失敗或伺服器回傳其他非 2xx 錯誤，則保留本地狀態與原頁並透過 `logoutError` 顯示錯誤訊息。
    - 在 `nginx.conf` 與 `vite.config.ts` 配置 `/connect/userinfo` 與 `/api/v1/auth/logout` 同源反向代理，解決跨域 CORS 阻擋問題。
 
@@ -120,4 +120,4 @@
 
 ## Further Notes
 
-- 本規格嚴格遵循 [ADR 0011](file:///home/yao/projects/auth-platform/docs/adr/0011-auth-deep-modules-and-seam-consolidation.md) 之架構指導原則，將開發者前端認證與會話收納為高內聚之深模組（Deep Module），使平台三大前端（`member-web`, `admin-web`, `developer-web`）全面達到一致的狀態管理品質與安全標準。
+- 本規格嚴格遵循 [ADR 0011](../adr/0011-auth-deep-modules-and-seam-consolidation.md) 之架構指導原則，將開發者前端認證與會話收納為高內聚之深模組（Deep Module），使平台三大前端（`member-web`, `admin-web`, `developer-web`）全面達到一致的狀態管理品質與安全標準。

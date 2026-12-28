@@ -120,13 +120,13 @@ Access Token 效期 15 分鐘，只看 `role` claim 會讓被撤銷者在到期�
 - 稽核紀錄頁的動作篩選加入 `admin.grant`、`admin.revoke`、`super_admin.grant`、`super_admin.revoke`。
 
 ## 驗收條件
-- [ ] 僅啟用中的超級管理員能呼叫這些端點；一般會員、缺範疇、Cookie 皆被拒。
-- [ ] 撤銷後，對象手上未過期的 Access Token 在 `identity-api` 與 `admin-api` 立即失效。
-- [ ] 只能指派既有且啟用中的會員。
-- [ ] 密碼錯誤不變更任何資料，且計入退避與帳號累計。
-- [ ] 指派與撤銷都刷新 `SecurityStamp`、撤銷 Session、寫稽核、寄通知信。
-- [ ] 不能撤銷自己；併發互相降級後仍至少一位超級管理員。
-- [ ] 管理後台可完成清單、指派、撤銷。
+- 僅啟用中的超級管理員能呼叫這些端點；一般會員、缺範疇、Cookie 皆被拒。
+- 撤銷後，對象手上未過期的 Access Token 在 `identity-api` 與 `admin-api` 立即失效。
+- 只能指派既有且啟用中的會員。
+- 密碼錯誤不變更任何資料，且計入退避與帳號累計。
+- 指派與撤銷都刷新 `SecurityStamp`、撤銷 Session、寫稽核、寄通知信。
+- 不能撤銷自己；併發互相降級後仍至少一位超級管理員。
+- 管理後台可完成清單、指派、撤銷。
 
 ## 測試
 - BDD＋WebApplicationFactory＋Testcontainers：
