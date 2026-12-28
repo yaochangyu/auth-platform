@@ -130,7 +130,7 @@ dotnet test AuthPlatform.slnx
 ./scripts/phase3-smoke-test.sh   # 預設限流下與上一支請間隔 1 分鐘（註冊每 IP 每 60 秒限 5 次）
 ```
 
-另有兩支只測會員中心的腳本：`./scripts/smoke-test.sh`（Email 註冊、登入、改密碼、重設密碼）與 `./scripts/sms-smoke-test.sh`（Smspit 簡訊與手機登入，另需 `jq`、`shuf`）。
+另有兩支只測會員中心的腳本：`./scripts/smoke-test.sh`（Email 註冊、登入、改密碼、重設密碼）與 `./scripts/sms-smoke-test.sh`（Smspit 簡訊與手機登入，另需 `jq`、`shuf`）。`phase3-smoke-test.sh` 會用完忘記密碼的限流額度（放寬為 1000 的隔離環境也一樣），接著跑 `smoke-test.sh` 或重跑前請間隔 1 分鐘。
 
 四支腳本未設定任何變數時連預設埠（8080、8091～8093、8025、8026），會在該環境留下測試帳號。若要在下方隔離環境執行煙霧測試，先設定 `E2E_COMPOSE_PROJECT` 與六個 `E2E_*_PORT`（設定 `E2E_COMPOSE_PROJECT` 時六個埠號缺一即中止；`oauth-smoke-test.sh` 與 `phase3-smoke-test.sh` 另在步驟 0 檢查 compose 專案與目標埠號一致），且 `phase3-smoke-test.sh` 須加上 `RATE_LIMIT_PERMIT=1000`（e2e 放寬限流為 1000）。
 

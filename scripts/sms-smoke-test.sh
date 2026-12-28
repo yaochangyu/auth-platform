@@ -94,7 +94,8 @@ BIND_OTP=$(sms_otp "$BIND_PHONE") || fail "Smspit 未收到門號 $BIND_PHONE �
 c -sf -b "$JAR" -X PUT "$BASE/api/v1/member/phone" \
   -H "Content-Type: application/json" \
   -d "{\"phoneNumber\":\"$BIND_PHONE\",\"code\":\"$BIND_OTP\",\"currentPassword\":\"$MEMBER_PWD\"}" >/dev/null
-c -sf -b "$JAR" -c "$JAR" -X POST "$BASE/api/v1/auth/logout" >/dev/null
+# 沒有 Body 的 POST 明確送出 Content-Length: 0（瀏覽器的 fetch 也會這樣做），否則經 nginx 會被回 400。
+c -sf -b "$JAR" -c "$JAR" -X POST "$BASE/api/v1/auth/logout" -H 'Content-Length: 0' >/dev/null
 
 LOGIN_JSON=$(c -sf -c "$JAR" -X POST "$BASE/api/v1/auth/login" \
   -H "Content-Type: application/json" \

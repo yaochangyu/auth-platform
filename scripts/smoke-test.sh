@@ -2,6 +2,7 @@
 # 端到端煙霧測試：註冊 -> 啟用 -> 登入 -> 變更密碼 -> 忘記密碼重設 -> 授權撤銷
 # 前置：docker compose up -d 已啟動（網域以 curl --resolve 模擬，不需要修改 /etc/hosts）
 # 隔離環境用法：設定 E2E_COMPOSE_PROJECT 與六個 E2E_*_PORT。
+# 注意：phase3-smoke-test.sh 會用完忘記密碼的限流額度，接在它後面執行時請間隔 1 分鐘。
 set -euo pipefail
 
 # docker compose 指令需要在專案根目錄執行。
@@ -16,6 +17,8 @@ trap 'rm -f "$JAR"' EXIT
 EMAIL="smoke-$(date +%s)@1111.com.tw"
 PASSWORD="P@ssw0rd2026!"
 NEW_PASSWORD="P@ssw0rd2027!"
+# 重設密碼不可沿用目前或最近 3 次用過的密碼。
+RESET_PASSWORD="P@ssw0rd2028!"
 
 source "$SCRIPT_DIR/lib-mail.sh"
 source "$SCRIPT_DIR/lib-smoke-common.sh"
@@ -62,13 +65,13 @@ RESET_TOKEN=$(wait_for_token "$EMAIL" "重設您的密碼")
 step "7. 重設密碼"
 c -sf -X POST "$BASE/api/v1/auth/reset-password" \
   -H "Content-Type: application/json" \
-  -d "{\"verificationToken\":\"$RESET_TOKEN\",\"newPassword\":\"$PASSWORD\",\"confirmPassword\":\"$PASSWORD\"}"
+  -d "{\"verificationToken\":\"$RESET_TOKEN\",\"newPassword\":\"$RESET_PASSWORD\",\"confirmPassword\":\"$RESET_PASSWORD\"}"
 echo
 
 step "8. 以重設後密碼重新登入"
 c -sf -c "$JAR" -b "$JAR" -X POST "$BASE/api/v1/auth/login" \
   -H "Content-Type: application/json" \
-  -d "{\"email\":\"$EMAIL\",\"password\":\"$PASSWORD\"}"
+  -d "{\"email\":\"$EMAIL\",\"password\":\"$RESET_PASSWORD\"}"
 echo
 
 step "9. 查詢已連結應用程式清單（預期為空清單）"

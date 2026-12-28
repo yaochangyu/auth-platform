@@ -189,9 +189,13 @@ expect_eq "重新發起授權被拒絕（不再導向或核發授權碼）" \
 
 step "9. 稽核紀錄"
 AUDIT=$(api GET "$ADMIN/api/v1/admin/audit-logs?targetId=$APP_ID" "$ADMIN_TOKEN")
-expect_eq "稽核紀錄筆數（核准＋停用）" "$(jq -r .total <<<"$AUDIT")" 2
+# 開發者的 OAuth 設定與憑據變更也寫入同一張稽核表（ADR-0016 延伸決定，#192），依新到舊逐筆比對。
+expect_eq "稽核紀錄筆數（OAuth 設定、核准、Secret、API Key、停用）" "$(jq -r .total <<<"$AUDIT")" 5
 expect_eq "最新動作" "$(jq -r '.items[0].action' <<<"$AUDIT")" application.suspend
-expect_eq "前一動作" "$(jq -r '.items[1].action' <<<"$AUDIT")" application.approve
+expect_eq "前一動作" "$(jq -r '.items[1].action' <<<"$AUDIT")" application.api_key_issue
+expect_eq "倒數第三動作" "$(jq -r '.items[2].action' <<<"$AUDIT")" application.secret_issue
+expect_eq "倒數第四動作" "$(jq -r '.items[3].action' <<<"$AUDIT")" application.approve
+expect_eq "最早動作" "$(jq -r '.items[4].action' <<<"$AUDIT")" application.oauth_config_update
 expect_eq "變更前狀態" "$(jq -r '.items[0].before.status' <<<"$AUDIT")" Active
 expect_eq "變更後狀態" "$(jq -r '.items[0].after.status' <<<"$AUDIT")" Suspended
 expect_eq "原因" "$(jq -r '.items[0].details.reason' <<<"$AUDIT")" "煙霧測試：模擬涉嫌濫用"
