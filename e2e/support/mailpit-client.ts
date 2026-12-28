@@ -1,6 +1,7 @@
 import { poll } from './poll'
+import { e2ePort } from './isolation-guard'
 
-export const MAILPIT_URL = `http://127.0.0.1:${process.env.E2E_MAILPIT_PORT ?? 8025}/api/v1`
+export const MAILPIT_URL = `http://127.0.0.1:${e2ePort('E2E_MAILPIT_PORT')}/api/v1`
 
 export class MailpitClient {
   constructor(private base = MAILPIT_URL) {}

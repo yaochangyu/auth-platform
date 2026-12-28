@@ -8,12 +8,13 @@ import { AdminPage } from '../pages/admin-page'
 import { AuthorizeConsentPage } from '../pages/authorize-consent-page'
 import { promoteToAdmin } from '../support/db-helper'
 import { newEmail, registerAndActivate, login, PASSWORD, seedAdmin } from '../support/member-flow'
+import { e2ePort } from '../support/isolation-guard'
 import type { MailpitClient } from '../support/mailpit-client'
 
 const CALLBACK_URL = 'https://example.com/callback'
 
 function authCall(method: string, path: string, headers: Record<string, string>, body?: string) {
-  const port = Number(process.env.E2E_AUTH_PORT || 8091)
+  const port = Number(e2ePort('E2E_AUTH_PORT'))
   return new Promise<{ status: number; body: Record<string, any> }>((resolve, reject) => {
     const req = http.request(
       { host: '127.0.0.1', port, method, path, headers: { Host: 'auth.1111.com.tw:8091', ...headers } },

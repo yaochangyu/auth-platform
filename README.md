@@ -140,7 +140,15 @@ dotnet test AuthPlatform.slnx
 
 #### 執行瀏覽器端到端測試（Playwright）
 
-在**隔離的 compose 專案**上執行，避免污染平常使用的資料。`E2E_COMPOSE_PROJECT` 必填（部分測試會直接改資料庫，未設定即失敗）；埠號變數讓隔離環境可與正在使用的環境並存，請挑未被占用的埠。`docker-compose.e2e.yml` 需 Docker Compose 2.24 以上。
+在**隔離的 compose 專案**上執行，避免污染平常使用的資料。`E2E_COMPOSE_PROJECT` 與六個 `E2E_*_PORT` 全部必填，請挑未被占用的埠。`docker-compose.e2e.yml` 需 Docker Compose 2.24 以上。
+
+Playwright 載入設定時會檢查，符合下列任一條件就在送出請求前中止（`--list`、UI 模式與 IDE 的測試清單也一樣要先設定）：
+
+- 上述變數缺任何一個
+- 專案名稱是主環境的 `auth-platform`
+- 埠號是主環境預設值（8080、8091～8093、8025、8026）
+- 埠號不是 1～65535 的數字
+- 埠號彼此重複
 
 ```bash
 export E2E_COMPOSE_PROJECT=auth-e2e
@@ -153,8 +161,6 @@ docker compose -p "$E2E_COMPOSE_PROJECT" -f docker-compose.yml -f docker-compose
 ```
 
 > **來源 IP 與網段**：`docker-compose.yml` 給三個前端 nginx 固定 IP，`identity-api`／`developer-api`／`admin-api` 只信任它們轉送的 `X-Forwarded-For`（登入退避、限流、稽核都依此）。網段預設 `10.201.112.0/24`，可用 `AUTH_NET_PREFIX` 更換。從舊版升級時，先執行一次 `docker compose down`（不加 `-v`，資料保留）讓網路以新網段重建。部署到其他環境時，`Auth:TrustedProxies` 只填實際的反向代理位址。
->
-> 埠號變數未設定時，測試會連到預設埠（8080、8091～8093、8025、8026），也就是一般啟動的那套服務。
 >
 > 跑 e2e 時**不要**設定 `MEMBER_PORT`、`AUTH_PORT`、`DEVELOPER_PORT`、`ADMIN_PORT`：e2e 只用 `E2E_*` 換主機埠，瀏覽器內的網址與 issuer 須維持 8080／8091～8093。
 
