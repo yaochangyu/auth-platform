@@ -1,19 +1,20 @@
 #!/usr/bin/env bash
 # 三竹簡訊 (Mitake SMS)、Smspit 虛擬伺服器與手機雙軌登入端到端驗證腳本
 # 驗證三竹 API 相容性、Smspit 攔截、OTP 萃取、手機號碼校驗、手機註冊與手機號碼雙軌登入
+# 隔離環境用法：設定 E2E_COMPOSE_PROJECT 與六個 E2E_*_PORT。
 set -euo pipefail
 
-cd "$(dirname "${BASH_SOURCE[0]}")/.."
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+cd "$SCRIPT_DIR/.."
+source "$SCRIPT_DIR/lib-smoke-env.sh"
 
-SMSPIT="http://127.0.0.1:8026"
-BASE="http://member.1111.com.tw:8080"
-RESOLVE=(--resolve member.1111.com.tw:8080:127.0.0.1)
+SMSPIT="$SMSPIT_API_URL"
+BASE="$MEMBER"
 c() { curl "${RESOLVE[@]}" "$@"; }
 
 JAR=$(mktemp)
 trap 'rm -f "$JAR"' EXIT
 
-SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 source "$SCRIPT_DIR/lib-mail.sh"
 
 step() { echo; echo "== $1 =="; }

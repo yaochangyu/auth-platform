@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
 # 端到端煙霧測試：註冊 -> 啟用 -> 登入 -> 變更密碼 -> 忘記密碼重設 -> 授權撤銷
-# 前置：docker compose up -d 已啟動，且 /etc/hosts 已將 member.1111.com.tw 指向 127.0.0.1
+# 前置：docker compose up -d 已啟動（網域以 curl --resolve 模擬，不需要修改 /etc/hosts）
+# 隔離環境用法：設定 E2E_COMPOSE_PROJECT 與六個 E2E_*_PORT。
 set -euo pipefail
 
-BASE="http://member.1111.com.tw:8080"
+# docker compose 指令需要在專案根目錄執行。
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+cd "$SCRIPT_DIR/.."
+source "$SCRIPT_DIR/lib-smoke-env.sh"
+
+BASE="$MEMBER"
 JAR=$(mktemp)
 trap 'rm -f "$JAR"' EXIT
 
@@ -11,12 +17,10 @@ EMAIL="smoke-$(date +%s)@1111.com.tw"
 PASSWORD="P@ssw0rd2026!"
 NEW_PASSWORD="P@ssw0rd2027!"
 
-SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 source "$SCRIPT_DIR/lib-mail.sh"
 
 step() { echo "== $1 =="; }
 
-RESOLVE=(--resolve member.1111.com.tw:8080:127.0.0.1)
 c() { curl "${RESOLVE[@]}" "$@"; }
 
 step "1. 申請註冊"
