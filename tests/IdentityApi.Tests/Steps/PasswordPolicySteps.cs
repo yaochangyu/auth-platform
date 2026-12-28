@@ -750,10 +750,10 @@ public partial class PasswordPolicySteps(PostgreSqlTestBase testBase, ScenarioCo
         await FirstAdminSetupSteps.ExecuteAsync(TestRunHooks.ConnectionString, $"create database {this._migrationDatabase}");
         await using var db = this.MigrationContext();
         await db.GetService<IMigrator>().MigrateAsync("LoginBackoff");
-        foreach (var (email, hash) in new[] { ("has", "'x'"), ("empty", "''"), ("none", "null") })
+        foreach (var (email, hash) in new (string Email, string? Hash)[] { ("has", "x"), ("empty", ""), ("none", null) })
         {
-            await db.Database.ExecuteSqlRawAsync(
-                "insert into members (id, security_stamp, email, display_name, created_at, password_hash, status, role) values (gen_random_uuid(), 's', '" + email + "', 'n', now() - interval '400 days', " + hash + ", 1, 'member')");
+            await db.Database.ExecuteSqlAsync(
+                $"insert into members (id, security_stamp, email, display_name, created_at, password_hash, status, role) values (gen_random_uuid(), 's', {email}, 'n', now() - interval '400 days', {hash}, 1, 'member')");
         }
     }
 

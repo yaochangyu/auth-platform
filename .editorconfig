@@ -1,0 +1,14 @@
+root = true
+
+[*.cs]
+# 未 await 的 Task（S4）
+dotnet_diagnostic.CS4014.severity = error
+# 正確使用 ValueTask（S4）
+dotnet_diagnostic.CA2012.severity = error
+# 日誌範本須為靜態字串（L3）
+dotnet_diagnostic.CA2254.severity = error
+# 重拋例外保留堆疊 throw;（E2/E3）
+dotnet_diagnostic.CA2200.severity = error
+# FromSqlRaw / ExecuteSqlRaw SQL 注入與參數化檢查（Q5）
+dotnet_diagnostic.EF1002.severity = error
+dotnet_diagnostic.EF1003.severity = error

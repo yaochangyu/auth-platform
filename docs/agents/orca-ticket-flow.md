@@ -36,7 +36,7 @@
 | `<工單>` | `gh issue view <N> --json title,body,comments`（這台不加 `--comments`） |
 | `<測試寫法>` | 後端用 `.feature`（BDD），前端行為用 `e2e/` 的 Playwright；API 有變更時先更新 OpenAPI 規格 |
 | `<完整測試>` | `dotnet test AuthPlatform.slnx -m:1`（含 `E2E.Tests`），以及隔離的 `npm run test:e2e` |
-| 步驟 4 審查加做 | 照本文件第 7 節做變異測試；漏洞交 worktree 對話補測試後重跑確認 |
+| 步驟 4 審查加做 | 依 [`CODING_STANDARDS.md`](../../CODING_STANDARDS.md) 審查，並照本文件第 7 節做變異測試；漏洞交 worktree 對話補測試後重跑確認 |
 | commit 格式 | 最後一行是 `Bundle: #<N>`，不可有 `Co-authored-by` |
 
 - **併回前報告（`.scratch/merge.md`）**：開頭 10 行內摘要須嚴格照以下格式（`finish.sh` 會自動驗證），缺一或任一失敗即退回重跑：

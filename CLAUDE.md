@@ -40,7 +40,7 @@
 
 ### 後端（ASP.NET Core，.NET 10）
 - **API First**：先寫 OpenAPI 規格，再由契約驅動前後端實作。
-- Controller + Clean Architecture / Service-Repository，參考範本 [`yaochangyu/api.template`](https://github.com/yaochangyu/api.template)。
+- Controller + Clean Architecture / Service-Repository，參考範本 [`yaochangyu/api.template`](https://github.com/yaochangyu/api.template)（程式碼審查標準與例外以 [`CODING_STANDARDS.md`](CODING_STANDARDS.md) 為準）。
 - PostgreSQL + EF Core Migration。
 - 身分驗證用 HttpOnly Cookie（主網域 `.1111.com.tw` 共享）。
 
