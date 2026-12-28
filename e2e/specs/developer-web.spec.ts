@@ -292,10 +292,16 @@ async function obtainAuthCode(browser: Browser, mailpit: MailpitClient, authoriz
   try {
     await userPage.goto(authorizeUrl)
     await expect(userPage.getByRole('heading', { name: '會員登入' })).toBeVisible()
+    const callbackReq = userPage.waitForRequest((req) => req.url().startsWith('https://example.com/callback'))
     const consent = new AuthorizeConsentPage(userPage)
     await consent.login(email, PASSWORD)
+    if (memberEmail) {
+      const req = await callbackReq
+      const code = new URL(req.url()).searchParams.get('code')
+      expect(code).toBeTruthy()
+      return { code: code!, email }
+    }
     await expect(userPage).toHaveURL(/\/oauth\/consent\?consent_id=.+/)
-    const callbackReq = userPage.waitForRequest((req) => req.url().startsWith('https://example.com/callback'))
     const [req] = await Promise.all([callbackReq, consent.approve()])
     const code = new URL(req.url()).searchParams.get('code')
     expect(code).toBeTruthy()
@@ -412,7 +418,7 @@ test('應用詳情頁的歷史清單顯示中文動作、前綴、分頁、管�
   await dev.submitOAuthForm()
   await expect(page.getByText('已儲存 OAuth 設定。')).toBeVisible()
   await dev.issueSecret()
-  const secretPrefix = (await dev.getIssuedSecretText()).slice(0, 12)
+  const secretPrefix = (await dev.getIssuedSecretText()).slice(0, 7)
   await dev.dismissSecret()
   await page.getByRole('button', { name: '作廢' }).first().click()
   await page.getByRole('button', { name: '確定作廢' }).click()
@@ -468,7 +474,7 @@ test('應用詳情頁的歷史清單顯示中文動作、前綴、分頁、管�
   expect(logItems.length).toBeGreaterThan(0)
   expect(logItems[0]).toContain('application.secret_issue')
   const netPrefix = process.env.AUTH_NET_PREFIX ?? '10.201.112'
-  expect(logItems[0]).not.toContain(`${netPrefix}.12`)
+  expect(logItems[0]).not.toMatch(new RegExp(`${netPrefix.replaceAll('.', '\\.')}\\.12(?!\\d)`))
   await adminCtx.close()
 
   // 開發者詳情頁顯示「平台停用應用程式」「平台管理員」，不含停用原因與管理員 Email

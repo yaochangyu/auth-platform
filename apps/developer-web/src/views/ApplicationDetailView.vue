@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
+import ActivityLogsPanel from '@/components/ActivityLogsPanel.vue'
 import ApplicationForm from '@/components/ApplicationForm.vue'
 import ApplicationStatusBadge from '@/components/ApplicationStatusBadge.vue'
 import ApplicationSubmissionForm from '@/components/ApplicationSubmissionForm.vue'
 import FieldConsentsEditor from '@/components/FieldConsentsEditor.vue'
+import OAuthQuickstartPanel from '@/components/OAuthQuickstartPanel.vue'
 import { useApplications } from '@/composables/useApplications'
 import { useOAuthClient } from '@/composables/useOAuthClient'
 import type { ApplicationRequest, CreateApplicationRequest, FieldConsentItem } from '@/types/application'
@@ -64,6 +66,9 @@ async function onSaveFieldConsents(items: FieldConsentItem[]) {
           <ApplicationStatusBadge :status="application.status" />
         </div>
         <p class="text-sm text-muted-foreground">Client ID：<code>{{ application.clientId }}</code></p>
+        <p class="text-sm text-muted-foreground">
+          有效授權會員數：<span data-testid="active-member-count" class="font-medium text-foreground">{{ application.activeMemberCount }}</span>
+        </p>
       </div>
 
       <div class="flex flex-wrap gap-4 text-sm font-medium">
@@ -142,6 +147,9 @@ async function onSaveFieldConsents(items: FieldConsentItem[]) {
           @save="onSaveFieldConsents"
         />
       </template>
+
+      <OAuthQuickstartPanel :client-id="application.clientId" :client="client" />
+      <ActivityLogsPanel :application-id="applicationId" />
     </template>
   </main>
 </template>

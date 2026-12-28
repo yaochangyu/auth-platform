@@ -51,6 +51,11 @@ function go(target: number) {
           <option value="application.reject">application.reject</option>
           <option value="application.field_change_approve">application.field_change_approve</option>
           <option value="application.field_change_reject">application.field_change_reject</option>
+          <option value="application.oauth_config_update">application.oauth_config_update</option>
+          <option value="application.secret_issue">application.secret_issue</option>
+          <option value="application.secret_revoke">application.secret_revoke</option>
+          <option value="application.api_key_issue">application.api_key_issue</option>
+          <option value="application.api_key_revoke">application.api_key_revoke</option>
           <option value="application.suspend">application.suspend</option>
           <option value="application.activate">application.activate</option>
           <option value="member.disable">member.disable</option>

@@ -52,8 +52,32 @@ export interface ApplicationDto extends ApplicationRequest {
   pendingFieldConsents: FieldConsentItem[]
   fieldChangeStatus: FieldChangeStatus
   fieldChangeReviewComment: string | null
+  activeMemberCount: number
   createdAt: string
   updatedAt: string
+}
+
+export type DeveloperActivityAction =
+  | 'application.secret_issue'
+  | 'application.secret_revoke'
+  | 'application.api_key_issue'
+  | 'application.api_key_revoke'
+  | 'application.oauth_config_update'
+  | 'application.suspend'
+
+export interface ActivityLogItem {
+  id: number
+  occurredAt: string
+  action: DeveloperActivityAction
+  summary: string
+  actor: string
+}
+
+export interface ActivityLogListResponse {
+  items: ActivityLogItem[]
+  total: number
+  page: number
+  pageSize: number
 }
 
 export interface ApplicationListResponse {

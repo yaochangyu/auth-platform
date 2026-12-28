@@ -108,9 +108,9 @@ test('待審核應用退件：顯示退件原因並允許開發者修改後重�
   expect(items.every((a: { status: string }) => a.status === 'Rejected')).toBe(true)
   await expect(page.locator(`a[href="/applications/${id}"]`)).toBeVisible()
 
-  // 稽核日誌應記錄退件操作與原因
+  // 稽核日誌應記錄退件操作與原因（含建立初始 OAuth 設定共 2 筆）
   await admin.gotoAuditLogs({ targetId: id })
-  await expect(page.locator('main ul > li')).toHaveCount(1)
+  await expect(page.locator('main ul > li')).toHaveCount(2)
   const logs = (await admin.getLogItems()).join('\n')
   expect(logs).toContain('application.reject')
   expect(logs).toContain(memberId)
@@ -157,7 +157,7 @@ test('稽核日誌可查到停用與啟用紀錄', async ({ page, mailpit }) => 
   await expect(page.getByText('啟用中', { exact: true })).toBeVisible()
 
   await admin.gotoAuditLogs({ targetId: id })
-  await expect(page.locator('main ul > li')).toHaveCount(2)
+  await expect(page.locator('main ul > li')).toHaveCount(3)
   const logs = (await admin.getLogItems()).join('\n')
   expect(logs).toContain('application.suspend')
   expect(logs).toContain('application.activate')

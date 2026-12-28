@@ -35,7 +35,10 @@ onMounted(fetchList)
             </div>
             <p class="truncate text-sm text-muted-foreground">{{ app.description }}</p>
           </div>
-          <ApplicationStatusBadge :status="app.status" class="ml-4" />
+          <div class="ml-4 flex items-center gap-3">
+            <span class="text-xs text-muted-foreground">授權會員：{{ app.activeMemberCount }}</span>
+            <ApplicationStatusBadge :status="app.status" />
+          </div>
         </RouterLink>
       </li>
     </ul>
