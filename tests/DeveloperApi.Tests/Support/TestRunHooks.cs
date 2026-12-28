@@ -1,4 +1,9 @@
+extern alias admin;
+extern alias identity;
+
+using admin::AdminApi.Infrastructure;
 using DeveloperApi.Infrastructure;
+using identity::IdentityApi.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -41,6 +46,22 @@ public static class TestRunHooks
             .Options;
         await using var storeContext = new OpenIddictStoreContext(storeOptions);
         await storeContext.GetService<IRelationalDatabaseCreator>().CreateTablesAsync();
+
+        // members 資料表由 identity-api 的 migration 建立（供 admin-api 查詢稽核紀錄的操作者資訊）。
+        var identityOptions = new DbContextOptionsBuilder<IdentityApiDbContext>()
+            .UseNpgsql(ConnectionString)
+            .UseSnakeCaseNamingConvention()
+            .Options;
+        await using var identityDbContext = new IdentityApiDbContext(identityOptions);
+        await identityDbContext.Database.MigrateAsync();
+
+        // audit_logs 資料表與不可篡改觸發器由 admin-api 的真正 migration 建立。
+        var adminOptions = new DbContextOptionsBuilder<AdminApiDbContext>()
+            .UseNpgsql(ConnectionString, npgsql => npgsql.MigrationsHistoryTable(AdminApiDbContext.MigrationsHistoryTable))
+            .UseSnakeCaseNamingConvention()
+            .Options;
+        await using var adminDbContext = new AdminApiDbContext(adminOptions);
+        await adminDbContext.Database.MigrateAsync();
     }
 
     [AfterTestRun]

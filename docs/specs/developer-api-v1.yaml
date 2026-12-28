@@ -31,6 +31,8 @@ tags:
     description: 以 API Key + HMAC 簽章呼叫的 Server-to-Server 端點
   - name: OAuth Client
     description: 應用專案的 OAuth 2.1 Client 設定與 Client Secret 生命週期
+  - name: Activity Logs
+    description: 應用專案的憑據與設定變更歷史
 
 security:
   - bearerAuth: []
@@ -354,6 +356,54 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
 
+  /api/v1/applications/{applicationId}/activity-logs:
+    parameters:
+      - name: applicationId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [Activity Logs]
+      summary: 取得應用專案的憑據與設定變更歷史
+      description: |
+        只回傳呼叫者自己擁有的應用專案紀錄（依發生時間由新到舊、同時間依 id 由大到小排序）；他人應用與不存在一樣回 `404`。
+        僅回傳對開發者公開之操作類型（含平台管理員緊急停用導致的憑據作廢，操作者一律顯示「平台管理員」，不含管理員識別碼、姓名或 IP）；
+        其他內部稽核紀錄不出現。紀錄內容嚴禁包含任何明文密鑰或雜湊。
+      operationId: listApplicationActivityLogs
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+          description: 頁碼（從 1 開始）
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          description: 每頁筆數（1～100）
+      responses:
+        '200':
+          description: 變更歷史分頁清單
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActivityLogListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /api/v1/applications/{applicationId}/api-keys:
     parameters:
       - name: applicationId
@@ -635,7 +685,7 @@ components:
 
     ApplicationResponse:
       type: object
-      required: [id, clientId, name, description, contactEmail, purpose, status, approvedFieldConsents, pendingFieldConsents, fieldChangeStatus, createdAt, updatedAt]
+      required: [id, clientId, name, description, contactEmail, purpose, status, approvedFieldConsents, pendingFieldConsents, fieldChangeStatus, activeMemberCount, createdAt, updatedAt]
       properties:
         id:
           type: string
@@ -689,6 +739,10 @@ components:
           type: string
           nullable: true
           description: 欄位變更審核備註或退件原因
+        activeMemberCount:
+          type: integer
+          minimum: 0
+          description: 目前有效（status = valid）且為永久授權（type = permanent）的不重複會員數
         createdAt:
           type: string
           format: date-time
@@ -922,6 +976,62 @@ components:
             type: string
         bodyLength:
           type: integer
+
+    DeveloperActivityAction:
+      type: string
+      enum:
+        - application.secret_issue
+        - application.secret_revoke
+        - application.api_key_issue
+        - application.api_key_revoke
+        - application.oauth_config_update
+        - application.suspend
+      description: |
+        對開發者公開的變更歷史操作類型：
+        - `application.secret_issue`: 發行 Client Secret
+        - `application.secret_revoke`: 作廢 Client Secret
+        - `application.api_key_issue`: 發行 API Key
+        - `application.api_key_revoke`: 撤銷 API Key
+        - `application.oauth_config_update`: 變更 OAuth 設定（Redirect URI、Post-Logout Redirect URI、Client 類型或 Scopes）
+        - `application.suspend`: 平台管理員停用應用程式（連帶作廢憑據）
+
+    ActivityLogItem:
+      type: object
+      required: [id, occurredAt, action, summary, actor]
+      properties:
+        id:
+          type: integer
+          format: int64
+          description: 稽核紀錄流水號
+        occurredAt:
+          type: string
+          format: date-time
+          description: 發生時間
+        action:
+          $ref: '#/components/schemas/DeveloperActivityAction'
+        summary:
+          type: string
+          description: 操作摘要（僅含前綴、欄位或數量，嚴禁包含任何明文密鑰或雜湊）
+        actor:
+          type: string
+          description: 操作者顯示名稱（開發者操作為「開發者」，管理員停用一律為「平台管理員」，不含管理員識別碼、姓名或 IP）
+
+    ActivityLogListResponse:
+      type: object
+      required: [items, total, page, pageSize]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ActivityLogItem'
+        total:
+          type: integer
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
 
     HealthResponse:
       type: object

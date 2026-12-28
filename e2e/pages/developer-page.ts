@@ -55,4 +55,31 @@ export class DeveloperPage {
     await this.page.getByRole('button', { name: '重新送出審核' }).click()
   }
   clickLogout() { return this.page.getByRole('button', { name: '登出' }).click() }
+
+  /** 等待應用詳情頁載入完成 */
+  async waitForDetailLoaded() {
+    await this.page.locator('h1').waitFor({ state: 'visible' })
+    await this.page.getByText('載入中...').waitFor({ state: 'detached' })
+  }
+
+  /** 取得詳情頁顯示的授權會員數 */
+  getActiveMemberCountText() {
+    return this.page.getByTestId('active-member-count').innerText()
+  }
+
+  /** 點擊指定端點的一鍵複製按鈕（key: discovery | jwks | authorize | token | userinfo） */
+  copyEndpoint(key: 'discovery' | 'jwks' | 'authorize' | 'token' | 'userinfo') {
+    return this.page.getByTestId(`copy-endpoint-${key}`).click()
+  }
+
+  /** 切換串接範例碼語言頁籤並回傳程式碼文字 */
+  async selectSnippetTab(lang: 'cURL' | 'C#' | 'TypeScript' | 'Python') {
+    await this.page.getByRole('tab', { name: lang, exact: true }).click()
+    return this.page.getByTestId('quickstart-code').innerText()
+  }
+
+  /** 取得詳情頁變更歷史清單區塊文字 */
+  getActivityLogsSection() {
+    return this.page.getByTestId('activity-logs-section')
+  }
 }
