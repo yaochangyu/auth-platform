@@ -11,6 +11,7 @@ import { AdminPage } from '../pages/admin-page'
 import { AuthorizeConsentPage } from '../pages/authorize-consent-page'
 import { promoteToAdmin } from '../support/db-helper'
 import { newEmail, registerAndActivate, login, PASSWORD, seedAdmin } from '../support/member-flow'
+import { e2ePort } from '../support/isolation-guard'
 
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] })
 
@@ -400,8 +401,8 @@ test('應用詳情頁的四語言範例碼可實際執行 HMAC 與 PKCE（Public
   const apiSecret = await page.getByRole('alert').locator('code').nth(1).innerText()
   await dev.dismissApiKey()
 
-  const devPort = process.env.E2E_DEVELOPER_PORT ?? '8092'
-  const authPort = process.env.E2E_AUTH_PORT ?? '8091'
+  const devPort = e2ePort('E2E_DEVELOPER_PORT')
+  const authPort = e2ePort('E2E_AUTH_PORT')
   const workDir = mkdtempSync(join(tmpdir(), 'e2e-192-snippets-'))
   // 合法但含各語言字串特殊字元的網址：範例必須原樣送出，且不可執行其中任何內容
   const redirectUri = `https://example.com/callback?t=$(touch PWNED)&u=$tenant&b=\`touch PWNED2\`&q="'\\n`
