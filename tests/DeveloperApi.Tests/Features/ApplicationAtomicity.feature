@@ -39,6 +39,9 @@ Feature: 應用專案送審與 OAuth 設定須同一交易寫入
     And 回應的 Redirect URIs 應為 "https://app.example.com/callback"
     And 回應的範疇應為 "openid、profile"
     And Auth Server 中專案 "Alice-1" 的 Client 顯示名稱應為 "Alice-1"
+    When 開發者 "Alice" 查詢專案 "Alice-1" 的變更歷史，第 1 頁、每頁 20 筆
+    Then 回應狀態碼應為 200
+    And 變更歷史總筆數應為 1
     When 解除模擬的 OAuth Client 資料庫錯誤
     And 開發者 "Alice" 將專案 "Alice-1" 修改為名稱 "Alice 修正版"、用途 "已補充完整服務流程與隱私用途" 並重新送出審核
     Then 回應狀態碼應為 200

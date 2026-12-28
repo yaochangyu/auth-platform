@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 
 const BASE = 'http://developer.1111.com.tw:8092'
 
@@ -59,7 +59,7 @@ export class DeveloperPage {
   /** 等待應用詳情頁載入完成 */
   async waitForDetailLoaded() {
     await this.page.locator('h1').waitFor({ state: 'visible' })
-    await this.page.getByText('載入中...').waitFor({ state: 'detached' })
+    await expect(this.page.getByText('載入中...')).toHaveCount(0)
   }
 
   /** 取得詳情頁顯示的授權會員數 */
@@ -72,13 +72,16 @@ export class DeveloperPage {
     return this.page.getByTestId(`copy-endpoint-${key}`).click()
   }
 
-  /** 切換串接範例碼語言頁籤並回傳程式碼文字 */
+  /** 切換串接範例碼語言頁籤並回傳 PKCE 與 HMAC 兩段程式碼 */
   async selectSnippetTab(lang: 'cURL' | 'C#' | 'TypeScript' | 'Python') {
     await this.page.getByRole('tab', { name: lang, exact: true }).click()
-    return this.page.getByTestId('quickstart-code').innerText()
+    return {
+      pkce: await this.page.getByTestId('quickstart-pkce-code').innerText(),
+      hmac: await this.page.getByTestId('quickstart-hmac-code').innerText(),
+    }
   }
 
-  /** 取得詳情頁變更歷史清單區塊文字 */
+  /** 取得詳情頁變更歷史清單區塊 */
   getActivityLogsSection() {
     return this.page.getByTestId('activity-logs-section')
   }

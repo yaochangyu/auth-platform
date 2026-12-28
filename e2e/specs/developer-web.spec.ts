@@ -1,12 +1,16 @@
-import { createHash, createHmac } from 'node:crypto'
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import type { Browser, Page } from '@playwright/test'
 import type { MailpitClient } from '../support/mailpit-client'
 import { test, expect } from '../support/test-fixtures'
 import { MemberPage } from '../pages/member-page'
 import { DeveloperPage } from '../pages/developer-page'
 import { AdminPage } from '../pages/admin-page'
+import { AuthorizeConsentPage } from '../pages/authorize-consent-page'
 import { promoteToAdmin } from '../support/db-helper'
-import { newEmail, registerAndActivate, login, seedAdmin } from '../support/member-flow'
+import { newEmail, registerAndActivate, login, PASSWORD, seedAdmin } from '../support/member-flow'
 
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] })
 
@@ -197,48 +201,207 @@ test('應用詳情頁顯示授權數、端點一鍵複製、四語言範例碼�
   }
 
   // 3. 四種語言頁籤都帶入該應用的 clientId 且不含任何 Secret
+  const secretPattern = /\b(cs|as|ak_live|ak_test)_[A-Za-z0-9_-]{20,}/
   for (const lang of ['cURL', 'C#', 'TypeScript', 'Python'] as const) {
-    const code = await dev.selectSnippetTab(lang)
-    expect(code).toContain(clientId)
-    expect(code).not.toContain(clientSecret)
-    expect(code).not.toContain(apiSecret)
-    expect(code).not.toContain('cs_')
-    expect(code).not.toContain('as_')
+    const { pkce, hmac } = await dev.selectSnippetTab(lang)
+    expect(pkce).toContain(clientId)
+    expect(hmac).toContain('/api/v1/m2m/echo')
+    expect(hmac).toContain('X-Api-Key')
+    expect(hmac).toContain('X-Timestamp')
+    expect(hmac).toContain('X-Signature')
+    for (const code of [pkce, hmac]) {
+      expect(code).not.toContain(clientSecret)
+      expect(code).not.toContain(apiSecret)
+      expect(code).not.toContain(apiKey)
+      expect(code).not.toMatch(secretPattern)
+    }
   }
-
-  // 4. 以 TypeScript 範例的 HMAC-SHA256 簽章規則實際算出簽章並呼叫 M2M echo 端點
-  const tsCode = await dev.selectSnippetTab('TypeScript')
-  expect(tsCode).toContain('/api/v1/m2m/echo')
-  expect(tsCode).toContain('X-Api-Key')
-  expect(tsCode).toContain('X-Timestamp')
-  expect(tsCode).toContain('X-Signature')
-
-  const method = 'POST'
-  const pathAndQuery = '/api/v1/m2m/echo'
-  const body = JSON.stringify({ ping: 'e2e-192' })
-  const timestamp = Math.floor(Date.now() / 1000).toString()
-  const bodyHash = createHash('sha256').update(body, 'utf8').digest('hex')
-  const canonical = `${method}\n${pathAndQuery}\n${timestamp}\n${bodyHash}`
-  const signature = createHmac('sha256', apiSecret).update(canonical, 'utf8').digest('hex')
-
-  const devPort = process.env.E2E_DEVELOPER_PORT ?? '8092'
-  const echoRes = await fetch(`http://127.0.0.1:${devPort}${pathAndQuery}`, {
-    method,
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Api-Key': apiKey,
-      'X-Timestamp': timestamp,
-      'X-Signature': signature,
-    },
-    body,
-  })
-  expect(echoRes.status).toBe(200)
-  const echoJson = await echoRes.json() as { clientId: string; bodyLength: number }
-  expect(echoJson.clientId).toBe(clientId)
-  expect(echoJson.bodyLength).toBe(Buffer.byteLength(body, 'utf8'))
 })
 
-test('應用詳情頁的歷史清單在發行與撤銷憑據後出現對應紀錄', async ({ page, browser, mailpit }) => {
+type SnippetLang = 'cURL' | 'C#' | 'TypeScript' | 'Python'
+
+function runSnippetCommand(
+  lang: SnippetLang,
+  dir: string,
+  code: string,
+  env: Record<string, string>,
+  timeoutMs = 30_000,
+): { proc: ChildProcessWithoutNullStreams; done: Promise<{ stdout: string; stderr: string; exitCode: number | null }> } {
+  const fileMap: Record<SnippetLang, { file: string; cmd: string; args: (p: string) => string[] }> = {
+    'cURL': { file: 'snippet.sh', cmd: 'bash', args: (p) => [p] },
+    'Python': { file: 'snippet.py', cmd: 'python3', args: (p) => [p] },
+    'TypeScript': { file: 'snippet.ts', cmd: 'node', args: (p) => [p] },
+    'C#': { file: 'snippet.cs', cmd: 'dotnet', args: (p) => ['run', p] },
+  }
+  const spec = fileMap[lang]
+  const filePath = join(dir, spec.file)
+  writeFileSync(filePath, code, 'utf8')
+  const proc = spawn(spec.cmd, spec.args(filePath), {
+    cwd: dir,
+    env: { ...process.env, ...env },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  })
+
+  let stdout = ''
+  let stderr = ''
+  proc.stdout.on('data', (chunk) => { stdout += chunk.toString('utf8') })
+  proc.stderr.on('data', (chunk) => { stderr += chunk.toString('utf8') })
+
+  const done = new Promise<{ stdout: string; stderr: string; exitCode: number | null }>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      proc.kill('SIGKILL')
+      reject(new Error(`${lang} 範例碼執行逾時（${timeoutMs}ms）\nstdout:\n${stdout}\nstderr:\n${stderr}`))
+    }, timeoutMs)
+    proc.on('error', (err) => {
+      clearTimeout(timer)
+      reject(err)
+    })
+    proc.on('close', (exitCode) => {
+      clearTimeout(timer)
+      resolve({ stdout, stderr, exitCode })
+    })
+  })
+  return { proc, done }
+}
+
+async function waitForAuthorizeUrl(proc: ChildProcessWithoutNullStreams, timeoutMs = 20_000): Promise<string> {
+  let buf = ''
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`未於 ${timeoutMs}ms 內印出授權網址\n目前輸出:\n${buf}`)), timeoutMs)
+    const onData = (chunk: Buffer) => {
+      buf += chunk.toString('utf8')
+      const match = buf.match(/https?:\/\/auth\.1111\.com\.tw:8091\/connect\/authorize\?[^\s]+/)
+      if (match) {
+        clearTimeout(timer)
+        proc.stdout.off('data', onData)
+        resolve(match[0])
+      }
+    }
+    proc.stdout.on('data', onData)
+  })
+}
+
+async function obtainAuthCode(browser: Browser, mailpit: MailpitClient, authorizeUrl: string, memberEmail?: string) {
+  const ctx = await browser.newContext()
+  const userPage = await ctx.newPage()
+  const email = memberEmail ?? newEmail()
+  if (!memberEmail) {
+    await registerAndActivate(new MemberPage(userPage), mailpit, email)
+    await ctx.clearCookies()
+  }
+  try {
+    await userPage.goto(authorizeUrl)
+    await expect(userPage.getByRole('heading', { name: '會員登入' })).toBeVisible()
+    const consent = new AuthorizeConsentPage(userPage)
+    await consent.login(email, PASSWORD)
+    await expect(userPage).toHaveURL(/\/oauth\/consent\?consent_id=.+/)
+    const callbackReq = userPage.waitForRequest((req) => req.url().startsWith('https://example.com/callback'))
+    const [req] = await Promise.all([callbackReq, consent.approve()])
+    const code = new URL(req.url()).searchParams.get('code')
+    expect(code).toBeTruthy()
+    return { code: code!, email }
+  } finally {
+    await ctx.close()
+  }
+}
+
+test('應用詳情頁的四語言範例碼可實際執行 HMAC 與 PKCE（Public／Confidential）並更新授權會員數', async ({ page, browser, mailpit }) => {
+  test.setTimeout(180_000)
+  const { dev, email } = await signedInDeveloper(page, mailpit)
+  const { id } = await createApp(dev, email)
+  await approveApp(browser, mailpit, id)
+
+  await dev.gotoApiKeys(id)
+  await dev.fillApiKeyForm({ name: `Exec Key ${Date.now()}`, environment: 'Test', scopes: ['profile'] })
+  await dev.submitApiKeyForm()
+  const apiKey = await dev.getIssuedApiKeyText()
+  const apiSecret = await page.getByRole('alert').locator('code').nth(1).innerText()
+  await dev.dismissApiKey()
+
+  const devPort = process.env.E2E_DEVELOPER_PORT ?? '8092'
+  const authPort = process.env.E2E_AUTH_PORT ?? '8091'
+  const workDir = mkdtempSync(join(tmpdir(), 'e2e-192-snippets-'))
+
+  try {
+    await dev.gotoAppDetail(id)
+    await dev.waitForDetailLoaded()
+    const clientId = await dev.getClientId()
+
+    let firstMemberEmail: string | undefined
+    for (const [idx, lang] of (['cURL', 'C#', 'TypeScript', 'Python'] as const).entries()) {
+      const { pkce, hmac } = await dev.selectSnippetTab(lang)
+      expect(pkce).not.toContain('CLIENT_SECRET')
+
+      const hmacCode = hmac.replaceAll('http://developer.1111.com.tw:8092', `http://127.0.0.1:${devPort}`)
+      const hmacRun = runSnippetCommand(lang, workDir, hmacCode, { API_KEY: apiKey, API_SECRET: apiSecret })
+      hmacRun.proc.stdin.end()
+      const hmacResult = await hmacRun.done
+      expect(hmacResult.exitCode, `${lang} HMAC stderr:\n${hmacResult.stderr}`).toBe(0)
+      expect(hmacResult.stdout).toContain(clientId)
+
+      const pkceCode = pkce.replaceAll(
+        'http://auth.1111.com.tw:8091/connect/token',
+        `http://127.0.0.1:${authPort}/connect/token`,
+      )
+      const pkceRun = runSnippetCommand(lang, workDir, pkceCode, {})
+      const authorizeUrl = await waitForAuthorizeUrl(pkceRun.proc)
+      const { code, email: usedEmail } = await obtainAuthCode(
+        browser,
+        mailpit,
+        authorizeUrl,
+        idx === 1 ? firstMemberEmail : undefined,
+      )
+      if (idx === 0) {
+        firstMemberEmail = usedEmail
+      }
+      pkceRun.proc.stdin.write(`${code}\n`)
+      pkceRun.proc.stdin.end()
+      const pkceResult = await pkceRun.done
+      expect(pkceResult.exitCode, `${lang} PKCE Public stderr:\n${pkceResult.stderr}`).toBe(0)
+      expect(pkceResult.stdout).toContain('access_token')
+
+      if (idx <= 1) {
+        await page.reload()
+        await dev.waitForDetailLoaded()
+        expect((await dev.getActiveMemberCountText()).trim()).toBe('1')
+      }
+    }
+
+    await dev.gotoOAuth(id)
+    await dev.fillOAuthForm({ redirectUri: 'https://example.com/callback', clientType: 'Confidential' })
+    await dev.submitOAuthForm()
+    await expect(page.getByText('已儲存 OAuth 設定。')).toBeVisible()
+    await dev.issueSecret()
+    const clientSecret = await dev.getIssuedSecretText()
+    await dev.dismissSecret()
+
+    await dev.gotoAppDetail(id)
+    await dev.waitForDetailLoaded()
+
+    for (const lang of ['cURL', 'C#', 'TypeScript', 'Python'] as const) {
+      const { pkce } = await dev.selectSnippetTab(lang)
+      expect(pkce).toContain('CLIENT_SECRET')
+      expect(pkce).not.toContain(clientSecret)
+
+      const pkceCode = pkce.replaceAll(
+        'http://auth.1111.com.tw:8091/connect/token',
+        `http://127.0.0.1:${authPort}/connect/token`,
+      )
+      const pkceRun = runSnippetCommand(lang, workDir, pkceCode, { CLIENT_SECRET: clientSecret })
+      const authorizeUrl = await waitForAuthorizeUrl(pkceRun.proc)
+      const { code } = await obtainAuthCode(browser, mailpit, authorizeUrl)
+      pkceRun.proc.stdin.write(`${code}\n`)
+      pkceRun.proc.stdin.end()
+      const pkceResult = await pkceRun.done
+      expect(pkceResult.exitCode, `${lang} PKCE Confidential stderr:\n${pkceResult.stderr}`).toBe(0)
+      expect(pkceResult.stdout).toContain('access_token')
+    }
+  } finally {
+    rmSync(workDir, { recursive: true, force: true })
+  }
+})
+
+test('應用詳情頁的歷史清單顯示中文動作、前綴、分頁、管理員停用隱藏原因與後台可查紀錄', async ({ page, browser, mailpit }) => {
   const { dev, email } = await signedInDeveloper(page, mailpit)
   const { id } = await createApp(dev, email)
   await approveApp(browser, mailpit, id)
@@ -249,6 +412,7 @@ test('應用詳情頁的歷史清單在發行與撤銷憑據後出現對應紀�
   await dev.submitOAuthForm()
   await expect(page.getByText('已儲存 OAuth 設定。')).toBeVisible()
   await dev.issueSecret()
+  const secretPrefix = (await dev.getIssuedSecretText()).slice(0, 12)
   await dev.dismissSecret()
   await page.getByRole('button', { name: '作廢' }).first().click()
   await page.getByRole('button', { name: '確定作廢' }).click()
@@ -259,22 +423,90 @@ test('應用詳情頁的歷史清單在發行與撤銷憑據後出現對應紀�
   const keyName = `History Key ${Date.now()}`
   await dev.fillApiKeyForm({ name: keyName, environment: 'Test', scopes: ['profile'] })
   await dev.submitApiKeyForm()
+  const keyPrefix = (await dev.getIssuedApiKeyText()).slice(0, 16)
   await dev.dismissApiKey()
   await page.getByRole('button', { name: '撤銷' }).first().click()
   await page.getByRole('button', { name: '確定撤銷' }).click()
   await expect(page.getByText(/已撤銷/)).toBeVisible()
 
-  // 回到詳情頁，等待歷史清單載入完成後驗證對應紀錄
+  // 回到詳情頁驗證中文名稱、前綴與順序（由新到舊）
   await dev.gotoAppDetail(id)
   await dev.waitForDetailLoaded()
   const history = dev.getActivityLogsSection()
   await expect(history).toBeVisible()
   await expect(history.getByText('載入中...')).toHaveCount(0)
 
-  await expect(history).toContainText('application.oauth_config_update')
-  await expect(history).toContainText('application.secret_issue')
-  await expect(history).toContainText('application.secret_revoke')
-  await expect(history).toContainText('application.api_key_issue')
-  await expect(history).toContainText('application.api_key_revoke')
-  await expect(history).toContainText(keyName)
+  const items = history.locator('li')
+  await expect(items.nth(0)).toContainText('撤銷 API Key')
+  await expect(items.nth(0)).toContainText(keyPrefix)
+  await expect(items.nth(0)).toContainText('開發者')
+  await expect(items.nth(1)).toContainText('發行 API Key')
+  await expect(items.nth(1)).toContainText(keyPrefix)
+  await expect(items.nth(2)).toContainText('作廢 Client Secret')
+  await expect(items.nth(2)).toContainText(secretPrefix)
+  await expect(items.nth(3)).toContainText('發行 Client Secret')
+  await expect(items.nth(3)).toContainText(secretPrefix)
+  await expect(items.nth(4)).toContainText('變更 OAuth 設定')
+  await expect(history).not.toContainText(keyName)
+
+  // 管理員在畫面停用應用並填入可辨識原因；同時驗證後台稽核紀錄篩選與 clientIp
+  const suspendReason = '內部調查：王小明 0912-345-678 檢舉'
+  const adminCtx = await browser.newContext()
+  const adminPage = await adminCtx.newPage()
+  const adminEmail = newEmail()
+  await registerAndActivate(new MemberPage(adminPage), mailpit, adminEmail)
+  promoteToAdmin(adminEmail)
+  await login(new MemberPage(adminPage), adminEmail)
+  const admin = new AdminPage(adminPage)
+  await admin.gotoAppDetail(id)
+  await admin.suspendApp(suspendReason)
+  await expect(adminPage.getByText('已停用', { exact: true })).toBeVisible()
+
+  await admin.gotoAuditLogs()
+  await admin.searchLogs('application.secret_issue', id)
+  const logItems = await admin.getLogItems()
+  expect(logItems.length).toBeGreaterThan(0)
+  expect(logItems[0]).toContain('application.secret_issue')
+  const netPrefix = process.env.AUTH_NET_PREFIX ?? '10.201.112'
+  expect(logItems[0]).not.toContain(`${netPrefix}.12`)
+  await adminCtx.close()
+
+  // 開發者詳情頁顯示「平台停用應用程式」「平台管理員」，不含停用原因與管理員 Email
+  await page.reload()
+  await dev.waitForDetailLoaded()
+  await expect(history.locator('li').first()).toContainText('平台停用應用程式')
+  await expect(history.locator('li').first()).toContainText('平台管理員')
+  await expect(history).not.toContainText(suspendReason)
+  await expect(history).not.toContainText(adminEmail)
+
+  // 驗證歷史分頁切換（攔截 API 回傳兩頁資料）
+  await page.route(`**/api/v1/applications/${id}/activity-logs*`, async (route) => {
+    const url = new URL(route.request().url())
+    const pageNum = Number(url.searchParams.get('page') ?? '1')
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        total: 21,
+        page: pageNum,
+        pageSize: 20,
+        items: [
+          {
+            id: pageNum === 1 ? 100 : 1,
+            occurredAt: '2026-12-28T10:00:00Z',
+            action: pageNum === 1 ? 'application.secret_issue' : 'application.oauth_config_update',
+            summary: pageNum === 1 ? '第 1 頁紀錄' : '第 2 頁紀錄',
+            actor: '開發者',
+          },
+        ],
+      }),
+    })
+  })
+  await page.reload()
+  await dev.waitForDetailLoaded()
+  await expect(history).toContainText('第 1 頁紀錄')
+  await history.getByRole('button', { name: '下一頁' }).click()
+  await expect(history).toContainText('第 2 頁紀錄')
+  await history.getByRole('button', { name: '上一頁' }).click()
+  await expect(history).toContainText('第 1 頁紀錄')
 })

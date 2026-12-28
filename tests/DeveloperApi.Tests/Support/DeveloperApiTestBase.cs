@@ -45,12 +45,25 @@ public class DeveloperApiTestBase
         this.Client = this._factory.CreateClient();
     }
 
-    public async Task SendAsync(HttpMethod method, string url, string? token, object? body = null)
+    public async Task SendAsync(
+        HttpMethod method,
+        string url,
+        string? token,
+        object? body = null,
+        IReadOnlyDictionary<string, string>? headers = null)
     {
         using var request = new HttpRequestMessage(method, url);
         if (token is not null)
         {
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        }
+
+        if (headers is not null)
+        {
+            foreach (var (k, v) in headers)
+            {
+                request.Headers.TryAddWithoutValidation(k, v);
+            }
         }
 
         if (body is not null)

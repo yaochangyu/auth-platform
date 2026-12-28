@@ -22,21 +22,10 @@ public static class TestJwtIssuer
         string subject,
         string scope = "openid profile developer_api",
         TimeSpan? lifetime = null,
-        RsaSecurityKey? signingKey = null,
-        string? role = null,
-        Guid? sessionId = null)
+        RsaSecurityKey? signingKey = null)
     {
         var expires = DateTime.UtcNow + (lifetime ?? TimeSpan.FromMinutes(15));
         var claims = new Dictionary<string, object> { ["sub"] = subject, ["scope"] = scope };
-        if (role is not null)
-        {
-            claims["role"] = role;
-        }
-
-        if (sessionId is not null)
-        {
-            claims["sid"] = sessionId.Value.ToString();
-        }
 
         return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
         {

@@ -97,6 +97,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
 
   /api/v1/applications/{applicationId}:
     parameters:
@@ -229,6 +231,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
 
   /api/v1/applications/{applicationId}/oauth-client:
     parameters:
@@ -287,6 +291,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
 
   /api/v1/applications/{applicationId}/oauth-client/secrets:
     parameters:
@@ -324,6 +330,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
 
   /api/v1/applications/{applicationId}/oauth-client/secrets/{secretId}:
     parameters:
@@ -355,6 +363,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
 
   /api/v1/applications/{applicationId}/activity-logs:
     parameters:
@@ -368,7 +378,7 @@ paths:
       tags: [Activity Logs]
       summary: 取得應用專案的憑據與設定變更歷史
       description: |
-        只回傳呼叫者自己擁有的應用專案紀錄（依發生時間由新到舊、同時間依 id 由大到小排序）；他人應用與不存在一樣回 `404`。
+        只回傳呼叫者自己擁有的應用專案紀錄（不受應用狀態限制，依發生時間由新到舊、同時間依 id 由大到小排序）；他人應用與不存在一樣回 `404`。
         僅回傳對開發者公開之操作類型（含平台管理員緊急停用導致的憑據作廢，操作者一律顯示「平台管理員」，不含管理員識別碼、姓名或 IP）；
         其他內部稽核紀錄不出現。紀錄內容嚴禁包含任何明文密鑰或雜湊。
       operationId: listApplicationActivityLogs
@@ -380,7 +390,7 @@ paths:
             type: integer
             minimum: 1
             default: 1
-          description: 頁碼（從 1 開始）
+          description: 頁碼（從 1 開始；超出範圍時採最接近的邊界值，不回 400）
         - name: pageSize
           in: query
           required: false
@@ -389,7 +399,7 @@ paths:
             minimum: 1
             maximum: 100
             default: 20
-          description: 每頁筆數（1～100）
+          description: 每頁筆數（1～100；超出範圍時採最接近的邊界值，不回 400）
       responses:
         '200':
           description: 變更歷史分頁清單
@@ -403,6 +413,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
 
   /api/v1/applications/{applicationId}/api-keys:
     parameters:
@@ -466,6 +478,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
 
   /api/v1/applications/{applicationId}/api-keys/{keyId}:
     parameters:
@@ -495,6 +509,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
 
   /api/v1/m2m/echo:
     post:
@@ -1011,7 +1027,7 @@ components:
           $ref: '#/components/schemas/DeveloperActivityAction'
         summary:
           type: string
-          description: 操作摘要（僅含前綴、欄位或數量，嚴禁包含任何明文密鑰或雜湊）
+          description: 操作摘要（僅含前綴、欄位或數量，不含管理員填寫的停用原因，嚴禁包含任何明文密鑰或雜湊）
         actor:
           type: string
           description: 操作者顯示名稱（開發者操作為「開發者」，管理員停用一律為「平台管理員」，不含管理員識別碼、姓名或 IP）
@@ -1086,6 +1102,12 @@ components:
             $ref: '#/components/schemas/ProblemDetails'
     NotFound:
       description: 專案不存在，或不屬於呼叫者（不區分以免洩漏存在與否）
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    ServiceUnavailable:
+      description: 稽核紀錄資料表尚未就緒或寫入／查詢失敗
       content:
         application/problem+json:
           schema:

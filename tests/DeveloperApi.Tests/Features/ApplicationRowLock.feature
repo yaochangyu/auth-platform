@@ -130,6 +130,9 @@ Feature: 應用專案修改與重送的資料庫列鎖並行保護
     When 開發者 "Alice" 取得專案 "Alice-1" 的 OAuth 設定
     Then 回應狀態碼應為 200
     And 回應的 Redirect URIs 應為 "https://app.example.com/callback"
+    When 開發者 "Alice" 查詢專案 "Alice-1" 的變更歷史，第 1 頁、每頁 20 筆
+    Then 回應狀態碼應為 200
+    And 變更歷史總筆數應為 2
 
   Scenario: 發行 Client Secret 期間專案已被停用時，應回傳 409 且不發出 Secret
     Given 開發者 "Alice" 已建立專案 "Alice-1"

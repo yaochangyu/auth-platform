@@ -1,5 +1,9 @@
-using System.Text.Json;
+using System.Data.Common;
+using AuthShared;
+using DeveloperApi.Infrastructure;
 using DeveloperApi.Tests.Support;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using OpenIddict.Abstractions;
 using Reqnroll;
@@ -11,6 +15,76 @@ namespace DeveloperApi.Tests.Steps;
 public class ActiveMemberCountSteps(DeveloperApiTestBase testBase)
 {
     private readonly Dictionary<string, string> _memberSubjects = [];
+    private SqlCounterInterceptor? _sqlCounter;
+
+    [Given("開始統計 OpenIddict 授權 SQL 查詢次數")]
+    public async Task Given開始統計Sql查詢()
+    {
+        this._sqlCounter = new SqlCounterInterceptor();
+        await testBase.StopAsync();
+        testBase.Start(factory => factory.DbInterceptors.Add(this._sqlCounter));
+    }
+
+    [Given("專案 \"([^\"]*)\" 已被管理員斷路停用")]
+    public async Task Given專案被斷路停用(string projectName)
+    {
+        await using var scope = testBase.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<DeveloperApiDbContext>();
+        var clients = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
+        var authorizations = scope.ServiceProvider.GetRequiredService<IOpenIddictAuthorizationManager>();
+        var tokens = scope.ServiceProvider.GetRequiredService<IOpenIddictTokenManager>();
+
+        var appId = testBase.ApplicationIds[projectName];
+        var clientId = testBase.ClientIds[projectName];
+        var now = testBase.Factory.TimeProvider.GetUtcNow();
+
+        await using var tx = await db.Database.BeginTransactionAsync();
+        await db.Applications.Where(a => a.Id == appId)
+            .ExecuteUpdateAsync(s => s.SetProperty(a => a.Status, ApplicationStatus.Suspended));
+        await ApplicationCircuitBreaker.TripAsync(db, clients, authorizations, tokens, appId, clientId, now, CancellationToken.None);
+        await tx.CommitAsync();
+    }
+
+    [Then("查詢 openiddict_authorizations 資料表的 SQL 次數應為 (\\d+)")]
+    public void ThenSql查詢次數(int expected)
+    {
+        Assert.NotNull(this._sqlCounter);
+        Assert.Equal(expected, this._sqlCounter.OpenIddictAuthorizationQueryCount);
+    }
+
+    private sealed class SqlCounterInterceptor : DbCommandInterceptor
+    {
+        private int _count;
+
+        public int OpenIddictAuthorizationQueryCount => Volatile.Read(ref this._count);
+
+        public override InterceptionResult<DbDataReader> ReaderExecuting(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result)
+        {
+            CountIfAuthorizationQuery(command.CommandText);
+            return base.ReaderExecuting(command, eventData, result);
+        }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            CountIfAuthorizationQuery(command.CommandText);
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        private void CountIfAuthorizationQuery(string sql)
+        {
+            if (sql.Contains("openiddict_authorizations", StringComparison.OrdinalIgnoreCase))
+            {
+                Interlocked.Increment(ref this._count);
+            }
+        }
+    }
 
     [Given("會員 \"([^\"]*)\" 對專案 \"([^\"]*)\" 有 (\\d+) 筆(有效永久|已撤銷永久|有效臨時)授權")]
     public async Task Given會員授權(string memberName, string projectName, int count, string kind)
