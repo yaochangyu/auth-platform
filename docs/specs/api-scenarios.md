@@ -126,12 +126,13 @@
 | 步驟 | HTTP Method & Path | 所屬服務 | 認證方式 | 關鍵規則與安全重點 |
 |---|---|---|---|---|
 | 1 | `POST /api/v1/applications` | Developer API | Bearer JWT | 建立應用申請單，初始狀態為 `PendingReview`（並同步建 OAuth Client 標記 `pending_approval=true`） |
-| 2 | `GET /api/v1/applications` / `GET /api/v1/applications/{applicationId}` | Developer API | Bearer JWT | 查詢名下應用列表、目前審核狀態與審核意見（`reviewComment`） |
+| 2 | `GET /api/v1/applications` / `GET /api/v1/applications/{applicationId}` | Developer API | Bearer JWT | 查詢名下應用列表與詳情，含目前審核狀態、審核意見（`reviewComment`）與有效永久授權會員數（`activeMemberCount`） |
 | 3 | `PUT /api/v1/applications/{applicationId}` / `POST .../resubmit` | Developer API | Bearer JWT | **`PendingReview` 期間鎖定編輯（`409`）**；若遭管理員退件為 `Rejected`，可修改基本資料與 OAuth 設定後呼叫 `resubmit` 重新送審 |
 | 4 | `PUT /api/v1/applications/{applicationId}/oauth-client` | Developer API | Bearer JWT | 設定 `clientType`（`Confidential` / `Public`）、`redirectUris` 與申請 `scopes`（由 `Confidential` 改 `Public` 會清除所有 Secret） |
 | 5 | `PUT /api/v1/applications/{applicationId}/field-consents` | Developer API | Bearer JWT | 設定申請欄位、必要/選填與使用目的；`Active` 應用縮減（移除／必要改選填）立即生效（混合變更時亦同），擴張或改目的進待審 |
 | 6 | `POST /api/v1/applications/{applicationId}/oauth-client/secrets` | Developer API | Bearer JWT | **僅限 `Active` 應用與 `Confidential` Client**；明文 Secret 僅回應一次；上限 2 把，發新金鑰時舊 `Active` 自動轉 `Expiring`（24h 寬限並存） |
 | 7 | `DELETE /api/v1/applications/{applicationId}/oauth-client/secrets/{secretId}` | Developer API | Bearer JWT | 輪替完成後手動作廢舊金鑰，狀態轉為不可逆之 `Revoked` |
+| 8 | `GET /api/v1/applications/{applicationId}/activity-logs` | Developer API | Bearer JWT | 分頁查詢該應用之公開憑據與設定變更歷史（含 `application.suspend`），不含明文密鑰、API Key 名稱、停用原因與管理員個資 |
 
 ---
 

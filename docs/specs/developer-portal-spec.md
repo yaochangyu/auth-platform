@@ -68,7 +68,8 @@
 ---
 
 ### 模組 5：操作日誌 (App Activity Log)
-- 記錄該應用專案的憑據變更歷史（何時產生 Secret、輪替 API Key、修改 Redirect URI）。
+- 記錄該應用專案的憑據與 OAuth 設定變更歷史（Client Secret 發行／作廢、API Key 發行／撤銷、OAuth 設定建立／變更），與變更在同一資料庫交易寫入全平台 `audit_logs`（寫入失敗時交易回復並回傳 `503`）。
+- 開發者後台透過白名單查詢公開動作，含平台管理員停用（`application.suspend`，操作者固定顯示「平台管理員」，不含停用原因與管理員個資／IP）；嚴禁包含任何明文密鑰、雜湊或 API Key 名稱。
 
 ---
 

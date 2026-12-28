@@ -280,7 +280,7 @@ info:
     `pending_approval=true`） |
 
     | 2 | `GET /api/v1/applications` / `GET /api/v1/applications/{applicationId}` | Developer API | Bearer JWT |
-    查詢名下應用列表、目前審核狀態與審核意見（`reviewComment`） |
+    查詢名下應用列表與詳情，含目前審核狀態、審核意見（`reviewComment`）與有效永久授權會員數（`activeMemberCount`） |
 
     | 3 | `PUT /api/v1/applications/{applicationId}` / `POST .../resubmit` | Developer API | Bearer JWT |
     **`PendingReview` 期間鎖定編輯（`409`）**；若遭管理員退件為 `Rejected`，可修改基本資料與 OAuth 設定後呼叫 `resubmit` 重新送審 |
@@ -296,6 +296,9 @@ info:
 
     | 7 | `DELETE /api/v1/applications/{applicationId}/oauth-client/secrets/{secretId}` | Developer API | Bearer JWT |
     輪替完成後手動作廢舊金鑰，狀態轉為不可逆之 `Revoked` |
+
+    | 8 | `GET /api/v1/applications/{applicationId}/activity-logs` | Developer API | Bearer JWT | 分頁查詢該應用之公開憑據與設定變更歷史（含
+    `application.suspend`），不含明文密鑰、API Key 名稱、停用原因與管理員個資 |
 
 
     ---

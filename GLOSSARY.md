@@ -197,7 +197,7 @@ _避免使用_: 開發者中心, 開發者平台, 管理平台
 _避免使用_: 管理平台, 後台 (未指明是哪一個)
 
 **Audit Log (操作稽核日誌)**:
-記錄管理員與開發者在管理後台與開發者後台中針對 Client 建立、Secret 輪替、Scope 異動、停用、Token 撤銷、建立第一位超級管理員（`admin.bootstrap`）、管理員指派／撤銷（`admin.grant`、`admin.revoke`）與超級管理員升降（`super_admin.grant`、`super_admin.revoke`、升版時的 `super_admin.migrate`）等關鍵操作的不可變更軌跡記錄。
+記錄管理員與開發者在管理後台與開發者後台中針對 Client 建立／設定異動（`application.oauth_config_update`）、Client Secret 發行與作廢（`application.secret_issue`、`application.secret_revoke`）、API Key 發行與撤銷（`application.api_key_issue`、`application.api_key_revoke`）、審核／停用／Token 撤銷、建立第一位超級管理員（`admin.bootstrap`）、管理員指派／撤銷（`admin.grant`、`admin.revoke`）與超級管理員升降（`super_admin.grant`、`super_admin.revoke`、升版時的 `super_admin.migrate`）等關鍵操作的不可變更軌跡記錄。
 _避免使用_: History (歷史), OperationTrace (操作追蹤), EventHistory (事件歷史)
 
 **Administrator (平台管理員)**:

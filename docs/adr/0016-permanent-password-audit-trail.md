@@ -30,3 +30,9 @@ ADR-0012 的 `login_attempts` 只保留 90 天且僅本人可查。帳號遭盜�
 - 觸發器使單一會員的紀錄無法刪除；若日後有個資刪除請求，需另訂程序（例如移除觸發器的受控維運作業）。
 - 表只增不減，需監看大小。
 - 稽核紀錄列表會混入大量 `member.login_failed`，需以動作或對象篩選。
+
+## 延伸決定（#192：開發者後台憑據與 OAuth 設定變更歷史）
+
+- `developer-api` 亦比照 `identity-api` 直接寫入 `admin-api` 建立的 `audit_logs`（不另建 `developer_activity_logs` 資料表），涵蓋 `application.oauth_config_update`、`application.secret_issue`、`application.secret_revoke`、`application.api_key_issue` 與 `application.api_key_revoke`。
+- 稽核 `INSERT` 與業務變更在同一資料庫交易執行；僅將該 `INSERT`（及開發者歷史查詢 `SELECT`）的 `DbException` 轉為 `503 Service Unavailable` 并回復交易。
+- 紀錄內容嚴禁包含明文密鑰、雜湊、保護密文或自由輸入的 API Key 名稱；開發者端查詢以動作白名單過濾，並對 `application.suspend` 固定顯示操作者為「平台管理員」且僅輸出作廢數量，不洩漏停用原因與管理員個資／IP。
