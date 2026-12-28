@@ -3149,7 +3149,7 @@ node scripts/build-docs.mjs --theme nord</code></pre>
 <td><code>POST /api/v1/applications/{id}/oauth-client/secrets</code></td>
 <td>應用須為 <code>Active</code>、<code>ClientType == Confidential</code>、未過期有效金鑰數 <code>&lt; 2</code></td>
 <td><code>Active</code>（<code>RevokedAt=null, ExpiresAt=null</code>）</td>
-<td>先以 <code>FOR SHARE</code> 鎖應用列再檢查狀態；產生高熵隨機明文密鑰（僅此回應顯示一次），儲存雜湊進 <code>client_secrets</code></td>
+<td>先以 <code>FOR SHARE</code> 鎖應用列再檢查狀態；產生高熵隨機明文密鑰（僅此回應顯示一次），儲存雜湊進 <code>client_secrets</code>；同一交易寫稽核 <code>application.secret_issue</code>（寫入失敗回 <code>503</code>，變更一併取消）</td>
 <td><code>apps/developer-api/Controllers/OAuthClientController.cs</code></td>
 </tr>
 <tr>
@@ -3173,7 +3173,7 @@ node scripts/build-docs.mjs --theme nord</code></pre>
 <td><code>DELETE /api/v1/applications/{id}/oauth-client/secrets/{secretId}</code></td>
 <td>該 Secret 所屬應用歸屬開發者本人（<code>404</code> 若不存在）</td>
 <td><code>Revoked</code></td>
-<td>寫入 <code>RevokedAt = now</code>（不可逆）；即時拒絕所有帶該舊密鑰的換票請求</td>
+<td>先以 <code>FOR UPDATE</code> 鎖應用列；寫入 <code>RevokedAt = now</code>（不可逆）；即時拒絕所有帶該舊密鑰的換票請求；同一交易寫稽核 <code>application.secret_revoke</code>（寫入失敗回 <code>503</code>，變更一併取消）</td>
 <td><code>apps/developer-api/Controllers/OAuthClientController.cs</code></td>
 </tr>
 <tr>
@@ -3181,7 +3181,7 @@ node scripts/build-docs.mjs --theme nord</code></pre>
 <td><code>PUT /api/v1/applications/{id}/oauth-client</code></td>
 <td>將 <code>ClientType</code> 由 <code>Confidential</code> 改為 <code>Public</code>（應用不可為 <code>PendingReview</code>）</td>
 <td>屬性移除</td>
-<td>整個 <code>openiddict_applications.properties[&quot;client_secrets&quot;]</code> 遭到清除</td>
+<td>整個 <code>openiddict_applications.properties[&quot;client_secrets&quot;]</code> 遭到清除；同一交易寫稽核 <code>application.oauth_config_update</code>（含清除組數 <code>clearedSecrets</code>）（寫入失敗回 <code>503</code>，變更一併取消）</td>
 <td><code>apps/developer-api/Repositories/OAuthClientRepository.cs</code></td>
 </tr>
 </tbody></table>
@@ -3266,7 +3266,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs</code>）分為 <code>Active</
 <td><code>POST /api/v1/applications/{id}/api-keys</code></td>
 <td>所屬應用狀態必須為 <code>Active</code>（<code>PendingReview</code>/<code>Rejected</code>/<code>Suspended</code> 皆禁止）</td>
 <td><code>Active</code></td>
-<td>寫入 <code>developer_api_keys</code>（含 Secret Hash 與可選 <code>ExpiresAt</code>），明文 Secret 僅回應一次</td>
+<td>寫入 <code>developer_api_keys</code>（含 Secret Hash 與可選 <code>ExpiresAt</code>），明文 Secret 僅回應一次；同一交易寫稽核 <code>application.api_key_issue</code>（寫入失敗回 <code>503</code>，變更一併取消）</td>
 <td><code>apps/developer-api/Controllers/ApiKeysController.cs</code></td>
 </tr>
 <tr>
@@ -3282,7 +3282,7 @@ API 回應衍生狀態（<code>ApiKeyContracts.cs</code>）分為 <code>Active</
 <td><code>DELETE /api/v1/applications/{id}/api-keys/{keyId}</code></td>
 <td>金鑰尚未撤銷且屬於該開發者應用</td>
 <td><code>Revoked</code></td>
-<td>寫入 <code>RevokedAt = now</code>（不可逆）</td>
+<td>先以 <code>FOR UPDATE</code> 鎖應用列；寫入 <code>RevokedAt = now</code>（不可逆）；同一交易寫稽核 <code>application.api_key_revoke</code>（寫入失敗回 <code>503</code>，變更一併取消）</td>
 <td><code>apps/developer-api/Controllers/ApiKeysController.cs</code></td>
 </tr>
 <tr>

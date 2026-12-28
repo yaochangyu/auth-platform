@@ -94,11 +94,11 @@ stateDiagram-v2
 
 | 起點狀態 | 觸發事件 / API 端點 | 前置條件 / 錯誤碼 | 目標狀態 | 副作用（DB 鎖 / 稽核 / 通知） | 程式碼位置 |
 |---|---|---|---|---|---|
-| `[*]` | `POST /api/v1/applications/{id}/oauth-client/secrets` | 應用須為 `Active`、`ClientType == Confidential`、未過期有效金鑰數 `< 2` | `Active`（`RevokedAt=null, ExpiresAt=null`） | 先以 `FOR SHARE` 鎖應用列再檢查狀態；產生高熵隨機明文密鑰（僅此回應顯示一次），儲存雜湊進 `client_secrets` | `apps/developer-api/Controllers/OAuthClientController.cs` |
+| `[*]` | `POST /api/v1/applications/{id}/oauth-client/secrets` | 應用須為 `Active`、`ClientType == Confidential`、未過期有效金鑰數 `< 2` | `Active`（`RevokedAt=null, ExpiresAt=null`） | 先以 `FOR SHARE` 鎖應用列再檢查狀態；產生高熵隨機明文密鑰（僅此回應顯示一次），儲存雜湊進 `client_secrets`；同一交易寫稽核 `application.secret_issue`（寫入失敗回 `503`，變更一併取消） | `apps/developer-api/Controllers/OAuthClientController.cs` |
 | `Active` | 同 Client 再次呼叫 `POST .../oauth-client/secrets` | 既有金鑰 `RevokedAt == null` 且無 `ExpiresAt`（或晚於 `now + 24h`） | `Expiring` | 自動將既有有效金鑰押上 `ExpiresAt = now + gracePeriod`，新舊雙金鑰同效 | `apps/auth-shared/ClientSecrets/ClientSecretSet.cs` |
 | `Expiring` | 時間推移（無 API 呼叫） | `now >= ExpiresAt` | `Expired` | API 計算衍生狀態為 `"Expired"`；`MultiSecretApplicationManager` 拒絕驗簽 | `apps/developer-api/Controllers/OAuthClientController.cs`, `MultiSecretApplicationManager.cs` |
-| `Active` / `Expiring` | `DELETE /api/v1/applications/{id}/oauth-client/secrets/{secretId}` | 該 Secret 所屬應用歸屬開發者本人（`404` 若不存在） | `Revoked` | 寫入 `RevokedAt = now`（不可逆）；即時拒絕所有帶該舊密鑰的換票請求 | `apps/developer-api/Controllers/OAuthClientController.cs` |
-| 整批清除 | `PUT /api/v1/applications/{id}/oauth-client` | 將 `ClientType` 由 `Confidential` 改為 `Public`（應用不可為 `PendingReview`） | 屬性移除 | 整個 `openiddict_applications.properties["client_secrets"]` 遭到清除 | `apps/developer-api/Repositories/OAuthClientRepository.cs` |
+| `Active` / `Expiring` | `DELETE /api/v1/applications/{id}/oauth-client/secrets/{secretId}` | 該 Secret 所屬應用歸屬開發者本人（`404` 若不存在） | `Revoked` | 先以 `FOR UPDATE` 鎖應用列；寫入 `RevokedAt = now`（不可逆）；即時拒絕所有帶該舊密鑰的換票請求；同一交易寫稽核 `application.secret_revoke`（寫入失敗回 `503`，變更一併取消） | `apps/developer-api/Controllers/OAuthClientController.cs` |
+| 整批清除 | `PUT /api/v1/applications/{id}/oauth-client` | 將 `ClientType` 由 `Confidential` 改為 `Public`（應用不可為 `PendingReview`） | 屬性移除 | 整個 `openiddict_applications.properties["client_secrets"]` 遭到清除；同一交易寫稽核 `application.oauth_config_update`（含清除組數 `clearedSecrets`）（寫入失敗回 `503`，變更一併取消） | `apps/developer-api/Repositories/OAuthClientRepository.cs` |
 
 ---
 
@@ -119,9 +119,9 @@ stateDiagram-v2
 
 | 起點狀態 | 觸發事件 / API 端點 | 前置條件 / 錯誤碼 | 目標狀態 | 副作用（DB 鎖 / 稽核 / 通知） | 程式碼位置 |
 |---|---|---|---|---|---|
-| `[*]` | `POST /api/v1/applications/{id}/api-keys` | 所屬應用狀態必須為 `Active`（`PendingReview`/`Rejected`/`Suspended` 皆禁止） | `Active` | 寫入 `developer_api_keys`（含 Secret Hash 與可選 `ExpiresAt`），明文 Secret 僅回應一次 | `apps/developer-api/Controllers/ApiKeysController.cs` |
+| `[*]` | `POST /api/v1/applications/{id}/api-keys` | 所屬應用狀態必須為 `Active`（`PendingReview`/`Rejected`/`Suspended` 皆禁止） | `Active` | 寫入 `developer_api_keys`（含 Secret Hash 與可選 `ExpiresAt`），明文 Secret 僅回應一次；同一交易寫稽核 `application.api_key_issue`（寫入失敗回 `503`，變更一併取消） | `apps/developer-api/Controllers/ApiKeysController.cs` |
 | `Active` | 時間推移（若有設 `ExpiresAt`） | `RevokedAt == null && ExpiresAt <= now` | `Expired` | API 回應衍生狀態 `"Expired"`；`FindActiveByApiKeyAsync` 查詢自動排除 | `apps/developer-api/Contracts/ApiKeyContracts.cs`, `ApiKeyRepository.cs` |
-| `Active` | `DELETE /api/v1/applications/{id}/api-keys/{keyId}` | 金鑰尚未撤銷且屬於該開發者應用 | `Revoked` | 寫入 `RevokedAt = now`（不可逆） | `apps/developer-api/Controllers/ApiKeysController.cs` |
+| `Active` | `DELETE /api/v1/applications/{id}/api-keys/{keyId}` | 金鑰尚未撤銷且屬於該開發者應用 | `Revoked` | 先以 `FOR UPDATE` 鎖應用列；寫入 `RevokedAt = now`（不可逆）；同一交易寫稽核 `application.api_key_revoke`（寫入失敗回 `503`，變更一併取消） | `apps/developer-api/Controllers/ApiKeysController.cs` |
 | `Active` | `PUT /api/v1/applications/{applicationId}/field-consents` | 限應用擁有者；縮減/移除立即生效，擴張/改目的進 `FieldChangeStatus=PendingReview`（混合變更時縮減部分立即套用至生效中設定） | `Active` | 生效設定立即更新（縮減）或寫入待審變更，原授權與既有 Token 不中斷 | `apps/developer-api/Controllers/ApplicationsController.cs` |
 | `Active` | `PUT /api/v1/admin/applications/{applicationId}/field-changes/review` | 管理員；限 `FieldChangeStatus=PendingReview`；`reviewVersion` 必填（`400`）且須與鎖內目前內容相符（否則 `409 stale-review-version`） | `Active` | 核准取代生效設定（新增必要/目的變更觸發下次登入重同意）；退件保留當下生效中設定（已移除的欄位不恢復）並寫 `audit_logs` | `apps/admin-api/Controllers/AdminApplicationsController.cs`, `ApplicationStatusService.cs` |
 | `Active` | `PUT /api/v1/admin/applications/{id}/status`（`Suspended`），或擁有者被停權（`POST /api/v1/admin/members/suspensions`） | 緊急斷路器 | `Revoked` | `ApplicationCircuitBreaker.TripAsync` 在同一交易批次將該應用所有未撤銷 Key 寫入 `RevokedAt` | `apps/auth-shared/ApplicationCircuitBreaker.cs` `TripAsync` |

@@ -200,6 +200,10 @@ _避免使用_: 管理平台, 後台 (未指明是哪一個)
 記錄管理員與開發者在管理後台與開發者後台中針對 Client 建立／設定異動（`application.oauth_config_update`）、Client Secret 發行與作廢（`application.secret_issue`、`application.secret_revoke`）、API Key 發行與撤銷（`application.api_key_issue`、`application.api_key_revoke`）、審核／停用／Token 撤銷、建立第一位超級管理員（`admin.bootstrap`）、管理員指派／撤銷（`admin.grant`、`admin.revoke`）與超級管理員升降（`super_admin.grant`、`super_admin.revoke`、升版時的 `super_admin.migrate`）等關鍵操作的不可變更軌跡記錄。
 _避免使用_: History (歷史), OperationTrace (操作追蹤), EventHistory (事件歷史)
 
+**Activity Log (變更歷史)**:
+Audit Log 對開發者公開的子集：開發者後台中單一應用專案的 Client Secret、API Key、OAuth 設定變更與平台停用紀錄（依動作白名單過濾，不含停用原因與管理員個資）。
+_避免使用_: ChangeHistory, OperationLog (操作紀錄)
+
 **Administrator (平台管理員)**:
 `members.role` 為 `admin` 的會員，可在管理後台審核所有應用專案並觸發斷路；不能指派或撤銷管理員。由超級管理員對啟用中的會員**指派**或**撤銷**（須重新輸入自己的密碼；不能撤銷自己；對象的所有登入立即失效並收到通知信）。auth-server 只在授權範疇含 `admin_api` 時，於換票當下讀取最新角色寫入 Access Token 的 `role` claim。另可停權與復權非管理員帳號（員工與一般會員，#119）。
 _避免使用_: SuperUser (超級使用者), Root (根使用者), Operator (操作員)
