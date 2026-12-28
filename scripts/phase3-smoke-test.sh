@@ -21,6 +21,7 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 cd "$SCRIPT_DIR/.."
 source "$SCRIPT_DIR/lib-smoke-env.sh"
 source "$SCRIPT_DIR/lib-mail.sh"
+source "$SCRIPT_DIR/lib-smoke-oauth.sh"
 
 TS="$(date +%s)-$RANDOM"
 PASSWORD='P@ssw0rd2026!'
@@ -33,41 +34,6 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
 PASS=0
-step() { echo; echo "== $1 =="; }
-ok() { PASS=$((PASS + 1)); echo "  ✔ $1"; }
-fail() { echo "  ✘ $1" >&2; exit 1; }
-expect_eq() { [ "$2" = "$3" ] && ok "$1（$2）" || fail "$1：預期 $3，實際 $2"; }
-expect_nonempty() { [ -n "$2" ] && [ "$2" != "null" ] && ok "$1" || fail "$1：值為空"; }
-
-c() { curl -sS "${RESOLVE[@]}" "$@"; }
-http_status() { c -o /dev/null -w '%{http_code}' "$@"; }
-location_of() { grep -i '^location:' | sed 's/^[^:]*: *//; s/\r$//'; }
-urlenc() { jq -rn --arg v "$1" '$v|@uri'; }
-b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
-query_param() { printf '%s' "$1" | sed -n "s/.*[?&]$2=\([^&]*\).*/\1/p"; }
-
-new_verifier() { openssl rand -base64 48 | tr '+/' '-_' | tr -d '=\n'; }
-challenge_of() { printf %s "$1" | openssl dgst -sha256 -binary | b64url; }
-
-register_and_login() { # email displayName jar
-  c -f -o /dev/null -X POST "$MEMBER/api/v1/auth/register" -H 'Content-Type: application/json' \
-    -d "{\"email\":\"$1\"}"
-  local token; token=$(mail_token "$1" "請驗證您的會員信箱") || fail "找不到 $1 的驗證信"
-  c -f -o /dev/null -X POST "$MEMBER/api/v1/auth/register/complete" -H 'Content-Type: application/json' \
-    -d "{\"verificationToken\":\"$token\",\"password\":\"$PASSWORD\",\"confirmPassword\":\"$PASSWORD\",\"displayName\":\"$2\"}"
-  c -f -o /dev/null -c "$3" -X POST "$MEMBER/api/v1/auth/login" -H 'Content-Type: application/json' \
-    -d "{\"email\":\"$1\",\"password\":\"$PASSWORD\"}"
-}
-
-first_party_token() { # jar clientId redirectUri scope
-  local verifier challenge location code
-  verifier=$(new_verifier); challenge=$(challenge_of "$verifier")
-  location=$(c -o /dev/null -D - -b "$1" "$AUTH/connect/authorize?client_id=$2&response_type=code&redirect_uri=$(urlenc "$3")&scope=$(urlenc "$4")&state=s&code_challenge=$challenge&code_challenge_method=S256" | location_of)
-  code=$(query_param "$location" code)
-  [ -n "$code" ] || fail "$2 沒有取得授權碼（Location：$location）"
-  c -f -X POST "$AUTH/connect/token" -d grant_type=authorization_code -d "code=$code" -d "client_id=$2" \
-    -d "redirect_uri=$3" -d "code_verifier=$verifier" | jq -r .access_token
-}
 
 api() { # method url token [json]
   local method="$1" url="$2" token="$3"; shift 3
@@ -75,15 +41,6 @@ api() { # method url token [json]
     c -X "$method" "$url" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d "$1"
   else
     c -X "$method" "$url" -H "Authorization: Bearer $token"
-  fi
-}
-
-api_status() { # method url token [json]
-  local method="$1" url="$2" token="$3"; shift 3
-  if [ $# -gt 0 ]; then
-    http_status -X "$method" "$url" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d "$1"
-  else
-    http_status -X "$method" "$url" -H "Authorization: Bearer $token"
   fi
 }
 

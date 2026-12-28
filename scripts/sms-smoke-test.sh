@@ -10,17 +10,14 @@ source "$SCRIPT_DIR/lib-smoke-env.sh"
 
 SMSPIT="$SMSPIT_API_URL"
 BASE="$MEMBER"
-c() { curl "${RESOLVE[@]}" "$@"; }
 
 JAR=$(mktemp)
 trap 'rm -f "$JAR"' EXIT
 
 source "$SCRIPT_DIR/lib-mail.sh"
+source "$SCRIPT_DIR/lib-smoke-common.sh"
 
-step() { echo; echo "== $1 =="; }
 ok() { echo "  ✔ $1"; }
-fail() { echo "  ✘ $1" >&2; exit 1; }
-expect_eq() { [ "$2" = "$3" ] && ok "$1（$2）" || fail "$1：預期 $3，實際 $2"; }
 
 step "0. 服務健康檢查 (Smspit & Member API)"
 curl -sf "$SMSPIT/health" >/dev/null || fail "Smspit 未啟動，請先執行 docker compose up -d"

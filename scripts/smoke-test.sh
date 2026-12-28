@@ -18,10 +18,10 @@ PASSWORD="P@ssw0rd2026!"
 NEW_PASSWORD="P@ssw0rd2027!"
 
 source "$SCRIPT_DIR/lib-mail.sh"
+source "$SCRIPT_DIR/lib-smoke-common.sh"
 
+# 本腳本的標題前不空行，覆寫共用版本。
 step() { echo "== $1 =="; }
-
-c() { curl "${RESOLVE[@]}" "$@"; }
 
 step "1. 申請註冊"
 c -sf -c "$JAR" -X POST "$BASE/api/v1/auth/register" \
