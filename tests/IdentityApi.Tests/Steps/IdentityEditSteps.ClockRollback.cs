@@ -11,6 +11,10 @@ public partial class IdentityEditSteps
     public void When時鐘回撥(int seconds) =>
         testBase.TimeProvider.AdjustTime(testBase.TimeProvider.GetUtcNow() - TimeSpan.FromSeconds(seconds));
 
+    [When("^主機時鐘回撥 (\\d+) 毫秒$")]
+    public void When時鐘回撥毫秒(int milliseconds) =>
+        testBase.TimeProvider.AdjustTime(testBase.TimeProvider.GetUtcNow() - TimeSpan.FromMilliseconds(milliseconds));
+
     [Given("^\"([^\"]*)\" 已連續失敗 (\\d+) 次$")]
     public Task Given密碼連續失敗(string email, int times) =>
         this.FailRepeatedlyAsync(times, 401, () => this.PostLoginAsync(email, WrongPassword));
