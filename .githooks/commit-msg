@@ -10,6 +10,13 @@ if grep -qiE '^[[:space:]]*co-authored-by[[:space:]]*:' <<<"$msg"; then
 fi
 
 branch=$(git symbolic-ref --quiet --short HEAD || true)
+# rebase 期間 HEAD 為 detached，改讀正在 rebase 的分支
+if [ -z "$branch" ]; then
+  for f in rebase-merge/head-name rebase-apply/head-name; do
+    f=$(git rev-parse --git-path "$f")
+    [ ! -f "$f" ] || branch=$(sed 's#^refs/heads/##' "$f")
+  done
+fi
 # main 與非工單分支不要求 Bundle
 [[ ${branch##*/} =~ ^([0-9]+)- ]] || exit 0
 ticket=${BASH_REMATCH[1]}

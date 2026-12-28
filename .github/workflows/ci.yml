@@ -2,7 +2,12 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -18,8 +23,9 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm run check
+      - run: bash scripts/verify-checks.sh
 
   frontend:
     runs-on: ubuntu-24.04
@@ -38,7 +44,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm run build
 
   # 需要 runner 內建的 Docker（Testcontainers、OpenLDAP 映像、compose 部署情境）與 libldap2
@@ -52,4 +58,17 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: '10.0.x'
-      - run: dotnet test AuthPlatform.slnx -m:1
+      - run: dotnet test AuthPlatform.slnx -m:1 --filter "Category!=deployment"
+
+  # 部署情境（compose 起兩套完整服務）另開 job，與上面合起來才是完整測試
+  backend-deployment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet test tests/IdentityApi.Tests --filter "Category=deployment"

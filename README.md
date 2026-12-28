@@ -158,11 +158,24 @@ docker compose -p "$E2E_COMPOSE_PROJECT" -f docker-compose.yml -f docker-compose
 >
 > 跑 e2e 時**不要**設定 `MEMBER_PORT`、`AUTH_PORT`、`DEVELOPER_PORT`、`ADMIN_PORT`：e2e 只用 `E2E_*` 換主機埠，瀏覽器內的網址與 issuer 須維持 8080／8091～8093。
 
----
-
 #### commit 前檢查與 CI
 
-`npm run check`（需先 `npm ci`）檢查 e2e 型別、`scripts/*.sh` 語法與文件產出物同步。啟用版控內的 git hook，每個 clone 執行一次即可（worktree 共用此設定）：`git config core.hooksPath .githooks`。GitHub Actions（`.github/workflows/ci.yml`）另建置三個前端並跑後端完整測試，不含瀏覽器測試。
+`npm run check` 檢查 e2e 型別、`scripts/*.sh` 與 `.githooks/*` 語法，以及 `docs:build` 的產出物是否與來源同步（**不含互動圖** `docs/diagrams-interactive/`）。
+
+啟用版控內的 git hook，每個 clone 執行一次即可（worktree 共用此設定）：`git config core.hooksPath .githooks`。啟用後每個 worktree 都要先 `npm ci`。hook 會擋下：
+
+- `npm run check` 未通過（檢查的是即將提交的內容）
+- commit 訊息含 Co-authored-by
+- 工單分支（名稱以單號開頭）的訊息最後一行不是 `Bundle: #N`
+
+GitHub Actions（`.github/workflows/ci.yml`）在 PR 與推送 `main` 時執行 `check`、`scripts/verify-checks.sh`（驗證 hook 與 `check`）、建置三個前端並跑後端完整測試，不含瀏覽器測試。
+
+已知限制：
+
+- cherry-pick、revert 不觸發 commit-msg；`--no-verify` 會略過 hook。
+- 沒有衝突的 rebase 不重新檢查被搬移的 commit。
+- `git merge` 自動產生的合併 commit 不跑 pre-commit，由 CI 補查。
+- 工單分支上 `commit --amend` 合併 commit 時，訊息需自帶 `Bundle: #N`。
 
 ---
 
