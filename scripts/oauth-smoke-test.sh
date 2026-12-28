@@ -101,10 +101,10 @@ APPROVED=$(api PUT "$ADMIN/api/v1/admin/applications/$APP_ID/status" "$ADMIN_TOK
 expect_eq "管理員核准後狀態" "$(jq -r .application.status <<<"$APPROVED")" Active
 SECRET_JSON=$(api POST "$DEV/api/v1/applications/$APP_ID/oauth-client/secrets" "$DEV_TOKEN")
 SECRET=$(jq -r '.secret // empty' <<<"$SECRET_JSON" 2>/dev/null || true)
-[ -n "$SECRET" ] && ok "發行 Client Secret（明文只回應一次）" || fail "發行 Client Secret 失敗：$SECRET_JSON"
+[ -n "$SECRET" ] && ok "發行 Client Secret（明文只回應一次）" || fail "發行 Client Secret 失敗：$(error_of "$SECRET_JSON")"
 KEY_JSON=$(api POST "$DEV/api/v1/applications/$APP_ID/api-keys" "$DEV_TOKEN" '{"name":"煙霧測試金鑰","environment":"Test","scopes":["profile"],"expiresAt":null}')
 API_KEY=$(jq -r '.apiKey // empty' <<<"$KEY_JSON" 2>/dev/null || true); API_SECRET=$(jq -r '.apiSecret // empty' <<<"$KEY_JSON" 2>/dev/null || true)
-[ -n "$API_KEY" ] || fail "發行 API Key 失敗：$KEY_JSON"
+[ -n "$API_KEY" ] || fail "發行 API Key 失敗：$(error_of "$KEY_JSON")"
 expect_nonempty "發行 API Key（ak_test_ 前綴）" "$(printf %s "$API_KEY" | grep -o '^ak_test_' || true)"
 expect_eq "API Key + HMAC 簽章呼叫 M2M 端點" "$(m2m_echo_status "$API_KEY" "$API_SECRET")" 200
 
@@ -112,7 +112,7 @@ step "4. 第三方應用發起授權碼 + PKCE ➔ Consent 同意 ➔ 換票 ➔
 VERIFIER=$(new_verifier); CHALLENGE=$(challenge_of "$VERIFIER")
 SCOPES="openid profile email offline_access"
 LOCATION=$(c -o /dev/null -D - -b "$WORK/user.jar" "$AUTH/connect/authorize?client_id=$CLIENT_ID&response_type=code&redirect_uri=$(urlenc "$THIRD_PARTY_CALLBACK")&scope=$(urlenc "$SCOPES")&state=xyz&code_challenge=$CHALLENGE&code_challenge_method=S256" | location_of)
-case "$LOCATION" in "$MEMBER_PUBLIC_URL/oauth/consent?consent_id="*|"$MEMBER/oauth/consent?consent_id="*) ok "尚未授權過 ➔ 導向會員中心同意頁";; *) fail "預期導向同意頁，實際：$LOCATION";; esac
+case "$LOCATION" in "$MEMBER_PUBLIC_URL/oauth/consent?consent_id="*|"$MEMBER/oauth/consent?consent_id="*) ok "尚未授權過 ➔ 導向會員中心同意頁";; *) fail "預期導向同意頁，實際：$(safe_url "$LOCATION")";; esac
 CONSENT_ID=$(query_param "$LOCATION" consent_id)
 DETAILS=$(c -f -b "$WORK/user.jar" "$MEMBER/api/v1/oauth/consent/$CONSENT_ID")
 expect_eq "同意頁顯示應用程式名稱" "$(jq -r .applicationName <<<"$DETAILS")" "Smoke 第三方應用"
@@ -123,15 +123,17 @@ RESUME=$(c -o /dev/null -D - -b "$WORK/user.jar" -X POST "$MEMBER/api/v1/oauth/c
   -d decision=approve -d scope=openid -d scope=profile -d scope=email -d scope=offline_access \
   -d field=email -d field=nickname | location_of)
 RESUME="${RESUME/$AUTH_PUBLIC_URL/$AUTH}"
+# 不在目標環境的網址不可跟隨（curl --resolve 沒有涵蓋，會連到別的環境）。
+case "$RESUME" in "$AUTH/"*) ;; *) fail "同意後的導向網址不在授權中心 $AUTH";; esac
 CODE_LOCATION=$(c -o /dev/null -D - -b "$WORK/user.jar" "$RESUME" | location_of)
-case "$CODE_LOCATION" in "$THIRD_PARTY_CALLBACK?"*) ok "同意後回到第三方的 redirect_uri";; *) fail "預期回到 redirect_uri，實際：$CODE_LOCATION";; esac
+case "$CODE_LOCATION" in "$THIRD_PARTY_CALLBACK?"*) ok "同意後回到第三方的 redirect_uri";; *) fail "預期回到 redirect_uri，實際：$(safe_url "$CODE_LOCATION")";; esac
 expect_eq "state 原樣帶回" "$(query_param "$CODE_LOCATION" state)" xyz
 CODE=$(query_param "$CODE_LOCATION" code)
 expect_eq "consent_id 只能使用一次（重送被拒絕）" \
   "$(http_status -b "$WORK/user.jar" -X POST "$MEMBER/api/v1/oauth/consent/$CONSENT_ID" -d decision=approve -d scope=openid)" 400
 TOKENS=$(c -f -X POST "$AUTH/connect/token" -d grant_type=authorization_code -d "code=$CODE" -d "client_id=$CLIENT_ID" \
   -d "redirect_uri=$THIRD_PARTY_CALLBACK" -d "code_verifier=$VERIFIER" -d "client_secret=$SECRET" 2>&1) || true
-[ -n "$(jq -r '.access_token // empty' <<<"$TOKENS")" ] || fail "以正確的 code_verifier 與 client_secret 換票失敗：$TOKENS"
+[ -n "$(jq -r '.access_token // empty' <<<"$TOKENS")" ] || fail "以正確的 code_verifier 與 client_secret 換票失敗：$(error_of "$TOKENS")"
 ACCESS_TOKEN=$(jq -r .access_token <<<"$TOKENS"); REFRESH_TOKEN=$(jq -r .refresh_token <<<"$TOKENS")
 expect_nonempty "取得 Access Token" "$ACCESS_TOKEN"
 expect_nonempty "取得 ID Token" "$(jq -r .id_token <<<"$TOKENS")"
@@ -147,12 +149,12 @@ ROTATED=$(c -f -X POST "$AUTH/connect/token" -d grant_type=refresh_token -d "ref
 REFRESH_TOKEN=$(jq -r .refresh_token <<<"$ROTATED")
 expect_nonempty "斷路前 Refresh Token 續約成功並輪替出新的 Refresh Token（正向對照）" "$REFRESH_TOKEN"
 LOCATION=$(c -o /dev/null -D - -b "$WORK/user.jar" "$AUTH/connect/authorize?client_id=$CLIENT_ID&response_type=code&redirect_uri=$(urlenc "$THIRD_PARTY_CALLBACK")&scope=$(urlenc "$SCOPES")&state=again&code_challenge=$CHALLENGE&code_challenge_method=S256" | location_of)
-case "$LOCATION" in "$THIRD_PARTY_CALLBACK?code="*) ok "已同意過 ➔ 再次授權不再詢問，直接核發授權碼";; *) fail "預期直接核發授權碼，實際：$LOCATION";; esac
+case "$LOCATION" in "$THIRD_PARTY_CALLBACK?code="*) ok "已同意過 ➔ 再次授權不再詢問，直接核發授權碼";; *) fail "預期直接核發授權碼，實際：$(safe_url "$LOCATION")";; esac
 
 step "5. Client Credentials（後端服務以 client_id + client_secret 換 M2M Token）"
 M2M=$(c -f -X POST "$AUTH/connect/token" -d grant_type=client_credentials -d "client_id=$CLIENT_ID" -d "client_secret=$SECRET" -d scope=profile)
 expect_between "M2M Access Token 效期（15 分鐘，秒）" "$(jq -r .expires_in <<<"$M2M")" 895 900
-expect_eq "M2M 回應不含 Refresh Token" "$(jq -r '.refresh_token // "none"' <<<"$M2M")" none
+expect_eq "M2M 回應不含 Refresh Token" "$(jq -r 'if .refresh_token then "有值" else "none" end' <<<"$M2M")" none
 
 step "6. 管理員（Dogfooding 登入管理後台）➔ 全域檢視 ➔ 權限隔離"
 LIST=$(api GET "$ADMIN/api/v1/admin/applications?pageSize=100" "$ADMIN_TOKEN")

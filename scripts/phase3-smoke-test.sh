@@ -86,11 +86,11 @@ SCOPES="openid profile email offline_access"
 
 # 拒絕 plain 演算法
 PLAIN_RES=$(c -i -b "$WORK/user.jar" "$AUTH/connect/authorize?client_id=$CLIENT_ID&response_type=code&redirect_uri=$(urlenc "$APP_UNIVERSAL_LINK")&scope=$(urlenc "$SCOPES")&state=test&code_challenge=$VERIFIER&code_challenge_method=plain" || true)
-case "$PLAIN_RES" in *"invalid_request"*) ok "plain 挑戰演算法遭授權端點阻擋";; *) fail "預期阻擋 plain 演算法，實際：$PLAIN_RES";; esac
+case "$PLAIN_RES" in *"invalid_request"*) ok "plain 挑戰演算法遭授權端點阻擋";; *) fail "預期阻擋 plain 演算法，狀態列：$(head -n1 <<<"$PLAIN_RES" | tr -d '\r')";; esac
 
 # S256 挑戰演算法
 LOCATION=$(c -o /dev/null -D - -b "$WORK/user.jar" "$AUTH/connect/authorize?client_id=$CLIENT_ID&response_type=code&redirect_uri=$(urlenc "$APP_UNIVERSAL_LINK")&scope=$(urlenc "$SCOPES")&state=pkce_state&code_challenge=$CHALLENGE&code_challenge_method=S256" | location_of)
-case "$LOCATION" in "$MEMBER_PUBLIC_URL/oauth/consent?consent_id="*|"$MEMBER/oauth/consent?consent_id="*) ok "導向會員授權同意頁";; *) fail "預期導向同意頁，實際：$LOCATION";; esac
+case "$LOCATION" in "$MEMBER_PUBLIC_URL/oauth/consent?consent_id="*|"$MEMBER/oauth/consent?consent_id="*) ok "導向會員授權同意頁";; *) fail "預期導向同意頁，實際：$(safe_url "$LOCATION")";; esac
 CONSENT_ID=$(query_param "$LOCATION" consent_id)
 DETAILS=$(c -f -b "$WORK/user.jar" "$MEMBER/api/v1/oauth/consent/$CONSENT_ID")
 expect_eq "同意頁列出選填的 education 且會員已填值" "$(jq -r '.fields[] | select(.field=="education") | "\(.required) \(.isFilled)"' <<<"$DETAILS")" "false true"
@@ -99,8 +99,10 @@ RESUME=$(c -o /dev/null -D - -b "$WORK/user.jar" -X POST "$MEMBER/api/v1/oauth/c
   -d decision=approve -d scope=openid -d scope=profile -d scope=email -d scope=offline_access \
   -d field=email -d field=nickname | location_of)
 RESUME="${RESUME/$AUTH_PUBLIC_URL/$AUTH}"
+# 不在目標環境的網址不可跟隨（curl --resolve 沒有涵蓋，會連到別的環境）。
+case "$RESUME" in "$AUTH/"*) ;; *) fail "同意後的導向網址不在授權中心 $AUTH";; esac
 CODE_LOCATION=$(c -o /dev/null -D - -b "$WORK/user.jar" "$RESUME" | location_of)
-case "$CODE_LOCATION" in "$APP_UNIVERSAL_LINK?"*) ok "同意後導回 Universal Links";; *) fail "預期回到 Universal Link，實際：$CODE_LOCATION";; esac
+case "$CODE_LOCATION" in "$APP_UNIVERSAL_LINK?"*) ok "同意後導回 Universal Links";; *) fail "預期回到 Universal Link，實際：$(safe_url "$CODE_LOCATION")";; esac
 CODE=$(query_param "$CODE_LOCATION" code)
 
 # 公用客戶端不需提供 client_secret 換票

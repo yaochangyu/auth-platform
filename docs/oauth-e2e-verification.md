@@ -78,7 +78,7 @@ bash scripts/oauth-smoke-test.sh
 | 6 | 管理員登入 admin-web ➔ 看得到開發者建立的 App；一般會員、第三方的會員 Token、開發者後台的 Token 都不能呼叫管理 API（403），未帶 Token 為 401 |
 | 7 | **緊急斷路**：停用必填原因；停用後回報作廢的 API Key、授權、Token 數量 |
 | 8 | 斷路後**立即失效**：既有 Access Token 呼叫 UserInfo（401）、Refresh Token 續約（400）、`client_credentials`（400）、API Key + HMAC（401）、重新發起授權被拒 |
-| 9 | 稽核紀錄（共 2 筆：`application.approve` 與 `application.suspend`）：動作、變更前後狀態、原因、客戶端 IP、操作人；資料庫拒絕刪除稽核紀錄 |
+| 9 | 稽核紀錄（共 5 筆，由舊到新為 `application.oauth_config_update`、`application.approve`、`application.secret_issue`、`application.api_key_issue`、`application.suspend`）：動作、變更前後狀態、原因、客戶端 IP、操作人；資料庫拒絕刪除稽核紀錄 |
 | 10 | 取消停用：Client 恢復（`client_credentials` 又能換票），但已作廢的 API Key 與 Access Token 不會復原 |
 
 ## 5. 手動驗收（瀏覽器）

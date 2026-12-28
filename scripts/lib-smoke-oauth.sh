@@ -15,6 +15,10 @@ urlenc() { jq -rn --arg v "$1" '$v|@uri'; }
 b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
 query_param() { printf '%s' "$1" | sed -n "s/.*[?&]$2=\([^&]*\).*/\1/p"; }
 
+# 失敗訊息不可帶出授權碼、權杖或完整回應：網址只留路徑與 error，回應只留 error 欄位（非 JSON 時只留 curl 的錯誤列）。
+safe_url() { local e; e=$(query_param "$1" error); printf '%s%s' "${1%%[?#]*}" "${e:+（error=$e）}"; }
+error_of() { jq -r '.error // .title // "回應沒有 error 欄位"' <<<"$1" 2>/dev/null || grep '^curl:' <<<"$1" || echo "回應不是 JSON"; }
+
 new_verifier() { openssl rand -base64 48 | tr '+/' '-_' | tr -d '=\n'; }
 challenge_of() { printf %s "$1" | openssl dgst -sha256 -binary | b64url; }
 
@@ -34,7 +38,7 @@ first_party_token() { # jar clientId redirectUri scope
   verifier=$(new_verifier); challenge=$(challenge_of "$verifier")
   location=$(c -o /dev/null -D - -b "$1" "$AUTH/connect/authorize?client_id=$2&response_type=code&redirect_uri=$(urlenc "$3")&scope=$(urlenc "$4")&state=s&code_challenge=$challenge&code_challenge_method=S256" | location_of)
   code=$(query_param "$location" code)
-  [ -n "$code" ] || fail "$2 沒有取得授權碼（Location：$location）"
+  [ -n "$code" ] || fail "$2 沒有取得授權碼（Location：$(safe_url "$location")）"
   c -f -X POST "$AUTH/connect/token" -d grant_type=authorization_code -d "code=$code" -d "client_id=$2" \
     -d "redirect_uri=$3" -d "code_verifier=$verifier" | jq -r .access_token
 }
