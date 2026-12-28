@@ -1,6 +1,7 @@
 import { poll } from './poll'
+import { e2ePort } from './isolation-guard'
 
-export const SMSPIT_URL = `http://127.0.0.1:${process.env.E2E_SMSPIT_PORT ?? 8026}/api/v1`
+export const SMSPIT_URL = `http://127.0.0.1:${e2ePort('E2E_SMSPIT_PORT')}/api/v1`
 
 export class SmspitClient {
   constructor(private base = SMSPIT_URL) {}

@@ -1,6 +1,6 @@
-# 社群登入（SSO）進度交接
+# 社群登入進度交接
 
-> 更新：2026-12-16。給下一位 AGENT：先讀這份，再讀 `docs/specs/social-login-spec.md` 與 `docs/adr/0014-social-login-identity-and-linking.md`。
+> 更新：2026-12-29。給下一位 AGENT：先讀這份，再讀 `docs/specs/social-login-spec.md` 與 `docs/adr/0014-social-login-identity-and-linking.md`。
 
 ## 提供者完成度：5 家中完成 2 家
 
@@ -12,7 +12,9 @@
 | Apple | ⬜ 未做 | 需 Apple Developer 帳號；client secret 為 JWT；只在首次授權回傳姓名；可能是 private relay email |
 | Facebook | ⬜ 未做 | 應用審核最麻煩；email 不穩定、無 `email_verified`，建議一律視為未驗證 |
 
-## 工單 #97–#106 全部完成（皆已推送、留言、未關閉）
+## 第一階段工單 #97–#106 的內容
+
+工單狀態以 GitHub Issues 為準。
 
 | # | 內容 |
 |---|---|
@@ -30,9 +32,9 @@
 ## 加新提供者的做法（LINE、Apple、Facebook）
 
 1. 先在 `docs/specs/social-login-spec.md` 與 `docs/specs/identity-api-v1.yaml`（`SocialProvider` enum）加入，API First。
-2. `apps/identity-api/Social/SocialProviders.cs` 加一組：決定 `TrustsEmailVerified`（目前只有 google 為 true）與 `RegistrationName`；設定節 `Social:<Name>`（`Enabled`、`ClientId`、`ClientSecret`）。
+2. `apps/identity-api/Social/SocialProviders.cs`：在 `DefaultIssuers` 加一組，並決定是否列入 `EmailVerifiedTrusted`（目前只有 google）；非通用 OIDC 的提供者另需調整 `RegistrationName` 與 OpenIddict 註冊。設定節 `Social:<Name>`（`Enabled`、`ClientId`、`ClientSecret`）。
 3. BDD 照 `tests/IdentityApi.Tests/Features/Social/` 的寫法，用假 OIDC 提供者（`Support/FakeOidcProvider.cs`）；不連真的提供者。
-4. 前端 `apps/member-web/src/components/SocialLoginButtons.vue` 加品牌按鈕與標誌（遵守各家品牌規範）；`types/auth.ts` 的 `SocialProviderName` 加值。
+4. 前端 `apps/member-web/src/components/SocialLoginButtons.vue` 加品牌按鈕與標誌（遵守各家品牌規範）；`types/auth.ts` 的 `SocialProviderName` 加值；`components/SocialIdentityList.vue` 的 `NAMES` 加名稱（漏加會有型別錯誤）；`components/SocialLoginNotice.vue` 的 `PROVIDER_NAMES` 與 `composables/useLoginHistory.ts` 的名稱對照也要加（漏加不會報錯，畫面會顯示「社群」或原始代碼）。
 5. 跑全方案測試、突變測試、`npm run docs:build`。
 
 ## 已定的設計決策（不要重新討論）
@@ -47,11 +49,14 @@
 ## 已知限制與待決事項
 
 1. **已決定並完成**：密碼登入停用中仍可發起綁定（#112）；停權由既有檢查擋下（`Pending` 亦同）。
-2. 前端沒有測試框架，#104、#105 只驗證 `vue-tsc -b` 與 `vite build`，未在瀏覽器實測。
+2. #104、#105 完成時只驗證 `vue-tsc -b` 與 `vite build`。之後 `e2e/`（Playwright）已涵蓋補填 Email 頁與綁定管理頁的部分情境；登入頁的社群按鈕與實際提供者登入仍未在瀏覽器驗證。
 3. 社群登入走到 2FA 時回呼只帶票證、不帶可用方式；前端暫時提供 totp／email-otp／復原碼三種。
-4. 專案內有已追蹤的舊編譯檔（如 `apps/member-web/src/types/auth.js`），vite 會優先解析它們，所以不要在 `types/auth.ts` 加執行期匯出。
-5. 綁定時在提供者端取消，導回 `returnUrl?social=error&code=failed`（測試通過，但未針對 OpenIddict 取消時的 state 內容另行驗證）。
+4. 綁定時在提供者端取消，導回 `returnUrl?social=error&code=failed`（測試通過，但未針對 OpenIddict 取消時的 state 內容另行驗證）。
 
-## 測試現況（2026-12-16）
+## 測試位置
 
-Admin 42／Developer 86／E2E 18／Identity 802，全過；`tests/IdentityApi.Tests/Features/Social/` 約 159 個情境。突變測試各單皆有跑，存活者皆判定為等價。
+- 後端：`tests/IdentityApi.Tests/Features/Social/`
+- 跨服務：`tests/E2E.Tests/Features/SocialLoginIntegration.feature`
+- 瀏覽器：`e2e/specs/member-web-social-signup.spec.ts`（補填 Email）、`e2e/specs/api-connection-error.spec.ts`（綁定管理頁斷線）
+
+各單的突變測試結果見該單留言。

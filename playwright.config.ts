@@ -1,12 +1,16 @@
 import { defineConfig } from '@playwright/test'
+import { assertIsolation, e2ePort } from './e2e/support/isolation-guard'
+
+// 所有入口（含 --list、--ui）都先載入本檔，缺隔離設定即在送出請求前中止
+assertIsolation(process.env)
 
 // 隔離 compose 專案改用其他主機埠時，只改連線目標，頁面 origin（issuer、回呼網址、Cookie）維持原樣
 const portMappings = [
-  ['member.1111.com.tw:8080', process.env.E2E_MEMBER_PORT],
-  ['auth.1111.com.tw:8091', process.env.E2E_AUTH_PORT],
-  ['developer.1111.com.tw:8092', process.env.E2E_DEVELOPER_PORT],
-  ['admin.1111.com.tw:8093', process.env.E2E_ADMIN_PORT],
-].filter(([, port]) => port).map(([origin, port]) => `MAP ${origin} 127.0.0.1:${port}`)
+  ['member.1111.com.tw:8080', e2ePort('E2E_MEMBER_PORT')],
+  ['auth.1111.com.tw:8091', e2ePort('E2E_AUTH_PORT')],
+  ['developer.1111.com.tw:8092', e2ePort('E2E_DEVELOPER_PORT')],
+  ['admin.1111.com.tw:8093', e2ePort('E2E_ADMIN_PORT')],
+].map(([origin, port]) => `MAP ${origin} 127.0.0.1:${port}`)
 
 export default defineConfig({
   testDir: './e2e/specs',

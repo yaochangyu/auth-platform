@@ -110,7 +110,7 @@ docker compose ps
 整合測試採用最高測試接縫（Single High Seam Policy），透過 Testcontainers 自動拉起真實 PostgreSQL 容器驗證業務情境：
 
 ```bash
-dotnet test AuthPlatform.slnx
+dotnet test AuthPlatform.slnx -m:1
 ```
 
 測試專案與服務的對應：
@@ -130,11 +130,25 @@ dotnet test AuthPlatform.slnx
 ./scripts/phase3-smoke-test.sh   # 預設限流下與上一支請間隔 1 分鐘（註冊每 IP 每 60 秒限 5 次）
 ```
 
-若要在下方隔離環境執行煙霧測試，先設定 `E2E_COMPOSE_PROJECT` 與六個 `E2E_*_PORT`（設定 `E2E_COMPOSE_PROJECT` 時六個埠號缺一即中止；腳本會在步驟 0 檢查 compose 專案與目標埠號一致），且 `phase3-smoke-test.sh` 須加上 `RATE_LIMIT_PERMIT=1000`（e2e 放寬限流為 1000）。
+另有兩支只測會員中心的腳本：`./scripts/smoke-test.sh`（Email 註冊、登入、改密碼、重設密碼）與 `./scripts/sms-smoke-test.sh`（Smspit 簡訊與手機登入，另需 `jq`、`shuf`）。`phase3-smoke-test.sh` 會用完忘記密碼的限流額度（放寬為 1000 的隔離環境也一樣），接著跑 `smoke-test.sh` 或重跑前請間隔 1 分鐘。
+
+四支腳本未設定任何變數時連預設埠（8080、8091～8093、8025、8026），會在該環境留下測試帳號。若要在下方隔離環境執行煙霧測試，先設定 `E2E_COMPOSE_PROJECT` 與六個 `E2E_*_PORT`（設定 `E2E_COMPOSE_PROJECT` 時六個埠號缺一即中止；四支都會先檢查 compose 專案與目標埠號一致），且 `phase3-smoke-test.sh` 須加上 `RATE_LIMIT_PERMIT=1000`（e2e 放寬限流為 1000）。
+
+設定 `E2E_COMPOSE_PROJECT` 時，腳本忽略外部的 `MAILPIT_API_URL`、`SMSPIT_API_URL`、`MEMBER_PORT`、`AUTH_PORT`、`DEVELOPER_PORT`、`ADMIN_PORT`，只依 `E2E_*_PORT` 連線。
+
+`sms-smoke-test.sh` 每次由會員 API 發送 2 封簡訊驗證碼；預設每 IP 每日上限 20 封，一般環境一天約可執行 10 次（隔離環境放寬為 1000）。
 
 #### 執行瀏覽器端到端測試（Playwright）
 
-在**隔離的 compose 專案**上執行，避免污染平常使用的資料。`E2E_COMPOSE_PROJECT` 必填（部分測試會直接改資料庫，未設定即失敗）；埠號變數讓隔離環境可與正在使用的環境並存，請挑未被占用的埠。`docker-compose.e2e.yml` 需 Docker Compose 2.24 以上。
+在**隔離的 compose 專案**上執行，避免污染平常使用的資料。`E2E_COMPOSE_PROJECT` 與六個 `E2E_*_PORT` 全部必填，請挑未被占用的埠。`docker-compose.e2e.yml` 需 Docker Compose 2.24 以上。
+
+Playwright 載入設定時會檢查，符合下列任一條件就在送出請求前中止（`--list`、UI 模式與 IDE 的測試清單也一樣要先設定）：
+
+- 上述變數缺任何一個
+- 專案名稱是主環境的 `auth-platform`
+- 埠號是主環境預設值（8080、8091～8093、8025、8026）
+- 埠號不是 1～65535 的數字
+- 埠號彼此重複
 
 ```bash
 export E2E_COMPOSE_PROJECT=auth-e2e
@@ -148,9 +162,26 @@ docker compose -p "$E2E_COMPOSE_PROJECT" -f docker-compose.yml -f docker-compose
 
 > **來源 IP 與網段**：`docker-compose.yml` 給三個前端 nginx 固定 IP，`identity-api`／`developer-api`／`admin-api` 只信任它們轉送的 `X-Forwarded-For`（登入退避、限流、稽核都依此）。網段預設 `10.201.112.0/24`，可用 `AUTH_NET_PREFIX` 更換。從舊版升級時，先執行一次 `docker compose down`（不加 `-v`，資料保留）讓網路以新網段重建。部署到其他環境時，`Auth:TrustedProxies` 只填實際的反向代理位址。
 >
-> 埠號變數未設定時，測試會連到預設埠（8080、8091～8093、8025、8026），也就是一般啟動的那套服務。
->
 > 跑 e2e 時**不要**設定 `MEMBER_PORT`、`AUTH_PORT`、`DEVELOPER_PORT`、`ADMIN_PORT`：e2e 只用 `E2E_*` 換主機埠，瀏覽器內的網址與 issuer 須維持 8080／8091～8093。
+
+#### commit 前檢查與 CI
+
+`npm run check` 檢查 e2e 型別、`scripts/*.sh` 與 `.githooks/*` 語法，以及 `docs:build` 的產出物是否與來源同步（**不含互動圖** `docs/diagrams-interactive/`）。
+
+啟用版控內的 git hook，每個 clone 執行一次即可（worktree 共用此設定）：`git config core.hooksPath .githooks`。啟用後每個 worktree 都要先 `npm ci`。hook 會擋下：
+
+- `npm run check` 未通過（檢查的是即將提交的內容）
+- commit 訊息含 Co-authored-by
+- 工單分支（名稱以單號開頭）的訊息最後一行不是 `Bundle: #N`
+
+GitHub Actions（`.github/workflows/ci.yml`）在 PR 與推送 `main` 時執行 `check`、`scripts/verify-checks.sh`（驗證 hook 與 `check`）、建置三個前端並跑後端完整測試，不含瀏覽器測試。
+
+已知限制：
+
+- cherry-pick、revert 不觸發 commit-msg；`--no-verify` 會略過 hook。
+- 沒有衝突的 rebase 不重新檢查被搬移的 commit。
+- `git merge` 自動產生的合併 commit 不跑 pre-commit，由 CI 補查。
+- 工單分支上 `commit --amend` 合併 commit 時，訊息需自帶 `Bundle: #N`。
 
 ---
 
@@ -165,7 +196,7 @@ identity-api（TOTP 密鑰、Session Cookie）、developer-api（API Secret）�
 ## 規格文件與架構指南 (Documentation & Specs)
 
 - 🌟 **平台導讀手冊與 10 大使用場景流程圖（Markdown 來源）**：
-  - [`docs/auth-platform-guide.md`](docs/auth-platform-guide.md)（涵蓋系統拓撲、核心概念、9 組實作流程圖、ADR 總覽與常用指令）
+  - [`docs/auth-platform-guide.md`](docs/auth-platform-guide.md)（涵蓋系統拓撲、核心概念、10 大使用場景流程圖、ADR 總覽與常用指令）
 - 🌐 **整合版文件中心（導讀指南 ＋ 5 套 OpenAPI UI 檢視器，支援 30 組亮暗雙主題）**：
   - [`docs/auth-platform-spec-guide.html`](docs/auth-platform-spec-guide.html)（由 `npm run docs:build` 依 `docs/auth-platform-guide.md` 與 `docs/specs/*.yaml` 自動產生；可用 `node scripts/build-docs.mjs --list-themes` / `--theme <名稱>` 指定預設 `/to-html` 配色，並支援 Scalar、Redoc、Stoplight Elements、RapiDoc、Swagger UI）
 - 📖 **端到端驗收與啟動手冊**：

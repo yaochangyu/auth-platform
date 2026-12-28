@@ -28,7 +28,7 @@ orca-ide worktree create --repo name:auth-platform --name 125-ldap-login --issue
 | 樣板欄位 | 填入 |
 |---|---|
 | `<主分支>` | `main` |
-| `<工單>` | `gh issue view 125 --comments` |
+| `<工單>` | `gh issue view 125 --json title,body,comments` |
 | `<測試寫法>` | `後端用 .feature（BDD），前端行為用 e2e/ 的 Playwright；API 有變更時先更新 OpenAPI 規格` |
 | `<完整測試>` | `dotnet test AuthPlatform.slnx -m:1（含 E2E.Tests），以及 npm run test:e2e` |
 | 步驟 4 審查加做 | `照 docs/agents/orca-ticket-flow.md 第 7 節做變異測試；漏洞交 worktree 對話補測試後重跑確認` |
@@ -55,6 +55,7 @@ export E2E_MEMBER_PORT=${S}00 E2E_AUTH_PORT=${S}01 E2E_DEVELOPER_PORT=${S}02 E2E
 export LDAP_TEST_NET_PREFIX_1=10.202.$S LDAP_TEST_NET_PREFIX_2=10.203.$S LDAP_TEST_PORT_BASE=${S}10
 ```
 
+- `E2E_COMPOSE_PROJECT` 與六個 `E2E_*_PORT` 缺一、或等於主環境的專案名稱／預設埠，Playwright 會在送出請求前中止。
 - 啟動、執行與關閉 e2e 的指令見 `README.md`「執行瀏覽器端到端測試」。後端完整測試：`dotnet test AuthPlatform.slnx -m:1`。
 - `S10`～`S99` 保留給後端測試（`LDAP_TEST_PORT_BASE=${S}10`，完整執行會取到 `${S}95`）；臨時服務只用 `S06`～`S09`，需要更多埠時不與後端測試同時跑。
 

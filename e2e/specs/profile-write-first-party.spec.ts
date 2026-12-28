@@ -8,24 +8,23 @@ import { AdminPage } from '../pages/admin-page'
 import { AuthorizeConsentPage } from '../pages/authorize-consent-page'
 import { promoteToAdmin, seedApprovedFieldConsents } from '../support/db-helper'
 import { newEmail, registerAndActivate, login, PASSWORD, seedAdmin } from '../support/member-flow'
+import { e2ePort } from '../support/isolation-guard'
 import type { MailpitClient } from '../support/mailpit-client'
 
 const THIRD_PARTY_CALLBACK = 'https://example.com/callback'
 const FIRST_PARTY_CALLBACK = 'http://member.1111.com.tw:8080/oauth/callback'
 
 function serviceCall(
-  portEnv: string,
-  defaultPort: number,
+  port: string,
   hostHeader: string,
   method: string,
   path: string,
   headers: Record<string, string>,
   body?: string,
 ) {
-  const port = Number(process.env[portEnv] || defaultPort)
   return new Promise<{ status: number; body: Record<string, any> }>((resolve, reject) => {
     const req = http.request(
-      { host: '127.0.0.1', port, method, path, headers: { Host: hostHeader, ...headers } },
+      { host: '127.0.0.1', port: Number(port), method, path, headers: { Host: hostHeader, ...headers } },
       (res) => {
         let data = ''
         res.on('data', (chunk) => (data += chunk))
@@ -42,10 +41,10 @@ function serviceCall(
 }
 
 const authCall = (method: string, path: string, headers: Record<string, string>, body?: string) =>
-  serviceCall('E2E_AUTH_PORT', 8091, 'auth.1111.com.tw:8091', method, path, headers, body)
+  serviceCall(e2ePort('E2E_AUTH_PORT'), 'auth.1111.com.tw:8091', method, path, headers, body)
 
 const memberApiCall = (method: string, path: string, headers: Record<string, string>, body?: string) =>
-  serviceCall('E2E_MEMBER_PORT', 8080, 'member.1111.com.tw:8080', method, path, headers, body)
+  serviceCall(e2ePort('E2E_MEMBER_PORT'), 'member.1111.com.tw:8080', method, path, headers, body)
 
 function createPkce() {
   const verifier = crypto.randomBytes(32).toString('base64url')
@@ -96,7 +95,7 @@ async function setupApprovedThirdPartyClient(page: Page, browser: Browser, mailp
   return { appId, clientId, clientSecret }
 }
 
-async function submitAndCaptureCallback(page: Page, callbackBase: string, action: () => Promise<void>) {
+async function submitAndCaptureCallback(page: Page, callbackBase: string, action: () => Promise<unknown>) {
   const callbackReq = page.waitForRequest((req) => {
     const u = new URL(req.url())
     return `${u.origin}${u.pathname}` === callbackBase
