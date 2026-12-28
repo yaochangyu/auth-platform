@@ -82,21 +82,26 @@ case "$cmd" in
       esac
     done
     [ -n "$name" ] || { echo '{"ok":false,"error":"missing --name"}'; exit 1; }
+    win_path="\\\\wsl.localhost\\Ubuntu${REPO_ROOT//\//\\}\\$name"
+    win_json=${win_path//\\/\\\\}
     case "${FAKE_ORCA_CREATE_MODE:-ok}" in
       fail)
         printf '{"ok":false,"error":"simulated create failure"}\n'
         exit 0 ;;
       no-handle)
         git -C "$REPO_ROOT" worktree add -q "$REPO_ROOT/$name" -b "yaochangyu/$name" main
-        printf '{"ok":true,"result":{"worktree":{"path":"%s/%s"},"launch":{"outcome":{},"prompt":{"delivery":"submit","outcome":"failed"}}}}\n' "$REPO_ROOT" "$name"
+        printf '{"ok":true,"result":{"worktree":{"path":"%s"},"launch":{"outcome":{},"prompt":{"delivery":"submit","outcome":"failed"}}}}\n' "$win_json"
         exit 0 ;;
       prompt-failed)
         git -C "$REPO_ROOT" worktree add -q "$REPO_ROOT/$name" -b "yaochangyu/$name" main
-        printf '{"ok":true,"result":{"worktree":{"path":"%s/%s"},"launch":{"outcome":{"kind":"terminal","handle":"term-create"},"prompt":{"delivery":"submit","outcome":"failed"}}}}\n' "$REPO_ROOT" "$name"
+        printf '{"ok":true,"result":{"worktree":{"path":"%s"},"launch":{"outcome":{"kind":"terminal","handle":"term-create"},"prompt":{"delivery":"submit","outcome":"failed"}}}}\n' "$win_json"
+        exit 0 ;;
+      no-dir)
+        printf '{"id":"fake-create","ok":true,"result":{"worktree":{"path":"%s"},"launch":{"outcome":{"kind":"terminal","handle":"term-create","paneKey":"p1"},"receipt":{"mode":"terminal","detail":"ok"},"prompt":{"delivery":"submit","outcome":"handed-to-terminal"}}}}\n' "$win_json"
         exit 0 ;;
     esac
     git -C "$REPO_ROOT" worktree add -q "$REPO_ROOT/$name" -b "yaochangyu/$name" main
-    printf '{"id":"fake-create","ok":true,"result":{"worktree":{"path":"%s/%s"},"launch":{"outcome":{"kind":"terminal","handle":"term-create","paneKey":"p1"},"receipt":{"mode":"terminal","detail":"ok"},"prompt":{"delivery":"submit","outcome":"handed-to-terminal"}}}}\n' "$REPO_ROOT" "$name"
+    printf '{"id":"fake-create","ok":true,"result":{"worktree":{"path":"%s"},"launch":{"outcome":{"kind":"terminal","handle":"term-create","paneKey":"p1"},"receipt":{"mode":"terminal","detail":"ok"},"prompt":{"delivery":"submit","outcome":"handed-to-terminal"}}}}\n' "$win_json"
     ;;
   "agent launch")
     case "${FAKE_ORCA_LAUNCH_MODE:-ok}" in
@@ -209,9 +214,20 @@ seg_lifecycle() {
     env FAKE_ORCA_CREATE_MODE=no-handle "$tdir/create.sh" 214 nohandle-wt "$prompt_file"
   block "create.sh 回應 prompt.outcome 非 handed-to-terminal 時非 0 結束" 'outcome|prompt|送達|handed-to-terminal' \
     env FAKE_ORCA_CREATE_MODE=prompt-failed "$tdir/create.sh" 215 pfail-wt "$prompt_file"
+  block "create.sh worktree 目錄不存在時非 0 結束" '找不到|不存在|worktree' \
+    env FAKE_ORCA_CREATE_MODE=no-dir "$tdir/create.sh" 216 nodir-wt "$prompt_file"
 
   rm -f "$calls/orca-ide.log"
-  allow "create.sh 建立 worktree 與初始對話（忽略外部 REPO）" env REPO=wrong-repo "$tdir/create.sh" 212 ticket-scripts "$prompt_file"
+  local cwd="$SEG/create-cwd"
+  mkdir -p "$cwd"
+  local create_out="" create_rc=0
+  create_out=$(cd "$cwd" && env REPO=wrong-repo "$tdir/create.sh" 212 ticket-scripts "$prompt_file" 2>&1) || create_rc=$?
+  report "$((create_rc != 0))" "create.sh 建立 worktree 與初始對話（忽略外部 REPO）" "rc=$create_rc $create_out"
+  local ok_count
+  ok_count=$(grep -c '^ok ' <<<"$create_out" || true)
+  allow "create.sh 成功時只印一行 ok 且含 Linux 路徑與 handle" bash -c \
+    "[ '$ok_count' -eq 1 ] && grep -qE '^ok path=$repo/212-ticket-scripts handle=term-create$' <<<\"\$1\"" _ "$create_out"
+  allow "create.sh 不在目前目錄建立任何檔案或資料夾" test -z "$(ls -A "$cwd")"
   allow "create.sh 傳送正確 orca-ide 參數（含固定 repo 名與共同規則）" bash -c \
     "grep -qE '^worktree create --repo name:repo --name 212-ticket-scripts .*--issue 212 .*--base-branch main .*--agent claude .*--model sonnet' '$calls/orca-ide.log' && grep -q '不使用互動提問工具' '$calls/orca-ide.log'"
   allow "create.sh 產出紀錄於 .scratch" test -f "$repo/.scratch/tickets/212-create.json"

@@ -36,7 +36,7 @@ ORCA="${ORCA_CLI_COMMAND:-orca-ide}"
 REPO_NAME=$(basename "$ROOT")
 "$ORCA" worktree create --repo "name:$REPO_NAME" --name "$N-$SLUG" --issue "$N" --base-branch main --no-parent --agent "$AGENT" --model "$MODEL" --surface terminal --prompt "$PROMPT" --json </dev/null >"$OUT_JSON" 2>&1 || true
 
-WT_PATH=$(python3 - "$OUT_JSON" <<'PY'
+HANDLE=$(python3 - "$OUT_JSON" <<'PY'
 import json, sys
 raw = open(sys.argv[1], encoding="utf-8", errors="replace").read()
 try:
@@ -57,12 +57,11 @@ p_outcome = (launch.get("prompt") or {}).get("outcome")
 if p_outcome != "handed-to-terminal":
     print(f"create.sh 失敗：提示詞未送達（handle={handle}, prompt.outcome={p_outcome}）", file=sys.stderr)
     sys.exit(1)
-wt_path = (r.get("worktree") or {}).get("path") or ""
-print(f"ok path={wt_path} handle={handle}", file=sys.stderr)
-print(wt_path)
+print(handle)
 PY
 )
-[ -n "$WT_PATH" ] || WT_PATH="$ROOT/$N-$SLUG"
+WT_PATH="$ROOT/$N-$SLUG"
+[ -d "$WT_PATH" ] || { echo "create.sh 失敗：找不到 worktree 目錄：$WT_PATH" >&2; exit 1; }
 mkdir -p "$WT_PATH/.scratch"
 "$SCRIPT_DIR/env.sh" "$N" >"$WT_PATH/.scratch/env.sh"
 if [ ! -f "$WT_PATH/.scratch/issue.md" ]; then
@@ -78,4 +77,4 @@ for c in d.get("comments") or []:
         print(f"\n---\n{body}")
 PY
 fi
-echo "ok path=$WT_PATH"
+echo "ok path=$WT_PATH handle=$HANDLE"
