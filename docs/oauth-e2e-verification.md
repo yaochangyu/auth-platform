@@ -126,4 +126,4 @@ for app in member-web developer-web admin-web; do (cd apps/$app && npm ci && npm
 - **稽核紀錄的防篡改止於資料庫觸發器**：擋得住應用程式與一般 SQL，擋不住有 DDL 權限的人；正式環境需靠資料庫帳號權限與外部備份把關。
 - **HMAC 簽章在 ±5 分鐘視窗內可重送**：規格只要求時間戳記，沒有 nonce 快取。
 - **只有第一位超級管理員有設定頁**：之後由超級管理員在管理後台指派，或直接更新資料庫。啟動權杖只存在單一 `identity-api` 實例的記憶體，不支援多實例。
-- **驗證信不會真的寄出**：預設透過 SMTP 送往 Mailpit（http://127.0.0.1:8025 ）攔截；未啟動 Mailpit 或改用 `LoggingEmailSender` 時才寫在 `identity-api` 日誌。
+- **驗證信不會真的寄出**：預設透過 SMTP 送往 Mailpit（http://127.0.0.1:8025 ）攔截；只有改用 `LoggingEmailSender`（`Email__Provider=Logging`）時信件內容才寫在 `identity-api` 日誌；只是沒啟動 Mailpit 時，SMTP 寄送會失敗。
