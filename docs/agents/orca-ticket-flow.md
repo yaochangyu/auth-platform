@@ -1,110 +1,62 @@
 # Orca 工單流程：本專案的設定
 
-流程規則在全域 `rules/workflow-v2.md`，指令樣板與 Orca 操作在全域 `rules/orca-cli-workers.md`，這裡只放本專案的值與腳本（例外：第 7 節的變異測試是本專案的驗收規則）。範例以 #125、slug `ldap-login` 為例，換成實際單號。
+流程規則在全域 `rules/workflow-v2.md`，Orca 操作在全域 `rules/orca-cli-workers.md`，本文件只保留本專案的入口腳本、參數、判斷規則與設定值（第 7 節變異測試為本專案驗收規則）。
 
 ## 1. 選單與開單
 
-```bash
-gh issue list --label ready-for-agent --state open
-gh api repos/{owner}/{repo}/issues/125 --jq .issue_dependencies_summary.blocked_by   # 0 才可進步驟 3
-git log main --oneline --grep 'Bundle: #125$'                                        # 已有實作 commit 的單先確認是否已做完，不重做
-```
+- 以 `gh issue list --label ready-for-agent --state open` 選單，確認 `blocked_by` 為 `0` 才進步驟 3。
+- 先查 `git log main --oneline --grep 'Bundle: #<N>$'`：已有實作 commit 的單先確認是否已做完，不重做。
+- 開單與設定阻擋關係見 [`issue-tracker.md`](issue-tracker.md)（Wayfinding operations 的 Blocking），標籤用 `ready-for-agent`。
 
-開單與設定阻擋關係的指令見 [`issue-tracker.md`](issue-tracker.md)（Wayfinding operations 的 Blocking）。標籤用 `ready-for-agent`。
+## 2. 流程腳本入口（`scripts/tickets/`）
 
-## 2. 開 worktree
+執行中的提示詞、啟動紀錄與報告備份統一寫在 `.scratch/`（已於 `.gitignore` 忽略）。所有呼叫 `orca-ide` 的指令皆由腳本處理 `</dev/null` 與回傳檢查。
 
-`--base-branch main` 必填：本機 `main` 常領先 `origin/main`。
+| 腳本 | 用途 | 參數 |
+|---|---|---|
+| `create.sh` | 開立 worktree（`--base-branch main`）與步驟 1 對話 | `<單號> <slug> [提示詞檔\|-] [--agent <a>] [--model <m>]`（預設 `claude` / `sonnet`） |
+| `dispatch.sh` | 對既有 worktree 派工各階段對話 | `<review-test\|dev\|review-code\|fix\|merge> <單號> <wt> [--agent <a>] [--model <m>] [--close <handle>] [--tag <t>] [--note <補充>]` |
+| `sync.sh` | 併入最新 `main`；只允許產出物衝突並重建 | `<單號> <wt>` |
+| `finish.sh` | 前置檢查、併回本機 `main`、清容器、刪 worktree 與分支、關單（不 push） | `<單號> <wt>` |
+| `env.sh` | 計算單號對應的隔離環境變數（唯一來源） | `<單號>`（`eval "$(scripts/tickets/env.sh <單號>)"`） |
+| `lock.sh` | 跨 worktree 排隊鎖（單一鎖檔、行程群組鎖、預設逾時 3600 秒） | `<shared\|exclusive> -- <指令...>` |
+| `clock-check.sh` | 完整測試前後比對牆鐘與 `/proc/uptime`（差 > 2 秒標明但不中止） | `<start\|check> <狀態檔>` |
 
-```bash
-orca-ide worktree create --repo name:auth-platform --name 125-ldap-login --issue 125 \
-  --base-branch main --no-parent --json </dev/null
-```
+- 沒有 `node_modules` 時在 worktree 執行 `npm ci`（commit 前檢查需要）。
+- `dispatch.sh` 預設模型：`review-test`、`review-code` 為 `claude` / `opus`；`dev`、`fix`、`merge` 為 `claude` / `sonnet`。
 
-路徑為主 checkout 底下的 `125-ldap-login/`，分支名稱由 Orca 加前綴。沒有 `node_modules` 時在 worktree 執行 `npm ci`。
+## 3. 本專案的值與判斷規則
 
-## 3. 樣板要填的值
-
-| 樣板欄位 | 填入 |
+| 欄位 | 本專案的值 |
 |---|---|
-| `<主分支>` | `main` |
-| `<工單>` | `gh issue view 125 --json title,body,comments` |
-| `<測試寫法>` | `後端用 .feature（BDD），前端行為用 e2e/ 的 Playwright；API 有變更時先更新 OpenAPI 規格` |
-| `<完整測試>` | `dotnet test AuthPlatform.slnx -m:1（含 E2E.Tests），以及 npm run test:e2e` |
-| 步驟 4 審查加做 | `照 docs/agents/orca-ticket-flow.md 第 7 節做變異測試；漏洞交 worktree 對話補測試後重跑確認` |
-| `<隔離環境>` | `隔離環境：<第 4 節的 export 內容，N、S 先換成實際數字>，用完清掉` |
-| commit 格式 | 共同結尾加上「commit 訊息最後一行是 Bundle: #125」 |
+| `<主分支>` | `main`（本機 `main` 常領先 `origin/main`） |
+| `<工單>` | `gh issue view <N> --json title,body,comments`（這台不加 `--comments`） |
+| `<測試寫法>` | 後端用 `.feature`（BDD），前端行為用 `e2e/` 的 Playwright；API 有變更時先更新 OpenAPI 規格 |
+| `<完整測試>` | `dotnet test AuthPlatform.slnx -m:1`（含 `E2E.Tests`），以及隔離的 `npm run test:e2e` |
+| 步驟 4 審查加做 | 照本文件第 7 節做變異測試；漏洞交 worktree 對話補測試後重跑確認 |
+| commit 格式 | 最後一行是 `Bundle: #<N>`，不可有 `Co-authored-by` |
 
-併回前的回報須逐一列出 `IdentityApi.Tests`、`DeveloperApi.Tests`、`AdminApi.Tests`、`E2E.Tests` 與 `npm run test:e2e` 的結果，缺一即退回補跑。
+- **併回前報告（`.scratch/merge.md`）**：開頭放 10 行內摘要，須含 `結論：通過`、`Commit: <HEAD SHA>`，且逐一列出 `IdentityApi.Tests`、`DeveloperApi.Tests`、`AdminApi.Tests`、`E2E.Tests`、`npm run test:e2e` 並全部為 `0 失敗`，缺一或任一失敗即退回重跑。
 
-## 4. 隔離環境
+## 4. 隔離環境與排隊鎖
 
-`S = 單號 % 128 + 128`，每張單的 port、網段與 compose 專案名稱都不同。範圍固定在 128～255：port 用 `S00`～`S99`（12800～25599，低於系統隨機埠 32768），網段用 `10.201.S`。不會撞到主目錄的 `10.201.112` 與預設埠，也不會撞到未指定 `LDAP_TEST_PORT_BASE` 時測試預設使用的 26000～31999。
-
-```bash
-N=125; S=$((N % 128 + 128))
-ss -ltnH | grep -E ":${S}[0-9]{2}\b"                                                              # 應無輸出
-docker network ls -q | xargs docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}' | grep -E "10\.20[123]\.$S\."   # 應無輸出
-```
-
-有輸出代表與另一張單（單號相差 128 的倍數）或殘留環境相撞：自己這張單的殘留就清掉，否則改挑 128～255 中沒人用的數字。
-
-```bash
-export E2E_COMPOSE_PROJECT=auth-e2e-$N AUTH_NET_PREFIX=10.201.$S
-export E2E_MEMBER_PORT=${S}00 E2E_AUTH_PORT=${S}01 E2E_DEVELOPER_PORT=${S}02 E2E_ADMIN_PORT=${S}03 E2E_MAILPIT_PORT=${S}04 E2E_SMSPIT_PORT=${S}05
-export LDAP_TEST_NET_PREFIX_1=10.202.$S LDAP_TEST_NET_PREFIX_2=10.203.$S LDAP_TEST_PORT_BASE=${S}10
-```
-
-- `E2E_COMPOSE_PROJECT` 與六個 `E2E_*_PORT` 缺一、或等於主環境的專案名稱／預設埠，Playwright 會在送出請求前中止。
-- 啟動、執行與關閉 e2e 的指令見 `README.md`「執行瀏覽器端到端測試」。後端完整測試：`dotnet test AuthPlatform.slnx -m:1`。
-- `S10`～`S99` 保留給後端測試（`LDAP_TEST_PORT_BASE=${S}10`，完整執行會取到 `${S}95`）；臨時服務只用 `S06`～`S09`，需要更多埠時不與後端測試同時跑。
+- 隔離環境一律透過 `scripts/tickets/env.sh <單號>` 產生（或由 `dispatch.sh merge` 寫入 `.scratch/env.sh`），避免與主環境（`8080`、`8091`～`8093`、`8025`、`8026`、`10.201.112`）或同餘（`單號 % 128` 相同）的殘留環境相撞。
+- `E2E_COMPOSE_PROJECT` 與六個 `E2E_*_PORT` 缺一或與主環境重複時，Playwright 會在送出請求前中止；用法見 `README.md`「執行瀏覽器端到端測試」。
+- `S10`～`S99` 保留給後端測試（`LDAP_TEST_PORT_BASE=${S}10`）；臨時服務只用 `S06`～`S09`。
+- 排隊鎖模式：後端測試與 compose 啟停用 `shared`（可彼此並行，等 `exclusive` 結束）；瀏覽器測試（`npm run test:e2e`）與變異測試（`scripts/mutation-test.sh`）用 `exclusive`，錯開 Docker 網路變動造成的 `net::ERR_NETWORK_CHANGED`。
 
 ## 5. 併入最新的 `main`
 
-步驟 3 開始前，以及併回前執行（`main` 沒前進時合併不會有動作）：
-
-```bash
-set -euo pipefail
-N=125; SLUG=ldap-login
-ROOT=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
-git -C "$ROOT/$N-$SLUG" merge main -m "🔀 chore(git)(#$N): 合併 main" -m "Bundle: #$N"
-```
-
-併回前合併後，用「併回前」樣板交步驟 3 的 tab 跑完整測試，通過才繼續。
+- 步驟 3 開始前與併回前執行 `scripts/tickets/sync.sh <單號> <worktree名稱>`（`main` 沒前進時不會有動作）。
+- 只允許 `npm run docs:build` 產出物（`docs/auth-platform-spec-guide.html`、`docs/specs/auth-platform-all-v1.yaml`、`docs/diagrams/*.svg`）自動取 `theirs` 後重建並提交；一般檔案衝突立即中止交人工處理。併回前同步後須重跑完整測試。
 
 ## 6. 併回、清除、關單
 
-整段透過 `bash <<'EOF'` 在獨立子行程執行（`set -euo pipefail` 才會生效），不要接 `| tail`，也不要拆開或改用 `;`、`||` 串接。任何一步失敗就會停下，確認 `main` 已含該分支後才會刪除 worktree 與關單。
-
-```bash
-bash <<'EOF'
-set -euxo pipefail
-N=125; SLUG=ldap-login
-ROOT=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
-WT=$ROOT/$N-$SLUG
-BR=$(git -C "$WT" branch --show-current)
-[ -n "$BR" ]
-[ "$BR" != main ]
-[ "$(git -C "$ROOT" branch --show-current)" = main ]
-[ -z "$(git -C "$WT" status --porcelain)" ]
-git -C "$ROOT" merge --ff-only "$BR"
-git -C "$ROOT" merge-base --is-ancestor "$BR" main
-docker compose -p "auth-e2e-$N" -f "$WT/docker-compose.yml" down -v --rmi local
-orca-ide worktree rm --worktree "name:$N-$SLUG" --delete-branch --json </dev/null
-[ ! -e "$WT" ]
-if git -C "$ROOT" show-ref --verify --quiet "refs/heads/$BR"; then git -C "$ROOT" branch -d "$BR"; fi
-gh issue close "$N" --comment "已併回本機 main（尚未推送）。"
-echo "#$N 完成"
-EOF
-```
-
-最後沒有印出「#125 完成」就是失敗，看最後一行 `+` 是哪一步，先查原因：
-
-- `--ff-only` 失敗：`main` 又前進了，回第 5 節先在該單分支併入 `main` 並重跑完整測試，通過後再重試。
-- worktree 有未提交的檔案：查清楚是什麼，該 commit 的 commit。不要用 `--force` 或 `branch -D`。
-- 已合併但刪除失敗：排除原因後整段重跑（可重複執行）。worktree 已刪、只差關單時，只補跑 `gh issue close`。
-
-主目錄的服務正在執行時，接著在主目錄重建受影響的服務：`docker compose up -d --build <服務>`。
+- 執行 `scripts/tickets/finish.sh <單號> <worktree名稱>`。任一前置檢查失敗（`merge.md` 缺失／未通過／缺組／失敗數非 0／`Commit` 不符 `HEAD`、worktree 不乾淨、主目錄已追蹤檔不乾淨、主目錄不在 `main`、`main` 已前進）即中止，不改動 `main`、worktree、分支、容器與工單。
+- `--ff-only` 或 `main` 已前進：先執行 `sync.sh` 並重跑完整測試後再試。
+- worktree 有未提交檔案：查明後處理，不用 `--force` 或 `branch -D`。
+- 已合併但清除失敗：排除原因後可重跑 `finish.sh`；worktree 已刪只差關單時，只補跑 `gh issue close`。
+- 主目錄的服務正在執行時，併回後在主目錄重建受影響的服務：`docker compose up -d --build <服務>`。
 
 ## 7. 變異測試
 
@@ -113,8 +65,8 @@ EOF
 步驟 4 由**審查者**在相關測試通過後執行；漏洞由 worktree 對話補測試，審查者重跑確認。先 commit 再開始，還原才不會丟掉修改。
 
 ```bash
-# 第 4 節的 export 之後；放背景執行
-scripts/mutation-test.sh "$(git merge-base main HEAD)"
+# 先載入隔離環境（eval "$(scripts/tickets/env.sh <單號>)"）；透過排隊鎖執行
+scripts/tickets/lock.sh exclusive -- scripts/mutation-test.sh "$(git merge-base main HEAD)"
 ```
 
 - 只變異本單改到的行（含未提交與新檔）。環境變數與結束碼見腳本開頭；報告在 `StrykerOutput/`。

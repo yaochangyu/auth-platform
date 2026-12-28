@@ -151,6 +151,7 @@ Playwright 載入設定時會檢查，符合下列任一條件就在送出請求
 - 埠號彼此重複
 
 ```bash
+# 手動指定一組隔離環境，或依單號產生：eval "$(scripts/tickets/env.sh <單號>)"
 export E2E_COMPOSE_PROJECT=auth-e2e
 export E2E_MEMBER_PORT=9500 E2E_AUTH_PORT=9501 E2E_DEVELOPER_PORT=9502 E2E_ADMIN_PORT=9503
 export E2E_MAILPIT_PORT=9504 E2E_SMSPIT_PORT=9505
@@ -166,7 +167,7 @@ docker compose -p "$E2E_COMPOSE_PROJECT" -f docker-compose.yml -f docker-compose
 
 #### commit 前檢查與 CI
 
-`npm run check` 檢查 e2e 型別、`scripts/*.sh` 與 `.githooks/*` 語法，以及 `docs:build` 的產出物是否與來源同步（**不含互動圖** `docs/diagrams-interactive/`）。
+`npm run check` 檢查 e2e 型別、`scripts/*.sh`、`scripts/tickets/*.sh` 與 `.githooks/*` 語法，以及 `docs:build` 的產出物是否與來源同步（**不含互動圖** `docs/diagrams-interactive/`）。
 
 啟用版控內的 git hook，每個 clone 執行一次即可（worktree 共用此設定）：`git config core.hooksPath .githooks`。啟用後每個 worktree 都要先 `npm ci`。hook 會擋下：
 

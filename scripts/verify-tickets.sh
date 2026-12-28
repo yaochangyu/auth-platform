@@ -248,7 +248,7 @@ seg_lifecycle() {
   echo "main change" >"$repo/main-only.txt"
   echo "<html>main-generated</html>" >"$repo/docs/auth-platform-spec-guide.html"
   echo "<svg>main-svg</svg>" >"$repo/docs/diagrams/01-system-topology.svg"
-  git -C "$repo" add -A && git -C "$repo" commit -q -m "main 前進"
+  git -C "$repo" add main-only.txt docs && git -C "$repo" commit -q -m "main 前進"
 
   echo "<html>wt-generated</html>" >"$wt/docs/auth-platform-spec-guide.html"
   echo "<svg>wt-svg</svg>" >"$wt/docs/diagrams/01-system-topology.svg"
@@ -266,7 +266,7 @@ seg_lifecycle() {
   # 3b. sync.sh 遇到一般檔案衝突（含同時有產出物衝突）應中止且不可自動 commit
   echo "main-conflict" >"$repo/conflict.txt"
   echo "<html>main-gen-2</html>" >"$repo/docs/auth-platform-spec-guide.html"
-  git -C "$repo" add -A && git -C "$repo" commit -q -m "main conflict"
+  git -C "$repo" add conflict.txt docs && git -C "$repo" commit -q -m "main conflict"
   echo "wt-conflict" >"$wt/conflict.txt"
   echo "<html>wt-gen-2</html>" >"$wt/docs/auth-platform-spec-guide.html"
   git -C "$wt" add -A && git -C "$wt" commit -q -m "wt conflict" -m "Bundle: #212"

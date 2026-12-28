@@ -11,7 +11,7 @@ echo "== e2e 型別檢查"
 npx --no-install tsc -p tsconfig.e2e.json --noEmit || failed+=("e2e 型別檢查")
 
 echo "== 腳本語法檢查"
-for f in scripts/*.sh .githooks/*; do
+for f in scripts/*.sh scripts/tickets/*.sh .githooks/*; do
   bash -n "$f" || failed+=("語法錯誤：$f")
 done
 
