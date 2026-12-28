@@ -13,10 +13,12 @@ import type { ApplicationRequest, CreateApplicationRequest, FieldConsentItem } f
 
 const applicationId = String(useRoute().params.applicationId)
 const { isLoading, isSaving, error, application, fetchOne, update, resubmit, updateFieldConsents } = useApplications()
-const { client, error: clientError, fetchClient } = useOAuthClient(applicationId)
+const { client, isLoading: isClientLoading, error: clientError, fetchClient } = useOAuthClient(applicationId)
 const saved = ref(false)
 const resubmitted = ref(false)
 const fieldsSaved = ref(false)
+// 重新送審會寫入變更紀錄但不換頁，換 key 讓歷史清單重新載入。
+const activityLogsVersion = ref(0)
 const displayError = computed(() => error.value ?? (clientError.value?.status === 0 ? clientError.value : null))
 const activeFieldConsentDraft = computed(() => {
   if (!application.value) return []
@@ -41,6 +43,7 @@ async function onSubmitResubmit(request: CreateApplicationRequest) {
   fieldsSaved.value = false
   if (await resubmit(applicationId, request)) {
     resubmitted.value = true
+    activityLogsVersion.value++
     await fetchClient()
   }
 }
@@ -148,8 +151,8 @@ async function onSaveFieldConsents(items: FieldConsentItem[]) {
         />
       </template>
 
-      <OAuthQuickstartPanel :client-id="application.clientId" :client="client" />
-      <ActivityLogsPanel :application-id="applicationId" />
+      <OAuthQuickstartPanel :client-id="application.clientId" :client="client" :is-client-loading="isClientLoading" />
+      <ActivityLogsPanel :key="activityLogsVersion" :application-id="applicationId" />
     </template>
   </main>
 </template>

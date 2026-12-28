@@ -35,6 +35,7 @@ public class OAuthClientController(
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> Put(Guid applicationId, OAuthClientRequest request, CancellationToken cancellationToken)
     {
         var validation = await validator.ValidateAsync(request, cancellationToken);
@@ -71,6 +72,7 @@ public class OAuthClientController(
     [ProducesResponseType(typeof(IssuedClientSecretResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> IssueSecret(Guid applicationId, CancellationToken cancellationToken)
     {
         await using var transaction = await applications.BeginTransactionAsync(cancellationToken);
@@ -120,6 +122,7 @@ public class OAuthClientController(
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> RevokeSecret(Guid applicationId, Guid secretId, CancellationToken cancellationToken)
     {
         await using var transaction = await applications.BeginTransactionAsync(cancellationToken);

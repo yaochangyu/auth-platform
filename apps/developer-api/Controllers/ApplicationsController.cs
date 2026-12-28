@@ -55,6 +55,7 @@ public class ApplicationsController(
     [HttpPost]
     [ProducesResponseType(typeof(ApplicationResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> Create(CreateApplicationRequest request, CancellationToken cancellationToken)
     {
         var validation = await createValidator.ValidateAsync(request, cancellationToken);
@@ -93,7 +94,7 @@ public class ApplicationsController(
         await transaction.CommitAsync(cancellationToken);
 
         var consents = await repository.ListFieldConsentsAsync(application.Id, cancellationToken);
-        return this.CreatedAtAction(nameof(this.Get), new { applicationId = application.Id }, ApplicationResponse.From(application, consents));
+        return this.CreatedAtAction(nameof(this.Get), new { applicationId = application.Id }, ApplicationResponse.From(application, consents, activeMemberCount: 0));
     }
 
     [HttpPut("{applicationId:guid}")]
@@ -147,6 +148,7 @@ public class ApplicationsController(
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> Resubmit(Guid applicationId, CreateApplicationRequest request, CancellationToken cancellationToken)
     {
         var validation = await createValidator.ValidateAsync(request, cancellationToken);

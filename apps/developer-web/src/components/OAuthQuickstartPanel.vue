@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { Button } from '@/components/ui/button'
+import { useClipboard } from '@/composables/useClipboard'
 import {
-  buildQuickstartSnippets,
+  buildHmacSnippet,
+  buildPkceSnippet,
   SNIPPET_LANGUAGES,
   type SnippetLanguage,
 } from '@/lib/quickstartSnippets'
@@ -11,13 +13,15 @@ import type { OAuthClientDto } from '@/types/oauthClient'
 const props = defineProps<{
   clientId: string
   client: OAuthClientDto | null
+  isClientLoading: boolean
 }>()
 
+const COPY_FAILED_MESSAGE = '無法自動複製，請手動選取內容複製。'
 const authBaseUrl = (import.meta.env.VITE_AUTH_SERVER_URL ?? 'http://localhost:5102').replace(/\/$/, '')
 const developerBaseUrl = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:5103'
 
 const selectedLang = ref<SnippetLanguage>('cURL')
-const copiedKey = ref<string | null>(null)
+const { copiedKey, failedKey, copy } = useClipboard()
 
 const endpoints = computed(() => [
   { key: 'discovery', label: 'Discovery', url: `${authBaseUrl}/.well-known/openid-configuration` },
@@ -27,20 +31,26 @@ const endpoints = computed(() => [
   { key: 'userinfo', label: 'UserInfo', url: `${authBaseUrl}/connect/userinfo` },
 ])
 
-const snippets = computed(() =>
-  buildQuickstartSnippets(selectedLang.value, {
+// 沒有實際的 OAuth 設定就不產生 PKCE 範例，避免帶入假的類型或回調網址。
+const pkceSnippet = computed(() => {
+  const redirectUri = props.client?.redirectUris[0]
+  if (!props.client || !redirectUri) return null
+  return buildPkceSnippet(selectedLang.value, {
     authBaseUrl,
-    developerBaseUrl,
     clientId: props.clientId,
-    clientType: props.client?.clientType ?? 'Public',
-    redirectUri: props.client?.redirectUris[0] ?? 'https://example.com/callback',
-    scope: props.client?.scopes.join(' ') || 'openid profile',
-  }),
-)
+    clientType: props.client.clientType,
+    redirectUri,
+    scope: props.client.scopes.join(' '),
+  })
+})
+const pkceUnavailableReason = computed(() => {
+  if (props.client) return '請先到 OAuth 設定頁填寫 Redirect URI。'
+  return props.isClientLoading ? '載入中...' : '無法取得 OAuth 設定，請重新整理。'
+})
+const hmacSnippet = computed(() => buildHmacSnippet(selectedLang.value, developerBaseUrl))
 
 async function copyText(key: string, value: string) {
-  await navigator.clipboard.writeText(value)
-  copiedKey.value = key
+  await copy(key, value)
   setTimeout(() => {
     if (copiedKey.value === key) {
       copiedKey.value = null
@@ -77,6 +87,7 @@ async function copyText(key: string, value: string) {
         >
           {{ copiedKey === ep.key ? '已複製' : '複製' }}
         </Button>
+        <p v-if="failedKey === ep.key" class="w-full text-destructive">{{ COPY_FAILED_MESSAGE }}</p>
       </li>
     </ul>
 
@@ -103,27 +114,31 @@ async function copyText(key: string, value: string) {
       <div class="space-y-2">
         <div class="flex items-center justify-between">
           <p class="text-xs font-medium text-foreground">OAuth 2.1 Authorization Code + PKCE 換票</p>
-          <Button type="button" size="sm" variant="outline" @click="copyText('pkce', snippets.pkce)">
+          <Button v-if="pkceSnippet" type="button" size="sm" variant="outline" @click="copyText('pkce', pkceSnippet)">
             {{ copiedKey === 'pkce' ? '已複製' : '複製' }}
           </Button>
         </div>
+        <p v-if="failedKey === 'pkce'" class="text-xs text-destructive">{{ COPY_FAILED_MESSAGE }}</p>
         <pre
+          v-if="pkceSnippet"
           data-testid="quickstart-pkce-code"
           class="overflow-x-auto rounded-md border bg-muted p-3 text-xs leading-relaxed text-foreground"
-        >{{ snippets.pkce }}</pre>
+        >{{ pkceSnippet }}</pre>
+        <p v-else class="text-xs text-muted-foreground">{{ pkceUnavailableReason }}</p>
       </div>
 
       <div class="space-y-2">
         <div class="flex items-center justify-between">
           <p class="text-xs font-medium text-foreground">M2M API Key + HMAC-SHA256 簽章呼叫</p>
-          <Button type="button" size="sm" variant="outline" @click="copyText('hmac', snippets.hmac)">
+          <Button type="button" size="sm" variant="outline" @click="copyText('hmac', hmacSnippet)">
             {{ copiedKey === 'hmac' ? '已複製' : '複製' }}
           </Button>
         </div>
+        <p v-if="failedKey === 'hmac'" class="text-xs text-destructive">{{ COPY_FAILED_MESSAGE }}</p>
         <pre
           data-testid="quickstart-hmac-code"
           class="overflow-x-auto rounded-md border bg-muted p-3 text-xs leading-relaxed text-foreground"
-        >{{ snippets.hmac }}</pre>
+        >{{ hmacSnippet }}</pre>
       </div>
     </div>
   </section>

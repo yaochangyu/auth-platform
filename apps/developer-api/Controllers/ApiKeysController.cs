@@ -39,6 +39,7 @@ public class ApiKeysController(
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> Create(Guid applicationId, ApiKeyRequest request, CancellationToken cancellationToken)
     {
         await using var transaction = await applications.BeginTransactionAsync(cancellationToken);
@@ -93,6 +94,7 @@ public class ApiKeysController(
     [HttpDelete("{keyId:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> Revoke(Guid applicationId, Guid keyId, CancellationToken cancellationToken)
     {
         await using var transaction = await applications.BeginTransactionAsync(cancellationToken);

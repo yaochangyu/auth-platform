@@ -2,54 +2,61 @@ import type { OAuthClientType } from '@/types/oauthClient'
 
 export type SnippetLanguage = 'cURL' | 'C#' | 'TypeScript' | 'Python'
 
-export interface SnippetOptions {
+export interface PkceOptions {
   authBaseUrl: string
-  developerBaseUrl: string
   clientId: string
   clientType: OAuthClientType
   redirectUri: string
   scope: string
 }
 
-export interface SnippetPair {
-  pkce: string
-  hmac: string
-}
-
 export const SNIPPET_LANGUAGES: readonly SnippetLanguage[] = ['cURL', 'C#', 'TypeScript', 'Python']
 
-export function buildQuickstartSnippets(lang: SnippetLanguage, opts: SnippetOptions): SnippetPair {
-  switch (lang) {
-    case 'cURL':
-      return { pkce: curlPkce(opts), hmac: curlHmac(opts) }
-    case 'C#':
-      return { pkce: csharpPkce(opts), hmac: csharpHmac(opts) }
-    case 'TypeScript':
-      return { pkce: tsPkce(opts), hmac: tsHmac(opts) }
-    case 'Python':
-      return { pkce: pythonPkce(opts), hmac: pythonHmac(opts) }
-  }
+export function buildPkceSnippet(lang: SnippetLanguage, opts: PkceOptions): string {
+  return { cURL: curlPkce, 'C#': csharpPkce, TypeScript: tsPkce, Python: pythonPkce }[lang](opts)
 }
 
-function curlPkce(o: SnippetOptions): string {
+export function buildHmacSnippet(lang: SnippetLanguage, developerBaseUrl: string): string {
+  return { cURL: curlHmac, 'C#': csharpHmac, TypeScript: tsHmac, Python: pythonHmac }[lang](developerBaseUrl)
+}
+
+// Redirect URI 等值由開發者自行填寫，一律依語言跳脫，避免範例壞掉或執行到資料內容。
+const shellQuote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`
+
+// JSON 字串同時是合法的 C#、TypeScript、Python 常值；另跳脫 C# 視為換行的三個字元。
+const literal = (value: string) =>
+  JSON.stringify(value).replace(/[\u0085\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
+
+function curlPkce(o: PkceOptions): string {
   const secretArg = o.clientType === 'Confidential'
     ? ` \\\n  --data-urlencode "client_secret=\${CLIENT_SECRET:?請設定環境變數 CLIENT_SECRET}"`
     : ''
+  const query = new URLSearchParams({
+    client_id: o.clientId,
+    response_type: 'code',
+    redirect_uri: o.redirectUri,
+    scope: o.scope,
+    code_challenge_method: 'S256',
+  })
   return `#!/usr/bin/env bash
 set -euo pipefail
 
-CLIENT_ID="${o.clientId}"
-REDIRECT_URI="${o.redirectUri}"
-SCOPE="${o.scope}"
+CLIENT_ID=${shellQuote(o.clientId)}
+REDIRECT_URI=${shellQuote(o.redirectUri)}
 VERIFIER="$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\\n')"
 CHALLENGE="$(printf '%s' "$VERIFIER" | openssl dgst -sha256 -binary | openssl base64 -A | tr '+/' '-_' | tr -d '=')"
+STATE="$(openssl rand -hex 16)"
 
-AUTH_URL="$(python3 -c 'import urllib.parse, sys; print(sys.argv[1] + "?" + urllib.parse.urlencode({"client_id": sys.argv[2], "response_type": "code", "redirect_uri": sys.argv[3], "scope": sys.argv[4], "code_challenge": sys.argv[5], "code_challenge_method": "S256"}))' \\
-  "${o.authBaseUrl}/connect/authorize" "$CLIENT_ID" "$REDIRECT_URI" "$SCOPE" "$CHALLENGE")"
+AUTH_URL=${shellQuote(`${o.authBaseUrl}/connect/authorize?${query}`)}"&code_challenge=$CHALLENGE&state=$STATE"
 echo "請於瀏覽器開啟並完成同意：$AUTH_URL"
-read -r -p "貼上回調網址中的 code：" CODE
+read -r -p "貼上完整回調網址：" CALLBACK_URL
 
-curl -fsS -X POST "${o.authBaseUrl}/connect/token" \\
+# 取最後一個同名參數：code 與 state 附加在 Redirect URI 原有的查詢字串之後
+param() { [[ "$CALLBACK_URL" =~ .*[?\\&]$1=([^\\&#]*) ]] && printf '%s' "\${BASH_REMATCH[1]}"; }
+[[ "$(param state)" == "$STATE" ]] || { echo "state 不符，中止換票" >&2; exit 1; }
+CODE="$(param code)" || { echo "回調網址沒有 code" >&2; exit 1; }
+
+curl -fsS -X POST ${shellQuote(`${o.authBaseUrl}/connect/token`)} \\
   --data-urlencode "grant_type=authorization_code" \\
   --data-urlencode "client_id=$CLIENT_ID" \\
   --data-urlencode "code=$CODE" \\
@@ -58,7 +65,7 @@ curl -fsS -X POST "${o.authBaseUrl}/connect/token" \\
 echo`
 }
 
-function curlHmac(o: SnippetOptions): string {
+function curlHmac(developerBaseUrl: string): string {
   return `#!/usr/bin/env bash
 set -euo pipefail
 
@@ -72,7 +79,7 @@ BODY_HASH="$(printf '%s' "$BODY" | openssl dgst -sha256 | awk '{print $NF}')"
 CANONICAL="$(printf '%s\\n%s\\n%s\\n%s' "$METHOD" "$PATH_AND_QUERY" "$TS" "$BODY_HASH")"
 SIGNATURE="$(printf '%s' "$CANONICAL" | openssl dgst -sha256 -hmac "$API_SECRET" | awk '{print $NF}')"
 
-curl -fsS -X POST "${o.developerBaseUrl}$PATH_AND_QUERY" \\
+curl -fsS -X POST "${developerBaseUrl}$PATH_AND_QUERY" \\
   -H "Content-Type: application/json" \\
   -H "X-Api-Key: $API_KEY" \\
   -H "X-Timestamp: $TS" \\
@@ -81,7 +88,7 @@ curl -fsS -X POST "${o.developerBaseUrl}$PATH_AND_QUERY" \\
 echo`
 }
 
-function pythonPkce(o: SnippetOptions): string {
+function pythonPkce(o: PkceOptions): string {
   const secretImport = o.clientType === 'Confidential' ? 'import os\n' : ''
   const secretField = o.clientType === 'Confidential'
     ? `\n    "client_secret": os.environ["CLIENT_SECRET"],`
@@ -89,12 +96,14 @@ function pythonPkce(o: SnippetOptions): string {
   return `${secretImport}import base64
 import hashlib
 import secrets
+import sys
 import urllib.parse
 import urllib.request
 
-client_id = "${o.clientId}"
-redirect_uri = "${o.redirectUri}"
-scope = "${o.scope}"
+client_id = ${literal(o.clientId)}
+redirect_uri = ${literal(o.redirectUri)}
+scope = ${literal(o.scope)}
+state = secrets.token_urlsafe(16)
 verifier = base64.urlsafe_b64encode(secrets.token_bytes(32)).rstrip(b"=").decode()
 challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
 
@@ -105,9 +114,15 @@ params = urllib.parse.urlencode({
     "scope": scope,
     "code_challenge": challenge,
     "code_challenge_method": "S256",
+    "state": state,
 })
 print(f"請於瀏覽器開啟並完成同意：${o.authBaseUrl}/connect/authorize?{params}", flush=True)
-code = input("貼上回調網址中的 code：").strip()
+callback = urllib.parse.parse_qs(urllib.parse.urlsplit(input("貼上完整回調網址：").strip()).query)
+if callback.get("state", [""])[-1] != state:
+    sys.exit("state 不符，中止換票")
+code = callback.get("code", [""])[-1]
+if not code:
+    sys.exit("回調網址沒有 code")
 
 form = urllib.parse.urlencode({
     "grant_type": "authorization_code",
@@ -121,7 +136,7 @@ with urllib.request.urlopen(req) as resp:
     print(resp.read().decode())`
 }
 
-function pythonHmac(o: SnippetOptions): string {
+function pythonHmac(developerBaseUrl: string): string {
   return `import hashlib
 import hmac
 import os
@@ -139,7 +154,7 @@ canonical = f"{method}\\n{path_and_query}\\n{ts}\\n{body_hash}".encode()
 signature = hmac.new(api_secret.encode(), canonical, hashlib.sha256).hexdigest()
 
 req = urllib.request.Request(
-    f"${o.developerBaseUrl}{path_and_query}",
+    f"${developerBaseUrl}{path_and_query}",
     data=body,
     method=method,
     headers={
@@ -153,16 +168,17 @@ with urllib.request.urlopen(req) as resp:
     print(resp.read().decode())`
 }
 
-function tsPkce(o: SnippetOptions): string {
+function tsPkce(o: PkceOptions): string {
   const secretEntry = o.clientType === 'Confidential'
     ? `\n  client_secret: process.env.CLIENT_SECRET ?? '',`
     : ''
   return `import { createHash, randomBytes } from 'node:crypto'
 import { createInterface } from 'node:readline/promises'
 
-const clientId = '${o.clientId}'
-const redirectUri = '${o.redirectUri}'
-const scope = '${o.scope}'
+const clientId = ${literal(o.clientId)}
+const redirectUri = ${literal(o.redirectUri)}
+const scope = ${literal(o.scope)}
+const state = randomBytes(16).toString('base64url')
 const verifier = randomBytes(32).toString('base64url')
 const challenge = createHash('sha256').update(verifier).digest('base64url')
 
@@ -173,12 +189,22 @@ const params = new URLSearchParams({
   scope,
   code_challenge: challenge,
   code_challenge_method: 'S256',
+  state,
 })
 console.log(\`請於瀏覽器開啟並完成同意：${o.authBaseUrl}/connect/authorize?\${params}\`)
 
 const rl = createInterface({ input: process.stdin, output: process.stdout })
-const code = (await rl.question('貼上回調網址中的 code：')).trim()
+const callback = new URL((await rl.question('貼上完整回調網址：')).trim()).searchParams
 rl.close()
+if (callback.getAll('state').at(-1) !== state) {
+  console.error('state 不符，中止換票')
+  process.exit(1)
+}
+const code = callback.getAll('code').at(-1)
+if (!code) {
+  console.error('回調網址沒有 code')
+  process.exit(1)
+}
 
 const form = new URLSearchParams({
   grant_type: 'authorization_code',
@@ -194,7 +220,7 @@ const res = await fetch('${o.authBaseUrl}/connect/token', {
 console.log(await res.text())`
 }
 
-function tsHmac(o: SnippetOptions): string {
+function tsHmac(developerBaseUrl: string): string {
   return `import { createHash, createHmac } from 'node:crypto'
 
 const apiKey = process.env.API_KEY ?? ''
@@ -207,7 +233,7 @@ const bodyHash = createHash('sha256').update(body, 'utf8').digest('hex')
 const canonical = \`\${method}\\n\${pathAndQuery}\\n\${ts}\\n\${bodyHash}\`
 const signature = createHmac('sha256', apiSecret).update(canonical, 'utf8').digest('hex')
 
-const res = await fetch(\`${o.developerBaseUrl}\${pathAndQuery}\`, {
+const res = await fetch(\`${developerBaseUrl}\${pathAndQuery}\`, {
   method,
   headers: {
     'Content-Type': 'application/json',
@@ -220,22 +246,24 @@ const res = await fetch(\`${o.developerBaseUrl}\${pathAndQuery}\`, {
 console.log(await res.text())`
 }
 
-function csharpPkce(o: SnippetOptions): string {
+function csharpPkce(o: PkceOptions): string {
   const secretPair = o.clientType === 'Confidential'
     ? `\n    ["client_secret"] = Environment.GetEnvironmentVariable("CLIENT_SECRET") ?? "",`
     : ''
   return `using System.Security.Cryptography;
 using System.Text;
+using System.Web;
 
-var clientId = "${o.clientId}";
-var redirectUri = "${o.redirectUri}";
-var scope = "${o.scope}";
+var clientId = ${literal(o.clientId)};
+var redirectUri = ${literal(o.redirectUri)};
+var scope = ${literal(o.scope)};
 
 static string Base64Url(byte[] bytes) =>
     Convert.ToBase64String(bytes).Replace('+', '-').Replace('/', '_').TrimEnd('=');
 
 var verifier = Base64Url(RandomNumberGenerator.GetBytes(32));
 var challenge = Base64Url(SHA256.HashData(Encoding.UTF8.GetBytes(verifier)));
+var state = Base64Url(RandomNumberGenerator.GetBytes(16));
 
 var authUrl = $"${o.authBaseUrl}/connect/authorize"
     + $"?client_id={Uri.EscapeDataString(clientId)}"
@@ -243,10 +271,22 @@ var authUrl = $"${o.authBaseUrl}/connect/authorize"
     + $"&redirect_uri={Uri.EscapeDataString(redirectUri)}"
     + $"&scope={Uri.EscapeDataString(scope)}"
     + $"&code_challenge={Uri.EscapeDataString(challenge)}"
-    + "&code_challenge_method=S256";
+    + "&code_challenge_method=S256"
+    + $"&state={state}";
 
 Console.WriteLine($"請於瀏覽器開啟並完成同意：{authUrl}");
-var code = (Console.ReadLine() ?? "").Trim();
+var callback = HttpUtility.ParseQueryString(new Uri((Console.ReadLine() ?? "").Trim()).Query);
+if (callback.GetValues("state")?.LastOrDefault() != state)
+{
+    Console.Error.WriteLine("state 不符，中止換票");
+    Environment.Exit(1);
+}
+var code = callback.GetValues("code")?.LastOrDefault();
+if (string.IsNullOrEmpty(code))
+{
+    Console.Error.WriteLine("回調網址沒有 code");
+    Environment.Exit(1);
+}
 
 using var http = new HttpClient();
 var form = new Dictionary<string, string>
@@ -261,7 +301,7 @@ using var res = await http.PostAsync("${o.authBaseUrl}/connect/token", new FormU
 Console.WriteLine(await res.Content.ReadAsStringAsync());`
 }
 
-function csharpHmac(o: SnippetOptions): string {
+function csharpHmac(developerBaseUrl: string): string {
   return `using System.Security.Cryptography;
 using System.Text;
 
@@ -278,7 +318,7 @@ var signature = Convert.ToHexStringLower(
     HMACSHA256.HashData(Encoding.UTF8.GetBytes(apiSecret), Encoding.UTF8.GetBytes(canonical)));
 
 using var http = new HttpClient();
-using var req = new HttpRequestMessage(HttpMethod.Post, $"${o.developerBaseUrl}{pathAndQuery}");
+using var req = new HttpRequestMessage(HttpMethod.Post, $"${developerBaseUrl}{pathAndQuery}");
 req.Content = new StringContent(body, Encoding.UTF8, "application/json");
 req.Headers.Add("X-Api-Key", apiKey);
 req.Headers.Add("X-Timestamp", ts);

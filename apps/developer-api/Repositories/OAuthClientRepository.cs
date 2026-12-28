@@ -50,17 +50,7 @@ public class OAuthClientRepository(
             return new OAuthClientState(OAuthClientType.Public, [], [], [], ClientSecretSet.Empty);
         }
 
-        var properties = await applications.GetPropertiesAsync(application, cancellationToken);
-        return new OAuthClientState(
-            await applications.GetClientTypeAsync(application, cancellationToken) == ClientTypes.Confidential
-                ? OAuthClientType.Confidential
-                : OAuthClientType.Public,
-            [.. await applications.GetRedirectUrisAsync(application, cancellationToken)],
-            [.. await applications.GetPostLogoutRedirectUrisAsync(application, cancellationToken)],
-            [.. (await applications.GetPermissionsAsync(application, cancellationToken))
-                .Where(permission => permission.StartsWith(Permissions.Prefixes.Scope, StringComparison.Ordinal))
-                .Select(permission => permission[Permissions.Prefixes.Scope.Length..])],
-            properties.TryGetValue(ClientSecretSet.PropertyName, out var secrets) ? ClientSecretSet.FromJson(secrets) : ClientSecretSet.Empty);
+        return await this.ReadStateAsync(application, cancellationToken);
     }
 
     public Task SaveConfigAsync(
@@ -149,10 +139,17 @@ public class OAuthClientRepository(
                 await applications.UpdateAsync(existing, descriptor, cancellationToken);
             }
 
-            if (beforeState is null || HasOAuthConfigChanged(beforeState, request))
+            // 比對與記錄實際保存的值：等價網址（例如只差結尾斜線）在 Uri 集合中只會留下一個。
+            string[] redirectUris = [.. descriptor.RedirectUris.Select(uri => uri.OriginalString)];
+            string[] postLogoutRedirectUris = [.. descriptor.PostLogoutRedirectUris.Select(uri => uri.OriginalString)];
+            if (beforeState is null
+                || beforeState.ClientType != request.ClientType
+                || !SetEquals(beforeState.RedirectUris, redirectUris)
+                || !SetEquals(beforeState.PostLogoutRedirectUris, postLogoutRedirectUris)
+                || !SetEquals(beforeState.Scopes, request.Scopes))
             {
                 var beforeJson = beforeState is null ? null : SerializeConfig(beforeState.ClientType, beforeState.RedirectUris, beforeState.PostLogoutRedirectUris, beforeState.Scopes);
-                var afterJson = SerializeConfig(request.ClientType, request.RedirectUris, request.PostLogoutRedirectUris, request.Scopes);
+                var afterJson = SerializeConfig(request.ClientType, redirectUris, postLogoutRedirectUris, request.Scopes);
                 var detailsJson = clearedSecrets > 0 ? JsonSerializer.Serialize(new { clearedSecrets }) : null;
                 await audit.WriteAsync(
                     project.OwnerMemberId,
@@ -272,12 +269,6 @@ public class OAuthClientRepository(
                 .Select(permission => permission[Permissions.Prefixes.Scope.Length..])],
             properties.TryGetValue(ClientSecretSet.PropertyName, out var secrets) ? ClientSecretSet.FromJson(secrets) : ClientSecretSet.Empty);
     }
-
-    private static bool HasOAuthConfigChanged(OAuthClientState before, OAuthClientRequest after) =>
-        before.ClientType != after.ClientType
-        || !SetEquals(before.RedirectUris, after.RedirectUris)
-        || !SetEquals(before.PostLogoutRedirectUris, after.PostLogoutRedirectUris)
-        || !SetEquals(before.Scopes, after.Scopes);
 
     private static bool SetEquals(IEnumerable<string> a, IEnumerable<string> b) =>
         a.ToHashSet(StringComparer.Ordinal).SetEquals(b);

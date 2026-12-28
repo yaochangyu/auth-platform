@@ -26,8 +26,8 @@ public record ApplicationResponse(
 {
     public static ApplicationResponse From(
         DeveloperApplication application,
-        IReadOnlyList<DeveloperApplicationFieldConsent>? consents = null,
-        int activeMemberCount = 0)
+        IReadOnlyList<DeveloperApplicationFieldConsent>? consents,
+        int activeMemberCount)
     {
         var approved = consents?
             .Where(c => c.Stage == MemberConsentFields.StageApproved)

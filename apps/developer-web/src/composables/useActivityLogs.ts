@@ -18,6 +18,9 @@ export function useActivityLogs(applicationId: string) {
       } else {
         error.value = await problemOf(response)
       }
+    } catch {
+      // 200 但不是 JSON（例如 Proxy 回的錯誤頁）時不能顯示成「尚無變更紀錄」。
+      error.value = { title: '發生未預期的錯誤，請稍後再試。', status: 0 }
     } finally {
       isLoading.value = false
     }

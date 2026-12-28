@@ -8,13 +8,14 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DeveloperApi.Security;
 
-public class AuditUnavailableException(Exception inner) : Exception("稽核紀錄無法寫入", inner);
+public class AuditUnavailableException(Exception inner, string title = "稽核紀錄無法寫入，變更未套用，請稍後再試")
+    : Exception(title, inner);
 
 public sealed class AuditUnavailableExceptionFilter : IExceptionFilter
 {
     public void OnException(ExceptionContext context)
     {
-        if (context.Exception is not AuditUnavailableException)
+        if (context.Exception is not AuditUnavailableException exception)
         {
             return;
         }
@@ -22,7 +23,7 @@ public sealed class AuditUnavailableExceptionFilter : IExceptionFilter
         var problem = new ProblemDetails
         {
             Type = "https://auth.1111.com.tw/errors/audit-not-ready",
-            Title = "稽核紀錄無法寫入，變更未套用，請稍後再試",
+            Title = exception.Message,
             Status = StatusCodes.Status503ServiceUnavailable,
         };
         context.Result = new ObjectResult(problem)
@@ -137,7 +138,7 @@ public class DeveloperAudit(
         }
         catch (DbException ex)
         {
-            throw new AuditUnavailableException(ex);
+            throw new AuditUnavailableException(ex, "變更歷史暫時無法讀取，請稍後再試");
         }
     }
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { watch } from 'vue'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -12,6 +12,7 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { useClipboard } from '@/composables/useClipboard'
 import type { ClientSecretSummary, IssuedClientSecret } from '@/types/oauthClient'
 
 const props = defineProps<{
@@ -27,23 +28,10 @@ const emit = defineEmits<{
   dismiss: []
 }>()
 
-const copied = ref(false)
-const copyFailed = ref(false)
+const { copiedKey, failedKey, copy, reset } = useClipboard()
 
 // 再次發行新 Secret 時，先前的「已複製」不能沿用到新的這一組。
-watch(() => props.issuedSecret?.id, () => {
-  copied.value = false
-  copyFailed.value = false
-})
-
-async function copy(secret: string) {
-  try {
-    await navigator.clipboard.writeText(secret)
-    copied.value = true
-  } catch {
-    copyFailed.value = true
-  }
-}
+watch(() => props.issuedSecret?.id, reset)
 
 const statusLabel: Record<ClientSecretSummary['status'], string> = {
   Active: '使用中',
@@ -71,9 +59,9 @@ const statusLabel: Record<ClientSecretSummary['status'], string> = {
     <div v-if="issuedSecret" class="space-y-3 rounded-lg border border-destructive/50 bg-destructive/5 p-4" role="alert">
       <p class="text-sm font-medium text-destructive">請立即複製並妥善保存：這組 Secret 只會顯示這一次，關閉後無法再查看。</p>
       <code class="block break-all rounded-md bg-background p-2 text-sm">{{ issuedSecret.secret }}</code>
-      <p v-if="copyFailed" class="text-sm text-destructive">無法自動複製，請手動選取上方的 Secret 複製。</p>
+      <p v-if="failedKey" class="text-sm text-destructive">無法自動複製，請手動選取上方的 Secret 複製。</p>
       <div class="flex gap-2">
-        <Button size="sm" @click="copy(issuedSecret.secret)">{{ copied ? '已複製' : '一鍵複製' }}</Button>
+        <Button size="sm" @click="copy('secret', issuedSecret.secret)">{{ copiedKey ? '已複製' : '一鍵複製' }}</Button>
         <Button size="sm" variant="outline" @click="emit('dismiss')">我已保存，關閉</Button>
       </div>
     </div>

@@ -261,10 +261,11 @@ test('OAuth 設定未載入、讀取失敗或沒有 Redirect URI 時不產生 PK
   await expect(page.getByTestId('copy-endpoint-token')).toBeVisible()
 
   await page.unroute(url)
-  await page.route(url, async (route) => {
-    const response = await route.fetch()
-    await route.fulfill({ response, json: { ...(await response.json()), redirectUris: [] } })
-  })
+  await page.route(url, (route) =>
+    route.fulfill({
+      json: { clientType: 'Public', redirectUris: [], postLogoutRedirectUris: [], scopes: ['openid'], allowedScopes: ['openid'], secrets: [] },
+    }),
+  )
   await page.reload()
   await expect(page.getByText('請先到 OAuth 設定頁填寫 Redirect URI')).toBeVisible()
   await expect(pkce).toHaveCount(0)
