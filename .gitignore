@@ -56,3 +56,6 @@ docs/diagrams-interactive/.archify-*
 
 # #108：member-web 原始碼只有 .ts／.vue，避免編譯產物再被提交
 apps/member-web/src/**/*.js
+
+# Stryker.NET 變異測試報告
+StrykerOutput/

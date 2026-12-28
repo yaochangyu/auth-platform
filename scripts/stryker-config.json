@@ -1,0 +1,6 @@
+{
+  "stryker-config": {
+    "additional-timeout": 30000,
+    "disable-mix-mutants": true
+  }
+}
