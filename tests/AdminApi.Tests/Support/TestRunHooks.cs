@@ -36,8 +36,22 @@ public static class TestRunHooks
 
     public static string ConnectionString { get; private set; } = string.Empty;
 
+    // 變異測試（scripts/mutation-test.sh）時，環境啟動失敗會讓每個情境都紅燈，被當成「已殺掉」；改為結束行程，讓它記為 Timeout。
     [BeforeTestRun]
-    public static async Task StartContainerAsync()
+    public static async Task StartAsync()
+    {
+        try
+        {
+            await StartContainerAsync();
+        }
+        catch (Exception ex) when (Environment.GetEnvironmentVariable("MUTATION_TESTING") == "1")
+        {
+            Console.Error.WriteLine(ex);
+            Environment.Exit(1);
+        }
+    }
+
+    private static async Task StartContainerAsync()
     {
         _container = new PostgreSqlBuilder("postgres:16-alpine")
             .WithDatabase("admin_api_test")
