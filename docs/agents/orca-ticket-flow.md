@@ -4,7 +4,8 @@
 
 ## 1. 選單與開單
 
-- 以 `gh issue list --label ready-for-agent --state open` 選單，確認 `blocked_by` 為 `0` 才進步驟 3。
+- 以 `gh issue list --label ready-for-agent --state open` 選單，查 `blocked_by` 須為 `0` 才進步驟 3：
+  `gh api repos/{owner}/{repo}/issues/<N> --jq .issue_dependencies_summary.blocked_by`
 - 先查 `git log main --oneline --grep 'Bundle: #<N>$'`：已有實作 commit 的單先確認是否已做完，不重做。
 - 開單與設定阻擋關係見 [`issue-tracker.md`](issue-tracker.md)（Wayfinding operations 的 Blocking），標籤用 `ready-for-agent`。
 
@@ -12,14 +13,16 @@
 
 執行中的提示詞、啟動紀錄與報告備份統一寫在 `.scratch/`（已於 `.gitignore` 忽略）。所有呼叫 `orca-ide` 的指令皆由腳本處理 `</dev/null` 與回傳檢查。
 
+**一張單的完整順序**：撰寫本單步驟 1 提示詞檔 → `create.sh`（自動抓取工單寫入 `.scratch/issue.md`、寫入 `.scratch/env.sh` 並附加共同規則）→ `dispatch.sh review-test` → `dispatch.sh dev` → `dispatch.sh review-code` → `dispatch.sh fix`（若有缺陷）→ `sync.sh` → `dispatch.sh merge` → `finish.sh`。
+
 | 腳本 | 用途 | 參數 |
 |---|---|---|
-| `create.sh` | 開立 worktree（`--base-branch main`）與步驟 1 對話 | `<單號> <slug> [提示詞檔\|-] [--agent <a>] [--model <m>]`（預設 `claude` / `sonnet`） |
-| `dispatch.sh` | 對既有 worktree 派工各階段對話 | `<review-test\|dev\|review-code\|fix\|merge> <單號> <wt> [--agent <a>] [--model <m>] [--close <handle>] [--tag <t>] [--note <補充>]` |
+| `create.sh` | 開立 worktree（`--base-branch main`）、產生 `.scratch/issue.md` 與步驟 1 對話 | `<單號> <slug> <提示詞檔> [--agent <a>] [--model <m>]`（預設 `claude` / `sonnet`） |
+| `dispatch.sh` | 對既有 worktree 派工各階段對話（自動寫入 `.scratch/env.sh`） | `<review-test\|dev\|review-code\|fix\|merge> <單號> <wt> [--agent <a>] [--model <m>] [--close <handle>] [--tag <t>] [--note <補充>]` |
 | `sync.sh` | 併入最新 `main`；只允許產出物衝突並重建 | `<單號> <wt>` |
-| `finish.sh` | 前置檢查、併回本機 `main`、清容器、刪 worktree 與分支、關單（不 push） | `<單號> <wt>` |
+| `finish.sh` | 前置檢查、併回本機 `main`、備份報告、清容器、刪 worktree 與分支、關單（不 push） | `<單號> <wt>` |
 | `env.sh` | 計算單號對應的隔離環境變數（唯一來源） | `<單號>`（`eval "$(scripts/tickets/env.sh <單號>)"`） |
-| `lock.sh` | 跨 worktree 排隊鎖（單一鎖檔、行程群組鎖、預設逾時 3600 秒） | `<shared\|exclusive> -- <指令...>` |
+| `lock.sh` | 跨 worktree 排隊鎖（單一鎖檔、匯出關閉常駐編譯器變數、預設逾時 3600 秒） | `<shared\|exclusive> -- <指令...>` |
 | `clock-check.sh` | 完整測試前後比對牆鐘與 `/proc/uptime`（差 > 2 秒標明但不中止） | `<start\|check> <狀態檔>` |
 
 - 沒有 `node_modules` 時在 worktree 執行 `npm ci`（commit 前檢查需要）。
@@ -36,26 +39,38 @@
 | 步驟 4 審查加做 | 照本文件第 7 節做變異測試；漏洞交 worktree 對話補測試後重跑確認 |
 | commit 格式 | 最後一行是 `Bundle: #<N>`，不可有 `Co-authored-by` |
 
-- **併回前報告（`.scratch/merge.md`）**：開頭放 10 行內摘要，須含 `結論：通過`、`Commit: <HEAD SHA>`，且逐一列出 `IdentityApi.Tests`、`DeveloperApi.Tests`、`AdminApi.Tests`、`E2E.Tests`、`npm run test:e2e` 並全部為 `0 失敗`，缺一或任一失敗即退回重跑。
+- **併回前報告（`.scratch/merge.md`）**：開頭 10 行內摘要須嚴格照以下格式（`finish.sh` 會自動驗證），缺一或任一失敗即退回重跑：
+  ```text
+  結論：通過
+  Commit: <HEAD SHA>
+  IdentityApi.Tests: <N> 通過, 0 失敗, <N> 略過
+  DeveloperApi.Tests: <N> 通過, 0 失敗, <N> 略過
+  AdminApi.Tests: <N> 通過, 0 失敗, <N> 略過
+  E2E.Tests: <N> 通過, 0 失敗, <N> 略過
+  npm run test:e2e: <N> 通過, 0 失敗, <N> 略過
+  ```
 
 ## 4. 隔離環境與排隊鎖
 
-- 隔離環境一律透過 `scripts/tickets/env.sh <單號>` 產生（或由 `dispatch.sh merge` 寫入 `.scratch/env.sh`），避免與主環境（`8080`、`8091`～`8093`、`8025`、`8026`、`10.201.112`）或同餘（`單號 % 128` 相同）的殘留環境相撞。
+- 隔離環境一律透過 `scripts/tickets/env.sh <單號>` 產生（或由 `create.sh` / `dispatch.sh` 寫入 `.scratch/env.sh`），避免與主環境（`8080`、`8091`～`8093`、`8025`、`8026`、`10.201.112`）或同餘（`單號 % 128` 相同）的殘留環境相撞。
+- 診斷撞埠／撞網段：`ss -ltnH | grep -E ":${S}[0-9]{2}\b"`、`docker network ls -q | xargs docker network inspect -f '{{.Name}} {{range .IPAM.Config}}{{.Subnet}}{{end}}'`。相撞時先清該單殘留環境，或暫時改挑 `128`～`255` 沒人用的數字作為 `S`。
 - `E2E_COMPOSE_PROJECT` 與六個 `E2E_*_PORT` 缺一或與主環境重複時，Playwright 會在送出請求前中止；用法見 `README.md`「執行瀏覽器端到端測試」。
-- `S10`～`S99` 保留給後端測試（`LDAP_TEST_PORT_BASE=${S}10`）；臨時服務只用 `S06`～`S09`。
+- `S10`～`S99` 保留給後端測試（`LDAP_TEST_PORT_BASE=${S}10`，完整執行會取到 `${S}95`）；臨時服務只用 `S06`～`S09`。
 - 排隊鎖模式：後端測試與 compose 啟停用 `shared`（可彼此並行，等 `exclusive` 結束）；瀏覽器測試（`npm run test:e2e`）與變異測試（`scripts/mutation-test.sh`）用 `exclusive`，錯開 Docker 網路變動造成的 `net::ERR_NETWORK_CHANGED`。
 
 ## 5. 併入最新的 `main`
 
 - 步驟 3 開始前與併回前執行 `scripts/tickets/sync.sh <單號> <worktree名稱>`（`main` 沒前進時不會有動作）。
-- 只允許 `npm run docs:build` 產出物（`docs/auth-platform-spec-guide.html`、`docs/specs/auth-platform-all-v1.yaml`、`docs/diagrams/*.svg`）自動取 `theirs` 後重建並提交；一般檔案衝突立即中止交人工處理。併回前同步後須重跑完整測試。
+- 只允許 `npm run docs:build` 產出物（`docs/auth-platform-spec-guide.html`、`docs/specs/auth-platform-all-v1.yaml`、`docs/diagrams/*.svg`）自動取 `theirs` 後重建並提交；併回前同步後須重跑完整測試。
+- 一般檔案衝突時保留合併中狀態並中止，擇一處置：手動解衝突 → `git -C "$WT" add <檔案>` → `npm --prefix "$WT" run docs:build`（若改到文件）→ `git -C "$WT" commit`；或取消合併 `git -C "$WT" merge --abort`。
 
 ## 6. 併回、清除、關單
 
-- 執行 `scripts/tickets/finish.sh <單號> <worktree名稱>`。任一前置檢查失敗（`merge.md` 缺失／未通過／缺組／失敗數非 0／`Commit` 不符 `HEAD`、worktree 不乾淨、主目錄已追蹤檔不乾淨、主目錄不在 `main`、`main` 已前進）即中止，不改動 `main`、worktree、分支、容器與工單。
+- 執行 `scripts/tickets/finish.sh <單號> <worktree名稱>`。任一前置檢查失敗（`merge.md` 缺失／結論非整行「通過」／缺組／失敗數非 0／`Commit` 不符 `HEAD`、worktree 不乾淨、主目錄已追蹤檔不乾淨、主目錄不在 `main`、`main` 已前進）即中止，不改動 `main`、worktree、分支、容器與工單。
 - `--ff-only` 或 `main` 已前進：先執行 `sync.sh` 並重跑完整測試後再試。
 - worktree 有未提交檔案：查明後處理，不用 `--force` 或 `branch -D`。
-- 已合併但清除失敗：排除原因後可重跑 `finish.sh`；worktree 已刪只差關單時，只補跑 `gh issue close`。
+- 已合併但清除失敗：排除原因後可重跑 `finish.sh`；worktree 已刪只差關單時，補跑：
+  `gh issue close "$N" --repo yaochangyu/auth-platform --comment "已併回本機 main（尚未推送）。"`
 - 主目錄的服務正在執行時，併回後在主目錄重建受影響的服務：`docker compose up -d --build <服務>`。
 
 ## 7. 變異測試

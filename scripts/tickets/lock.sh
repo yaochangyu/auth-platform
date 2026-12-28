@@ -21,8 +21,11 @@ shift
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 timeout=${TICKET_LOCK_TIMEOUT:-3600}
-lock_file=${TICKET_LOCK_FILE:-"$(git -C "$SCRIPT_DIR/../.." rev-parse --git-common-dir)/tickets-docker.lock"}
+lock_file=${TICKET_LOCK_FILE:-"$(git -C "$SCRIPT_DIR/../.." rev-parse --path-format=absolute --git-common-dir)/tickets-docker.lock"}
 mkdir -p "$(dirname "$lock_file")"
+
+# 關閉常駐編譯行程，避免 MSBuild/VBCSCompiler 繼承 FD 9 導致指令結束後仍佔住鎖。
+export MSBUILDDISABLENODEREUSE=1 DOTNET_CLI_USE_MSBUILD_SERVER=0 UseSharedCompilation=false
 
 # 使用 FD 9（無 FD_CLOEXEC），確保子行程繼承鎖定；只殺包裝腳本時只要子行程仍在跑，鎖不會釋放。
 exec 9>"$lock_file"

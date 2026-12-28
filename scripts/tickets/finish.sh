@@ -9,18 +9,16 @@ N=$1; WT_NAME=$2
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(git -C "$SCRIPT_DIR/../.." worktree list --porcelain | sed -n '1s/^worktree //p')
 WT="$ROOT/$WT_NAME"
-[ -d "$WT" ] || { echo "找不到 worktree：$WT" >&2; exit 1; }
+[ -d "$WT" ] || {
+  echo "找不到 worktree：$WT（若 worktree 已移除只差關單，請執行：gh issue close $N --repo yaochangyu/auth-platform --comment \"已併回本機 main（尚未推送）。\"）" >&2
+  exit 1
+}
 
 BR=$(git -C "$WT" branch --show-current)
 [ -n "$BR" ] && [ "$BR" != "main" ] || { echo "worktree 分支無效（$BR），中止併回" >&2; exit 1; }
 [ "$(git -C "$ROOT" branch --show-current)" = "main" ] || { echo "主目錄不在 main 分支，請先切換到 main" >&2; exit 1; }
 [ -z "$(git -C "$WT" status --porcelain)" ] || { echo "worktree 工作目錄不乾淨（有未提交或未追蹤檔案），請先處理：$WT" >&2; exit 1; }
 [ -z "$(git -C "$ROOT" status --porcelain --untracked-files=no)" ] || { echo "主目錄（main）有已追蹤檔案未提交，請先清理後再併回" >&2; exit 1; }
-
-git -C "$ROOT" merge-base --is-ancestor main "$BR" || {
-  echo "main 已前進（main 非 $BR 的祖先），請先執行 sync.sh 並重跑完整測試" >&2
-  exit 1
-}
 
 REPORT="$WT/.scratch/merge.md"
 [ -f "$REPORT" ] || { echo "缺少完整測試報告（找不到 $REPORT），請先執行併回前完整測試" >&2; exit 1; }
@@ -31,8 +29,11 @@ import re, sys
 text = open(sys.argv[1], encoding="utf-8", errors="replace").read()
 head = sys.argv[2]
 
-if not re.search(r"結論[：:]\s*通過", text):
-    print("報告未通過（未見「結論：通過」），中止併回", file=sys.stderr)
+head_block = "\n".join(text.splitlines()[:10])
+cm = re.search(r"^\s*結論[：:]\s*(.+?)\s*$", head_block, re.MULTILINE)
+if not cm or cm.group(1) != "通過":
+    got = cm.group(1) if cm else "無"
+    print(f"報告未通過（摘要結論為「{got}」，須為整行「結論：通過」），中止併回", file=sys.stderr)
     sys.exit(1)
 
 m = re.search(r"Commit[：:]\s*([0-9a-fA-F]{7,40})", text)
@@ -53,11 +54,23 @@ for s in suites:
         sys.exit(1)
 PY
 
-git -C "$ROOT" merge --ff-only "$BR"
-git -C "$ROOT" merge-base --is-ancestor "$BR" main
+if git -C "$ROOT" merge-base --is-ancestor "$BR" main; then
+  echo "分支 $BR 已在 main 內，略過合併直接續跑清除與關單" >&2
+else
+  git -C "$ROOT" merge-base --is-ancestor main "$BR" || {
+    echo "main 已前進（main 非 $BR 的祖先），請先執行 sync.sh 並重跑完整測試" >&2
+    exit 1
+  }
+  git -C "$ROOT" merge --ff-only "$BR"
+  git -C "$ROOT" merge-base --is-ancestor "$BR" main
+fi
 
 mkdir -p "$ROOT/.scratch/reports/$N"
-cp "$WT"/.scratch/*.md "$ROOT/.scratch/reports/$N/" 2>/dev/null || true
+shopt -s nullglob
+md_files=("$WT"/.scratch/*.md)
+shopt -u nullglob
+[ "${#md_files[@]}" -gt 0 ] || { echo "找不到可備份的回報檔：$WT/.scratch/*.md" >&2; exit 1; }
+cp "${md_files[@]}" "$ROOT/.scratch/reports/$N/"
 
 docker compose -p "auth-e2e-$N" -f "$WT/docker-compose.yml" down -v --rmi local
 ORCA="${ORCA_CLI_COMMAND:-orca-ide}"

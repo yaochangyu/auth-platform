@@ -90,6 +90,10 @@ case "$cmd" in
         git -C "$REPO_ROOT" worktree add -q "$REPO_ROOT/$name" -b "yaochangyu/$name" main
         printf '{"ok":true,"result":{"worktree":{"path":"%s/%s"},"launch":{"outcome":{},"prompt":{"delivery":"submit","outcome":"failed"}}}}\n' "$REPO_ROOT" "$name"
         exit 0 ;;
+      prompt-failed)
+        git -C "$REPO_ROOT" worktree add -q "$REPO_ROOT/$name" -b "yaochangyu/$name" main
+        printf '{"ok":true,"result":{"worktree":{"path":"%s/%s"},"launch":{"outcome":{"kind":"terminal","handle":"term-create"},"prompt":{"delivery":"submit","outcome":"failed"}}}}\n' "$REPO_ROOT" "$name"
+        exit 0 ;;
     esac
     git -C "$REPO_ROOT" worktree add -q "$REPO_ROOT/$name" -b "yaochangyu/$name" main
     printf '{"id":"fake-create","ok":true,"result":{"worktree":{"path":"%s/%s"},"launch":{"outcome":{"kind":"terminal","handle":"term-create","paneKey":"p1"},"receipt":{"mode":"terminal","detail":"ok"},"prompt":{"delivery":"submit","outcome":"handed-to-terminal"}}}}\n' "$REPO_ROOT" "$name"
@@ -101,6 +105,9 @@ case "$cmd" in
         exit 0 ;;
       no-handle)
         printf '{"ok":true,"result":{"outcome":{"kind":"terminal"},"prompt":{"delivery":"submit","outcome":"failed"}}}\n'
+        exit 0 ;;
+      prompt-failed)
+        printf '{"ok":true,"result":{"outcome":{"kind":"terminal","handle":"term-launch"},"prompt":{"delivery":"submit","outcome":"failed"}}}\n'
         exit 0 ;;
       non-json)
         printf 'orca-wsl-bridge.ps1 : InvalidArgument\n'
@@ -123,7 +130,7 @@ case "$cmd" in
     done
     br=$(git -C "$REPO_ROOT/$wt" branch --show-current 2>/dev/null || true)
     git -C "$REPO_ROOT" worktree remove --force "$REPO_ROOT/$wt"
-    if [ "$del" = 1 ] && [ -n "$br" ]; then
+    if [ "$del" = 1 ] && [ "${FAKE_ORCA_RM_KEEP_BRANCH:-0}" != 1 ] && [ -n "$br" ]; then
       git -C "$REPO_ROOT" branch -D "$br" >/dev/null 2>&1 || true
     fi
     printf '{"ok":true}\n'
@@ -135,10 +142,18 @@ case "$cmd" in
 esac
 EOF
 
-  # 假的 gh：記錄參數
+  # 假的 gh：記錄參數，支援 issue view
   cat >"$bin/gh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"${FAKE_CALLS_DIR:?}/gh.log"
+if [ "${1:-} ${2:-}" = "issue view" ]; then
+  if [ "${FAKE_GH_ISSUE_MODE:-ok}" = "fail" ]; then
+    echo "gh: issue not found" >&2
+    exit 1
+  fi
+  printf '{"title":"測試工單標題","body":"測試工單內容","comments":[{"body":"主對話裁定"}]}\n'
+  exit 0
+fi
 echo "closed"
 EOF
 
@@ -178,15 +193,27 @@ seg_lifecycle() {
   local prompt_file="$SEG/init-prompt.txt"
   echo "步驟 1 測試提示詞" >"$prompt_file"
 
-  # 1. create.sh 與失敗模式
+  # 1. create.sh 與失敗模式（含 gh 失敗中止、提示詞必填、忽略 REPO、prompt-failed）
+  block "create.sh 省略提示詞檔時非 0 結束" '用法|提示詞' "$tdir/create.sh" 213 no-prompt
+  block "create.sh 傳 - 時非 0 結束" '提示詞|不存在|找不到' "$tdir/create.sh" 213 dash-prompt -
+  local empty_prompt="$SEG/empty-prompt.txt"
+  : >"$empty_prompt"
+  block "create.sh 空提示詞檔時非 0 結束" '空白|空|提示詞' "$tdir/create.sh" 213 empty-wt "$empty_prompt"
+  rm -f "$calls/orca-ide.log"
+  block "create.sh gh 失敗時在建 worktree 前中止" 'gh|工單|issue' \
+    env FAKE_GH_ISSUE_MODE=fail "$tdir/create.sh" 213 gh-fail "$prompt_file"
+  allow "create.sh gh 失敗時未呼叫 orca-ide" test ! -e "$calls/orca-ide.log"
   block "create.sh 回應 ok=false 時非 0 結束" 'ok|false|失敗|error' \
     env FAKE_ORCA_CREATE_MODE=fail "$tdir/create.sh" 213 fail-wt "$prompt_file"
   block "create.sh 回應缺 handle 時非 0 結束" 'handle|啟動|失敗' \
     env FAKE_ORCA_CREATE_MODE=no-handle "$tdir/create.sh" 214 nohandle-wt "$prompt_file"
+  block "create.sh 回應 prompt.outcome 非 handed-to-terminal 時非 0 結束" 'outcome|prompt|送達|handed-to-terminal' \
+    env FAKE_ORCA_CREATE_MODE=prompt-failed "$tdir/create.sh" 215 pfail-wt "$prompt_file"
 
   rm -f "$calls/orca-ide.log"
-  allow "create.sh 建立 worktree 與初始對話" "$tdir/create.sh" 212 ticket-scripts "$prompt_file"
-  allow "create.sh 傳送正確 orca-ide 參數" grep -qE '^worktree create .*--name 212-ticket-scripts .*--issue 212 .*--base-branch main .*--agent claude .*--model sonnet' "$calls/orca-ide.log"
+  allow "create.sh 建立 worktree 與初始對話（忽略外部 REPO）" env REPO=wrong-repo "$tdir/create.sh" 212 ticket-scripts "$prompt_file"
+  allow "create.sh 傳送正確 orca-ide 參數（含固定 repo 名與共同規則）" bash -c \
+    "grep -qE '^worktree create --repo name:repo --name 212-ticket-scripts .*--issue 212 .*--base-branch main .*--agent claude .*--model sonnet' '$calls/orca-ide.log' && grep -q '不使用互動提問工具' '$calls/orca-ide.log'"
   allow "create.sh 產出紀錄於 .scratch" test -f "$repo/.scratch/tickets/212-create.json"
 
   local wt="$repo/212-ticket-scripts"
@@ -195,54 +222,63 @@ seg_lifecycle() {
     return
   fi
   report 0 "worktree 目錄已建立" ""
+  allow "create.sh 產生 .scratch/issue.md 與 .scratch/env.sh" bash -c \
+    "grep -q '測試工單標題' '$wt/.scratch/issue.md' && grep -q 'E2E_COMPOSE_PROJECT=auth-e2e-212' '$wt/.scratch/env.sh'"
 
   # 2. dispatch.sh 五個階段與啟動失敗模式
   block "dispatch.sh 回應 ok=false 時非 0 結束" 'ok|false|失敗|error' \
     env FAKE_ORCA_LAUNCH_MODE=fail "$tdir/dispatch.sh" dev 212 212-ticket-scripts
   block "dispatch.sh 回應缺 handle 時非 0 結束" 'handle|啟動|失敗' \
     env FAKE_ORCA_LAUNCH_MODE=no-handle "$tdir/dispatch.sh" dev 212 212-ticket-scripts
+  block "dispatch.sh 回應 prompt.outcome 非 handed-to-terminal 時非 0 結束" 'outcome|prompt|送達|handed-to-terminal' \
+    env FAKE_ORCA_LAUNCH_MODE=prompt-failed "$tdir/dispatch.sh" dev 212 212-ticket-scripts
   block "dispatch.sh 回應非 JSON 時非 0 結束" 'JSON|json|解析|啟動|失敗' \
     env FAKE_ORCA_LAUNCH_MODE=non-json "$tdir/dispatch.sh" dev 212 212-ticket-scripts
 
   rm -f "$calls/orca-ide.log"
   allow "dispatch.sh review-test（預設 opus）" "$tdir/dispatch.sh" review-test 212 212-ticket-scripts --note "檢查邊界"
   allow "review-test 傳送 --model opus" grep -qE '^agent launch .*--worktree name:212-ticket-scripts .*--model opus' "$calls/orca-ide.log"
-  allow "review-test 提示詞含 10 行內摘要與 lock.sh shared" bash -c \
-    "grep -q '10 行內摘要' '$wt/.scratch/prompt-review-test.txt' && grep -qE 'lock\\.sh[[:space:]]+shared' '$wt/.scratch/prompt-review-test.txt'"
+  allow "review-test 提示詞含 10 行內摘要、source .scratch/env.sh 與 lock.sh shared" bash -c \
+    "grep -q '10 行內摘要' '$wt/.scratch/prompt-review-test.txt' && grep -q 'source .scratch/env.sh' '$wt/.scratch/prompt-review-test.txt' && grep -qE 'lock\\.sh[[:space:]]+shared' '$wt/.scratch/prompt-review-test.txt'"
 
   rm -f "$calls/orca-ide.log"
   allow "dispatch.sh dev（預設 sonnet）" "$tdir/dispatch.sh" dev 212 212-ticket-scripts
   allow "dev 傳送 --model sonnet" grep -qE '^agent launch .*--worktree name:212-ticket-scripts .*--model sonnet' "$calls/orca-ide.log"
   allow "dev 產生提示詞與啟動紀錄" test -f "$wt/.scratch/prompt-dev.txt" -a -f "$wt/.scratch/dev-launch.json"
-  allow "dev 提示詞含 lock.sh shared 與工作規範關鍵字" bash -c \
-    "grep -qE 'lock\\.sh[[:space:]]+shared' '$wt/.scratch/prompt-dev.txt' && grep -q '互動提問' '$wt/.scratch/prompt-dev.txt' && grep -q 'git stash' '$wt/.scratch/prompt-dev.txt' && grep -q 'npm ci' '$wt/.scratch/prompt-dev.txt' && grep -q '.scratch' '$wt/.scratch/prompt-dev.txt'"
+  allow "dev 提示詞含 lock.sh shared、source .scratch/env.sh 與防錯規則" bash -c \
+    "grep -qE 'lock\\.sh[[:space:]]+shared' '$wt/.scratch/prompt-dev.txt' && grep -q 'source .scratch/env.sh' '$wt/.scratch/prompt-dev.txt' && grep -q '互動提問' '$wt/.scratch/prompt-dev.txt' && grep -q 'git stash' '$wt/.scratch/prompt-dev.txt' && grep -q 'npm ci' '$wt/.scratch/prompt-dev.txt' && grep -q '功能未實作' '$wt/.scratch/prompt-dev.txt' && grep -q '不自行開單' '$wt/.scratch/prompt-dev.txt'"
 
   rm -f "$calls/orca-ide.log"
   allow "dispatch.sh review-code（預設 opus，含變異測試）" "$tdir/dispatch.sh" review-code 212 212-ticket-scripts
   allow "review-code 傳送 --model opus" grep -qE '^agent launch .*--worktree name:212-ticket-scripts .*--model opus' "$calls/orca-ide.log"
-  allow "review-code 提示詞納入 mutation-test.sh 與 lock.sh exclusive" bash -c \
-    "grep -q 'mutation-test\\.sh' '$wt/.scratch/prompt-review-code.txt' && grep -qE 'lock\\.sh[[:space:]]+exclusive' '$wt/.scratch/prompt-review-code.txt'"
+  allow "review-code 提示詞含 mutation-test.sh、lock.sh exclusive、source .scratch/env.sh 與明確缺陷區分" bash -c \
+    "grep -q 'mutation-test\\.sh' '$wt/.scratch/prompt-review-code.txt' && grep -qE 'lock\\.sh[[:space:]]+exclusive' '$wt/.scratch/prompt-review-code.txt' && grep -q 'source .scratch/env.sh' '$wt/.scratch/prompt-review-code.txt' && grep -q '明確缺陷' '$wt/.scratch/prompt-review-code.txt' && grep -q '用完清掉' '$wt/.scratch/prompt-review-code.txt'"
 
   rm -f "$calls/orca-ide.log"
   allow "dispatch.sh fix（關閉舊 terminal，支援指定模型）" "$tdir/dispatch.sh" fix 212 212-ticket-scripts --close term-launch --tag fix1 --agent antigravity --model gemini-4-hydrogen-medium --note "修 #1"
   allow "fix 先關閉舊 terminal" grep -q '^terminal close --terminal term-launch' "$calls/orca-ide.log"
   allow "fix 使用指定 agent 與 model" grep -qE '^agent launch --agent antigravity .*--model gemini-4-hydrogen-medium' "$calls/orca-ide.log"
-  allow "fix 提示詞含 lock.sh shared 與 prompt-fix1.txt" bash -c \
-    "test -f '$wt/.scratch/prompt-fix1.txt' && grep -qE 'lock\\.sh[[:space:]]+shared' '$wt/.scratch/prompt-fix1.txt'"
+  allow "fix 提示詞含 lock.sh shared、source .scratch/env.sh 與不自行開單" bash -c \
+    "test -f '$wt/.scratch/prompt-fix1.txt' && grep -qE 'lock\\.sh[[:space:]]+shared' '$wt/.scratch/prompt-fix1.txt' && grep -q 'source .scratch/env.sh' '$wt/.scratch/prompt-fix1.txt' && grep -q '不自行開單' '$wt/.scratch/prompt-fix1.txt'"
 
   rm -f "$calls/orca-ide.log"
+  echo "stale" >"$wt/.scratch/merge.md"
   allow "dispatch.sh merge（寫入 env.sh、時鐘檢查與排隊鎖）" "$tdir/dispatch.sh" merge 212 212-ticket-scripts --close term-launch
+  allow "merge 派工前清除舊 merge.md" test ! -e "$wt/.scratch/merge.md"
   allow "merge 先關閉舊 terminal" grep -q '^terminal close --terminal term-launch' "$calls/orca-ide.log"
   allow "merge 寫入隔離設定 .scratch/env.sh" grep -q 'E2E_COMPOSE_PROJECT=auth-e2e-212' "$wt/.scratch/env.sh"
   allow "merge 提示詞包含 clock-check.sh start 與 check" bash -c \
     "grep -q 'clock-check\\.sh start' '$wt/.scratch/prompt-merge.txt' && grep -q 'clock-check\\.sh check' '$wt/.scratch/prompt-merge.txt'"
-  allow "merge 提示詞同時含 lock.sh shared 與 exclusive" bash -c \
-    "grep -qE 'lock\\.sh[[:space:]]+shared' '$wt/.scratch/prompt-merge.txt' && grep -qE 'lock\\.sh[[:space:]]+exclusive' '$wt/.scratch/prompt-merge.txt'"
+  allow "merge 提示詞含 docker compose 啟動與清除的 lock.sh shared" bash -c \
+    "grep -qE 'lock\\.sh[[:space:]]+shared.*docker compose.*up -d --build --wait' '$wt/.scratch/prompt-merge.txt' && grep -qE 'lock\\.sh[[:space:]]+shared.*docker compose.*down -v --rmi local' '$wt/.scratch/prompt-merge.txt'"
+  allow "merge 提示詞含 lock.sh exclusive" grep -qE 'lock\.sh[[:space:]]+exclusive' "$wt/.scratch/prompt-merge.txt"
   allow "merge 提示詞要求每次呼叫重載 .scratch/env.sh" grep -q 'source \.scratch/env\.sh' "$wt/.scratch/prompt-merge.txt"
-  allow "merge 提示詞要求後端測試結束後才跑瀏覽器測試" grep -qE '後端測試.*結束.*test:e2e|test:e2e.*後端測試' "$wt/.scratch/prompt-merge.txt"
-  allow "merge 提示詞要求失敗時保存證據並重跑整組" grep -qE 'test-results.*重跑整組|保存證據.*重跑整組' "$wt/.scratch/prompt-merge.txt"
-  allow "merge 提示詞限定僅 net::ERR_NETWORK_CHANGED 算環境問題" grep -q 'net::ERR_NETWORK_CHANGED' "$wt/.scratch/prompt-merge.txt"
+  allow "merge 提示詞要求後端測試結束後才跑瀏覽器測試且不可少跑或調設定" bash -c \
+    "grep -qE '後端測試.*結束.*test:e2e|test:e2e.*後端測試' '$wt/.scratch/prompt-merge.txt' && grep -q '後端測試失敗仍要跑完前端' '$wt/.scratch/prompt-merge.txt' && grep -q '不可調整 workers' '$wt/.scratch/prompt-merge.txt'"
+  allow "merge 提示詞要求失敗時保存證據、重跑與 trace 判讀規則" bash -c \
+    "grep -qE 'test-results.*重跑|保存證據' '$wt/.scratch/prompt-merge.txt' && grep -q '_failureText' '$wt/.scratch/prompt-merge.txt' && grep -q 'net::ERR_NETWORK_CHANGED' '$wt/.scratch/prompt-merge.txt' && grep -q '不可寫成不穩定' '$wt/.scratch/prompt-merge.txt'"
   allow "merge 提示詞要求不可停止或刪除其他容器" grep -qE '不可停止|其他.*容器' "$wt/.scratch/prompt-merge.txt"
+  allow "merge 提示詞含五組固定格式範例" grep -q 'IdentityApi.Tests: <N> 通過, 0 失敗, <N> 略過' "$wt/.scratch/prompt-merge.txt"
 
   # 3. sync.sh（含產生檔衝突自動解決 + 一般衝突中止）
   echo "main change" >"$repo/main-only.txt"
@@ -263,7 +299,7 @@ seg_lifecycle() {
   out=$(git -C "$wt" status --porcelain 2>&1); rc=$?
   report "$((rc != 0 || ${#out} != 0))" "sync.sh 後工作目錄乾淨" "rc=$rc $out"
 
-  # 3b. sync.sh 遇到一般檔案衝突（含同時有產出物衝突）應中止且不可自動 commit
+  # 3b. sync.sh 遇到一般檔案衝突（含同時有產出物衝突）應保留合併中狀態並提示處置指令，不可自動 commit
   echo "main-conflict" >"$repo/conflict.txt"
   echo "<html>main-gen-2</html>" >"$repo/docs/auth-platform-spec-guide.html"
   git -C "$repo" add conflict.txt docs && git -C "$repo" commit -q -m "main conflict"
@@ -272,32 +308,36 @@ seg_lifecycle() {
   git -C "$wt" add -A && git -C "$wt" commit -q -m "wt conflict" -m "Bundle: #212"
   local wt_before_conflict
   wt_before_conflict=$(git -C "$wt" rev-parse HEAD)
-  block "sync.sh 同時有產出物與一般檔衝突時中止" 'CONFLICT|衝突' "$tdir/sync.sh" 212 212-ticket-scripts
+  block "sync.sh 同時有產出物與一般檔衝突時中止且提示處置指令" '合併已暫停|merge --abort' "$tdir/sync.sh" 212 212-ticket-scripts
+  allow "sync.sh 衝突後保留 MERGE_HEAD（合併中狀態）" test -f "$(git -C "$wt" rev-parse --git-path MERGE_HEAD)"
   allow "sync.sh 衝突中止後未自動 commit" test "$(git -C "$wt" rev-parse HEAD)" = "$wt_before_conflict"
   git -C "$wt" merge --abort >/dev/null 2>&1 || true
   git -C "$wt" reset -q --hard HEAD~1
   git -C "$repo" reset -q --hard HEAD~1
   "$tdir/sync.sh" 212 212-ticket-scripts >/dev/null 2>&1 || true
 
-  # 4. finish.sh 正常併回、清除、關單（主目錄含未追蹤 worktree 與檔案）
+  # 3c. main 未前進時 sync.sh 不執行 docs:build
+  local old_pkg
+  old_pkg=$(cat "$wt/package.json")
+  printf '{"name":"verify","private":true,"scripts":{"docs:build":"exit 1"}}\n' >"$wt/package.json"
+  git -C "$wt" add package.json && git -C "$wt" commit -q -m "test: docs:build fail" -m "Bundle: #212"
+  allow "sync.sh main 未前進時不執行 docs:build" "$tdir/sync.sh" 212 212-ticket-scripts
+  printf '%s\n' "$old_pkg" >"$wt/package.json"
+  git -C "$wt" add package.json && git -C "$wt" commit -q -m "test: restore package.json" -m "Bundle: #212"
+
+  # 4. finish.sh 正常併回、清除、關單（從 prompt-merge.txt 擷取格式範例；並測 R6 fallback 刪分支）
   local wt_head
   wt_head=$(git -C "$wt" rev-parse HEAD)
-  cat >"$wt/.scratch/merge.md" <<EOF
-結論：通過
-Commit: $wt_head
-IdentityApi.Tests: 10 通過, 0 失敗, 0 略過
-DeveloperApi.Tests: 5 通過, 0 失敗, 0 略過
-AdminApi.Tests: 4 通過, 0 失敗, 0 略過
-E2E.Tests: 3 通過, 0 失敗, 0 略過
-npm run test:e2e: 8 通過, 0 失敗, 0 略過
-EOF
+  awk '/^結論：通過/{p=1} p{print} /^npm run test:e2e:/{exit}' "$wt/.scratch/prompt-merge.txt" \
+    | sed "s/<HEAD SHA>/$wt_head/g; s/<N>/5/g" >"$wt/.scratch/merge.md"
   echo "untracked note" >"$repo/untracked-ok.txt"
 
-  allow "finish.sh 正常併回、清除、關單（主目錄含未追蹤 worktree 與檔案）" "$tdir/finish.sh" 212 212-ticket-scripts
+  allow "finish.sh 正常併回、清除、關單（含 R6 fallback 刪分支）" env FAKE_ORCA_RM_KEEP_BRANCH=1 "$tdir/finish.sh" 212 212-ticket-scripts
   allow "finish.sh 備份報告至 .scratch/reports/212" test -f "$repo/.scratch/reports/212/merge.md"
   allow "finish.sh 將 worktree commit 併入 main" git -C "$repo" merge-base --is-ancestor "$wt_head" main
   allow "finish.sh 呼叫 docker compose down" grep -q 'compose -p auth-e2e-212 .*down -v --rmi local' "$calls/docker.log"
   allow "finish.sh 移除 worktree" test ! -e "$wt"
+  allow "finish.sh fallback 刪除本地分支（R6）" bash -c "! git -C '$repo' show-ref --verify --quiet refs/heads/yaochangyu/212-ticket-scripts"
   allow "finish.sh 關閉 GitHub issue" grep -q '^issue close 212' "$calls/gh.log"
   allow "絕不執行 git push" test ! -e "$calls/git-push.log"
 }
@@ -366,6 +406,37 @@ EOF
   block "報告未通過中止" '結論.*(未通過|非通過|失敗)|報告未通過' "$tdir/finish.sh" 212 212-guard
   assert_untouched "報告失敗"
 
+  # 2a. 結論部分比對繞過（結論：通過率不足、內文引用「結論：通過」、超過前 10 行）
+  sed '1s/.*/結論：通過率不足（失敗）/' <<<"$(write_ok_report "$wt_head"; cat "$wt/.scratch/merge.md")" >"$wt/.scratch/merge.md"
+  block "報告「結論：通過率不足」不可誤放行" '報告未通過|結論' "$tdir/finish.sh" 212 212-guard
+  assert_untouched "結論部分比對"
+
+  cat >"$wt/.scratch/merge.md" <<EOF
+結論：失敗
+Commit: $wt_head
+IdentityApi.Tests: 10 通過, 0 失敗, 0 略過
+DeveloperApi.Tests: 5 通過, 0 失敗, 0 略過
+AdminApi.Tests: 4 通過, 0 失敗, 0 略過
+E2E.Tests: 3 通過, 0 失敗, 0 略過
+npm run test:e2e: 8 通過, 0 失敗, 0 略過
+未達標，不可寫「結論：通過」
+EOF
+  block "報告「結論：失敗」但內文引用「結論：通過」不可誤放行" '報告未通過|結論' "$tdir/finish.sh" 212 212-guard
+  assert_untouched "內文引用結論"
+
+  {
+    for _ in $(seq 10); do echo "第 N 行前言"; done
+    echo "結論：通過"
+    echo "Commit: $wt_head"
+    echo "IdentityApi.Tests: 10 通過, 0 失敗, 0 略過"
+    echo "DeveloperApi.Tests: 5 通過, 0 失敗, 0 略過"
+    echo "AdminApi.Tests: 4 通過, 0 失敗, 0 略過"
+    echo "E2E.Tests: 3 通過, 0 失敗, 0 略過"
+    echo "npm run test:e2e: 8 通過, 0 失敗, 0 略過"
+  } >"$wt/.scratch/merge.md"
+  block "結論寫在第 10 行之後不可誤放行" '報告未通過|結論' "$tdir/finish.sh" 212 212-guard
+  assert_untouched "超過10行"
+
   # 2b. 寫了結論通過但缺其中一組測試
   cat >"$wt/.scratch/merge.md" <<EOF
 結論：通過
@@ -421,12 +492,29 @@ EOF
   git -C "$repo" checkout -q main
   assert_untouched "不在main"
 
-  # 6. main 已前進
+  # 6. main 已前進（尚未併回時中止）
   git -C "$repo" commit -q --allow-empty -m "main 前進"
   local advanced_main
   advanced_main=$(git -C "$repo" rev-parse main)
   block "main 已前進中止" 'main.*(已前進|非.*祖先)|not.*ancestor|ff-only' "$tdir/finish.sh" 212 212-guard
   assert_untouched "main前進" "$advanced_main"
+
+  # 7. 備份失敗時中止且不可刪 worktree（在 merge 前或備份失敗時）
+  git -C "$repo" reset -q --hard "$main_head"
+  write_ok_report "$wt_head"
+  mkdir -p "$repo/.scratch/reports/212"
+  chmod 555 "$repo/.scratch/reports/212"
+  block "備份失敗時中止且不刪 worktree" '備份|cp|Permission denied|失敗' "$tdir/finish.sh" 212 212-guard
+  allow "備份失敗後 worktree 仍存在" test -d "$wt"
+  chmod 755 "$repo/.scratch/reports/212"
+  rm -rf "$repo/.scratch/reports/212"
+
+  # 8. 已併入 main 後，即使他單推進 main，重跑 finish.sh 仍可續跑清除與關單
+  git -C "$repo" merge --ff-only "yaochangyu/212-guard" >/dev/null 2>&1
+  git -C "$repo" commit -q --allow-empty -m "他單推進 main"
+  allow "已併回後 main 再前進時重跑 finish.sh 可續跑完成" "$tdir/finish.sh" 212 212-guard
+  allow "續跑後 worktree 已移除" test ! -e "$wt"
+  allow "續跑後已關單" grep -q '^issue close 212' "$calls/gh.log"
 }
 
 seg_env() {
@@ -578,6 +666,24 @@ seg_lock() {
     env TICKET_LOCK_TIMEOUT=1 bash "$lock_sh" shared -- true
   kill -9 -- -"$hold_pgid" 2>/dev/null || true
   wait "$hold_pgid" 2>/dev/null || true
+
+  # 5. 匯出關閉常駐編譯行程的環境變數
+  allow "排隊鎖：匯出關閉常駐編譯行程環境變數" bash -c \
+    "out=\$(bash '$lock_sh' shared -- env); grep -q '^MSBUILDDISABLENODEREUSE=1$' <<<\"\$out\" && grep -q '^DOTNET_CLI_USE_MSBUILD_SERVER=0$' <<<\"\$out\" && grep -q '^UseSharedCompilation=false$' <<<\"\$out\""
+
+  # 6. 未設 TICKET_LOCK_FILE 時，從主目錄、子目錄、worktree 取得同一絕對路徑鎖檔
+  local lrepo="$SEG/lock-repo"
+  git init -q -b main "$lrepo"
+  mkdir -p "$lrepo/scripts/tickets" "$lrepo/sub/dir"
+  cp "$lock_sh" "$lrepo/scripts/tickets/lock.sh"
+  git -C "$lrepo" add -A && git -C "$lrepo" commit -q -m "init"
+  git -C "$lrepo" worktree add -q "$lrepo/wt1" -b wt1 main
+  local p_main p_sub p_wt
+  p_main=$(unset TICKET_LOCK_FILE; cd "$lrepo" && bash scripts/tickets/lock.sh shared -- bash -c 'readlink /proc/$$/fd/9')
+  p_sub=$(unset TICKET_LOCK_FILE; cd "$lrepo/sub/dir" && bash ../../scripts/tickets/lock.sh shared -- bash -c 'readlink /proc/$$/fd/9')
+  p_wt=$(unset TICKET_LOCK_FILE; cd "$lrepo/wt1" && bash ../scripts/tickets/lock.sh shared -- bash -c 'readlink /proc/$$/fd/9')
+  allow "排隊鎖：預設鎖檔為一致的絕對路徑且不建假 .git" bash -c \
+    "[[ '$p_main' = /* ]] && [ '$p_main' = '$p_sub' ] && [ '$p_main' = '$p_wt' ] && [ ! -e '$lrepo/sub/dir/.git' ]"
 }
 
 seg_clock() {
@@ -660,6 +766,9 @@ seg_hygiene() {
   for f in "${targets[@]}"; do
     [ -f "$f" ] || { report 1 "目標檔案存在：$f" "找不到 $f"; return; }
   done
+  local flow_doc="$ROOT/docs/agents/orca-ticket-flow.md"
+  allow "orca-ticket-flow.md 含完整順序、blocked_by、格式範例、撞埠診斷、衝突處置與關單指令" bash -c \
+    "grep -q 'blocked_by' '$flow_doc' && grep -qE 'create\.sh.*review-test.*dev.*review-code.*fix.*sync\.sh.*merge.*finish\.sh' '$flow_doc' && grep -q 'IdentityApi.Tests: <N> 通過, 0 失敗, <N> 略過' '$flow_doc' && grep -q 'ss -ltnH' '$flow_doc' && grep -q 'merge --abort' '$flow_doc' && grep -q 'gh issue close' '$flow_doc'"
   local forbidden='(/home/|/tmp/claude-|C:\\Users\\|wsl\.localhost|ghp_[A-Za-z0-9]+|glpat-[A-Za-z0-9]+|BEGIN [A-Z ]*PRIVATE KEY|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})'
   local hits rc
   hits=$(grep -nE "$forbidden" "${targets[@]}" 2>&1); rc=$?
