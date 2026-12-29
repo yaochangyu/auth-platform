@@ -448,7 +448,7 @@ public class FirstAdminSetupSteps(PostgreSqlTestBase testBase)
     private async Task StartServerAsync(Action<IdentityApiWebApplicationFactory>? configure = null)
     {
         await testBase.StartAsync(configure, this.ConnectionString);
-        var issued = testBase.Factory.Logs.LastOrDefault(log => log.Id.Id == SetupTokenEventId).Message;
+        var issued = testBase.Factory.Logs.LastOrDefault(log => log.Id.Id == SetupTokenEventId)?.Message;
         this._token = issued?[(issued.LastIndexOf('：') + 1)..] ?? string.Empty;
     }
 
