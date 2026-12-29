@@ -94,10 +94,12 @@ Feature: 管理員角色異動的交易、並行與查詢次數
     When 超級管理員 "root@1111.com.tw" 持管理 Token 查詢管理員清單
     Then 回應狀態碼應為 200
     And 資料庫指令數不超過 3
+    And 每個資料庫指令都可隨請求取消
     Given 開始計算資料庫指令
     When 管理員 "root@1111.com.tw" 以 Email "amy@1111.com.tw" 搜尋指派對象
     Then 回應狀態碼應為 200
     And 資料庫指令數不超過 3
+    And 每個資料庫指令都可隨請求取消
 
   Scenario Outline: 角色異動的資料庫指令數不增加
     When 超級管理員 "root@1111.com.tw" 持管理 Token 查詢管理員清單
@@ -106,6 +108,8 @@ Feature: 管理員角色異動的交易、並行與查詢次數
     When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" <動作> "<對象>"
     Then 回應狀態碼應為 <成功碼>
     And 資料庫指令數不超過 <上限>
+    And 每個資料庫指令都可隨請求取消
+    And 會員 "<對象>" 的更新時間應已更新
 
     Examples:
       | 動作 | 對象              | 成功碼 | 上限 |

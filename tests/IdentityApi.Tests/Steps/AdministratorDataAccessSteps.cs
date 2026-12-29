@@ -15,7 +15,6 @@ public class AdministratorDataAccessSteps(PostgreSqlTestBase testBase, FirstAdmi
 {
     private Member? _before;
     private NpgsqlConnection? _writer;
-    private Task<HttpResponseMessage>? _blocked;
 
     [AfterScenario("administrator-management", Order = 0)]
     public async Task 放開資料列鎖()
@@ -120,8 +119,7 @@ public class AdministratorDataAccessSteps(PostgreSqlTestBase testBase, FirstAdmi
 
         await using var commit = new NpgsqlCommand("commit", this._writer);
         await commit.ExecuteNonQueryAsync();
-        this._blocked = setup.Pending.Single();
-        await testBase.RecordAsync(await this._blocked);
+        await testBase.RecordAsync(await setup.Pending.Single());
     }
 
     [Then("會員 \"([^\"]*)\" 的顯示名稱應為 \"([^\"]*)\"")]
@@ -143,31 +141,57 @@ public class AdministratorDataAccessSteps(PostgreSqlTestBase testBase, FirstAdmi
             $"資料庫指令 {commands.Length} 個（上限 {max}）：\n{string.Join("\n---\n", commands)}");
     }
 
+    // 明寫 CancellationToken.None 時編譯器與 CA2016 都不會擋，只能在指令執行時檢查。
+    [Then("每個資料庫指令都可隨請求取消")]
+    public void Then可取消()
+    {
+        var commands = setup.Commands.Uncancellable.ToArray();
+        Assert.True(commands.Length == 0, $"沒有傳取消權杖的指令：\n{string.Join("\n---\n", commands)}");
+    }
+
+    [Then("會員 \"([^\"]*)\" 的更新時間應已更新")]
+    public async Task Then更新時間已更新(string email) => Assert.NotEqual(this._before!.UpdatedAt, (await setup.MemberAsync(email)).UpdatedAt);
+
     // 只掛在受測主機的 IdentityApiDbContext；測試自己查資料的連線不經過這裡。
     internal sealed class CommandCounter : DbCommandInterceptor
     {
         public ConcurrentQueue<string> Commands { get; } = new();
 
-        public void Clear() => this.Commands.Clear();
+        public ConcurrentQueue<string> Uncancellable { get; } = new();
+
+        public void Clear()
+        {
+            this.Commands.Clear();
+            this.Uncancellable.Clear();
+        }
+
+        private void Record(DbCommand command, CancellationToken cancellationToken)
+        {
+            this.Commands.Enqueue(command.CommandText);
+            if (!cancellationToken.CanBeCanceled)
+            {
+                this.Uncancellable.Enqueue(command.CommandText);
+            }
+        }
 
         public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
             DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
         {
-            this.Commands.Enqueue(command.CommandText);
+            this.Record(command, cancellationToken);
             return ValueTask.FromResult(result);
         }
 
         public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
             DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
         {
-            this.Commands.Enqueue(command.CommandText);
+            this.Record(command, cancellationToken);
             return ValueTask.FromResult(result);
         }
 
         public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(
             DbCommand command, CommandEventData eventData, InterceptionResult<object> result, CancellationToken cancellationToken = default)
         {
-            this.Commands.Enqueue(command.CommandText);
+            this.Record(command, cancellationToken);
             return ValueTask.FromResult(result);
         }
     }
