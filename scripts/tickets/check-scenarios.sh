@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 核對本單新增或修改的情境確實有執行且通過（#215）：比對 merge-base(基準, HEAD)..HEAD 與 trx／Playwright JSON。
 # 用法：scripts/tickets/check-scenarios.sh <比對基準> <trx|json|目錄>...
-# 偵測不到：只改步驟 .cs、只改 e2e/pages 或 e2e/support、刪除的情境。
+# 偵測不到：[Fact]／[Theory] 測試、只改步驟 .cs、只改 e2e/pages 或 e2e/support、刪除的情境。
 set -euo pipefail
 
 [ $# -ge 2 ] || { echo "用法：$0 <比對基準> <trx|json|目錄>..." >&2; exit 2; }
@@ -78,26 +78,30 @@ for a in args:
     files += found
 
 ns = {"t": "http://microsoft.com/schemas/VisualStudio/TeamTest/2010"}
-dotnet, playwright, ran = [], {}, 0
+dotnet, playwright, ran = [], {}, {}  # ran：有傳哪一邊的結果檔，哪一邊就要有跑
 for path in files:
-    if path.endswith(".json"):
-        with open(path, encoding="utf-8") as f:
-            report = json.load(f)
-        check_fresh(report["stats"]["startTime"], path)
-        for key, statuses in playwright_tests(report).items():
-            playwright.setdefault(key, []).extend(statuses)
-            ran += sum(s != "skipped" for s in statuses)
-        continue
-    xml = ET.parse(path).getroot()
-    check_fresh(xml.find("t:Times", ns).get("start"), path)
-    definitions = {u.get("id"): (u.get("storage"), u.find("t:TestMethod", ns).get("className"))
+    try:
+        if path.endswith(".json"):
+            with open(path, encoding="utf-8") as f:
+                report = json.load(f)
+            check_fresh(report["stats"]["startTime"], path)
+            ran.setdefault("Playwright", 0)
+            for key, statuses in playwright_tests(report).items():
+                playwright.setdefault(key, []).extend(statuses)
+                ran["Playwright"] += sum(s != "skipped" for s in statuses)
+            continue
+        xml = ET.parse(path).getroot()
+        check_fresh(xml.find("t:Times", ns).get("start"), path)
+        ran.setdefault("後端", 0)
+        classes = {u.get("id"): u.find("t:TestMethod", ns).get("className")
                    for u in xml.findall("t:TestDefinitions/t:UnitTest", ns)}
-    for result in xml.findall("t:Results/t:UnitTestResult", ns):
-        storage, class_name = definitions[result.get("testId")]
-        dotnet.append((os.path.basename(storage).lower().removesuffix(".dll"),
-                       norm(class_name.split(".")[-1].removesuffix("Feature")),
-                       result.get("testName"), result.get("outcome")))
-        ran += result.get("outcome") != "NotExecuted"
+        for result in xml.findall("t:Results/t:UnitTestResult", ns):
+            class_name = classes[result.get("testId")].removesuffix("Feature")
+            dotnet.append(([norm(part) for part in class_name.split(".")],
+                           result.get("testName"), result.get("outcome")))
+            ran["後端"] += result.get("outcome") != "NotExecuted"
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, ET.ParseError):
+        die(f"結果檔損毀或格式不符：{path}")
 
 
 def parse(path, text):
@@ -117,7 +121,7 @@ def parse(path, text):
             continue
         if line.startswith("#"):
             if re.match(r"#\s*language\s*:", line):
-                die(f"{path}:{number}: 不支援 # language:（只認英文關鍵字）")
+                raise ValueError(f"{path}:{number}: 不支援 # language:（只認英文關鍵字）")
             continue
         if line.startswith("@"):
             tags.append(line)
@@ -138,10 +142,13 @@ def parse(path, text):
                 body.append(line)
             elif section == "Examples":
                 if current is None:
-                    die(unknown)
-                current["header"] = False
+                    raise ValueError(unknown)
+                # Scenario: 搭配 Examples: 也是合法的 Outline，testName 會帶參數
+                current["outline"], current["header"] = True, False
                 body += tags + [line]
             else:
+                if title in scenarios:
+                    raise ValueError(f"{path}:{number}: 同一個檔案內情境名稱重複：{title}")
                 current = scenarios[title] = {"outline": section != "Scenario", "rule": rule,
                                               "body": tags + [line], "rows": 0, "header": False}
                 body = current["body"]
@@ -156,7 +163,7 @@ def parse(path, text):
             quote = line[:3]
             body.append(raw)
         elif section not in ("Feature", "Rule") or re.match(r"[A-Za-z]+( [A-Za-z]+)*:", line):
-            die(unknown)
+            raise ValueError(unknown)
     for s in scenarios.values():
         s["body"] = s.pop("rule") + s["body"]
     return feature, shared, scenarios
@@ -164,17 +171,33 @@ def parse(path, text):
 
 lines = []
 changed = must("diff", "--name-only", "--no-renames", "--diff-filter=d", merge_base, "HEAD").splitlines()
+# 這些檔案也會被測試工具執行，但本腳本核對不到
+unsupported = [p for p in changed
+               if (p.lower().endswith(".feature") and not p.endswith(".feature"))
+               or (p.startswith("e2e/specs/") and not p.endswith(".spec.ts")
+                   and re.search(r"\.(spec|test)\.[cm]?[jt]sx?$", p))]
+if unsupported:
+    die("無法核對的測試檔（只支援 .feature 與 e2e/specs/ 的 .spec.ts）：" + "、".join(unsupported))
 for path in (p for p in changed if p.endswith(".feature")):
-    feature, shared, now = parse(path, must("show", f"HEAD:{path}"))
+    try:
+        feature, shared, now = parse(path, must("show", f"HEAD:{path}"))
+    except ValueError as error:
+        die(str(error))
     old = git("show", f"{merge_base}:{path}")
-    _, old_shared, before = parse(path, old.stdout) if not old.returncode else ("", [], {})
-    project = path.split("/")[1].lower()
+    old_shared, before = [], {}
+    if not old.returncode:
+        try:
+            _, old_shared, before = parse(path, old.stdout)
+        except ValueError:
+            pass  # 舊版解析不了就當成沒有舊版：整個 feature 都要跑
+    # 類別全名是「專案.資料夾.Feature 標題Feature」，不同資料夾的同名情境才分得開
+    expected = [norm(part) for part in re.split(r"[./]", "/".join(path.split("/")[1:-1]))] + [norm(feature)]
     for name, s in now.items():
         if shared == old_shared and name in before and before[name]["body"] == s["body"]:
             continue
         hits = []
-        for dll, feature_key, test_name, outcome in dotnet:
-            if dll != project or feature_key != norm(feature):
+        for class_key, test_name, outcome in dotnet:
+            if class_key != expected:
                 continue
             # Outline 的 testName 是「標題(欄名: "值", …)」；檢查欄名以免吃到「標題(其他字)」的情境
             matched = (test_name.startswith(name + "(") and re.match(r'\w+: "', test_name[len(name) + 1:])
@@ -223,8 +246,9 @@ if specs:
             lines.append(f"{state}  {spec}: {key[1]}")
 
 print("\n".join(lines) or "沒有新增或修改的情境")
-print(f"執行數：{ran}")
-if not ran:
-    die("執行數為 0（檢查篩選關鍵字）")
+print(f"執行數：{sum(ran.values())}")
+empty = [side for side, count in ran.items() if not count]
+if empty:
+    die("、".join(empty) + " 執行數為 0（檢查篩選關鍵字）")
 sys.exit(1 if any(not line.startswith("通過") for line in lines) else 0)
 PY

@@ -36,7 +36,7 @@
 | `<主分支>` | `main`（本機 `main` 常領先 `origin/main`） |
 | `<工單>` | `gh issue view <N> --json title,body,comments`（這台不加 `--comments`） |
 | `<測試寫法>` | 後端用 `.feature`（BDD），前端行為用 `e2e/` 的 Playwright；API 有變更時先更新 OpenAPI 規格 |
-| `<完整測試>` | `dotnet test AuthPlatform.slnx -m:1`（含 `E2E.Tests`），以及隔離的 `npm run test:e2e` |
+| `<完整測試>` | `dotnet test AuthPlatform.slnx -m:1`（含 `E2E.Tests`），以及隔離的 `npm run test:e2e`；併回前須照第 8 節加 trx 參數，否則 `finish.sh` 找不到結果檔 |
 | 步驟 4 審查加做 | 依 [`CODING_STANDARDS.md`](../../CODING_STANDARDS.md) 審查，並照本文件第 7 節做變異測試；漏洞交 worktree 對話補測試後重跑確認 |
 | commit 格式 | 最後一行是 `Bundle: #<N>`，不可有 `Co-authored-by` |
 
@@ -115,10 +115,12 @@ git commit ...                       # 1. 先 commit 再跑測試
 rm -rf .scratch/trx test-results/results.json
 dotnet test ... --logger trx --results-directory .scratch/trx   # 不可加 --no-build、不指定 LogFileName
 scripts/tickets/check-scenarios.sh main .scratch/trx            # 有改 e2e/specs 時再加 test-results/results.json
+# 有改 e2e/specs：核對前先 source .scratch/env.sh（腳本要向 Playwright 取清單）
+# 只跑 Playwright、沒有 trx 時：只傳 test-results/results.json
 ```
 
 - 範圍是 `merge-base(main, HEAD)..HEAD`：`.feature` 以情境為單位（Feature 標題、標籤、Background 變動時整個檔案）；`e2e/specs/*.spec.ts` 以檔案為單位。
-- 非 0 結束：缺少、略過、失敗、Outline 列數不足、執行數 0、結果檔不存在或早於 `HEAD`、`apps/` `tests/` `e2e/` 有未提交變更、認不得的 Gherkin 語法（含 `# language:`、`Example:`、`Scenarios:`）。
+- 非 0 結束：缺少、略過、失敗、Outline 列數不足、後端或 Playwright 任一邊執行數 0、同一檔案內情境重名、`e2e/specs/` 下非 `.spec.ts` 的測試檔、大寫 `.FEATURE`、結果檔損毀、不存在或早於 `HEAD`、`apps/` `tests/` `e2e/` 有未提交變更、認不得的 Gherkin 語法（含 `# language:`、`Example:`、`Scenarios:`）。
 - 失敗後重跑：舊 trx 的「失敗」仍會計入，先移到 `.scratch/trx-1/` 保存再重跑。
 - `finish.sh` 併回前以 worktree 內的腳本再核對一次，需要 `.scratch/trx/` 與 `test-results/results.json` 都存在（併回前的完整測試會產生）。
-- 偵測不到：只改步驟 `.cs`、只改 `e2e/pages`／`e2e/support`、刪除的情境。
+- 偵測不到：`[Fact]`／`[Theory]` 測試、只改步驟 `.cs`、只改 `e2e/pages`／`e2e/support`、刪除的情境。
