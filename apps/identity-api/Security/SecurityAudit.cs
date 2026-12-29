@@ -1,6 +1,5 @@
 using System.Text.Json;
 using IdentityApi.Infrastructure.Persistence;
-using Microsoft.EntityFrameworkCore;
 
 namespace IdentityApi.Security;
 

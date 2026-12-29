@@ -368,7 +368,7 @@ public class MemberSuspensionHandler(
         try
         {
             await dbContext.InsertAuditLogAsync(
-                now, actorId, clientIp, action, targetType, targetId, detailsJson, cancellationToken, beforeJson, afterJson);
+                now, actorId, clientIp, action, targetType, targetId, detailsJson: detailsJson, cancellationToken, beforeJson: beforeJson, afterJson: afterJson);
         }
         catch (DbException ex)
         {

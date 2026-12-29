@@ -50,10 +50,9 @@ public class AdministratorRepository(IdentityApiDbContext dbContext) : IAdminist
 
     public async Task WriteRoleChangeAuditAsync(RoleChangeAudit entry, CancellationToken cancellationToken)
     {
-        this.EnsureInTransaction();
         await dbContext.InsertAuditLogAsync(
-            entry.OccurredAt, entry.ActorId, entry.ClientIp, entry.Action, "member", entry.TargetId.ToString(), entry.DetailsJson,
-            cancellationToken, entry.BeforeJson, entry.AfterJson);
+            entry.OccurredAt, entry.ActorId, entry.ClientIp, entry.Action, "member", entry.TargetId.ToString(), detailsJson: entry.DetailsJson,
+            cancellationToken, beforeJson: entry.BeforeJson, afterJson: entry.AfterJson);
     }
 
     // 沒有交易時寫入會各自提交，稽核失敗就回不去。
