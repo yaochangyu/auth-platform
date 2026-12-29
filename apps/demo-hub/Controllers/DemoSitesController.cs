@@ -215,6 +215,8 @@ public sealed class DemoSitesController(
             });
         }
 
+        // 已知限制：併發送出相同代稱時，撞鍵落敗者的申請單會留在 PendingReview（developer-api 沒有刪除端點）。
+        // 示範工具可接受；重試會被上面的代稱檢查擋下，不會累積。
         var appJson = await createAppResponse.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
         var applicationId = appJson.GetProperty("id").GetGuid();
         var clientId = appJson.GetProperty("clientId").GetString()!;
@@ -253,7 +255,7 @@ public sealed class DemoSitesController(
             await db.SaveChangesAsync(cancellationToken);
             return null;
         }
-        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: DemoHubDbContext.SlugIndexName })
         {
             return this.Conflict(new ProblemDetails { Title = $"站台代碼 {site.Slug} 已存在。" });
         }

@@ -40,40 +40,31 @@ public class SmtpEmailSender(
 
         using var client = new SmtpClient();
         client.Timeout = _options.TimeoutMs;
+        // 失敗一律往外拋，由呼叫端（EmailDispatchWorker）記唯一一筆日誌；例外可能含收件人，呼叫端不可記例外物件與訊息
+        await client.ConnectAsync(_options.Host, _options.Port, _options.Security, cancellationToken);
+
+        if (!string.IsNullOrWhiteSpace(_options.UserName) && !string.IsNullOrWhiteSpace(_options.Password))
+        {
+            await client.AuthenticateAsync(_options.UserName, _options.Password, cancellationToken);
+        }
+
+        await client.SendAsync(message, cancellationToken);
+
         try
         {
-            await client.ConnectAsync(_options.Host, _options.Port, _options.Security, cancellationToken);
-
-            if (!string.IsNullOrWhiteSpace(_options.UserName) && !string.IsNullOrWhiteSpace(_options.Password))
-            {
-                await client.AuthenticateAsync(_options.UserName, _options.Password, cancellationToken);
-            }
-
-            await client.SendAsync(message, cancellationToken);
-
-            try
-            {
-                await client.DisconnectAsync(true, cancellationToken);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                // 寄信已成功送出，停機取消僅略過禮貌性斷線，不視為寄信失敗亦不記誤報警告
-            }
-            catch (Exception ex)
-            {
-                logger.LogWarning("透過 SMTP ({Host}:{Port}) 寄信成功後斷線失敗（不影響寄信結果，MessageId: {MessageId}，ExceptionType: {ExceptionType}）",
-                    _options.Host, _options.Port, messageId, ex.GetType().Name);
-            }
-
-            logger.LogInformation("成功透過 SMTP ({Host}:{Port}) 發送信件（MessageId: {MessageId}）",
-                _options.Host, _options.Port, messageId);
+            await client.DisconnectAsync(true, cancellationToken);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            // 不記錄例外物件與收件人，避免 SmtpException 夾帶收件人 Email
-            logger.LogError("透過 SMTP ({Host}:{Port}) 發送信件失敗（MessageId: {MessageId}，ExceptionType: {ExceptionType}）",
-                _options.Host, _options.Port, messageId, ex.GetType().Name);
-            throw;
+            // 寄信已成功送出，停機取消僅略過禮貌性斷線，不視為寄信失敗亦不記誤報警告
         }
+        catch (Exception ex)
+        {
+            logger.LogWarning("透過 SMTP ({Host}:{Port}) 寄信成功後斷線失敗（不影響寄信結果，MessageId: {MessageId}，ExceptionType: {ExceptionType}）",
+                _options.Host, _options.Port, messageId, ex.GetType().Name);
+        }
+
+        logger.LogInformation("成功透過 SMTP ({Host}:{Port}) 發送信件（MessageId: {MessageId}）",
+            _options.Host, _options.Port, messageId);
     }
 }

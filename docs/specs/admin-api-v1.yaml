@@ -652,6 +652,10 @@ components:
             type: array
             items:
               type: string
+        traceId:
+          type: string
+          description: 系統端對端追蹤識別碼 (Correlation / Trace ID)
+          example: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
 
   responses:
     ValidationFailed:

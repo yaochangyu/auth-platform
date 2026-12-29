@@ -20,38 +20,22 @@ public partial class MitakeSmsSender(
             ["smbody"] = message,
         };
 
-        try
+        // 失敗一律往外拋，由呼叫端記唯一一筆日誌；此處拋出的例外不可含手機號碼與回應本文
+        using var content = new FormUrlEncodedContent(parameters);
+        var response = await httpClient.PostAsync(_options.EndpointUrl, content, cancellationToken);
+        response.EnsureSuccessStatusCode();
+
+        var responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
+
+        // 三竹標準回應檢核：statuscode=1 代表已成功寫入主機佇列排程發送，statuscode=0 代表已立即送出
+        var match = StatusCodeRegex().Match(responseBody);
+        var statusCode = match.Success ? match.Groups[1].Value : "unknown";
+        if (statusCode is not ("0" or "1"))
         {
-            using var content = new FormUrlEncodedContent(parameters);
-            var response = await httpClient.PostAsync(_options.EndpointUrl, content, cancellationToken);
-            response.EnsureSuccessStatusCode();
-
-            var responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
-
-            // 三竹標準回應檢核：statuscode=1 代表已成功寫入主機佇列排程發送，statuscode=0 代表已立即送出
-            var match = StatusCodeRegex().Match(responseBody);
-            if (match.Success)
-            {
-                var code = match.Groups[1].Value;
-                if (code == "1" || code == "0")
-                {
-                    logger.LogInformation("成功透過三竹簡訊發送簡訊 (StatusCode: {Code})", code);
-                    return;
-                }
-            }
-
-            var statusCode = match.Success ? match.Groups[1].Value : "unknown";
-            logger.LogError("三竹簡訊發送失敗 (StatusCode: {StatusCode})", statusCode);
-            throw new SmsDeliveryException($"三竹簡訊發送失敗 (StatusCode: {statusCode})");
+            throw new SmsDeliveryException(statusCode);
         }
-        catch (Exception ex) when (ex is not SmsDeliveryException
-            && (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
-        {
-            // 不記錄例外物件與原文，避免上游回應或異常訊息夾帶手機號碼等個資
-            logger.LogError("調用三竹簡訊 API ({Endpoint}) 發生異常 ({ExceptionType})",
-                _options.EndpointUrl, ex.GetType().Name);
-            throw;
-        }
+
+        logger.LogInformation("成功透過三竹簡訊發送簡訊 (StatusCode: {Code})", statusCode);
     }
 
     [GeneratedRegex(@"(?im)^statuscode\s*=\s*([0-9a-zA-Z]+)")]

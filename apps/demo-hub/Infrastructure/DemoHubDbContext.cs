@@ -7,6 +7,8 @@ public class DemoHubDbContext(DbContextOptions<DemoHubDbContext> options) : DbCo
 {
     public const string MigrationsHistoryTable = "__ef_migrations_history_demo_hub";
 
+    public const string SlugIndexName = "ix_demo_sites_slug";
+
     public DbSet<DemoSite> DemoSites => this.Set<DemoSite>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -17,7 +19,7 @@ public class DemoHubDbContext(DbContextOptions<DemoHubDbContext> options) : DbCo
         {
             entity.ToTable("demo_sites");
             entity.HasKey(site => site.Id);
-            entity.HasIndex(site => site.Slug).IsUnique();
+            entity.HasIndex(site => site.Slug).IsUnique().HasDatabaseName(SlugIndexName);
             entity.Property(site => site.Slug).IsRequired();
             entity.Property(site => site.Name).IsRequired();
             entity.Property(site => site.Description).IsRequired();

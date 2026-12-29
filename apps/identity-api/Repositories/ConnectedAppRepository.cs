@@ -8,11 +8,10 @@ using static OpenIddict.Abstractions.OpenIddictConstants;
 
 namespace IdentityApi.Repositories;
 
-// 經 OpenIddict 的 Manager 讀寫授權與 Token（ADR 0013），不直接碰 openiddict_* 資料表。
+// 經 OpenIddict 的 Manager 讀寫授權與 Token（ADR 0013）；清單查詢為避免逐筆往返，唯讀批次查 OpenIddict 的 EF 實體。
 public class ConnectedAppRepository(
     IOpenIddictAuthorizationManager authorizations,
     IOpenIddictTokenManager tokens,
-    IOpenIddictApplicationManager applications,
     IdentityApiDbContext dbContext,
     AuthServerDbContext authDbContext,
     FieldConsentService fieldConsents,
@@ -25,7 +24,7 @@ public class ConnectedAppRepository(
             memberId.ToString(), client: null, status: Statuses.Valid, type: AuthorizationTypes.Permanent, scopes: null, cancellationToken)
             .ToListAsync(cancellationToken);
 
-        var items = new List<(object Authorization, string Id, Guid GrantId, string? ApplicationId, string[] Scopes, DateTimeOffset AuthorizedAt)>(found.Count);
+        var items = new List<(string Id, Guid GrantId, string? ApplicationId, string[] Scopes, DateTimeOffset AuthorizedAt)>(found.Count);
         foreach (var authorization in found)
         {
             var id = await authorizations.GetIdAsync(authorization, cancellationToken);
@@ -37,7 +36,7 @@ public class ConnectedAppRepository(
             var applicationId = await authorizations.GetApplicationIdAsync(authorization, cancellationToken);
             var scopes = (await authorizations.GetScopesAsync(authorization, cancellationToken)).ToArray();
             var authorizedAt = await authorizations.GetCreationDateAsync(authorization, cancellationToken) ?? DateTimeOffset.MinValue;
-            items.Add((authorization, id!, grantId, applicationId, scopes, authorizedAt));
+            items.Add((id!, grantId, applicationId, scopes, authorizedAt));
         }
 
         if (items.Count == 0)
@@ -98,7 +97,7 @@ public class ConnectedAppRepository(
                 clientId ?? string.Empty,
                 item.Scopes,
                 item.AuthorizedAt,
-                lastUsedAt,
+                lastUsedAt is { } used ? new DateTimeOffset(DateTime.SpecifyKind(used, DateTimeKind.Utc)) : null,
                 consentedFields));
         }
 

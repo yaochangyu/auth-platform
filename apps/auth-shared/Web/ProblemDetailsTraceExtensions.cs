@@ -7,17 +7,14 @@ using Microsoft.Extensions.DependencyInjection;
 namespace AuthShared.Web;
 
 /// <summary>
-/// 統一為 IProblemDetailsService、全域例外處理與手動建立的 ProblemDetails MVC 回應補上 traceId。
+/// 讓 IProblemDetailsService、全域例外處理與手動建立的 ProblemDetails MVC 回應都帶 traceId。
 /// </summary>
 public static class ProblemDetailsTraceExtensions
 {
     public static IServiceCollection AddPlatformProblemDetails(this IServiceCollection services)
     {
-        services.AddProblemDetails(options =>
-        {
-            options.CustomizeProblemDetails = context =>
-                ApplyTraceId(context.ProblemDetails, context.HttpContext);
-        });
+        // 經 IProblemDetailsService 寫出的回應，框架本身就會帶 traceId；這裡只需另補手動建立的 ObjectResult
+        services.AddProblemDetails();
         services.Configure<MvcOptions>(options =>
             options.Filters.Add<ProblemDetailsTraceIdResultFilter>());
         return services;

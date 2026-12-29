@@ -320,30 +320,6 @@ public class FieldConsentService(IdentityApiDbContext db, IOpenIddictApplication
     private static string? NullIfWhiteSpace(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value;
 
-    public async Task<List<ConsentedAppField>> GetConsentedFieldsForAuthorizationAsync(
-        string authorizationId,
-        string clientId,
-        CancellationToken ct)
-    {
-        var approved = await this.GetApprovedAppFieldsAsync(clientId, ct);
-        var approvedMap = approved.ToDictionary(x => x.Field, StringComparer.Ordinal);
-        var consents = await db.MemberFieldConsents
-            .Where(x => x.AuthorizationId == authorizationId && x.RevokedAt == null)
-            .OrderBy(x => x.Field)
-            .ToListAsync(ct);
-
-        var result = new List<ConsentedAppField>();
-        foreach (var c in consents)
-        {
-            if (approvedMap.TryGetValue(c.Field, out var current) && !(c.ConsentedAt < current.AddedAt))
-            {
-                result.Add(new ConsentedAppField(c.Field, GetLabel(c.Field), c.Required && current.Required, c.Purpose));
-            }
-        }
-
-        return result;
-    }
-
     public async Task<Dictionary<string, List<ConsentedAppField>>> GetConsentedFieldsForAuthorizationsAsync(
         IReadOnlyCollection<(string AuthorizationId, string ClientId)> targets,
         CancellationToken ct)
@@ -390,9 +366,13 @@ public class FieldConsentService(IdentityApiDbContext db, IOpenIddictApplication
 
         foreach (var (authorizationId, clientId) in targets)
         {
-            if (result.ContainsKey(authorizationId)
-                || !approvedByClient.TryGetValue(clientId, out var approvedMap)
-                || !consentsByAuth.TryGetValue(authorizationId, out var authConsents))
+            // 分開判斷：合在一個 if 的 out var 會讓 Stryker 整支方法放棄變異
+            if (!approvedByClient.TryGetValue(clientId, out var approvedMap))
+            {
+                continue;
+            }
+
+            if (!consentsByAuth.TryGetValue(authorizationId, out var authConsents))
             {
                 continue;
             }

@@ -83,7 +83,7 @@ EOF
 開始前執行：scripts/tickets/clock-check.sh start .scratch/clock.state
 1. 後端：scripts/tickets/lock.sh shared -- dotnet test AuthPlatform.slnx -m:1（含 E2E.Tests；-m:1 不可拿掉），輸出存 .scratch/full-dotnet.log。後端測試執行期間可同時以 scripts/tickets/lock.sh shared -- docker compose -p "\$E2E_COMPOSE_PROJECT" -f docker-compose.yml -f docker-compose.e2e.yml up -d --build --wait 建置並啟動隔離 compose 縮短時間。
 2. 前端：必須等後端測試全部結束、Testcontainers 容器與網路移除且隔離 compose 就緒後，才透過 scripts/tickets/lock.sh exclusive -- npm run test:e2e 執行瀏覽器測試，輸出存 .scratch/full-e2e.log。後端測試失敗仍要跑完前端。不可少跑任何一組，也不可調整 workers、重試次數或跳過案例。
-有任何失敗時先保存證據（將 test-results/ 複製到 .scratch/test-results-1/，若失敗的是 admin-web-member-suspension #177 務必保存），必須等兩組都結束後重跑失敗的那一整組（後端或瀏覽器），整組通過才可寫「結論：通過」，並解開 trace.zip 查 *.network 的 _failureText 與 *.trace 的 console 錯誤：只有證實 net::ERR_NETWORK_CHANGED 才算環境問題，其餘列為待查，不可寫成不穩定；兩次結果與 trace 證據都照實寫，摘要的五組數字填重跑後的結果。
+有任何失敗時先保存證據（將 test-results/ 複製到 .scratch/test-results-1/，若失敗的是 admin-web-member-suspension #177 務必保存），必須等兩組都結束後重跑失敗的那一整組（後端或瀏覽器），整組通過才可寫「結論：通過」，並解開 trace.zip 查 *.network 的 _failureText 與 *.trace 的 console 錯誤：只有證實 net::ERR_NETWORK_CHANGED 才算環境問題，其餘列為待查，不可寫成不穩定；兩次結果與 trace 證據都照實寫，摘要的六組數字填重跑後的結果。
 全部結束後以 scripts/tickets/lock.sh shared -- docker compose -p "\$E2E_COMPOSE_PROJECT" -f docker-compose.yml -f docker-compose.e2e.yml down -v --rmi local 清掉自己起的容器，並執行：scripts/tickets/clock-check.sh check .scratch/clock.state（差距 > 2 秒時在報告標明）。
 ${COMMON_RULES}報告開頭 10 行內摘要請嚴格照以下格式填寫（finish.sh 會自動驗證）：
 結論：通過

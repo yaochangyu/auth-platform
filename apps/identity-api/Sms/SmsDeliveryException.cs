@@ -1,21 +1,10 @@
 namespace IdentityApi.Sms;
 
 /// <summary>
-/// 表示簡訊閘道回傳明確失敗狀態或拒絕發送的可預期異常。
+/// 簡訊閘道回覆發送失敗。訊息只含閘道狀態碼，不含收件人與回應本文。
 /// </summary>
-public sealed class SmsDeliveryException : Exception
+public sealed class SmsDeliveryException(string gatewayStatusCode)
+    : Exception($"三竹簡訊發送失敗 (StatusCode: {gatewayStatusCode})")
 {
-    public SmsDeliveryException()
-    {
-    }
-
-    public SmsDeliveryException(string message)
-        : base(message)
-    {
-    }
-
-    public SmsDeliveryException(string message, Exception innerException)
-        : base(message, innerException)
-    {
-    }
+    public string GatewayStatusCode { get; } = gatewayStatusCode;
 }

@@ -498,7 +498,7 @@ builder.Services.AddHttpClient<MitakeSmsSender>((sp, client) =>
     {
         client.Timeout = TimeSpan.FromSeconds(options.TimeoutSeconds);
     }
-});
+}).RemoveAllLoggers(); // 內建請求日誌會寫出傳輸例外物件；失敗一律由 SendSmsOtpHandler 記零個資欄位
 builder.Services.AddSingleton<LoggingSmsSender>();
 builder.Services.AddTransient<ISmsSender>(sp =>
 {

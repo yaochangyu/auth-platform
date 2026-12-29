@@ -1,5 +1,7 @@
+using System.Net.Sockets;
 using IdentityApi.Email;
 using IdentityApi.Infrastructure.Persistence;
+using MailKit.Net.Smtp;
 using Microsoft.EntityFrameworkCore;
 
 namespace IdentityApi.Workers;
@@ -79,8 +81,11 @@ public class EmailDispatchWorker(IServiceScopeFactory scopeFactory, TimeProvider
             catch (Exception ex)
             {
                 message.RetryCount++;
-                message.ErrorMessage = ex.Message;
-                logger.LogWarning("派發信件（MessageId: {MessageId}）失敗（{ExceptionType}），第 {RetryCount} 次重試", message.Id, ex.GetType().Name, message.RetryCount);
+                // 例外原文可能含收件人地址：資料庫與日誌都只留型別與狀態碼
+                var smtp = ex as SmtpCommandException;
+                message.ErrorMessage = smtp is null ? ex.GetType().Name : $"{ex.GetType().Name} ({smtp.StatusCode}/{smtp.ErrorCode})";
+                logger.LogError("派發信件（MessageId: {MessageId}）失敗（{ExceptionType}，SmtpStatusCode: {SmtpStatusCode}，SmtpErrorCode: {SmtpErrorCode}，SocketErrorCode: {SocketErrorCode}，InnerExceptionType: {InnerExceptionType}），第 {RetryCount} 次重試",
+                    message.Id, ex.GetType().Name, smtp?.StatusCode, smtp?.ErrorCode, (ex as SocketException)?.SocketErrorCode, ex.InnerException?.GetType().Name, message.RetryCount);
             }
 
             await dbContext.SaveChangesAsync(CancellationToken.None);

@@ -111,8 +111,14 @@ public class SendSmsOtpHandler(
             catch (Exception ex) when (ex is Sms.SmsDeliveryException or HttpRequestException
                 || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
             {
-                logger.LogWarning("簡訊發送失敗 ({ExceptionType})", ex.GetType().Name);
-                return new SendSmsOtpResult(SendSmsOtpOutcome.Failed, "簡訊發送失敗");
+                // 只記零個資的診斷欄位，不記例外物件與訊息
+                logger.LogError("簡訊發送失敗（ExceptionType: {ExceptionType}，GatewayStatusCode: {GatewayStatusCode}，HttpStatusCode: {HttpStatusCode}，HttpRequestError: {HttpRequestError}，InnerExceptionType: {InnerExceptionType}）",
+                    ex.GetType().Name,
+                    (ex as Sms.SmsDeliveryException)?.GatewayStatusCode,
+                    (ex as HttpRequestException)?.StatusCode,
+                    (ex as HttpRequestException)?.HttpRequestError,
+                    ex.InnerException?.GetType().Name);
+                return new SendSmsOtpResult(SendSmsOtpOutcome.Failed);
             }
 
             return new SendSmsOtpResult(SendSmsOtpOutcome.Success, "驗證碼已發送至指定手機號碼，請於 5 分鐘內完成驗證。", (int)CooldownDuration.TotalSeconds);

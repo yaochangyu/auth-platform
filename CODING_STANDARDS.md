@@ -11,7 +11,7 @@ gh api repos/yaochangyu/api.template/commits/main --jq '.sha'
 gh api repos/yaochangyu/api.template/contents/CODING_STANDARDS.md?ref=main --jq '.content' | base64 -d
 ```
 
-- **工具接管**：`CS4014`（S4）、`CA2012`（S4）、`CA2254`（L3）、`CA2200`（E2/E3）、`EF1002`／`EF1003`（Q5）已於 `.editorconfig` 設為編譯錯誤，以建置結果為準，不重複人工逐行比對。
+- **工具接管**：`CS4014`（S4）、`CA2012`（S4）、`CA2254`（L3）、`CA2200`（E2/E3）、`EF1002`／`EF1003`（Q5），以及僅套用 `apps/` 的 `CA2016`（S3）、`CA1849`（S1）已於 `.editorconfig` 設為編譯錯誤，以建置結果為準，不重複人工逐行比對。
 - **既有違規**：見 `#214`，未改到的不重複回報；改到的那幾行仍要符合。
 
 ## 2. 本專案例外與範圍（超出範圍仍算違規）
@@ -20,10 +20,10 @@ gh api repos/yaochangyu/api.template/contents/CODING_STANDARDS.md?ref=main --jq 
 - **T1（全專案排除）**：全專案（Repository、既有 Handler 與 `Security/` 服務）一律以 Scoped 直接注入 `DbContext`（跨 `DbContext` 時共用連線），不使用 `IDbContextFactory`，確保稽核、Outbox 與業務變更同交易。
 - **A2／T3**：新 Handler 不注入 `DbContext`、不碰 HTTP 型別，資料存取放 Repository，並透過 Repository 的 `BeginTransactionAsync` 開交易；僅既有 Handler（與上方 A1 列明之既有 `developer-api` Controller）豁免直接操作 `DbContext` 與自行開交易。
 - **E1**：優先用 `*Result` 回傳；僅允許已有對應 `IExceptionFilter`／中介軟體轉為 `ProblemDetails` 與明確 HTTP 狀態碼的領域例外（如 `LoginBackoffException`、`AuditUnavailableException`、`DirectoryUnavailableException`）使用 `throw`，禁止以一般系統例外表示業務失敗。
-- **E7 補充**：新增或變更端點可能回傳的錯誤狀態碼（含 Filter／中介軟體轉出的 429／503），須同步宣告於 Controller `[ProducesResponseType]` 與 OpenAPI 規格。
+- **E7 補充**：新增或變更端點可能回傳的錯誤狀態碼（含 Filter／中介軟體轉出的 429／503），須同步宣告於 Controller `[ProducesResponseType]` 與 OpenAPI 規格；不適用示範工具 `demo-hub`（無 OpenAPI 規格）。
 - **T4**：僅限 `CreateEmployeeHandler` 的 OpenLDAP 建立與補償流程；須先鎖列、失敗有配對補償刪除、補償失敗留日誌並有定期比對兜底。
 - **M5**：四個服務啟動時無條件執行 `Database.MigrateAsync()` 為現況；新增服務或變更部署策略時須重評。
-- **L1**：僅限補償失敗、稽核寫入失敗、降級、清理失敗（如釋放鎖）與影響可用性的限流／容量上限 503 告警；一般業務日誌仍判違規。
+- **L1**：僅限補償失敗、稽核寫入失敗、降級、清理失敗（如釋放鎖）與影響可用性的限流／容量上限 503 告警，以及外部服務（寄信、簡訊）失敗：傳送元件只拋出不記錄，由接住例外並轉成結果或重試狀態的那一層（Handler／Worker）記唯一一筆不含個資的診斷欄位；一般業務日誌仍判違規。
 - **Q6**：固定使用單一資料庫 PostgreSQL，不適用。
 - **流程**：API 固定為 API First，測試固定為 BDD（見 [CLAUDE.md](CLAUDE.md)），審查時不逐次詢問。
 
