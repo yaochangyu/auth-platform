@@ -35,7 +35,10 @@ public class SecurityAudit(
     public Task WriteAsync(IdentityApiDbContext dbContext, Guid memberId, string action, object details, CancellationToken cancellationToken) =>
         this.WriteTargetAsync(dbContext, memberId, memberId.ToString(), action, details, cancellationToken);
 
-    public async Task WriteTargetAsync(IdentityApiDbContext dbContext, Guid actorMemberId, string targetId, string action, object details, CancellationToken cancellationToken)
+    public Task WriteTargetAsync(IdentityApiDbContext dbContext, Guid actorMemberId, string targetId, string action, object details, CancellationToken cancellationToken) =>
+        this.InsertAsync(dbContext, actorMemberId, targetId, action, details, requireTransaction: true, cancellationToken);
+
+    private async Task InsertAsync(IdentityApiDbContext dbContext, Guid actorMemberId, string targetId, string action, object details, bool requireTransaction, CancellationToken cancellationToken)
     {
         var address = httpContextAccessor.HttpContext?.Connection.RemoteIpAddress;
         if (address is { IsIPv4MappedToIPv6: true })
@@ -46,12 +49,8 @@ public class SecurityAudit(
         var clientIp = address?.ToString() ?? "unknown";
         var now = timeProvider.GetUtcNow();
         var json = JsonSerializer.Serialize(details);
-        await dbContext.Database.ExecuteSqlAsync(
-            $"""
-             insert into audit_logs (occurred_at, actor_member_id, client_ip, action, target_type, target_id, details_json)
-             values ({now}, {actorMemberId}, {clientIp}, {action}, 'member', {targetId}, cast({json} as jsonb))
-             """,
-            cancellationToken);
+        await dbContext.InsertAuditLogAsync(
+            now, actorMemberId, clientIp, action, "member", targetId, json, cancellationToken, requireTransaction: requireTransaction);
     }
 
     // 登入失敗：盡力寫入，失敗只記錯誤日誌，不改變登入回應。
@@ -66,8 +65,8 @@ public class SecurityAudit(
         try
         {
             using var scope = scopeFactory.CreateScope();
-            await this.WriteAsync(
-                scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>(), memberId, AuditActions.LoginFailed, new { reason, method }, cancellationToken);
+            await this.InsertAsync(
+                scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>(), memberId, memberId.ToString(), AuditActions.LoginFailed, new { reason, method }, requireTransaction: false, cancellationToken);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -81,7 +80,8 @@ public class SecurityAudit(
         try
         {
             using var scope = scopeFactory.CreateScope();
-            await this.WriteAsync(scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>(), memberId, action, details, cancellationToken);
+            await this.InsertAsync(
+                scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>(), memberId, memberId.ToString(), action, details, requireTransaction: false, cancellationToken);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {

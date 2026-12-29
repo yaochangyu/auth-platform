@@ -91,7 +91,7 @@ public class MemberSuspensionHandler(
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
 
-        await dbContext.Database.ExecuteSqlAsync($"select pg_advisory_xact_lock(hashtext('administrator-roles'))", cancellationToken);
+        await dbContext.LockAdministratorRolesAsync(cancellationToken);
         if (!await dbContext.IsActiveAdminOrSuperAdminAsync(actorId, cancellationToken))
         {
             return new(MemberSuspensionOutcome.ActorNotAuthorized);
@@ -120,7 +120,7 @@ public class MemberSuspensionHandler(
             return new(MemberSuspensionOutcome.MemberNotActive);
         }
 
-        if (!await this.IsAuditReadyAsync(cancellationToken))
+        if (!await dbContext.AuditLogsTableExistsAsync(cancellationToken))
         {
             return new(MemberSuspensionOutcome.AuditNotReady);
         }
@@ -243,7 +243,7 @@ public class MemberSuspensionHandler(
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
 
-        await dbContext.Database.ExecuteSqlAsync($"select pg_advisory_xact_lock(hashtext('administrator-roles'))", cancellationToken);
+        await dbContext.LockAdministratorRolesAsync(cancellationToken);
         if (!await dbContext.IsActiveAdminOrSuperAdminAsync(actorId, cancellationToken))
         {
             return new(MemberSuspensionOutcome.ActorNotAuthorized);
@@ -266,7 +266,7 @@ public class MemberSuspensionHandler(
             return new(MemberSuspensionOutcome.MemberNotSuspended);
         }
 
-        if (!await this.IsAuditReadyAsync(cancellationToken))
+        if (!await dbContext.AuditLogsTableExistsAsync(cancellationToken))
         {
             return new(MemberSuspensionOutcome.AuditNotReady);
         }
@@ -348,11 +348,6 @@ public class MemberSuspensionHandler(
         }
     }
 
-    private Task<bool> IsAuditReadyAsync(CancellationToken cancellationToken) =>
-        dbContext.Database
-            .SqlQuery<bool>($"select to_regclass('audit_logs') is not null as \"Value\"")
-            .SingleAsync(cancellationToken);
-
     private Task<bool> IsDeveloperTablesReadyAsync(CancellationToken cancellationToken) =>
         dbContext.Database
             .SqlQuery<bool>($"select to_regclass('developer_applications') is not null as \"Value\"")
@@ -372,12 +367,8 @@ public class MemberSuspensionHandler(
     {
         try
         {
-            await dbContext.Database.ExecuteSqlAsync(
-                $"""
-                 insert into audit_logs (occurred_at, actor_member_id, client_ip, action, target_type, target_id, before_json, after_json, details_json)
-                 values ({now}, {actorId}, {clientIp}, {action}, {targetType}, {targetId}, cast({beforeJson} as jsonb), cast({afterJson} as jsonb), cast({detailsJson} as jsonb))
-                 """,
-                cancellationToken);
+            await dbContext.InsertAuditLogAsync(
+                now, actorId, clientIp, action, targetType, targetId, detailsJson, cancellationToken, beforeJson, afterJson);
         }
         catch (DbException ex)
         {

@@ -109,6 +109,27 @@ public class SharedDataAccessSteps(PostgreSqlTestBase testBase)
         }
     }
 
+    private Exception? _lockError;
+    private Exception? _auditError;
+
+    // 合法流程都有交易，走 HTTP 觸發不到，所以直接呼叫。
+    [When("在沒有交易的情況下取角色鎖與寫入稽核")]
+    public async Task When無交易()
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        this._lockError = await Record.ExceptionAsync(() => db.LockAdministratorRolesAsync(CancellationToken.None));
+        this._auditError = await Record.ExceptionAsync(() => scope.ServiceProvider.GetRequiredService<IdentityApi.Security.SecurityAudit>()
+            .WriteTargetAsync(db, Guid.NewGuid(), "x", "test.no_transaction", new { }, CancellationToken.None));
+    }
+
+    [Then("兩者都應被拒絕")]
+    public void Then拒絕()
+    {
+        Assert.IsType<InvalidOperationException>(this._lockError);
+        Assert.IsType<InvalidOperationException>(this._auditError);
+    }
+
     // {會員:Email}、{應用:名稱}、{client:名稱} 換成資料庫裡的識別碼。
     private static async Task<string> ResolveAsync(NpgsqlConnection connection, string text)
     {

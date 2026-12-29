@@ -287,12 +287,8 @@ public sealed class LdapReconciliationWorker(
         }
 
         var json = JsonSerializer.Serialize(new { reason, authSource = AuthSources.Ldap });
-        await dbContext.Database.ExecuteSqlAsync(
-            $"""
-             insert into audit_logs (occurred_at, actor_member_id, client_ip, action, target_type, target_id, details_json)
-             values ({now}, {Guid.Empty}, 'system', {AuditActions.LdapDrift}, 'member', {targetId}, cast({json} as jsonb))
-             """,
-            cancellationToken);
+        await dbContext.InsertAuditLogAsync(
+            now, Guid.Empty, "system", AuditActions.LdapDrift, "member", targetId, json, cancellationToken);
         return true;
     }
 }

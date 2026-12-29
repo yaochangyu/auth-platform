@@ -57,7 +57,7 @@ public sealed class CreateEmployeeHandler(
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
 
-        await dbContext.Database.ExecuteSqlAsync($"select pg_advisory_xact_lock(hashtext('administrator-roles'))", cancellationToken);
+        await dbContext.LockAdministratorRolesAsync(cancellationToken);
         if (!await dbContext.IsActiveSuperAdminAsync(actorId, cancellationToken))
         {
             return new CreateEmployeeResult(CreateEmployeeOutcome.ActorNotAuthorized);
@@ -247,6 +247,7 @@ public sealed class CreateEmployeeHandler(
         }
     }
 
+    // 刻意指定 public.，不併入 AuditLogsTableExistsAsync：search_path 非預設時兩者結果不同（#216）。
     internal async Task<bool> IsAuditReadyAsync(CancellationToken cancellationToken)
     {
         var table = await dbContext.Database

@@ -54,9 +54,7 @@ public class FirstAdminSetupHandler(
         }
 
         // audit_logs 由 admin-api 的 migration 建立；尚未建立時不建立任何資料。
-        if (!await dbContext.Database
-                .SqlQuery<bool>($"select to_regclass('audit_logs') is not null as \"Value\"")
-                .SingleAsync(cancellationToken))
+        if (!await dbContext.AuditLogsTableExistsAsync(cancellationToken))
         {
             return new(FirstAdminOutcome.NotReady);
         }
@@ -145,12 +143,8 @@ public class FirstAdminSetupHandler(
         await memberRepository.SaveChangesAsync(cancellationToken);
 
         var details = JsonSerializer.Serialize(new { email = member.Email, method = promoted ? "promoted" : "created" });
-        await dbContext.Database.ExecuteSqlAsync(
-            $"""
-             insert into audit_logs (occurred_at, actor_member_id, client_ip, action, target_type, target_id, details_json)
-             values ({now}, {member.Id}, {clientIp}, 'admin.bootstrap', 'member', {member.Id.ToString()}, cast({details} as jsonb))
-             """,
-            cancellationToken);
+        await dbContext.InsertAuditLogAsync(
+            now, member.Id, clientIp, "admin.bootstrap", "member", member.Id.ToString(), details, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         setupToken.Invalidate();
 

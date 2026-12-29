@@ -53,7 +53,7 @@ public sealed class EmployeeManagementHandler(
         }
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-        await dbContext.Database.ExecuteSqlAsync($"select pg_advisory_xact_lock(hashtext('administrator-roles'))", cancellationToken);
+        await dbContext.LockAdministratorRolesAsync(cancellationToken);
         if (!await dbContext.IsActiveSuperAdminAsync(actorId, cancellationToken))
         {
             return new(EmployeeManagementOutcome.ActorNotAuthorized);
@@ -136,7 +136,7 @@ public sealed class EmployeeManagementHandler(
         }
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-        await dbContext.Database.ExecuteSqlAsync($"select pg_advisory_xact_lock(hashtext('administrator-roles'))", cancellationToken);
+        await dbContext.LockAdministratorRolesAsync(cancellationToken);
         if (!await dbContext.IsActiveSuperAdminAsync(actorId, cancellationToken))
         {
             return new(EmployeeManagementOutcome.ActorNotAuthorized);

@@ -157,3 +157,8 @@ Feature: 管理員角色異動的交易、並行與查詢次數
       | before_json     | {"role":"member"}                                   |
       | after_json      | {"role":"admin"}                                    |
       | details_json    | {"email":"amy@1111.com.tw","authSource":"database"} |
+
+  Scenario: 沒有交易時不可取角色鎖，也不可寫入依賴回復的稽核
+    When 在沒有交易的情況下取角色鎖與寫入稽核
+    Then 兩者都應被拒絕
+    And 稽核紀錄應有 0 筆

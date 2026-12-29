@@ -23,7 +23,7 @@ public class AdministratorRepository(IdentityApiDbContext dbContext) : IAdminist
         var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         try
         {
-            await dbContext.Database.ExecuteSqlAsync($"select pg_advisory_xact_lock(hashtext('administrator-roles'))", cancellationToken);
+            await dbContext.LockAdministratorRolesAsync(cancellationToken);
         }
         catch
         {
@@ -39,9 +39,7 @@ public class AdministratorRepository(IdentityApiDbContext dbContext) : IAdminist
 
     // audit_logs 由 admin-api 的 migration 建立（同 #107）。
     public Task<bool> IsAuditReadyAsync(CancellationToken cancellationToken) =>
-        dbContext.Database
-            .SqlQuery<bool>($"select to_regclass('audit_logs') is not null as \"Value\"")
-            .SingleAsync(cancellationToken);
+        dbContext.AuditLogsTableExistsAsync(cancellationToken);
 
     public async Task SaveRoleChangeAsync(OutboxMessage notification, CancellationToken cancellationToken)
     {
@@ -53,12 +51,9 @@ public class AdministratorRepository(IdentityApiDbContext dbContext) : IAdminist
     public async Task WriteRoleChangeAuditAsync(RoleChangeAudit entry, CancellationToken cancellationToken)
     {
         this.EnsureInTransaction();
-        await dbContext.Database.ExecuteSqlAsync(
-            $"""
-             insert into audit_logs (occurred_at, actor_member_id, client_ip, action, target_type, target_id, before_json, after_json, details_json)
-             values ({entry.OccurredAt}, {entry.ActorId}, {entry.ClientIp}, {entry.Action}, 'member', {entry.TargetId.ToString()}, cast({entry.BeforeJson} as jsonb), cast({entry.AfterJson} as jsonb), cast({entry.DetailsJson} as jsonb))
-             """,
-            cancellationToken);
+        await dbContext.InsertAuditLogAsync(
+            entry.OccurredAt, entry.ActorId, entry.ClientIp, entry.Action, "member", entry.TargetId.ToString(), entry.DetailsJson,
+            cancellationToken, entry.BeforeJson, entry.AfterJson);
     }
 
     // 沒有交易時寫入會各自提交，稽核失敗就回不去。
