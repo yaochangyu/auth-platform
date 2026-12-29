@@ -2,9 +2,8 @@ using System.Data.Common;
 using System.Text.Json;
 using IdentityApi.Contracts;
 using IdentityApi.Entities;
-using IdentityApi.Infrastructure.Persistence;
+using IdentityApi.Repositories;
 using IdentityApi.Security;
-using Microsoft.EntityFrameworkCore;
 
 namespace IdentityApi.Handlers;
 
@@ -39,7 +38,7 @@ public record AdministratorResult(AdministratorOutcome Outcome, AdministratorRes
 
 // 管理員的清單、指派與撤銷（#111）、超級管理員的升降（#123）。退避與停用由 LoginGuard 丟例外，全域 Filter 轉成 429／403。
 public class AdministratorHandler(
-    IdentityApiDbContext dbContext,
+    IAdministratorRepository repository,
     TimeProvider timeProvider,
     SessionStore sessionStore,
     PasswordReentryGuard passwordGuard,
@@ -51,20 +50,14 @@ public class AdministratorHandler(
     public const string DemotedSubject = "您的超級管理員權限已撤銷";
 
     public async Task<AdministratorListResponse> ListAsync(CancellationToken cancellationToken) =>
-        await ToListAsync(dbContext.Members.Where(member => member.Role == MemberRoles.Admin || member.Role == MemberRoles.SuperAdmin), cancellationToken);
+        ToResponse(await repository.ListAdministratorsAsync(cancellationToken));
 
-    // Email 不分大小寫查詢（lower(email) 已為唯一索引）。
-    public async Task<AdministratorListResponse> SearchAsync(string email, CancellationToken cancellationToken)
-    {
-        var normalized = email.ToLowerInvariant();
-        return await ToListAsync(dbContext.Members.Where(member => member.Email.ToLower() == normalized), cancellationToken);
-    }
+    // Email 不分大小寫查詢。
+    public async Task<AdministratorListResponse> SearchAsync(string email, CancellationToken cancellationToken) =>
+        ToResponse(await repository.ListByEmailAsync(email.ToLowerInvariant(), cancellationToken));
 
-    private static async Task<AdministratorListResponse> ToListAsync(IQueryable<Member> query, CancellationToken cancellationToken)
-    {
-        var members = await query.AsNoTracking().OrderBy(member => member.CreatedAt).ToListAsync(cancellationToken);
-        return new AdministratorListResponse([.. members.Select(AdministratorResponse.From)]);
-    }
+    private static AdministratorListResponse ToResponse(List<Member> members) =>
+        new([.. members.Select(AdministratorResponse.From)]);
 
     public async Task<AdministratorResult> ChangeAsync(
         Guid actorId, AdministratorChangeRequest request, AdministratorChange change, string clientIp, CancellationToken cancellationToken)
@@ -75,22 +68,21 @@ public class AdministratorHandler(
         }
 
         // 密碼驗證在查對象之前；它自帶交易，不可包在下面的交易內。
-        var actor = await dbContext.Members.SingleOrDefaultAsync(member => member.Id == actorId, cancellationToken);
+        var actor = await repository.FindByIdAsync(actorId, cancellationToken);
         if (actor is null || !await passwordGuard.VerifyAsync(actor, request.CurrentPassword!, cancellationToken))
         {
             return new(AdministratorOutcome.InvalidCurrentPassword);
         }
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await repository.BeginRoleChangeAsync(cancellationToken);
 
         // 所有角色異動排隊，取得鎖後重新確認操作者仍有權限：撤銷、降級自己又被禁止，因此至少會留下操作者一位啟用中的超級管理員。
-        await dbContext.Database.ExecuteSqlAsync($"select pg_advisory_xact_lock(hashtext('administrator-roles'))", cancellationToken);
-        if (!await dbContext.IsActiveSuperAdminAsync(actorId, cancellationToken))
+        if (!await repository.IsActiveSuperAdminAsync(actorId, cancellationToken))
         {
             return new(AdministratorOutcome.ActorNotAdministrator);
         }
 
-        var target = await dbContext.Members.SingleOrDefaultAsync(member => member.Id == request.MemberId, cancellationToken);
+        var target = await repository.FindByIdAsync(request.MemberId, cancellationToken);
         if (target is null)
         {
             return new(AdministratorOutcome.MemberNotFound);
@@ -101,10 +93,7 @@ public class AdministratorHandler(
             return new(rejected);
         }
 
-        // audit_logs 由 admin-api 的 migration 建立（同 #107）。
-        if (!await dbContext.Database
-                .SqlQuery<bool>($"select to_regclass('audit_logs') is not null as \"Value\"")
-                .SingleAsync(cancellationToken))
+        if (!await repository.IsAuditReadyAsync(cancellationToken))
         {
             return new(AdministratorOutcome.AuditNotReady);
         }
@@ -125,8 +114,7 @@ public class AdministratorHandler(
         // 角色異動後既有登入一律失效：刷新安全戳記（ADR-0002）並撤銷全部 Session（ADR-0012）。
         target.SecurityStamp = Guid.NewGuid().ToString("N");
         await sessionStore.StageRevokeForMemberAsync(target.Id, exceptSessionId: null, cancellationToken);
-        dbContext.OutboxMessages.Add(Notification(target.Email, actor.Email, change, now));
-        await dbContext.SaveChangesAsync(cancellationToken);
+        await repository.SaveRoleChangeAsync(Notification(target.Email, actor.Email, change, now), cancellationToken);
 
         var action = change switch
         {
@@ -140,12 +128,8 @@ public class AdministratorHandler(
         var details = JsonSerializer.Serialize(new { email = target.Email, authSource = target.AuthSource });
         try
         {
-            await dbContext.Database.ExecuteSqlAsync(
-                $"""
-                 insert into audit_logs (occurred_at, actor_member_id, client_ip, action, target_type, target_id, before_json, after_json, details_json)
-                 values ({now}, {actorId}, {clientIp}, {action}, 'member', {target.Id.ToString()}, cast({beforeJson} as jsonb), cast({afterJson} as jsonb), cast({details} as jsonb))
-                 """,
-                cancellationToken);
+            await repository.WriteRoleChangeAuditAsync(
+                new(now, actorId, clientIp, action, target.Id, beforeJson, afterJson, details), cancellationToken);
         }
         catch (DbException ex)
         {

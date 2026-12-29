@@ -430,6 +430,7 @@ builder.Services.AddDbContext<IdentityApiDbContext>(options =>
 
 builder.Services.AddMemberHealthChecks(builder.Configuration);
 builder.Services.AddScoped<IMemberRepository, MemberRepository>();
+builder.Services.AddScoped<IAdministratorRepository, AdministratorRepository>();
 builder.Services.AddScoped<IConnectedAppRepository, ConnectedAppRepository>();
 builder.Services.AddScoped<RegisterMemberHandler>();
 builder.Services.AddScoped<CompleteRegistrationHandler>();
