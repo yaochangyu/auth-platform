@@ -48,6 +48,14 @@ Feature: 管理員角色異動的交易、並行與查詢次數
       | 升級 | bob@1111.com.tw   |
       | 降級 | carol@1111.com.tw |
 
+  # 對象用 bob（已是管理員）：沒拿到鎖卻繼續判斷時會回 409。用一般會員會被寫入前的交易檢查擋成 500，看不出差別。
+  Scenario: 取不到角色鎖時不可繼續判斷對象，回 500
+    Given 取得管理員角色鎖會失敗
+    When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 指派 "bob@1111.com.tw"
+    Then 回應狀態碼應為 500
+    And 稽核紀錄應有 0 筆
+    And 寄信佇列應為空
+
   # 由測試的另一條連線先持有 administrator-roles 的 advisory lock，兩個請求都在等待後才放開。
   Scenario Outline: 兩位超級管理員同時修改同一對象，只有一個成功
     Given 測試持有管理員角色鎖

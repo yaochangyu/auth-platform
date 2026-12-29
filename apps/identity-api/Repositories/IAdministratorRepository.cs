@@ -40,10 +40,10 @@ public interface IAdministratorRepository
     Task<bool> IsAuditReadyAsync(CancellationToken cancellationToken);
 
     // 送出這個 Scoped DbContext 上所有未存的變更（角色、戳記、SessionStore 暫存的撤銷、通知信），但不提交。
-    // 失敗丟 DbUpdateException，不可接住，照實回 500。不在 BeginRoleChangeAsync 的交易內呼叫會丟例外。
+    // 失敗丟 DbUpdateException，不可接住，照實回 500。沒有交易時丟例外；不檢查是否已取得角色鎖。
     Task SaveRoleChangeAsync(OutboxMessage notification, CancellationToken cancellationToken);
 
-    // 失敗丟 DbException，之後交易已不能用，只能返回、不可提交。不在 BeginRoleChangeAsync 的交易內呼叫會丟例外。
+    // 失敗丟 DbException，之後交易已不能用，只能返回、不可提交。沒有交易時丟例外；不檢查是否已取得角色鎖。
     // 不可改成 EF Add＋SaveChanges：丟出的 DbUpdateException 不是 DbException，會從 503 變 500。
     Task WriteRoleChangeAuditAsync(RoleChangeAudit entry, CancellationToken cancellationToken);
 }

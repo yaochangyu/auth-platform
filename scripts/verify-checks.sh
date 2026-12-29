@@ -110,7 +110,7 @@ check_coding_standards() {
   # 在暫存 repo 模擬完整的 CODING_STANDARDS.md 與指引，驗證各類錯誤都能被擋下
   echo "- 審查標準：[CODING_STANDARDS.md](CODING_STANDARDS.md)" >>"$REPO/CLAUDE.md"
   echo "- 審查標準：[CODING_STANDARDS.md](../../CODING_STANDARDS.md)" >>"$REPO/docs/agents/orca-ticket-flow.md"
-  printf '# 程式審查標準\n\n- 流程：[orca-ticket-flow.md](docs/agents/orca-ticket-flow.md#7-變異測試)\n- 檢查：`npm run check`、`scripts/check.sh`、`[範例](docs/not-real.md)`\n\n```bash\ngh api repos/yaochangyu/api.template/contents/CODING_STANDARDS.md?ref=main\n```\n\n```markdown\n[範例](docs/not-real.md)\n```\n' >"$REPO/CODING_STANDARDS.md"
+  printf '# 程式審查標準\n\n- 流程：[orca-ticket-flow.md](docs/agents/orca-ticket-flow.md#7-變異測試)\n- 檢查：`npm run check`、`scripts/check.sh`、`[範例](docs/not-real.md)`\n\n```bash\ngh api repos/yaochangyu/api.template/contents/dotnet-project-template/CODING_STANDARDS.md?ref=main\n```\n\n```markdown\n[範例](docs/not-real.md)\n```\n' >"$REPO/CODING_STANDARDS.md"
   allow "check：完整 CODING_STANDARDS.md（含 code block 與 inline code 假連結）與指引通過" check
 
   : >"$REPO/CODING_STANDARDS.md"
@@ -128,7 +128,7 @@ check_coding_standards() {
   printf '# 程式審查標準\n\n- 壞指令：`npm run no-such-script`\n' >"$REPO/CODING_STANDARDS.md"
   block "check：CODING_STANDARDS 不存在的 npm script" '未知 npm script' check
 
-  printf '# 程式審查標準\n\ngh api repos/yaochangyu/api.template/contents/CODING_STANDARDS.md?ref=main\n' >"$REPO/CODING_STANDARDS.md"
+  printf '# 程式審查標準\n\ngh api repos/yaochangyu/api.template/contents/dotnet-project-template/CODING_STANDARDS.md?ref=main\n' >"$REPO/CODING_STANDARDS.md"
   sed -i '/CODING_STANDARDS\.md/d' "$REPO/CLAUDE.md"
   block "check：CLAUDE.md 未指引 CODING_STANDARDS.md" 'CLAUDE\.md 未指引' check
 

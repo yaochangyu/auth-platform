@@ -8,7 +8,7 @@
 
 ```bash
 gh api repos/yaochangyu/api.template/commits/main --jq '.sha'
-gh api repos/yaochangyu/api.template/contents/CODING_STANDARDS.md?ref=main --jq '.content' | base64 -d
+gh api repos/yaochangyu/api.template/contents/dotnet-project-template/CODING_STANDARDS.md?ref=main --jq '.content' | base64 -d
 ```
 
 - **工具接管**：`CS4014`（S4）、`CA2012`（S4）、`CA2254`（L3）、`CA2200`（E2/E3）、`EF1002`／`EF1003`（Q5），以及僅套用 `apps/` 的 `CA2016`（S3）、`CA1849`（S1）已於 `.editorconfig` 設為編譯錯誤，以建置結果為準，不重複人工逐行比對。

@@ -33,6 +33,16 @@ public class AdministratorDataAccessSteps(PostgreSqlTestBase testBase, FirstAdmi
         create trigger reject_outbox before insert on outbox_messages for each row execute function reject_outbox();
         """);
 
+    // integer 版本比內建的 bigint 版本更符合 hashtext 的回傳型別，只讓角色鎖失敗，其他鎖照常。
+    [Given("取得管理員角色鎖會失敗")]
+    public Task Given角色鎖失敗() => FirstAdminSetupSteps.ExecuteAsync(setup.ConnectionString, """
+        create function pg_advisory_xact_lock(key integer) returns void language plpgsql as $$
+        begin
+          if key = hashtext('administrator-roles') then raise exception 'lock rejected'; end if;
+          perform pg_catalog.pg_advisory_xact_lock(key::bigint);
+        end $$;
+        """);
+
     [Given("^記下會員 \"([^\"]*)\" 的現況並給予 (\\d+) 個有效 Session$")]
     [When("^記下會員 \"([^\"]*)\" 的現況並給予 (\\d+) 個有效 Session$")]
     public async Task Given記下現況(string email, int count)
@@ -126,8 +136,12 @@ public class AdministratorDataAccessSteps(PostgreSqlTestBase testBase, FirstAdmi
     public async Task Then顯示名稱(string email, string name) => Assert.Equal(name, (await setup.MemberAsync(email)).DisplayName);
 
     [Given("^會員 \"([^\"]*)\" 的建立時間提早 (\\d+) 天$")]
-    public Task Given提早建立(string email, int days) => FirstAdminSetupSteps.ExecuteAsync(
-        setup.ConnectionString, $"update members set created_at = created_at - interval '{days} days' where email = '{email}'");
+    public async Task Given提早建立(string email, int days)
+    {
+        await using var db = setup.Db();
+        Assert.Equal(1, await db.Database.ExecuteSqlAsync(
+            $"update members set created_at = created_at - make_interval(days => {days}) where email = {email}"));
+    }
 
     [Given("開始計算資料庫指令")]
     [When("開始計算資料庫指令")]
@@ -150,7 +164,9 @@ public class AdministratorDataAccessSteps(PostgreSqlTestBase testBase, FirstAdmi
     }
 
     [Then("會員 \"([^\"]*)\" 的更新時間應已更新")]
-    public async Task Then更新時間已更新(string email) => Assert.NotEqual(this._before!.UpdatedAt, (await setup.MemberAsync(email)).UpdatedAt);
+    // PostgreSQL 只存到微秒，故容許 1 微秒誤差。
+    public async Task Then更新時間已更新(string email) => Assert.Equal(
+        testBase.TimeProvider.GetUtcNow(), (await setup.MemberAsync(email)).UpdatedAt!.Value, TimeSpan.FromMicroseconds(1));
 
     // 只掛在受測主機的 IdentityApiDbContext；測試自己查資料的連線不經過這裡。
     internal sealed class CommandCounter : DbCommandInterceptor
