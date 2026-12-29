@@ -29,18 +29,33 @@ echo "== 程式碼審查標準檢查"
 if [ ! -f CODING_STANDARDS.md ]; then
   failed+=("缺少 CODING_STANDARDS.md")
 else
-  grep -q 'CODING_STANDARDS\.md' CLAUDE.md || failed+=("CLAUDE.md 未指引 CODING_STANDARDS.md")
-  grep -q 'CODING_STANDARDS\.md' docs/agents/orca-ticket-flow.md || failed+=("docs/agents/orca-ticket-flow.md 未指引 CODING_STANDARDS.md")
   node -e '
     const fs = require("fs");
     const path = require("path");
     const md = fs.readFileSync("CODING_STANDARDS.md", "utf8");
     const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
     const errs = [];
-    const mdBody = md.replace(/```[\s\S]*?```/g, "");
+    if (!md.trim() || !md.includes("yaochangyu/api.template")) {
+      errs.push("CODING_STANDARDS.md 空白或缺少 yaochangyu/api.template 讀取指令");
+    }
+    const stdPath = path.resolve("CODING_STANDARDS.md");
+    for (const doc of ["CLAUDE.md", "docs/agents/orca-ticket-flow.md"]) {
+      const content = fs.readFileSync(doc, "utf8");
+      if (!content.includes("CODING_STANDARDS.md")) {
+        errs.push(`${doc} 未指引 CODING_STANDARDS.md`);
+        continue;
+      }
+      const hasValidLink = [...content.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)].some((m) => {
+        const file = m[1].trim().split(/\s+/)[0].split("#")[0];
+        return file && path.resolve(path.dirname(doc), file) === stdPath && fs.existsSync(stdPath);
+      });
+      if (!hasValidLink) errs.push(`${doc} 未以可用 Markdown 連結指引 CODING_STANDARDS.md`);
+    }
+    const mdBody = md.replace(/```[\s\S]*?```/g, "").replace(/`[^`\n]+`/g, "");
     for (const m of mdBody.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)) {
       const raw = m[1].trim().split(/\s+/)[0];
       if (/^(https?:|mailto:|#)/i.test(raw)) continue;
+      if (/#L\d+/i.test(raw)) errs.push(`禁止使用行號錨點：${raw}`);
       const file = raw.split("#")[0];
       if (file && !fs.existsSync(path.resolve(file))) errs.push(`斷裂連結：${raw}`);
     }
