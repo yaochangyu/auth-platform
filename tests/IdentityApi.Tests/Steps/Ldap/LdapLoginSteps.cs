@@ -1765,4 +1765,19 @@ public sealed class LdapLoginSteps(
             await db.Database.ExecuteSqlRawAsync($"ALTER TABLE {AuditLogsTable}_bak RENAME TO {AuditLogsTable};");
         }
     }
+
+    [When("該員工以密碼 {string} 呼叫 POST \\/api\\/v1\\/member\\/sessions\\/logout-all")]
+    public async Task When重新輸入密碼(string password)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, "/api/v1/member/sessions/logout-all")
+        {
+            Content = new StringContent(JsonSerializer.Serialize(new { currentPassword = password }), Encoding.UTF8, "application/json"),
+        };
+        req.Headers.Add("Cookie", ldap.SessionCookie!);
+        await testBase.SendAndRecordAsync(req);
+    }
+
+    [Then("應有剛好 {int} 筆獨立稽核寫入失敗的錯誤日誌")]
+    public void Then獨立稽核日誌(int count) => Assert.Equal(count, testBase.Factory.Logs.Count(entry =>
+        entry.Level == Microsoft.Extensions.Logging.LogLevel.Error && entry.Message.StartsWith("獨立稽核紀錄寫入失敗", StringComparison.Ordinal)));
 }

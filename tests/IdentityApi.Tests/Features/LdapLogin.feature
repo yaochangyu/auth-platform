@@ -363,3 +363,35 @@ Feature: LDAP 員工帳號登入、改密碼與故障行為
     Then 回應狀態碼應為 503
     And 錯誤類型應為 "https://auth.1111.com.tw/errors/audit-not-ready"
     And 該員工資料庫的鏡像時間、SecurityStamp、舊 Session 與第三方 Token 皆應未變
+
+  # ---- #216：獨立寫入（刻意沒有交易）的稽核 ----
+
+  Scenario: 重新輸入密碼時發現條目漂移，拒絕操作並留下 ldap.drift 稽核
+    Given 已存在一名 Active 的 LDAP 員工 "staff-drift-reentry@1111.com.tw"，LDAP 密碼為 "Ld@pPass2026!"
+    And 該員工已登入並持有 Session Cookie
+    And 將資料庫中該員工的 ldap_entry_uuid 改為不同的 UUID
+    When 該員工以密碼 "Ld@pPass2026!" 呼叫 POST /api/v1/member/sessions/logout-all
+    Then 回應狀態碼應為 401
+    And 該會員的失敗次數應增加 1 次
+    And 該員工應有剛好 1 筆 action 為 "ldap.drift" 的稽核紀錄
+
+  Scenario: 到期密碼變更時發現條目漂移，拒絕變更並留下 ldap.drift 稽核
+    Given 已存在一名 Active 的 LDAP 員工 "staff-drift-expired@1111.com.tw"，臨時密碼為 "Temp@Ldap2026!" 且 pwdReset 為 TRUE
+    And 該員工以臨時密碼登入並取得 changeToken
+    And 將資料庫中該員工的 ldap_entry_uuid 改為不同的 UUID
+    When 以 changeToken、currentPassword "Temp@Ldap2026!" 與新密碼 "NewLd@p2026!" 呼叫到期密碼變更 API
+    Then 回應狀態碼應為 401
+    And 該會員的失敗次數應增加 1 次
+    And 該員工應有剛好 1 筆 action 為 "ldap.drift" 的稽核紀錄
+
+  @isolated
+  @isolated-db
+  Scenario: 登入發現條目漂移但稽核寫不進去時，回應不變且只記一筆錯誤日誌
+    Given 已存在一名 Active 的 LDAP 員工 "staff-drift-noaudit@1111.com.tw"，LDAP 密碼為 "Ld@pPass2026!"
+    And 將資料庫中該員工的 ldap_entry_uuid 改為不同的 UUID
+    When 稽核紀錄資料表無法寫入時，使用者以 Email "staff-drift-noaudit@1111.com.tw" 密碼 "Ld@pPass2026!" 呼叫登入 API
+    Then 回應狀態碼應為 401
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/invalid-credentials"
+    And 該會員的失敗次數應增加 1 次
+    And 該員工應有剛好 0 筆 action 為 "ldap.drift" 的稽核紀錄
+    And 應有剛好 1 筆獨立稽核寫入失敗的錯誤日誌

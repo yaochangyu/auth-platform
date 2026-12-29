@@ -87,3 +87,12 @@ Feature: LDAP 員工密碼到期自助重設流程
     When OpenLDAP 服務恢復正常
     And 使用者再次攜帶 "keep-emp-token" 與新密碼 "ResetLd@p2026!" 呼叫重設密碼 API
     Then 回應狀態碼應為 200
+
+  # #216：獨立寫入（刻意沒有交易）的稽核。
+  Scenario: 持權杖重設密碼時發現條目漂移，權杖視同無效並留下 ldap.drift 稽核
+    Given 已存在一名 Active 的 LDAP 員工 "reset-drift@1111.com.tw"，LDAP 密碼為 "OldLd@p2026!" 且回填 pwdChangedTime 為 181 天前
+    And 該員工已透過忘記密碼取得重設權杖 "drift-audit-token"
+    And 將資料庫中該員工的 ldap_entry_uuid 改為不同的 UUID
+    When 使用者攜帶 "drift-audit-token" 與新密碼 "ResetLd@p2026!" 呼叫重設密碼 API
+    Then 回應狀態碼應為 410
+    And 該員工應有剛好 1 筆 action 為 "ldap.drift" 的稽核紀錄
