@@ -61,6 +61,12 @@ else
     echo "main 已前進（main 非 $BR 的祖先），請先執行 sync.sh 並重跑完整測試" >&2
     exit 1
   }
+  # 併回前核對情境確實有執行，不靠自報；用 worktree 內的腳本（主目錄那支只會比對 main 自己）
+  (. "$WT/.scratch/env.sh" &&
+    "$WT/scripts/tickets/check-scenarios.sh" main "$WT/.scratch/trx" "$WT/test-results/results.json") || {
+    echo "情境執行核對未通過，中止併回" >&2
+    exit 1
+  }
   git -C "$ROOT" merge --ff-only "$BR"
   git -C "$ROOT" merge-base --is-ancestor "$BR" main
 fi

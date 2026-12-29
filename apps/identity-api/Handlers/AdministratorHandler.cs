@@ -76,7 +76,7 @@ public class AdministratorHandler(
 
         // 密碼驗證在查對象之前；它自帶交易，不可包在下面的交易內。
         var actor = await dbContext.Members.SingleOrDefaultAsync(member => member.Id == actorId, cancellationToken);
-        if (!await passwordGuard.VerifyAsync(actor, request.CurrentPassword!, cancellationToken))
+        if (actor is null || !await passwordGuard.VerifyAsync(actor, request.CurrentPassword!, cancellationToken))
         {
             return new(AdministratorOutcome.InvalidCurrentPassword);
         }

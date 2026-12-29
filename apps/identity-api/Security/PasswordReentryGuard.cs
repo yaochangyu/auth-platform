@@ -23,7 +23,7 @@ public class PasswordReentryGuard(
 {
     public const string ReentryMethod = "reentry";
 
-    public async Task<bool> VerifyAsync([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] Member? member, string password, CancellationToken cancellationToken)
+    public async Task<bool> VerifyAsync(Member? member, string password, CancellationToken cancellationToken)
     {
         if (member is null)
         {

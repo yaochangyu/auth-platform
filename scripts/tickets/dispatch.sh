@@ -42,6 +42,7 @@ if [ "$CLOSE_HANDLE" != "-" ]; then
 fi
 
 COMMON_RULES="不使用互動提問工具（沒有人會回答）；不用 git stash；不可停止或刪除不是自己起的容器；.scratch 不提交；worktree 若缺 node_modules 先執行 npm ci（commit 前檢查需要）；回報開頭放 10 行內摘要（結論、各組數字、待決事項）。"
+SCENARIO_RULES="核對新情境有執行：先 commit 再跑測試（否則結果檔早於 HEAD 會判定為舊）。每次 commit 後跑測試前先 rm -rf .scratch/trx test-results/results.json；dotnet test 一律加 --logger trx --results-directory .scratch/trx（不要指定 LogFileName），禁止使用 --no-build（舊 dll 會讓改過的步驟沒被執行）；失敗重跑前把舊 trx 移到 .scratch/trx-1/。跑完執行 scripts/tickets/check-scenarios.sh main .scratch/trx（本單有改 e2e/specs 時再加 test-results/results.json，並先 source .scratch/env.sh），非 0 或執行數為 0 一律視為失敗。回報列出本單新增或改名情境的名稱與結果，以及執行數。"
 PROMPT_FILE="$WT/.scratch/prompt-$TAG.txt"
 
 case "$STAGE" in
@@ -58,6 +59,7 @@ EOF
 1. 依 review-test.md 的裁定逐項修正測試，確認紅燈是因功能未實作而非編譯或環境錯誤後單獨 commit。
 2. 實作到本單測試全綠，由你直接做，不派子代理、不另開 worktree 或分支。${NOTE}
 只跑本單相關測試（透過 scripts/tickets/lock.sh shared -- <指令> 排隊），不跑完整測試。執行測試前先 source .scratch/env.sh，用完清掉自己起的容器。
+$SCENARIO_RULES
 ${COMMON_RULES}不 push、不併回主分支、不關單。commit 最後一行是 Bundle: #$N，不可有 Co-authored-by。完成後先寫 .scratch/dev.md.tmp，最後才 mv 成 .scratch/dev.md。
 EOF
     ;;
@@ -72,6 +74,7 @@ EOF
     cat >"$PROMPT_FILE" <<EOF
 先載入 ponytail 與 tdd skill，讀 CLAUDE.md、.scratch/issue.md、.scratch/dev.md、.scratch/review-code.md。你只負責 #$N 的缺陷修正：${NOTE}
 由你直接做，不派子代理、不另開 worktree 或分支；流程外發現寫進回報不自行開單。只跑本單相關測試（透過 scripts/tickets/lock.sh shared -- <指令> 排隊），執行測試前先 source .scratch/env.sh，用完清掉自己起的容器。
+$SCENARIO_RULES
 ${COMMON_RULES}不 push、不併回主分支、不關單。commit 最後一行是 Bundle: #$N，不可有 Co-authored-by。完成後先寫 .scratch/$TAG.md.tmp，最後才 mv 成 .scratch/$TAG.md。
 EOF
     ;;
@@ -80,10 +83,11 @@ EOF
     cat >"$PROMPT_FILE" <<EOF
 你只負責 #$N 併回前的完整測試，不改程式、不 commit、不 push、不併回主分支、不關單。先讀 CLAUDE.md 與 README.md「執行瀏覽器端到端測試」。${NOTE}
 隔離設定在 .scratch/env.sh。每一次執行 dotnet test、docker compose、npm run test:e2e 的指令，都必須在同一次呼叫先 source .scratch/env.sh，並確認 \$E2E_COMPOSE_PROJECT 與六個 E2E_*_PORT 都有值才執行。
-開始前執行：scripts/tickets/clock-check.sh start .scratch/clock.state
-1. 後端：scripts/tickets/lock.sh shared -- dotnet test AuthPlatform.slnx -m:1（含 E2E.Tests；-m:1 不可拿掉），輸出存 .scratch/full-dotnet.log。後端測試執行期間可同時以 scripts/tickets/lock.sh shared -- docker compose -p "\$E2E_COMPOSE_PROJECT" -f docker-compose.yml -f docker-compose.e2e.yml up -d --build --wait 建置並啟動隔離 compose 縮短時間。
+開始前執行：rm -rf .scratch/trx .scratch/trx-1 test-results/results.json，再執行 scripts/tickets/clock-check.sh start .scratch/clock.state
+1. 後端：scripts/tickets/lock.sh shared -- dotnet test AuthPlatform.slnx -m:1 --logger trx --results-directory .scratch/trx（含 E2E.Tests；-m:1 不可拿掉，不可加 --no-build，不要指定 LogFileName），輸出存 .scratch/full-dotnet.log。後端測試執行期間可同時以 scripts/tickets/lock.sh shared -- docker compose -p "\$E2E_COMPOSE_PROJECT" -f docker-compose.yml -f docker-compose.e2e.yml up -d --build --wait 建置並啟動隔離 compose 縮短時間。
 2. 前端：必須等後端測試全部結束、Testcontainers 容器與網路移除且隔離 compose 就緒後，才透過 scripts/tickets/lock.sh exclusive -- npm run test:e2e 執行瀏覽器測試，輸出存 .scratch/full-e2e.log。後端測試失敗仍要跑完前端。不可少跑任何一組，也不可調整 workers、重試次數或跳過案例。
-有任何失敗時先保存證據（將 test-results/ 複製到 .scratch/test-results-1/，若失敗的是 admin-web-member-suspension #177 務必保存），必須等兩組都結束後重跑失敗的那一整組（後端或瀏覽器），整組通過才可寫「結論：通過」，並解開 trace.zip 查 *.network 的 _failureText 與 *.trace 的 console 錯誤：只有證實 net::ERR_NETWORK_CHANGED 才算環境問題，其餘列為待查，不可寫成不穩定；兩次結果與 trace 證據都照實寫，摘要的六組數字填重跑後的結果。
+有任何失敗時先保存證據（將 test-results/ 複製到 .scratch/test-results-1/，若失敗的是 admin-web-member-suspension #177 務必保存），必須等兩組都結束後重跑失敗的那一整組（後端或瀏覽器），整組通過才可寫「結論：通過」；後端重跑前先把 .scratch/trx 移到 .scratch/trx-1 保存。並解開 trace.zip 查 *.network 的 _failureText 與 *.trace 的 console 錯誤：只有證實 net::ERR_NETWORK_CHANGED 才算環境問題，其餘列為待查，不可寫成不穩定；兩次結果與 trace 證據都照實寫，摘要的六組數字填重跑後的結果。
+3. 核對情境有執行：兩組都結束後 source .scratch/env.sh，執行 scripts/tickets/check-scenarios.sh main .scratch/trx test-results/results.json。非 0 或執行數為 0 時結論寫「失敗」；報告在 10 行摘要之後列出本單新增或改名情境的名稱與結果，以及執行數。
 全部結束後以 scripts/tickets/lock.sh shared -- docker compose -p "\$E2E_COMPOSE_PROJECT" -f docker-compose.yml -f docker-compose.e2e.yml down -v --rmi local 清掉自己起的容器，並執行：scripts/tickets/clock-check.sh check .scratch/clock.state（差距 > 2 秒時在報告標明）。
 ${COMMON_RULES}報告開頭 10 行內摘要請嚴格照以下格式填寫（finish.sh 會自動驗證）：
 結論：通過

@@ -5,7 +5,6 @@ using IdentityApi.Infrastructure.Persistence;
 using IdentityApi.Repositories;
 using IdentityApi.Security;
 using Microsoft.AspNetCore.DataProtection;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -37,7 +36,6 @@ public record TwoFactorResult<T>(TwoFactorOutcome Outcome, T? Value = default);
 public class TwoFactorHandler(
     IdentityApiDbContext dbContext,
     IMemberRepository memberRepository,
-    IPasswordHasher<Member> passwordHasher,
     IDataProtectionProvider dataProtectionProvider,
     TimeProvider timeProvider,
     IConfiguration configuration,
@@ -88,7 +86,7 @@ public class TwoFactorHandler(
     public async Task<TwoFactorResult<TotpSetupResponse>> SetupAsync(Guid memberId, string password, CancellationToken cancellationToken)
     {
         var member = await memberRepository.FindByIdAsync(memberId, cancellationToken);
-        if (!await passwordGuard.VerifyAsync(member, password, cancellationToken))
+        if (member is null || !await passwordGuard.VerifyAsync(member, password, cancellationToken))
         {
             return new(TwoFactorOutcome.InvalidPassword);
         }

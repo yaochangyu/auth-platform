@@ -625,8 +625,10 @@ public sealed class OpenLdapDirectoryService(
         connection.SessionOptions.SecureSocketLayer = true;
         if (!string.IsNullOrWhiteSpace(options.TrustedCertificatesDirectory))
         {
+#pragma warning disable CA1416 // 只在 Linux 執行（正式環境與測試容器皆是），Windows 不支援這兩個 LDAP 選項
             connection.SessionOptions.TrustedCertificatesDirectory = options.TrustedCertificatesDirectory;
             connection.SessionOptions.StartNewTlsSessionContext();
+#pragma warning restore CA1416
         }
 
         return connection;

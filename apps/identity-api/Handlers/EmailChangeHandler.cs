@@ -3,7 +3,6 @@ using IdentityApi.Entities;
 using IdentityApi.Infrastructure.Persistence;
 using IdentityApi.Repositories;
 using IdentityApi.Security;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -16,7 +15,6 @@ public enum ConfirmEmailChangeOutcome { Confirmed, TokenNotFound, TokenExpiredOr
 public class EmailChangeHandler(
     IMemberRepository memberRepository,
     IdentityApiDbContext dbContext,
-    IPasswordHasher<Member> passwordHasher,
     TimeProvider timeProvider,
     IConfiguration configuration,
     TwoFactorHandler twoFactorHandler,

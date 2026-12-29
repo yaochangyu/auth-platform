@@ -20,7 +20,8 @@ export default defineConfig({
   expect: {
     timeout: 15_000,
   },
-  reporter: [['list'], ['html', { open: 'never' }]],
+  // JSON 供 scripts/tickets/check-scenarios.sh 核對情境有執行
+  reporter: [['list'], ['html', { open: 'never' }], ['json', { outputFile: 'test-results/results.json' }]],
   use: {
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',

@@ -148,7 +148,7 @@ public partial class IdentityEditSteps
         Assert.True(root.GetProperty("twoFactorRequired").GetBoolean());
         Assert.Matches("^[0-9A-F]{64}$", root.GetProperty("challengeToken").GetString()!);
         Assert.Equal(300, root.GetProperty("expiresInSeconds").GetInt32());
-        Assert.Equal(["totp", "recovery-code"], root.GetProperty("methods").EnumerateArray().Select(m => m.GetString()).ToArray());
+        Assert.Equal(["totp", "recovery-code"], root.GetProperty("methods").EnumerateArray().Select(m => m.GetString()!).ToArray());
     }
 
     [Then("^回應不應發放 Session Cookie$")]

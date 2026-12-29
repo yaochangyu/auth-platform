@@ -21,6 +21,7 @@
 | `dispatch.sh` | 對既有 worktree 派工各階段對話（自動寫入 `.scratch/env.sh`） | `<review-test\|dev\|review-code\|fix\|merge> <單號> <wt> [--agent <a>] [--model <m>] [--close <handle>] [--tag <t>] [--note <補充>]` |
 | `sync.sh` | 併入最新 `main`；只允許產出物衝突並重建 | `<單號> <wt>` |
 | `finish.sh` | 前置檢查、併回本機 `main`、備份報告、清容器、刪 worktree 與分支、關單（不 push） | `<單號> <wt>` |
+| `check-scenarios.sh` | 核對本單新增或修改的情境確實有執行且通過（第 8 節） | `<比對基準> <trx\|json\|目錄>...` |
 | `env.sh` | 計算單號對應的隔離環境變數（唯一來源） | `<單號>`（`eval "$(scripts/tickets/env.sh <單號>)"`） |
 | `lock.sh` | 跨 worktree 排隊鎖（單一鎖檔、匯出關閉常駐編譯器變數、預設逾時 3600 秒） | `<shared\|exclusive> -- <指令...>` |
 | `clock-check.sh` | 完整測試前後比對牆鐘與 `/proc/uptime`（差 > 2 秒標明但不中止） | `<start\|check> <狀態檔>` |
@@ -67,7 +68,7 @@
 
 ## 6. 併回、清除、關單
 
-- 執行 `scripts/tickets/finish.sh <單號> <worktree名稱>`。任一前置檢查失敗（`merge.md` 缺失／結論非整行「通過」／缺組／失敗數非 0／`Commit` 不符 `HEAD`、worktree 不乾淨、主目錄已追蹤檔不乾淨、主目錄不在 `main`、`main` 已前進）即中止，不改動 `main`、worktree、分支、容器與工單。
+- 執行 `scripts/tickets/finish.sh <單號> <worktree名稱>`。任一前置檢查失敗（`merge.md` 缺失／結論非整行「通過」／缺組／失敗數非 0／`Commit` 不符 `HEAD`、worktree 不乾淨、主目錄已追蹤檔不乾淨、主目錄不在 `main`、`main` 已前進、情境執行核對未通過）即中止，不改動 `main`、worktree、分支、容器與工單。
 - `--ff-only` 或 `main` 已前進：先執行 `sync.sh` 並重跑完整測試後再試。
 - worktree 有未提交檔案：查明後處理，不用 `--force` 或 `branch -D`。
 - 已合併但清除失敗：排除原因後可重跑 `finish.sh`；worktree 已刪只差關單時，補跑：
@@ -104,3 +105,20 @@ scripts/tickets/lock.sh exclusive -- scripts/mutation-test.sh "$(git merge-base 
 
 - 前端與後端：每條驗收行為至少 1 個，上限 8 個（反轉條件、拿掉 API 呼叫或事件處理、改掉顯示的欄位）；前端須重建受影響的 web 容器，只跑相關的 spec。
 - shell 腳本：每個新增或修改的檢查至少 1 個，至少 2 個，腳本必須非 0 結束。
+
+## 8. 情境執行核對
+
+回報「全部通過」前，要證明本單的新情境真的跑過（#214 曾因篩選關鍵字差一個字而從未執行）。`dotnet test` 篩不到任何測試時結束碼仍是 `0`。
+
+```bash
+git commit ...                       # 1. 先 commit 再跑測試
+rm -rf .scratch/trx test-results/results.json
+dotnet test ... --logger trx --results-directory .scratch/trx   # 不可加 --no-build、不指定 LogFileName
+scripts/tickets/check-scenarios.sh main .scratch/trx            # 有改 e2e/specs 時再加 test-results/results.json
+```
+
+- 範圍是 `merge-base(main, HEAD)..HEAD`：`.feature` 以情境為單位（Feature 標題、標籤、Background 變動時整個檔案）；`e2e/specs/*.spec.ts` 以檔案為單位。
+- 非 0 結束：缺少、略過、失敗、Outline 列數不足、執行數 0、結果檔不存在或早於 `HEAD`、`apps/` `tests/` `e2e/` 有未提交變更、認不得的 Gherkin 語法（含 `# language:`、`Example:`、`Scenarios:`）。
+- 失敗後重跑：舊 trx 的「失敗」仍會計入，先移到 `.scratch/trx-1/` 保存再重跑。
+- `finish.sh` 併回前以 worktree 內的腳本再核對一次，需要 `.scratch/trx/` 與 `test-results/results.json` 都存在（併回前的完整測試會產生）。
+- 偵測不到：只改步驟 `.cs`、只改 `e2e/pages`／`e2e/support`、刪除的情境。

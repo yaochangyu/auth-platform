@@ -3,7 +3,6 @@ using IdentityApi.Entities;
 using IdentityApi.Repositories;
 using IdentityApi.Security;
 using IdentityApi.Sms;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -25,7 +24,6 @@ public record ChangePhoneResult(ChangePhoneOutcome Outcome, ChangePhoneResponse?
 
 public class ChangePhoneHandler(
     IMemberRepository memberRepository,
-    IPasswordHasher<Member> passwordHasher,
     ISmsOtpService smsOtpService,
     TimeProvider timeProvider,
     PasswordReentryGuard passwordGuard)
@@ -36,7 +34,7 @@ public class ChangePhoneHandler(
     {
         // 先驗密碼：密碼錯誤不消耗簡訊驗證碼，也不讓人在沒有密碼時試驗證碼。
         var member = await memberRepository.FindByIdAsync(memberId, cancellationToken);
-        if (!await passwordGuard.VerifyAsync(member, request.CurrentPassword, cancellationToken))
+        if (member is null || !await passwordGuard.VerifyAsync(member, request.CurrentPassword, cancellationToken))
         {
             return new ChangePhoneResult(ChangePhoneOutcome.InvalidPassword);
         }

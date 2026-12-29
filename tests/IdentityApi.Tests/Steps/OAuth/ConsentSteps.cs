@@ -43,7 +43,7 @@ public class ConsentSteps(AuthServerTestBase testBase, AuthorizeSteps authorize,
         Assert.Equal(AuthorizeSteps.RedirectUris[ClientId], response.Headers.Location!.GetLeftPart(UriPartial.Path));
         var code = QueryHelpers.ParseQuery(response.Headers.Location!.Query)["code"]!;
         Assert.False(string.IsNullOrEmpty(code));
-        token.SetCode(code);
+        token.SetCode(code.ToString());
     }
 
     [Given("時間已經過了 (\\d+) 分鐘")]

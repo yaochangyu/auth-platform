@@ -13,6 +13,8 @@ export GIT_AUTHOR_NAME=verify GIT_AUTHOR_EMAIL=verify@example.invalid
 export GIT_COMMITTER_NAME=verify GIT_COMMITTER_EMAIL=verify@example.invalid
 
 TICKETS_DIR=$ROOT/scripts/tickets
+# pyenv 之類的 shim 每次啟動多花約 0.1 秒，本腳本呼叫上百次：解析一次真正的直譯器
+PATH=$(dirname "$(python3 -c 'import sys; print(sys.executable)')"):$PATH
 
 report() { # <結果 0/1> <名稱> <輸出>
   if [ "$1" = 0 ]; then

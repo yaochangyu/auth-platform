@@ -57,7 +57,7 @@ public partial class SocialLoginSteps(PostgreSqlTestBase testBase, ScenarioConte
     public async Task Then提供者清單依序(string first, string second)
     {
         var body = await testBase.LastResponse!.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal([first, second], body.GetProperty("providers").EnumerateArray().Select(item => item.GetString()).ToArray());
+        Assert.Equal([first, second], body.GetProperty("providers").EnumerateArray().Select(item => item.GetString()!).ToArray());
     }
 
     [When("^前端查詢社群登入提供者清單$")]
@@ -68,7 +68,7 @@ public partial class SocialLoginSteps(PostgreSqlTestBase testBase, ScenarioConte
     public async Task Then提供者清單(string expected)
     {
         var body = await testBase.LastResponse!.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal([expected], body.GetProperty("providers").EnumerateArray().Select(item => item.GetString()).ToArray());
+        Assert.Equal([expected], body.GetProperty("providers").EnumerateArray().Select(item => item.GetString()!).ToArray());
     }
 
     [Then("^提供者清單應為空$")]

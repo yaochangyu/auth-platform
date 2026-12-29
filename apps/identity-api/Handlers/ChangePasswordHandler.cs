@@ -11,7 +11,7 @@ public class ChangePasswordHandler(IMemberRepository memberRepository, PasswordC
     public async Task<ChangePasswordResult> HandleAsync(Guid memberId, Guid currentSessionId, ChangePasswordRequest request, CancellationToken cancellationToken)
     {
         var member = await memberRepository.FindByIdAsync(memberId, cancellationToken);
-        if (!await passwordGuard.VerifyAsync(member, request.CurrentPassword, cancellationToken))
+        if (member is null || !await passwordGuard.VerifyAsync(member, request.CurrentPassword, cancellationToken))
         {
             return new ChangePasswordResult(ChangePasswordOutcome.InvalidCurrentPassword, null);
         }

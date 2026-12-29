@@ -35,8 +35,10 @@ public static class Ldap
             connection.SessionOptions.SecureSocketLayer = true;
             if (caDirectory is not null)
             {
+#pragma warning disable CA1416 // 只在 Linux 執行（正式環境與測試容器皆是），Windows 不支援這兩個 LDAP 選項
                 connection.SessionOptions.TrustedCertificatesDirectory = caDirectory;
                 connection.SessionOptions.StartNewTlsSessionContext();
+#pragma warning restore CA1416
             }
         }
 

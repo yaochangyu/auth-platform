@@ -1037,7 +1037,7 @@ public sealed class LdapLoginSteps(
         if (scenarioContext.TryGetValue("oldTokenId", out string? oldTokenId))
         {
             var tokenManager = scope.ServiceProvider.GetRequiredService<OpenIddict.Abstractions.IOpenIddictTokenManager>();
-            var token = await tokenManager.FindByIdAsync(oldTokenId);
+            var token = await tokenManager.FindByIdAsync(oldTokenId!);
             Assert.NotNull(token);
             Assert.Equal(OpenIddict.Abstractions.OpenIddictConstants.Statuses.Revoked, await tokenManager.GetStatusAsync(token!));
         }
@@ -1342,7 +1342,7 @@ public sealed class LdapLoginSteps(
         if (scenarioContext.TryGetValue("expectedUnchangedPassword", out string? expectedPwd))
         {
             using var conn = LdapProbe.Ldap.Connect("127.0.0.1", ldap.Server.Port, ldap.Server.CaDirectory);
-            LdapProbe.Ldap.Bind(conn, dn, expectedPwd);
+            LdapProbe.Ldap.Bind(conn, dn, expectedPwd!);
             var resetValues = await ldap.Server.AdminReadAsync(dn, "pwdReset");
             Assert.DoesNotContain("TRUE", resetValues);
             return;

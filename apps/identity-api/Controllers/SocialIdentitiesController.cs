@@ -105,7 +105,7 @@ public class SocialIdentitiesController(
     {
         // 需要目前密碼：沒有密碼丟 PasswordNotSetException（400）、輸錯與其他敏感操作共用退避（429）與帳號累計（403）。
         var member = await dbContext.Members.SingleOrDefaultAsync(candidate => candidate.Id == this.CurrentMemberId(), cancellationToken);
-        if (!await passwordGuard.VerifyAsync(member, request.CurrentPassword ?? string.Empty, cancellationToken))
+        if (member is null || !await passwordGuard.VerifyAsync(member, request.CurrentPassword ?? string.Empty, cancellationToken))
         {
             return this.Problem(type: "https://auth.1111.com.tw/errors/invalid-credentials", title: "目前密碼不正確", statusCode: StatusCodes.Status400BadRequest);
         }

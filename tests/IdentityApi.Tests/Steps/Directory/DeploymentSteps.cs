@@ -99,8 +99,10 @@ public partial class DeploymentSteps(IReqnrollOutputHelper output)
     public async Task WhenFromIdentityApi()
     {
         var probe = System.IO.Directory.CreateTempSubdirectory("ldap-probe-").FullName;
+#pragma warning disable CA1416 // 部署情境要跑 docker compose，只在 Linux 執行
         File.SetUnixFileMode(probe, File.GetUnixFileMode(probe) | UnixFileMode.OtherRead | UnixFileMode.OtherExecute
             | UnixFileMode.GroupRead | UnixFileMode.GroupExecute);
+#pragma warning restore CA1416
         await Cli.RunAsync("dotnet", ["publish", "tests/LdapProbe", "-c", "Release", "-o", probe]);
         await this.First.ComposeAsync("build", "identity-api");
 

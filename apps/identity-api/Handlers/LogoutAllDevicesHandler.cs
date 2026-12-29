@@ -3,7 +3,6 @@ using IdentityApi.Entities;
 using IdentityApi.Infrastructure.Persistence;
 using IdentityApi.Repositories;
 using IdentityApi.Security;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace IdentityApi.Handlers;
@@ -12,7 +11,6 @@ public class LogoutAllDevicesHandler(
     IdentityApiDbContext dbContext,
     IMemberRepository memberRepository,
     IConnectedAppRepository connectedApps,
-    IPasswordHasher<Member> passwordHasher,
     SessionStore sessionStore,
     TimeProvider timeProvider,
     PasswordReentryGuard passwordGuard)

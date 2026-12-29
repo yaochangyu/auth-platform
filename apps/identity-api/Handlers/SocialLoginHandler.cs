@@ -198,7 +198,7 @@ public class SocialLoginHandler(IdentityApiDbContext dbContext, TimeProvider tim
         return null;
     }
 
-    public static bool IsUsableEmail(string? email) =>
+    public static bool IsUsableEmail([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] string? email) =>
         !string.IsNullOrEmpty(email)
         && email.Length <= EmailMaxLength
         && EmailAttribute.IsValid(email)
