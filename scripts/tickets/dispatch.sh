@@ -42,7 +42,7 @@ if [ "$CLOSE_HANDLE" != "-" ]; then
 fi
 
 COMMON_RULES="不使用互動提問工具（沒有人會回答）；不用 git stash；不可停止或刪除不是自己起的容器；.scratch 不提交；worktree 若缺 node_modules 先執行 npm ci（commit 前檢查需要）；回報開頭放 10 行內摘要（結論、各組數字、待決事項）。"
-SCENARIO_RULES="核對新情境有執行：先 commit 再跑測試（否則結果檔早於 HEAD 會判定為舊）。每次 commit 後跑測試前先 rm -rf .scratch/trx test-results/results.json；dotnet test 一律加 --logger trx --results-directory .scratch/trx（不要指定 LogFileName），禁止使用 --no-build（舊 dll 會讓改過的步驟沒被執行）；失敗重跑前把舊 trx 移到 .scratch/trx-1/。跑完執行 scripts/tickets/check-scenarios.sh main .scratch/trx（本單有改 e2e/specs 時再加 test-results/results.json，並先 source .scratch/env.sh），非 0 或執行數為 0 一律視為失敗。回報列出本單新增或改名情境的名稱與結果，以及執行數。"
+SCENARIO_RULES="核對新情境有執行：先 commit 再跑測試（否則結果檔早於 HEAD 會判定為舊）。每次 commit 後跑測試前先 rm -rf .scratch/trx test-results/results.json；dotnet test 一律加 --logger trx --results-directory .scratch/trx（不要指定 LogFileName），禁止使用 --no-build（舊 dll 會讓改過的步驟沒被執行）；失敗重跑前把舊 trx 移到 .scratch/trx-1/。跑完執行 scripts/tickets/check-scenarios.sh main .scratch/trx（本單有改 e2e/specs 時再加 test-results/results.json，並先 source .scratch/env.sh；只跑 Playwright、沒有 trx 時只傳 results.json），非 0 或執行數為 0 一律視為失敗。回報列出本單新增或改名情境的名稱與結果，以及執行數。"
 PROMPT_FILE="$WT/.scratch/prompt-$TAG.txt"
 
 case "$STAGE" in
