@@ -41,6 +41,10 @@ wait_for_file() {
   [ -f "$f" ]
 }
 
+prompt_requires_check() { # <提示詞檔>
+  grep -q 'check-scenarios\.sh main' "$1" && grep -q 'trx' "$1" && grep -q '名稱與結果' "$1" && grep -q '執行數' "$1"
+}
+
 # 建立最小暫存 repo 與假工具（orca-ide、gh、docker、git wrap）
 setup_sandbox() {
   local seg=$1
@@ -260,6 +264,7 @@ seg_lifecycle() {
   rm -f "$calls/orca-ide.log"
   allow "dispatch.sh dev（預設 sonnet）" "$tdir/dispatch.sh" dev 212 212-ticket-scripts
   allow "dev 傳送 --model sonnet" grep -qE '^agent launch .*--worktree name:212-ticket-scripts .*--model sonnet' "$calls/orca-ide.log"
+  allow "dev 提示詞要求以 trx 核對情境有執行（#215）" prompt_requires_check "$wt/.scratch/prompt-dev.txt"
   allow "dev 產生提示詞與啟動紀錄" test -f "$wt/.scratch/prompt-dev.txt" -a -f "$wt/.scratch/dev-launch.json"
   allow "dev 提示詞含 lock.sh shared、source .scratch/env.sh 與防錯規則" bash -c \
     "grep -qE 'lock\\.sh[[:space:]]+shared' '$wt/.scratch/prompt-dev.txt' && grep -q 'source .scratch/env.sh' '$wt/.scratch/prompt-dev.txt' && grep -q '互動提問' '$wt/.scratch/prompt-dev.txt' && grep -q 'git stash' '$wt/.scratch/prompt-dev.txt' && grep -q 'npm ci' '$wt/.scratch/prompt-dev.txt' && grep -q '功能未實作' '$wt/.scratch/prompt-dev.txt' && grep -q '不自行開單' '$wt/.scratch/prompt-dev.txt'"
@@ -274,6 +279,7 @@ seg_lifecycle() {
   allow "dispatch.sh fix（關閉舊 terminal，支援指定模型）" "$tdir/dispatch.sh" fix 212 212-ticket-scripts --close term-launch --tag fix1 --agent antigravity --model gemini-4-hydrogen-medium --note "修 #1"
   allow "fix 先關閉舊 terminal" grep -q '^terminal close --terminal term-launch' "$calls/orca-ide.log"
   allow "fix 使用指定 agent 與 model" grep -qE '^agent launch --agent antigravity .*--model gemini-4-hydrogen-medium' "$calls/orca-ide.log"
+  allow "fix 提示詞要求以 trx 核對情境有執行（#215）" prompt_requires_check "$wt/.scratch/prompt-fix1.txt"
   allow "fix 提示詞含 lock.sh shared、source .scratch/env.sh 與不自行開單" bash -c \
     "test -f '$wt/.scratch/prompt-fix1.txt' && grep -qE 'lock\\.sh[[:space:]]+shared' '$wt/.scratch/prompt-fix1.txt' && grep -q 'source .scratch/env.sh' '$wt/.scratch/prompt-fix1.txt' && grep -q '不自行開單' '$wt/.scratch/prompt-fix1.txt'"
 
@@ -281,6 +287,7 @@ seg_lifecycle() {
   echo "stale" >"$wt/.scratch/merge.md"
   allow "dispatch.sh merge（寫入 env.sh、時鐘檢查與排隊鎖）" "$tdir/dispatch.sh" merge 212 212-ticket-scripts --close term-launch
   allow "merge 派工前清除舊 merge.md" test ! -e "$wt/.scratch/merge.md"
+  allow "merge 提示詞要求以 trx 核對情境有執行（#215）" prompt_requires_check "$wt/.scratch/prompt-merge.txt"
   allow "merge 先關閉舊 terminal" grep -q '^terminal close --terminal term-launch' "$calls/orca-ide.log"
   allow "merge 寫入隔離設定 .scratch/env.sh" grep -q 'E2E_COMPOSE_PROJECT=auth-e2e-212' "$wt/.scratch/env.sh"
   allow "merge 提示詞包含 clock-check.sh start 與 check" bash -c \
@@ -802,7 +809,193 @@ seg_hygiene() {
   fi
 }
 
-segments=(seg_lifecycle seg_finish_guards seg_env seg_lock seg_clock seg_hygiene)
+# 假的測試結果（格式取自 Reqnroll 3.3.4 + xUnit 2.9.3 實際產出的 trx 與 Playwright JSON 報告）
+# 用法：make_results <trx|json> <輸出檔> <相對 HEAD commit 時間的秒數> <repo> [列...]
+#   trx 列：<類別>|<testName>|<Passed|Failed|NotExecuted>；json 列：<spec 檔>|<標題>|<expected|skipped|unexpected>
+make_results() {
+  python3 - "$@" <<'PY'
+import datetime, json, subprocess, sys
+from xml.sax.saxutils import quoteattr as q
+kind, out, offset, repo, *rows = sys.argv[1:]
+ct = int(subprocess.check_output(["git", "-C", repo, "log", "-1", "--format=%ct"]))
+start = datetime.datetime.fromtimestamp(ct + int(offset), datetime.timezone.utc).isoformat()
+rows = [r.split("|") for r in rows]
+if kind == "json":
+    specs = [{"title": t, "file": f, "line": i + 1, "tests": [{"status": st}]} for i, (f, t, st) in enumerate(rows)]
+    files = sorted({f for f, _, _ in rows})
+    suites = [{"title": f, "file": f, "specs": [s for s in specs if s["file"] == f]} for f in files]
+    body = json.dumps({"stats": {"startTime": start}, "suites": suites}, ensure_ascii=False)
+else:
+    results = "".join(f'<UnitTestResult testId="{i}" testName={q(n)} outcome="{o}"/>' for i, (_, n, o) in enumerate(rows))
+    defs = "".join(f'<UnitTest id="{i}" name={q(n)} storage="/x/bin/debug/net10.0/demo.tests.dll">'
+                   f'<TestMethod className={q(c)} name="m"/></UnitTest>' for i, (c, n, _) in enumerate(rows))
+    done = sum(o != "NotExecuted" for *_, o in rows)
+    # 篩選不到任何測試時，實際的 trx 沒有 Results 與 TestDefinitions
+    lists = f"<Results>{results}</Results><TestDefinitions>{defs}</TestDefinitions>" if rows else ""
+    body = ('\ufeff<?xml version="1.0" encoding="utf-8"?>'
+            '<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">'
+            f'<Times creation="{start}" start="{start}" finish="{start}"/>{lists}'
+            f'<ResultSummary outcome="Completed"><Counters total="{len(rows)}" executed="{done}"/></ResultSummary></TestRun>')
+open(out, "w", encoding="utf-8").write(body)
+PY
+}
+
+seg_scenarios() {
+  echo "== 情境執行核對（#215：trx／Playwright JSON 比對 main...HEAD 的情境）"
+  setup_sandbox "$SEG"
+  local repo=$SEG/repo r=$SEG/results
+  local check="$repo/scripts/tickets/check-scenarios.sh"
+  local features="$repo/tests/Demo.Tests/Features"
+  mkdir -p "$r" "$features" "$repo/e2e/specs"
+  echo '<Project/>' >"$repo/tests/Demo.Tests/Demo.Tests.csproj"
+
+  cat >"$features/A.feature" <<'EOF'
+Feature: 甲功能
+  Scenario: 舊情境
+    Given 一步
+
+  Scenario: 改步驟情境
+    Given 原本的步驟
+
+  Scenario: 舊名情境
+    Given 改名前後相同的步驟
+EOF
+  cat >"$features/B.feature" <<'EOF'
+Feature: 乙功能
+  Scenario: 乙的舊情境
+    Given 一步
+EOF
+  printf "test('原有', () => {})\n" >"$repo/e2e/specs/untouched.spec.ts"
+  git -C "$repo" add -A && git -C "$repo" commit -q -m "base features"
+  git -C "$repo" checkout -q -b ticket
+
+  cat >"$features/A.feature" <<'EOF'
+Feature: 甲功能
+  Scenario: 舊情境
+    Given 一步
+
+  Scenario: 改步驟情境
+    Given 修改後的步驟
+
+  Scenario: 改名情境
+    Given 改名前後相同的步驟
+
+  Scenario: 同名情境
+    Given 一步
+
+  Scenario Outline: 大綱情境
+    Given 值 "<值>"
+    Examples:
+      | 值 |
+      | 甲 |
+      | 甲 |
+    @second
+    Examples:
+      | 值 |
+      | 乙 |
+
+  Rule: 某規則
+    Scenario: 規則內情境：全形（括號）與 "引號"
+      Given 一步
+EOF
+  cat >>"$features/B.feature" <<'EOF'
+
+  Scenario: 同名情境
+    Given 一步
+EOF
+  git -C "$repo" add -A && git -C "$repo" commit -q -m "ticket scenarios"
+
+  local a=Demo.Tests.Features.甲功能Feature b=Demo.Tests.Features.乙功能Feature
+  local modified="$a|改步驟情境|Passed" renamed="$a|改名情境|Passed" same_a="$a|同名情境|Passed"
+  local row1="$a|大綱情境(值: \"甲\", __pickleIndex: \"0\", exampleTags: [])|Passed"
+  local row2="$a|大綱情境(值: \"甲\", __pickleIndex: \"1\", exampleTags: [])|Passed"
+  local row3="$a|大綱情境(值: \"乙\", __pickleIndex: \"2\", exampleTags: [\"second\"])|Passed"
+  local rule="$a|規則內情境：全形（括號）與 \"引號\"|Passed" same_b="$b|同名情境|Passed"
+  local all=("$modified" "$renamed" "$same_a" "$row1" "$row2" "$row3" "$rule" "$same_b")
+
+  trx() { local name=$1 offset=$2; shift 2; make_results trx "$r/$name.trx" "$offset" "$repo" "$@"; }
+  without() { local x; for x in "${all[@]}"; do [ "$x" = "$1" ] || printf '%s\n' "$x"; done; }
+
+  trx all 60 "${all[@]}"
+  allow "fixture：假 trx 是合法 XML" python3 -c 'import sys,xml.etree.ElementTree as E; E.parse(sys.argv[1])' "$r/all.trx"
+
+  local out rc
+  out=$(bash "$check" main "$r/all.trx" 2>&1); rc=$?
+  report "$((rc != 0))" "核對：新增、改名、修改、Outline、Rule 全部通過時結束碼 0" "rc=$rc $out"
+  local ok=0 name
+  [ "$rc" = 0 ] || ok=1
+  for name in 改步驟情境 改名情境 同名情境 大綱情境 規則內情境; do grep -q "$name" <<<"$out" || ok=1; done
+  grep -qE '舊情境|乙的舊情境' <<<"$out" && ok=1
+  report "$ok" "核對：列出本單情境名稱與結果，不含未修改的情境" "$out"
+
+  mapfile -t rows < <(without "$rule")
+  trx first 60 "${rows[@]}"; trx second 60 "$rule"
+  allow "核對：多個 trx 合併計算" bash "$check" main "$r/first.trx" "$r/second.trx"
+  mkdir -p "$r/dir" && cp "$r/first.trx" "$r/second.trx" "$r/dir/"
+  allow "核對：可傳結果目錄" bash "$check" main "$r/dir"
+
+  trx zero 60
+  block "核對：打錯篩選關鍵字（執行數 0）失敗" '執行數.*0' bash "$check" main "$r/zero.trx"
+  trx typo 60 "$a|舊情境|Passed"
+  block "核對：篩選只跑到舊情境時列出缺少的名稱" '缺少.*改步驟情境' bash "$check" main "$r/typo.trx"
+  mapfile -t rows < <(without "$renamed")
+  trx noname 60 "${rows[@]}" "$a|舊名情境|Passed"
+  block "核對：改名後的情境沒跑（只有舊名）" '缺少.*改名情境' bash "$check" main "$r/noname.trx"
+  mapfile -t rows < <(without "$row3")
+  trx outline 60 "${rows[@]}"
+  block "核對：Outline 少跑一列" '大綱情境.*2/3' bash "$check" main "$r/outline.trx"
+  mapfile -t rows < <(without "$same_b")
+  trx samename 60 "${rows[@]}"
+  block "核對：同名情境只跑一個，指出是哪個 feature" '缺少.*B\.feature.*同名情境' bash "$check" main "$r/samename.trx"
+  mapfile -t rows < <(without "$modified")
+  trx skipped 60 "${rows[@]}" "$a|改步驟情境|NotExecuted"
+  block "核對：略過的情境失敗" '略過.*改步驟情境' bash "$check" main "$r/skipped.trx"
+  trx failed 60 "${rows[@]}" "$a|改步驟情境|Failed"
+  block "核對：未通過的情境失敗" '失敗.*改步驟情境' bash "$check" main "$r/failed.trx"
+  trx old -60 "${all[@]}"
+  block "核對：舊 trx（早於 HEAD commit 時間）失敗" '舊|早於' bash "$check" main "$r/old.trx"
+  block "核對：舊 trx 混在新 trx 之中仍失敗" '舊|早於' bash "$check" main "$r/all.trx" "$r/old.trx"
+  block "核對：trx 不存在失敗" '找不到.*nope\.trx' bash "$check" main "$r/nope.trx"
+  mkdir -p "$r/empty"
+  block "核對：結果目錄沒有任何結果檔失敗" '找不到' bash "$check" main "$r/empty"
+  block "核對：沒給結果檔顯示用法" '用法' bash "$check" main
+  block "核對：比對基準不存在失敗" '基準' bash "$check" no-such-ref "$r/all.trx"
+
+  # Playwright：本單改到的 spec 檔內所有測試都須執行且通過
+  cat >"$SEG/bin/pw-list" <<'EOF'
+#!/usr/bin/env bash
+cat "${FAKE_PW_LIST:?}"
+EOF
+  chmod +x "$SEG/bin/pw-list"
+  export PLAYWRIGHT_LIST_CMD="$SEG/bin/pw-list" FAKE_PW_LIST="$r/list.json"
+  printf "for (const v of ['甲','乙']) test(\`參數 \${v}\`, () => {})\n" >"$repo/e2e/specs/new.spec.ts"
+  git -C "$repo" add -A && git -C "$repo" commit -q -m "ticket spec"
+  trx all 60 "${all[@]}"
+  make_results json "$r/list.json" 0 "$repo" 'new.spec.ts|參數 甲|skipped' 'new.spec.ts|參數 乙|skipped'
+  make_results json "$r/pw.json" 60 "$repo" 'new.spec.ts|參數 甲|expected' 'new.spec.ts|參數 乙|expected'
+  allow "核對：改到的 spec 全部通過" bash "$check" main "$r/all.trx" "$r/pw.json"
+  block "核對：改到 spec 卻沒有 Playwright 結果" '缺少.*new\.spec\.ts' bash "$check" main "$r/all.trx"
+  make_results json "$r/pw-one.json" 60 "$repo" 'new.spec.ts|參數 甲|expected'
+  block "核對：spec 少跑一個測試" '缺少.*參數 乙' bash "$check" main "$r/all.trx" "$r/pw-one.json"
+  make_results json "$r/pw-skip.json" 60 "$repo" 'new.spec.ts|參數 甲|expected' 'new.spec.ts|參數 乙|skipped'
+  block "核對：spec 測試被略過" '略過.*參數 乙' bash "$check" main "$r/all.trx" "$r/pw-skip.json"
+  make_results json "$r/pw-old.json" -60 "$repo" 'new.spec.ts|參數 甲|expected' 'new.spec.ts|參數 乙|expected'
+  block "核對：舊的 Playwright 結果失敗" '舊|早於' bash "$check" main "$r/all.trx" "$r/pw-old.json"
+
+  # Background 修改影響整個 feature 的情境
+  git -C "$repo" branch -f before-background HEAD
+  sed -i '1a\  Background:\n    Given 新增的前置\n' "$features/B.feature"
+  git -C "$repo" add -A && git -C "$repo" commit -q -m "background"
+  trx bg 60 "$same_b"
+  block "核對：Background 修改時整個 feature 的情境都要跑" '缺少.*乙的舊情境' bash "$check" before-background "$r/bg.trx"
+
+  # 本單沒有新增或修改情境（如純重構）：有跑到測試即通過
+  git -C "$repo" commit -q --allow-empty -m "refactor"
+  trx any 60 "$a|舊情境|Passed"
+  allow "核對：沒有新增或修改情境且執行數大於 0 時通過" bash "$check" HEAD~1 "$r/any.trx"
+}
+
+segments=(seg_lifecycle seg_finish_guards seg_env seg_lock seg_clock seg_scenarios seg_hygiene)
 pids=()
 for name in "${segments[@]}"; do
   (
