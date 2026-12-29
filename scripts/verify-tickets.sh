@@ -411,7 +411,7 @@ seg_finish_guards() {
   wt_head=$(git -C "$wt" rev-parse HEAD)
   main_head=$(git -C "$repo" rev-parse main)
 
-  local scenario='N.併回功能Feature|併回情境|Passed'
+  local scenario='Demo.Tests.Features.併回功能Feature|併回情境|Passed'
   write_ok_report() {
     write_results "$wt" "$scenario"
     cat >"$wt/.scratch/merge.md" <<EOF
@@ -525,7 +525,7 @@ EOF
 
   # 3b. 併回前強制核對情境（#215 D4）；從主目錄呼叫，須比對 worktree 而不是 main
   write_ok_report "$wt_head"
-  write_results "$wt" 'N.併回功能Feature|別的情境|Passed'
+  write_results "$wt" 'Demo.Tests.Features.併回功能Feature|別的情境|Passed'
   block "新情境不在 trx 時中止並列出名稱" '缺少.*併回情境' "$tdir/finish.sh" 212 212-guard
   assert_untouched "情境沒跑"
   write_ok_report "$wt_head"; rm -rf "$wt/.scratch/trx"
@@ -604,6 +604,11 @@ EOF
 cat "${FAKE_PW_LIST:?}"
 EOF
   chmod +x "$SEG/bin/pw-list"
+  make_results trx "$wt/.scratch/trx/all.trx" 60 "$wt"
+  block "後端執行數為 0 時 finish.sh 中止" '後端 執行數為 0' \
+    env PLAYWRIGHT_LIST_CMD="$SEG/bin/pw-list" FAKE_PW_LIST="$SEG/list.json" "$tdir/finish.sh" 213 213-spec
+  allow "後端執行數為 0 時不併回" bash -c "! git -C '$repo' merge-base --is-ancestor yaochangyu/213-spec main"
+  make_results trx "$wt/.scratch/trx/all.trx" 60 "$wt" "$scenario"
   allow "改到 spec 且核對齊全時可併回（載入 env.sh）" \
     env PLAYWRIGHT_LIST_CMD="$SEG/bin/pw-list" FAKE_PW_LIST="$SEG/list.json" "$tdir/finish.sh" 213 213-spec
 }
@@ -860,6 +865,8 @@ seg_hygiene() {
   local flow_doc="$ROOT/docs/agents/orca-ticket-flow.md"
   allow "orca-ticket-flow.md 含完整順序、blocked_by、格式範例、撞埠診斷、衝突處置與關單指令" bash -c \
     "grep -q 'blocked_by' '$flow_doc' && grep -qE 'create\.sh.*review-test.*dev.*review-code.*fix.*sync\.sh.*merge.*finish\.sh' '$flow_doc' && grep -q 'IdentityApi.Tests: <N> 通過, 0 失敗, <N> 略過' '$flow_doc' && grep -q 'DemoHub.Tests: <N> 通過, 0 失敗, <N> 略過' '$flow_doc' && grep -q 'ss -ltnH' '$flow_doc' && grep -q 'merge --abort' '$flow_doc' && grep -q 'gh issue close' '$flow_doc'"
+  allow "orca-ticket-flow.md 寫明併回前的 trx 參數、env.sh 與只傳 results.json（#215）" has_all "$flow_doc" \
+    '<完整測試>.*第 8 節' '^# .*source \.scratch/env\.sh' '^# .*只傳 test-results/results\.json'
   local forbidden='(/home/|/tmp/claude-|C:\\Users\\|wsl\.localhost|ghp_[A-Za-z0-9]+|glpat-[A-Za-z0-9]+|BEGIN [A-Z ]*PRIVATE KEY|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})'
   local hits rc
   hits=$(grep -nE "$forbidden" "${targets[@]}" 2>&1); rc=$?
@@ -1160,6 +1167,59 @@ EOF
   printf 'Feature: 丁功能\n  Scenario: 新的\n    Given 一步\n' >"$repo/tests/Other.Tests/Features/P.feature"
   changed_case block "核對：不同測試專案的同名情境分開比對" '缺少.*Other\.Tests.*新的' "$added"
 
+  printf '\n  Scenario: 帶例子\n    Given <值>\n    Examples:\n      | 值 |\n      | 甲 |\n' >>"$f"
+  changed_case allow "核對：Scenario: 搭配 Examples: 比對帶參數的名稱" - "$c|帶例子(值: \"甲\", exampleTags: [])|Passed"
+  mkdir -p "$features/子"
+  add_scenario
+  printf 'Feature: 丁功能\n  Scenario: 新的\n    Given 一步\n' >"$features/子/Q.feature"
+  changed_case block "核對：同專案不同資料夾的同名情境分開比對" '缺少.*子/Q\.feature.*新的' "$added"
+  add_scenario; add_scenario
+  changed_case block "核對：同檔情境重名直接失敗" 'P\.feature.*重複.*新的' "$added"
+  sed -i '/Examples:/i\    @ex' "$f"
+  changed_case block "核對：只改 Examples 標籤也要跑" '缺少.*有例子' "$other"
+  cp "$f" "$features/大寫.FEATURE"
+  changed_case block "核對：大寫副檔名直接失敗" '大寫\.FEATURE' "$other"
+  local spec
+  for spec in x.test.ts x.spec.js; do
+    mkdir -p "$repo/e2e/specs" && echo x >"$repo/e2e/specs/$spec"
+    changed_case block "核對：e2e/specs 的 $spec 直接失敗" "spec\.ts.*$spec" "$other"
+  done
+  mkdir -p "$repo/e2e/specs" && echo x >"$repo/e2e/specs/helper.ts"
+  changed_case allow "核對：e2e/specs 的共用程式不是測試檔" - "$other"
+
+  # 舊版有不支援的語法、本單修掉：當成沒有舊版，整個 feature 都要跑
+  local clean=$tip
+  printf '\n  Example: 舊寫法\n    Given 一步\n' >>"$f"
+  commit_all "unsupported"
+  tip=$(git -C "$repo" rev-parse HEAD)
+  sed -i 's/Example: 舊寫法/Scenario: 舊寫法/' "$f"
+  changed_case block "核對：修掉舊版不支援語法時整個 feature 都要跑" '缺少.*有附件' "$other"
+  sed -i 's/Example: 舊寫法/Scenario: 舊寫法/' "$f"
+  changed_case allow "核對：修掉舊版不支援語法的單可以通過" - \
+    "$c|有附件|Passed" "$c|有標籤|Passed" "$c|有例子(值: \"甲\")|Passed" "$c|舊寫法|Passed"
+  tip=$clean
+  restore
+
+  # Rule 的標籤與 Background 只算在該 Rule 底下
+  printf '\n  @rtag\n  Rule: 某規則\n    Background:\n      Given 規則前置\n\n    Scenario: 規則內\n      Given 一步\n' >>"$f"
+  commit_all "rule"
+  tip=$(git -C "$repo" rev-parse HEAD)
+  sed -i 's/@rtag/@rtag2/' "$f"
+  changed_case block "核對：只改 Rule 標籤，底下情境要跑" '缺少.*規則內' "$other"
+  sed -i 's/規則前置/改過的前置/' "$f"
+  changed_case allow "核對：Rule 內 Background 不影響 Rule 外情境" - "$c|規則內|Passed"
+  tip=$clean
+  restore
+
+  echo '<TestRun' >"$r/broken.trx"
+  echo '{' >"$r/broken.json"
+  local ext out rc
+  for ext in trx json; do
+    out=$(bash "$check" "$tip" "$r/broken.$ext" 2>&1); rc=$?
+    [ "$rc" != 0 ] && grep -q "損毀.*broken\.$ext" <<<"$out" && ! grep -q Traceback <<<"$out"
+    report "$?" "核對：損毀的 $ext 印可讀訊息" "rc=$rc $out"
+  done
+
   trx skip-only 60 "$c|有標籤|NotExecuted"
   block "核對：只有略過的結果視為執行數 0" '執行數為 0' bash "$check" "$tip" "$r/skip-only.trx"
   make_results json "$r/skip-only.json" 60 "$repo" 'a.spec.ts|甲|skipped'
@@ -1207,6 +1267,7 @@ seg_scenarios_pw() {
   cat >"$SEG/bin/pw-list" <<'EOF'
 #!/usr/bin/env bash
 cat "${FAKE_PW_LIST:?}"
+exit "${FAKE_PW_RC:-0}"
 EOF
   chmod +x "$SEG/bin/pw-list"
   export PLAYWRIGHT_LIST_CMD="$SEG/bin/pw-list" FAKE_PW_LIST="$r/list.json"
@@ -1230,8 +1291,12 @@ EOF
   block "核對：舊的 Playwright 結果失敗" '早於.*pw-old\.json' run_pw "$r/pw-old.json"
   pw list 0 'other.spec.ts|別的|skipped'
   block "核對：清單不含改到的 spec 時失敗" '清單.*new\.spec\.ts' run_pw "$r/pw.json"
-  rm "$r/list.json"
-  block "核對：清單指令失敗" '清單取得失敗' run_pw "$r/pw.json"
+  pw list 0 'new.spec.ts|參數 甲|skipped' 'new.spec.ts|群組>>參數 乙|skipped'
+  FAKE_PW_RC=1 block "核對：清單指令失敗" '清單取得失敗' run_pw "$r/pw.json"
+  trx none 60
+  block "核對：後端執行數為 0，Playwright 有跑仍失敗" '後端 執行數為 0' bash "$check" before-spec "$r/none.trx" "$r/pw.json"
+  pw pw-allskip 60 'a.spec.ts|甲|skipped'
+  block "核對：Playwright 全略過，trx 有跑仍失敗" 'Playwright 執行數為 0' bash "$check" HEAD "$r/all.trx" "$r/pw-allskip.json"
 }
 
 segments=(seg_lifecycle seg_finish_guards seg_env seg_lock seg_clock seg_scenarios_trx seg_scenarios_parse seg_scenarios_pw seg_hygiene)
