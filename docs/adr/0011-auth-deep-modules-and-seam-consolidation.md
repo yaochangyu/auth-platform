@@ -26,6 +26,7 @@
 - 將連續失敗計數累加、鎖定時間計算、是否處於鎖定狀態、鎖定是否過期重設等邏輯完整收斂至該模型。
 - `MemberRepository` 僅作為儲存接縫（Persistence Seam），只負責將狀態寫入與讀出，不再內嵌業務時間與次數規則運算。
 - **仲裁決議（並行與交易邊界）**：Persistence Seam 可以在內部持有僅限單一原子操作的交易（例如為確保 `FOR UPDATE` 列鎖完整覆蓋讀取與寫回），但不可以跨越外部業務流程。呼叫端無需知曉或介入交易細節，維持深模組之高槓桿。
+- **例外**：角色異動等須在同一交易內重查與稽核的流程，依 `CODING_STANDARDS.md` A2／T3 由 Handler 透過 Repository 開交易（#213）。
 
 ### 3. Auth Web 前端狀態收斂至 Pinia Store
 - 將登入（`login`）、註冊（`register`）、登出（`logout`）、登入結果與 Profile 狀態統一由 Pinia `useAuthStore` 集中管理。
