@@ -210,6 +210,60 @@ public class ConnectedAppsSteps(PostgreSqlTestBase testBase, ScenarioContext sce
         return member.Id;
     }
 
+    [Given("該會員授權了欄位同意狀態各異的應用程式")]
+    public async Task Given欄位同意狀態各異的應用程式()
+    {
+        var memberId = await this.GetMemberIdAsync(scenarioContext.Get<string>("email"));
+        var approvedAt = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var (before, after) = (approvedAt.AddMinutes(-1), approvedAt.AddMinutes(1));
+
+        await this.SeedFieldAppAsync(memberId, "欄位混合",
+            approved: [("nickname", true), ("email", false), ("birthday", true), ("education", true)],
+            consents:
+            [
+                ("nickname", approvedAt, null), // 與欄位加入時間相同：有效
+                ("email", after, null), // 同意時是必填、現已改選填
+                ("birthday", before, null), // 早於欄位重新加入：失效
+                ("education", after, after), // 已撤回
+                ("job_title", after, null), // 目前未核准
+            ],
+            approvedAt);
+        await this.SeedFieldAppAsync(memberId, "尚未同意任何欄位", [("nickname", true)], [], approvedAt);
+        await this.SeedFieldAppAsync(memberId, "沒有核准欄位", [], [("nickname", after, null)], approvedAt);
+    }
+
+    [Then("應用程式「([^」]*)」的同意欄位應為 \"([^\"]*)\"")]
+    public void Then同意欄位應為(string appName, string expected)
+    {
+        var item = this._listResponse!.Items.Single(x => x.AppName == appName);
+        Assert.Equal(expected, string.Join(',', item.ConsentedFields.Select(x => $"{x.Field}:{(x.Required ? "必填" : "選填")}")));
+    }
+
+    private async Task SeedFieldAppAsync(
+        Guid memberId,
+        string appName,
+        (string Field, bool Required)[] approved,
+        (string Field, DateTimeOffset ConsentedAt, DateTimeOffset? RevokedAt)[] consents,
+        DateTimeOffset approvedAt)
+    {
+        var grant = await ConnectedAppSeeder.SeedGrantAsync(testBase.Factory, memberId, appName);
+        var grantId = grant.Id.ToString();
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var clientId = await db.Database.SqlQuery<string>($"select a.client_id as \"Value\" from openiddict_applications a join openiddict_authorizations z on z.application_id = a.id where z.id = {grantId}").SingleAsync();
+        var devAppId = Guid.NewGuid();
+        await db.Database.ExecuteSqlAsync($"insert into developer_applications (id, owner_member_id, client_id, name, description, contact_email, purpose, status, created_at, updated_at) values ({devAppId}, {memberId}, {clientId}, {appName}, '測試應用', 'dev@example.com', '測試用途', 1, {approvedAt}, {approvedAt})");
+        foreach (var (field, required) in approved)
+        {
+            await db.Database.ExecuteSqlAsync($"insert into developer_application_field_consents (id, application_id, stage, field, required, purpose, added_at) values ({Guid.NewGuid()}, {devAppId}, 'approved', {field}, {required}, '測試用途', {approvedAt})");
+        }
+
+        foreach (var (field, consentedAt, revokedAt) in consents)
+        {
+            await db.Database.ExecuteSqlAsync($"insert into member_field_consents (id, authorization_id, member_id, client_id, field, required, purpose, consented_at, revoked_at) values ({Guid.NewGuid()}, {grantId}, {memberId}, {clientId}, {field}, true, '測試用途', {consentedAt}, {revokedAt})");
+        }
+    }
+
     private static readonly string[] SeedFields = ["nickname", "email", "birthday", "education", "job_title"];
 
     [Given("初始化可計算查詢次數的測試伺服器，且會員已登入並授權 (\\d+) 個應用程式")]

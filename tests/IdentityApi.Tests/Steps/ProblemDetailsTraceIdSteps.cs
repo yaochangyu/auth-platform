@@ -120,7 +120,8 @@ public sealed class ProblemDetailsTraceIdSteps(PostgreSqlTestBase testBase)
         Assert.Equal("application/problem+json", this._response!.Content.Headers.ContentType?.MediaType);
         using var doc = JsonDocument.Parse(this._responseBody);
         Assert.True(
-            doc.RootElement.TryGetProperty("traceId", out var traceIdProp) && !string.IsNullOrWhiteSpace(traceIdProp.GetString()),
-            $"預期回應包含非空 traceId，實際回應：{this._responseBody}");
+            doc.RootElement.TryGetProperty("traceId", out var traceIdProp)
+                && System.Text.RegularExpressions.Regex.IsMatch(traceIdProp.GetString() ?? string.Empty, "^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$"),
+            $"預期回應的 traceId 為 W3C trace id（與框架寫出的回應一致），實際回應：{this._responseBody}");
     }
 }

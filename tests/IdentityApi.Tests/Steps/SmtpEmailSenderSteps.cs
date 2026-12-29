@@ -67,6 +67,19 @@ public sealed class SmtpEmailSenderSteps : IDisposable
     }
 
     private readonly StringBuilder _data = new();
+    private bool _authReceived;
+    private string? _userName;
+    private string? _password;
+
+    [When("以帳號 \"([^\"]*)\" 與密碼 \"([^\"]*)\" 透過 SmtpEmailSender 寄信")]
+    public Task When以帳密寄信(string userName, string password)
+    {
+        (this._userName, this._password) = (userName, password);
+        return this.SendCapturedAsync("驗證身分", fromName: null);
+    }
+
+    [Then("^SMTP 伺服器(應|不應)收到身分驗證指令$")]
+    public void Then身分驗證指令(string expectation) => Assert.Equal(expectation == "應", this._authReceived);
 
     [Given("一個會保存信件內容的本機 SMTP 伺服器")]
     public void Given保存信件的Smtp伺服器()
@@ -133,6 +146,16 @@ public sealed class SmtpEmailSenderSteps : IDisposable
                 await writer.WriteLineAsync("221 bye");
                 return;
             }
+            else if (line.StartsWith("EHLO", StringComparison.OrdinalIgnoreCase))
+            {
+                await writer.WriteLineAsync("250-localhost");
+                await writer.WriteLineAsync("250 AUTH PLAIN");
+            }
+            else if (line.StartsWith("AUTH", StringComparison.OrdinalIgnoreCase))
+            {
+                this._authReceived = true;
+                await writer.WriteLineAsync("235 ok");
+            }
             else
             {
                 await writer.WriteLineAsync("250 OK");
@@ -190,6 +213,8 @@ public sealed class SmtpEmailSenderSteps : IDisposable
             Host = IPAddress.Loopback.ToString(),
             Port = this._port,
             Security = SecureSocketOptions.None,
+            UserName = this._userName,
+            Password = this._password,
         });
         return new SmtpEmailSender(options, this._logger);
     }

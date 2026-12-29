@@ -30,3 +30,14 @@ Feature: SmtpEmailSender 寄信取消與錯誤紀錄
     Given 一個會保存信件內容的本機 SMTP 伺服器
     When 透過 SmtpEmailSender 寄出內文 "一般系統信"
     Then 收到的信件寄件者名稱應為 "1111 人力銀行"
+
+  Scenario Outline: 帳號與密碼都有設定時才向 SMTP 伺服器驗證身分
+    Given 一個會保存信件內容的本機 SMTP 伺服器
+    When 以帳號 "<帳號>" 與密碼 "<密碼>" 透過 SmtpEmailSender 寄信
+    Then SMTP 伺服器<結果>收到身分驗證指令
+
+    Examples:
+      | 帳號   | 密碼   | 結果 |
+      | mailer | secret | 應   |
+      | mailer |        | 不應 |
+      |        | secret | 不應 |

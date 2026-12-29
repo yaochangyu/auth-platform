@@ -15,6 +15,12 @@ Feature: 簡訊傳送失敗處理、日誌個資遮罩與開發環境限制
     And 簡訊相關日誌不應包含回應本文 "InternalSecret"
     And 簡訊失敗應只記錄一筆 Error 日誌，且屬性 "GatewayStatusCode" 為 "k"
 
+  Scenario: 三竹回覆 statuscode=0（已立即送出）視為成功
+    Given 測試伺服器設定為使用三竹簡訊，且閘道回應狀態為 "statuscode=0"
+    When 請求以三竹簡訊發送驗證碼至手機 "0977214008"
+    Then 簡訊端點回應狀態碼應為 200
+    And 簡訊相關日誌應記錄成功發送狀態碼 "0"
+
   Scenario: 三竹回應不含 statuscode 時，失敗日誌的閘道狀態碼記為 unknown
     Given 測試伺服器設定為使用三竹簡訊，且閘道回應狀態為 "gateway maintenance"
     When 請求以三竹簡訊發送驗證碼至手機 "0977214004"
