@@ -61,7 +61,7 @@ public class EmailDispatchWorker(IServiceScopeFactory scopeFactory, TimeProvider
 
             try
             {
-                await emailSender.SendAsync(message.ToEmail, message.Subject, message.Body, message.FromName, cancellationToken);
+                await emailSender.SendAsync(message.ToEmail, message.Subject, message.Body, message.FromName, cancellationToken, message.Id);
                 message.ProcessedAt = now;
                 message.ErrorMessage = null;
             }
@@ -80,7 +80,7 @@ public class EmailDispatchWorker(IServiceScopeFactory scopeFactory, TimeProvider
             {
                 message.RetryCount++;
                 message.ErrorMessage = ex.Message;
-                logger.LogWarning(ex, "派發信件至 {ToEmail} 失敗，第 {RetryCount} 次重試", message.ToEmail, message.RetryCount);
+                logger.LogWarning("派發信件（MessageId: {MessageId}）失敗（{ExceptionType}），第 {RetryCount} 次重試", message.Id, ex.GetType().Name, message.RetryCount);
             }
 
             await dbContext.SaveChangesAsync(CancellationToken.None);

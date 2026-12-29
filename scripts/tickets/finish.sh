@@ -42,12 +42,12 @@ if not m or not head.startswith(m.group(1).lower()):
     print(f"報告 Commit（{got}）與 worktree HEAD（{head}）不一致，中止併回", file=sys.stderr)
     sys.exit(1)
 
-suites = ["IdentityApi.Tests", "DeveloperApi.Tests", "AdminApi.Tests", "E2E.Tests", "npm run test:e2e"]
+suites = ["IdentityApi.Tests", "DeveloperApi.Tests", "AdminApi.Tests", "DemoHub.Tests", "E2E.Tests", "npm run test:e2e"]
 for s in suites:
     pat = re.compile(rf"{re.escape(s)}[^\n]*?(\d+)\s*失敗")
     sm = pat.search(text)
     if not sm:
-        print(f"報告缺少五組測試之一或格式不符（缺少 {s} 的失敗數），中止併回", file=sys.stderr)
+        print(f"報告缺少六組測試之一或格式不符（缺少 {s} 的失敗數），中止併回", file=sys.stderr)
         sys.exit(1)
     if int(sm.group(1)) != 0:
         print(f"報告中 {s} 失敗數非 0（{sm.group(1)}），中止併回", file=sys.stderr)

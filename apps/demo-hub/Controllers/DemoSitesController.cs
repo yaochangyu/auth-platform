@@ -7,6 +7,7 @@ using DemoHub.Validators;
 using FluentValidation;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Microsoft.Extensions.Options;
 
 namespace DemoHub.Controllers;
@@ -97,8 +98,11 @@ public sealed class DemoSitesController(
             UpdatedAt = now,
         };
 
-        db.DemoSites.Add(site);
-        await db.SaveChangesAsync(cancellationToken);
+        var conflict = await this.TrySaveNewSiteAsync(site, cancellationToken);
+        if (conflict is not null)
+        {
+            return conflict;
+        }
 
         return this.CreatedAtAction(nameof(this.GetSite), new { slug = site.Slug }, this.ToDto(site));
     }
@@ -232,10 +236,27 @@ public sealed class DemoSitesController(
             UpdatedAt = now,
         };
 
-        db.DemoSites.Add(site);
-        await db.SaveChangesAsync(cancellationToken);
+        var conflict = await this.TrySaveNewSiteAsync(site, cancellationToken);
+        if (conflict is not null)
+        {
+            return conflict;
+        }
 
         return this.CreatedAtAction(nameof(this.GetSite), new { slug = site.Slug }, this.ToDto(site));
+    }
+
+    private async Task<ActionResult?> TrySaveNewSiteAsync(DemoSite site, CancellationToken cancellationToken)
+    {
+        db.DemoSites.Add(site);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            return null;
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            return this.Conflict(new ProblemDetails { Title = $"站台代碼 {site.Slug} 已存在。" });
+        }
     }
 
     [HttpGet("sites/{slug}/application-status")]

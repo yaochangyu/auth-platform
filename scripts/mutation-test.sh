@@ -48,13 +48,14 @@ TARGETS=(
   "apps/identity-api|IdentityApi.csproj|IdentityApi.Tests|MUTATION_FILTER_IDENTITY"
   "apps/developer-api|DeveloperApi.csproj|DeveloperApi.Tests|MUTATION_FILTER_DEVELOPER"
   "apps/admin-api|AdminApi.csproj|AdminApi.Tests|MUTATION_FILTER_ADMIN"
-  "apps/auth-shared|AuthShared.csproj|IdentityApi.Tests DeveloperApi.Tests AdminApi.Tests|MUTATION_FILTER_SHARED"
+  "apps/demo-hub|DemoHub.csproj|DemoHub.Tests|MUTATION_FILTER_DEMOHUB"
+  "apps/auth-shared|AuthShared.csproj|IdentityApi.Tests DeveloperApi.Tests AdminApi.Tests DemoHub.Tests|MUTATION_FILTER_SHARED"
 )
 
 inconclusive=0
 for file in "${CHANGED[@]}"; do
   case $file in
-    apps/identity-api/* | apps/developer-api/* | apps/admin-api/* | apps/auth-shared/*) ;;
+    apps/identity-api/* | apps/developer-api/* | apps/admin-api/* | apps/demo-hub/* | apps/auth-shared/*) ;;
     *)
       echo "略過（沒有對應的測試專案，需人工驗收）：$file"
       inconclusive=1

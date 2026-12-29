@@ -3,6 +3,7 @@ using IdentityApi.OAuth;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using OpenIddict.Abstractions;
+using OpenIddict.EntityFrameworkCore.Models;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
 namespace IdentityApi.Repositories;
@@ -24,7 +25,7 @@ public class ConnectedAppRepository(
             memberId.ToString(), client: null, status: Statuses.Valid, type: AuthorizationTypes.Permanent, scopes: null, cancellationToken)
             .ToListAsync(cancellationToken);
 
-        var result = new List<ConnectedAppGrant>();
+        var items = new List<(object Authorization, string Id, Guid GrantId, string? ApplicationId, string[] Scopes, DateTimeOffset AuthorizedAt)>(found.Count);
         foreach (var authorization in found)
         {
             var id = await authorizations.GetIdAsync(authorization, cancellationToken);
@@ -33,31 +34,70 @@ public class ConnectedAppRepository(
                 continue;
             }
 
-            var application = await applications.FindByIdAsync(
-                await authorizations.GetApplicationIdAsync(authorization, cancellationToken) ?? string.Empty, cancellationToken);
-            var clientId = application is null ? null : await applications.GetClientIdAsync(application, cancellationToken);
-            var displayName = application is null ? null : await applications.GetDisplayNameAsync(application, cancellationToken);
+            var applicationId = await authorizations.GetApplicationIdAsync(authorization, cancellationToken);
+            var scopes = (await authorizations.GetScopesAsync(authorization, cancellationToken)).ToArray();
+            var authorizedAt = await authorizations.GetCreationDateAsync(authorization, cancellationToken) ?? DateTimeOffset.MinValue;
+            items.Add((authorization, id!, grantId, applicationId, scopes, authorizedAt));
+        }
 
-            DateTimeOffset? lastUsedAt = null;
-            foreach (var token in await tokens.FindByAuthorizationIdAsync(id!, cancellationToken).ToListAsync(cancellationToken))
+        if (items.Count == 0)
+        {
+            return [];
+        }
+
+        var appIds = items.Select(x => x.ApplicationId).Where(x => !string.IsNullOrEmpty(x)).Distinct(StringComparer.Ordinal).Cast<string>().ToArray();
+        var authIds = items.Select(x => x.Id).Distinct(StringComparer.Ordinal).ToArray();
+
+        var appMap = appIds.Length == 0
+            ? new Dictionary<string, (string? ClientId, string? DisplayName)>(StringComparer.Ordinal)
+            : await authDbContext.Set<OpenIddictEntityFrameworkCoreApplication>()
+                .AsNoTracking()
+                .Where(a => appIds.Contains(a.Id!))
+                .Select(a => new { a.Id, a.ClientId, a.DisplayName })
+                .ToDictionaryAsync(a => a.Id!, a => (a.ClientId, a.DisplayName), StringComparer.Ordinal, cancellationToken);
+
+        var lastUsedMap = await authDbContext.Set<OpenIddictEntityFrameworkCoreToken>()
+            .AsNoTracking()
+            .Where(t => t.Authorization != null && authIds.Contains(t.Authorization.Id!))
+            .GroupBy(t => t.Authorization!.Id!)
+            .Select(g => new { AuthId = g.Key, LastUsedAt = g.Max(t => t.CreationDate) })
+            .ToDictionaryAsync(x => x.AuthId, x => x.LastUsedAt, StringComparer.Ordinal, cancellationToken);
+
+        var fieldTargets = items
+            .Select(x =>
             {
-                var created = await tokens.GetCreationDateAsync(token, cancellationToken);
-                if (created is not null && (lastUsedAt is null || created > lastUsedAt))
-                {
-                    lastUsedAt = created;
-                }
+                var clientId = x.ApplicationId is not null && appMap.TryGetValue(x.ApplicationId, out var appInfo)
+                    ? appInfo.ClientId
+                    : null;
+                return (x.Id, clientId ?? string.Empty);
+            })
+            .Where(x => !string.IsNullOrEmpty(x.Item2))
+            .ToList();
+
+        var consentedFieldsMap = await fieldConsents.GetConsentedFieldsForAuthorizationsAsync(fieldTargets, cancellationToken);
+
+        var result = new List<ConnectedAppGrant>(items.Count);
+        foreach (var item in items)
+        {
+            string? clientId = null;
+            string? displayName = null;
+            if (item.ApplicationId is not null && appMap.TryGetValue(item.ApplicationId, out var appInfo))
+            {
+                clientId = appInfo.ClientId;
+                displayName = appInfo.DisplayName;
             }
 
-            var consentedFields = string.IsNullOrEmpty(clientId)
-                ? []
-                : await fieldConsents.GetConsentedFieldsForAuthorizationAsync(id!, clientId, cancellationToken);
+            lastUsedMap.TryGetValue(item.Id, out var lastUsedAt);
+            var consentedFields = consentedFieldsMap.TryGetValue(item.Id, out var fields)
+                ? fields
+                : [];
 
             result.Add(new ConnectedAppGrant(
-                grantId,
+                item.GrantId,
                 displayName ?? clientId ?? string.Empty,
                 clientId ?? string.Empty,
-                [.. await authorizations.GetScopesAsync(authorization, cancellationToken)],
-                await authorizations.GetCreationDateAsync(authorization, cancellationToken) ?? DateTimeOffset.MinValue,
+                item.Scopes,
+                item.AuthorizedAt,
                 lastUsedAt,
                 consentedFields));
         }

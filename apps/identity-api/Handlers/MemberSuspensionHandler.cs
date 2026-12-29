@@ -161,6 +161,7 @@ public class MemberSuspensionHandler(
                          """)
                     .ToListAsync(cancellationToken);
 
+                // 鎖定順序已透過上方 order by id for update 一次取得；逐筆處理是為了各應用的跨 DbContext 斷路統計與個別 application.suspend 稽核紀錄。
                 foreach (var app in activeApps)
                 {
                     var counts = await ApplicationCircuitBreaker.TripAsync(

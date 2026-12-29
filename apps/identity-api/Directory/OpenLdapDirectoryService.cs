@@ -370,8 +370,9 @@ public sealed class OpenLdapDirectoryService(
                         var rdnUid = ExtractRdnUid(entry.DistinguishedName);
                         if (!Guid.TryParse(rdnUid, out var memberId))
                         {
-                            // Q6：uid 非 GUID 時記警告並略過，不中止整輪。
-                            logger.LogWarning("OpenLDAP 條目 DN={Dn} 的 RDN 不是有效 GUID，略過不處理。", entry.DistinguishedName);
+                            // Q6：uid 非 GUID 時記警告並略過，不中止整輪；僅記 DN 雜湊以免外洩姓名或 Email。
+                            var dnHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(entry.DistinguishedName)))[..12];
+                            logger.LogWarning("OpenLDAP 條目（DN 雜湊={DnHash}）的 RDN 不是有效 GUID，略過不處理。", dnHash);
                             continue;
                         }
 
@@ -559,7 +560,7 @@ public sealed class OpenLdapDirectoryService(
             {
                 Interlocked.Exchange(ref this._healthCheckInFlight, 0);
             }
-        });
+        }, CancellationToken.None);
 
         try
         {

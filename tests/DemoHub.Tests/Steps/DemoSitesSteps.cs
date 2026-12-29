@@ -152,7 +152,7 @@ public sealed class DemoSitesSteps : IDisposable
             "POST /api/demo/sites (invalid)" => await client.PostAsJsonAsync("/api/demo/sites", new CreateDemoSiteRequest("", "", "", null, "", "", null)),
             "POST /api/demo/sites/provision (unauth)" => await client.PostAsJsonAsync("/api/demo/sites/provision", new ProvisionDemoSiteRequest("s1", "n1", "d1", "p1", null, null, null)),
             "POST /api/demo/sites/x/issue-secret (unauth)" => await client.PostAsync("/api/demo/sites/x/issue-secret", null),
-            "GET /sites/non-existent-slug/token" => await client.GetAsync("/sites/non-existent-slug/token"),
+            "GET /api/demo/sites/non-existent-slug/session" => await client.GetAsync("/api/demo/sites/non-existent-slug/session"),
             _ => throw new ArgumentOutOfRangeException(nameof(target), target, null),
         };
         this._responseBody = await this._response.Content.ReadAsStringAsync();

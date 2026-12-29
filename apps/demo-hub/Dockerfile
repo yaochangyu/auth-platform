@@ -7,8 +7,10 @@ RUN npm run build
 
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS api-build
 WORKDIR /src
+COPY apps/auth-shared/AuthShared.csproj apps/auth-shared/
 COPY apps/demo-hub/DemoHub.csproj apps/demo-hub/
 RUN dotnet restore apps/demo-hub/DemoHub.csproj
+COPY apps/auth-shared apps/auth-shared
 COPY apps/demo-hub apps/demo-hub
 COPY --from=web-build /wwwroot apps/demo-hub/wwwroot
 RUN dotnet publish apps/demo-hub/DemoHub.csproj -c Release -o /app --no-restore

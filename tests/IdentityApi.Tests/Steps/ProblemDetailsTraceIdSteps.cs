@@ -129,7 +129,7 @@ public sealed class ProblemDetailsTraceIdSteps(PostgreSqlTestBase testBase)
         Assert.Equal(expectedType, doc.RootElement.GetProperty("type").GetString());
     }
 
-    [Then("最新錯誤回應的 Content-Type 應為 application/problem+json 且包含有效的 traceId")]
+    [Then("^最新錯誤回應的 Content-Type 應為 application/problem\\+json 且包含有效的 traceId$")]
     public void Then最新錯誤回應包含TraceId與ContentType()
     {
         Assert.Equal("application/problem+json", this._response!.Content.Headers.ContentType?.MediaType);

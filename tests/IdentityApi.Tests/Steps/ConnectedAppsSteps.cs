@@ -325,10 +325,14 @@ public class ConnectedAppsSteps(PostgreSqlTestBase testBase, ScenarioContext sce
         var grantId = Guid.NewGuid();
         var tokenId = Guid.NewGuid().ToString();
         var consentId = Guid.NewGuid();
+        var devAppId = Guid.NewGuid();
+        var devConsentId = Guid.NewGuid();
         var subject = memberId.ToString();
         await db.Database.ExecuteSqlAsync($"insert into openiddict_applications (id, client_id, display_name) values ({applicationId}, {clientId}, {appName})");
         await db.Database.ExecuteSqlAsync($"insert into openiddict_authorizations (id, application_id, creation_date, scopes, status, subject, type) values ({grantId.ToString()}, {applicationId}, {authorizedAt}, '[\"openid\",\"profile\"]', 'valid', {subject}, 'permanent')");
         await db.Database.ExecuteSqlAsync($"insert into openiddict_tokens (id, authorization_id, creation_date, status, subject) values ({tokenId}, {grantId.ToString()}, {authorizedAt.AddSeconds(5)}, 'valid', {subject})");
+        await db.Database.ExecuteSqlAsync($"insert into developer_applications (id, owner_member_id, client_id, name, description, contact_email, purpose, status, created_at, updated_at) values ({devAppId}, {memberId}, {clientId}, {appName}, '測試應用', 'dev@example.com', '測試用途', 1, {authorizedAt}, {authorizedAt})");
+        await db.Database.ExecuteSqlAsync($"insert into developer_application_field_consents (id, application_id, stage, field, required, purpose, added_at) values ({devConsentId}, {devAppId}, 'approved', {field}, true, '測試用途', {authorizedAt.AddMinutes(-1)})");
         await db.Database.ExecuteSqlAsync($"insert into member_field_consents (id, authorization_id, member_id, client_id, field, required, purpose, consented_at) values ({consentId}, {grantId.ToString()}, {memberId}, {clientId}, {field}, true, '測試用途', {authorizedAt})");
     }
 

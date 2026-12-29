@@ -11,9 +11,12 @@ public class SmtpEmailSender(
     private readonly SmtpOptions _options = options.Value;
 
     public Task SendAsync(string toEmail, string subject, string body, CancellationToken cancellationToken) =>
-        this.SendAsync(toEmail, subject, body, null, cancellationToken);
+        this.SendAsync(toEmail, subject, body, null, cancellationToken, null);
 
-    public async Task SendAsync(string toEmail, string subject, string body, string? fromName, CancellationToken cancellationToken)
+    public Task SendAsync(string toEmail, string subject, string body, string? fromName, CancellationToken cancellationToken) =>
+        this.SendAsync(toEmail, subject, body, fromName, cancellationToken, null);
+
+    public async Task SendAsync(string toEmail, string subject, string body, string? fromName, CancellationToken cancellationToken, Guid? messageId)
     {
         var message = new MimeMessage();
         message.From.Add(new MailboxAddress(fromName ?? _options.FromName, _options.FromEmail));
@@ -58,17 +61,18 @@ public class SmtpEmailSender(
             }
             catch (Exception ex)
             {
-                logger.LogWarning(ex, "透過 SMTP ({Host}:{Port}) 寄信成功後斷線失敗（不影響寄信結果）：{ErrorMessage}",
-                    _options.Host, _options.Port, ex.Message);
+                logger.LogWarning("透過 SMTP ({Host}:{Port}) 寄信成功後斷線失敗（不影響寄信結果，MessageId: {MessageId}，ExceptionType: {ExceptionType}）",
+                    _options.Host, _options.Port, messageId, ex.GetType().Name);
             }
 
-            logger.LogInformation("成功透過 SMTP ({Host}:{Port}) 發送信件至 {ToEmail}：{Subject}",
-                _options.Host, _options.Port, toEmail, subject);
+            logger.LogInformation("成功透過 SMTP ({Host}:{Port}) 發送信件（MessageId: {MessageId}）",
+                _options.Host, _options.Port, messageId);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            logger.LogError(ex, "透過 SMTP ({Host}:{Port}) 發送信件至 {ToEmail} 失敗：{ErrorMessage}",
-                _options.Host, _options.Port, toEmail, ex.Message);
+            // 不記錄例外物件與收件人，避免 SmtpException 夾帶收件人 Email
+            logger.LogError("透過 SMTP ({Host}:{Port}) 發送信件失敗（MessageId: {MessageId}，ExceptionType: {ExceptionType}）",
+                _options.Host, _options.Port, messageId, ex.GetType().Name);
             throw;
         }
     }

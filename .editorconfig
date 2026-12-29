@@ -12,3 +12,9 @@ dotnet_diagnostic.CA2200.severity = error
 # FromSqlRaw / ExecuteSqlRaw SQL 注入與參數化檢查（Q5）
 dotnet_diagnostic.EF1002.severity = error
 dotnet_diagnostic.EF1003.severity = error
+
+[apps/**.cs]
+# 傳遞 CancellationToken（S4）
+dotnet_diagnostic.CA2016.severity = error
+# async 方法內優先使用非同步 API（S4）
+dotnet_diagnostic.CA1849.severity = error

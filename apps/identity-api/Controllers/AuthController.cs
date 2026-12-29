@@ -508,7 +508,7 @@ public class AuthController(
         {
             return this.Problem(
                 type: "https://auth.1111.com.tw/errors/sms-send-failed",
-                title: result.Message ?? "簡訊發送失敗",
+                title: "簡訊發送失敗",
                 statusCode: StatusCodes.Status500InternalServerError);
         }
 

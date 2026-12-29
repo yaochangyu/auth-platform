@@ -120,7 +120,10 @@ dotnet test AuthPlatform.slnx -m:1
 | `tests/IdentityApi.Tests` | `identity-api` | 會員中心（註冊、登入、二階段驗證、編輯資料、登出所有裝置、已連結應用程式）＋授權中心（`Features/OAuth/`：授權、換票、UserInfo、同意頁、撤銷） |
 | `tests/DeveloperApi.Tests` | `developer-api` | 應用專案、OAuth Client 設定與 Secret 輪替、API Key |
 | `tests/AdminApi.Tests` | `admin-api` | 管理員審核、停權斷路器、稽核紀錄 |
+| `tests/DemoHub.Tests` | `demo-hub` | 示範站台代稱唯一鍵衝突與錯誤回應 `traceId` |
 | `tests/E2E.Tests` | 三個服務一起 | 跨服務旅程：開發者申請串接、會員同意取得 email 與 nickname |
+
+> **環境安全說明**：`Email:Provider=Logging` 與 `Sms:Provider=Logging` 僅於 `Development` 環境生效；非開發環境（如 `Production`／`Staging`）若設定為 `Logging`，系統會自動改用 `SmtpEmailSender`／`MitakeSmsSender` 並記錄一筆 Warning 日誌。
 
 #### 執行全鏈路端到端 Smoke Test
 在 Docker Compose 啟動狀態下，直接執行全流程自動化煙霧測試腳本（模擬真實註冊 ➔ 登入 ➔ 建立 App（待審）➔ 管理員核准 ➔ PKCE 授權 ➔ Consent ➔ 換票 ➔ UserInfo ➔ HMAC 簽章 ➔ 斷路切斷 ➔ 觸發器防篡改）：

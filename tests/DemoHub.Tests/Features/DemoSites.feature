@@ -31,4 +31,4 @@ Feature: 示範站台錯誤回應 traceId 與同時建立代稱衝突處理
       | POST /api/demo/sites (invalid)              | 400    |
       | POST /api/demo/sites/provision (unauth)     | 401    |
       | POST /api/demo/sites/x/issue-secret (unauth)| 401    |
-      | GET /sites/non-existent-slug/token          | 404    |
+      | GET /api/demo/sites/non-existent-slug/session | 404    |

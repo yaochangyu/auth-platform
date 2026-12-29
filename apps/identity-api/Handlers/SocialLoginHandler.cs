@@ -54,7 +54,7 @@ public class SocialLoginHandler(IdentityApiDbContext dbContext, TimeProvider tim
         // 比對不分大小寫：註冊時 Email 沒有正規化，Link@Example.com 與 link@example.com 是同一個人；
         // 若本站有多筆只差大小寫的會員，無法判斷是誰，一律不綁定。
         var lowered = email.ToLowerInvariant();
-        var sameEmailMembers = await dbContext.Members.Where(member => member.Email.ToLower() == lowered).Take(2).ToListAsync(cancellationToken);
+        var sameEmailMembers = await dbContext.Members.AsNoTracking().Where(member => member.Email.ToLower() == lowered).Take(2).ToListAsync(cancellationToken);
         if (sameEmailMembers.Count > 0)
         {
             var sameEmail = sameEmailMembers[0];
@@ -146,8 +146,9 @@ public class SocialLoginHandler(IdentityApiDbContext dbContext, TimeProvider tim
 
     private Task<Member?> FindMemberAsync(SocialProfile profile, CancellationToken cancellationToken) =>
         dbContext.ExternalIdentities
+            .AsNoTracking()
             .Where(identity => identity.Provider == profile.Provider && identity.Subject == profile.Subject)
-            .Join(dbContext.Members, identity => identity.MemberId, member => member.Id, (_, member) => member)
+            .Join(dbContext.Members.AsNoTracking(), identity => identity.MemberId, member => member.Id, (_, member) => member)
             .SingleOrDefaultAsync(cancellationToken);
 
     // 與密碼登入同一組狀態規則（密碼退避與停用不影響社群登入）：停權、未啟用都拒絕並留下失敗紀錄（登入方式為提供者）；通過才更新最後登入時間。

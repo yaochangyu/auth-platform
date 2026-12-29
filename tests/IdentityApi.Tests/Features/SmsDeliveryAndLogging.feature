@@ -24,18 +24,18 @@ Feature: 簡訊傳送失敗處理、日誌個資遮罩與開發環境限制
 
   Scenario Outline: 三竹簡訊 HTTP 錯誤或逾時時，回應不含例外原文與手機號碼且日誌不含手機號碼
     Given 測試伺服器設定為使用三竹簡訊，且閘道發生 "<故障類型>"
-    When 請求以三竹簡訊發送驗證碼至手機 "0912345678"
+    When 請求以三竹簡訊發送驗證碼至手機 "<手機號碼>"
     Then 簡訊端點回應狀態碼應為 500
     And 簡訊端點錯誤回應類型應為 "https://auth.1111.com.tw/errors/sms-send-failed" 且標題應為 "簡訊發送失敗"
     And 簡訊端點錯誤回應應包含有效的 traceId
-    And 簡訊端點錯誤回應不應包含 "MitakeSecret" 或 "Timed out" 或 "0912345678"
-    And 簡訊相關日誌不應包含手機號碼 "0912345678"
+    And 簡訊端點錯誤回應不應包含 "MitakeSecret" 或 "Timed out" 或 "<手機號碼>"
+    And 簡訊相關日誌不應包含手機號碼 "<手機號碼>"
     And 簡訊相關日誌不應包含回應本文 "MitakeSecret"
 
     Examples:
-      | 故障類型 |
-      | HTTP 500 |
-      | 逾時     |
+      | 故障類型 | 手機號碼   |
+      | HTTP 500 | 0912345671 |
+      | 逾時     | 0912345672 |
 
   Scenario: 簡訊傳送發生未預期例外時，不會被當成傳送失敗，且回應不含例外原文並記錄錯誤日誌
     Given 測試伺服器注入會拋出未預期例外 "SecretInternalDatabaseDetail" 的簡訊發送器

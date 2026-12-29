@@ -91,6 +91,7 @@ Commit: <HEAD SHA>
 IdentityApi.Tests: <N> 通過, 0 失敗, <N> 略過
 DeveloperApi.Tests: <N> 通過, 0 失敗, <N> 略過
 AdminApi.Tests: <N> 通過, 0 失敗, <N> 略過
+DemoHub.Tests: <N> 通過, 0 失敗, <N> 略過
 E2E.Tests: <N> 通過, 0 失敗, <N> 略過
 npm run test:e2e: <N> 通過, 0 失敗, <N> 略過
 先寫 .scratch/merge.md.tmp，最後才 mv 成 .scratch/merge.md。

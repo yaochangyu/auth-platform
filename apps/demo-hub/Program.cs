@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using DemoHub.Contracts;
+using AuthShared.Web;
 using DemoHub.Infrastructure;
 using DemoHub.Validators;
 using FluentValidation;
@@ -13,7 +14,7 @@ builder.Services.Configure<DemoHubOptions>(builder.Configuration.GetSection(Demo
 
 builder.Services.AddControllers()
     .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
-builder.Services.AddProblemDetails();
+builder.Services.AddPlatformProblemDetails();
 builder.Services.AddDemoHubHealthChecks();
 builder.Services.AddHttpClient();
 builder.Services.AddSingleton(TimeProvider.System);
@@ -57,4 +58,4 @@ using (var scope = app.Services.CreateScope())
         CancellationToken.None);
 }
 
-app.Run();
+await app.RunAsync();

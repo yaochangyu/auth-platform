@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using AuthShared.Web;
 using FluentValidation;
 using IdentityApi.Contracts;
 using IdentityApi.Domain;
@@ -134,7 +135,7 @@ builder.Services.AddControllers(options =>
     })
     .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddOpenApi();
-builder.Services.AddProblemDetails();
+builder.Services.AddPlatformProblemDetails();
 builder.Services.AddScoped<IValidator<RegisterRequest>, RegisterRequestValidator>();
 builder.Services.AddScoped<IValidator<CompleteRegistrationRequest>, CompleteRegistrationRequestValidator>();
 builder.Services.AddScoped<IValidator<VerifyEmailRequest>, VerifyEmailRequestValidator>();
@@ -471,7 +472,8 @@ builder.Services.AddSingleton<IEmailSender>(sp =>
 {
     var config = sp.GetRequiredService<IConfiguration>();
     var emailProvider = config["Email:Provider"] ?? "Smtp";
-    return string.Equals(emailProvider, "Logging", StringComparison.OrdinalIgnoreCase)
+    return builder.Environment.IsDevelopment()
+        && string.Equals(emailProvider, "Logging", StringComparison.OrdinalIgnoreCase)
         ? sp.GetRequiredService<LoggingEmailSender>()
         : sp.GetRequiredService<SmtpEmailSender>();
 });
@@ -502,7 +504,8 @@ builder.Services.AddTransient<ISmsSender>(sp =>
 {
     var config = sp.GetRequiredService<IConfiguration>();
     var smsProvider = config["Sms:Provider"] ?? "Mitake";
-    return string.Equals(smsProvider, "Logging", StringComparison.OrdinalIgnoreCase)
+    return builder.Environment.IsDevelopment()
+        && string.Equals(smsProvider, "Logging", StringComparison.OrdinalIgnoreCase)
         ? sp.GetRequiredService<LoggingSmsSender>()
         : sp.GetRequiredService<MitakeSmsSender>();
 });
@@ -526,6 +529,19 @@ builder.Services.AddOAuthServer(builder.Configuration, requireHttps);
 builder.Services.AddSocialLogin(builder.Configuration, requireHttps);
 
 var app = builder.Build();
+
+if (!app.Environment.IsDevelopment())
+{
+    if (string.Equals(app.Configuration["Email:Provider"], "Logging", StringComparison.OrdinalIgnoreCase))
+    {
+        app.Logger.LogWarning("非開發環境不允許使用 LoggingEmailSender，已自動改用 SmtpEmailSender。");
+    }
+
+    if (string.Equals(app.Configuration["Sms:Provider"], "Logging", StringComparison.OrdinalIgnoreCase))
+    {
+        app.Logger.LogWarning("非開發環境不允許使用 LoggingSmsSender，已自動改用 MitakeSmsSender。");
+    }
+}
 
 if (app.Environment.IsDevelopment())
 {
@@ -563,7 +579,7 @@ using (var scope = app.Services.CreateScope())
     }
 }
 
-app.Run();
+await app.RunAsync();
 
 public partial class Program
 {

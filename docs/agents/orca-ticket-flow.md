@@ -46,6 +46,7 @@
   IdentityApi.Tests: <N> 通過, 0 失敗, <N> 略過
   DeveloperApi.Tests: <N> 通過, 0 失敗, <N> 略過
   AdminApi.Tests: <N> 通過, 0 失敗, <N> 略過
+  DemoHub.Tests: <N> 通過, 0 失敗, <N> 略過
   E2E.Tests: <N> 通過, 0 失敗, <N> 略過
   npm run test:e2e: <N> 通過, 0 失敗, <N> 略過
   ```
@@ -99,7 +100,7 @@ scripts/tickets/lock.sh exclusive -- scripts/mutation-test.sh "$(git merge-base 
 
 ### 手動製造錯誤
 
-用於前端、shell 腳本、`demo-hub` 與結束碼 3 的後端程式。一次一個，確認紅燈後 `git restore <檔案>`；回報改了什麼、哪個測試紅燈。
+用於前端、shell 腳本與結束碼 3 的後端程式。一次一個，確認紅燈後 `git restore <檔案>`；回報改了什麼、哪個測試紅燈。
 
 - 前端與後端：每條驗收行為至少 1 個，上限 8 個（反轉條件、拿掉 API 呼叫或事件處理、改掉顯示的欄位）；前端須重建受影響的 web 容器，只跑相關的 spec。
 - shell 腳本：每個新增或修改的檢查至少 1 個，至少 2 個，腳本必須非 0 結束。

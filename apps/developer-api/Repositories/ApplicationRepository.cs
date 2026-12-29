@@ -15,6 +15,7 @@ public class ApplicationRepository(DeveloperApiDbContext dbContext)
 
     public Task<List<DeveloperApplication>> ListAsync(Guid ownerMemberId, CancellationToken cancellationToken) =>
         dbContext.Applications
+            .AsNoTracking()
             .Where(application => application.OwnerMemberId == ownerMemberId)
             .OrderByDescending(application => application.CreatedAt)
             .ToListAsync(cancellationToken);

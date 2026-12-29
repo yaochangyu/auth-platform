@@ -343,4 +343,74 @@ public class FieldConsentService(IdentityApiDbContext db, IOpenIddictApplication
 
         return result;
     }
+
+    public async Task<Dictionary<string, List<ConsentedAppField>>> GetConsentedFieldsForAuthorizationsAsync(
+        IReadOnlyCollection<(string AuthorizationId, string ClientId)> targets,
+        CancellationToken ct)
+    {
+        var result = new Dictionary<string, List<ConsentedAppField>>(StringComparer.Ordinal);
+        if (targets.Count == 0)
+        {
+            return result;
+        }
+
+        var authIds = targets.Select(t => t.AuthorizationId).Distinct(StringComparer.Ordinal).ToArray();
+        var clientIds = targets.Select(t => t.ClientId).Where(c => !string.IsNullOrEmpty(c)).Distinct(StringComparer.Ordinal).ToArray();
+        if (clientIds.Length == 0)
+        {
+            return result;
+        }
+
+        var approvedRows = await db.Database
+            .SqlQuery<ApprovedAppFieldWithClientId>($"""
+                select a.client_id as "client_id", f.field as "field", f.required as "required", f.purpose as "purpose", f.added_at as "added_at"
+                from developer_application_field_consents f
+                inner join developer_applications a on a.id = f.application_id
+                where a.client_id = any({clientIds}) and f.stage = {MemberConsentFields.StageApproved}
+                order by f.field
+                """)
+            .ToListAsync(ct);
+
+        var approvedByClient = approvedRows
+            .GroupBy(x => x.ClientId, StringComparer.Ordinal)
+            .ToDictionary(
+                g => g.Key,
+                g => g.ToDictionary(x => x.Field, StringComparer.Ordinal),
+                StringComparer.Ordinal);
+
+        var consents = await db.MemberFieldConsents
+            .AsNoTracking()
+            .Where(x => authIds.Contains(x.AuthorizationId) && x.RevokedAt == null)
+            .OrderBy(x => x.Field)
+            .ToListAsync(ct);
+
+        var consentsByAuth = consents
+            .GroupBy(x => x.AuthorizationId, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
+
+        foreach (var (authorizationId, clientId) in targets)
+        {
+            if (result.ContainsKey(authorizationId)
+                || !approvedByClient.TryGetValue(clientId, out var approvedMap)
+                || !consentsByAuth.TryGetValue(authorizationId, out var authConsents))
+            {
+                continue;
+            }
+
+            var fields = new List<ConsentedAppField>();
+            foreach (var c in authConsents)
+            {
+                if (approvedMap.TryGetValue(c.Field, out var current) && !(c.ConsentedAt < current.AddedAt))
+                {
+                    fields.Add(new ConsentedAppField(c.Field, GetLabel(c.Field), c.Required && current.Required, c.Purpose));
+                }
+            }
+
+            result[authorizationId] = fields;
+        }
+
+        return result;
+    }
+
+    private sealed record ApprovedAppFieldWithClientId(string ClientId, string Field, bool Required, string Purpose, DateTimeOffset? AddedAt);
 }

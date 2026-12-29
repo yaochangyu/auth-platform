@@ -34,7 +34,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 
 builder.Services.AddControllers(options => options.Filters.Add<AuditUnavailableExceptionFilter>())
     .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
-builder.Services.AddProblemDetails();
+builder.Services.AddPlatformProblemDetails();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddPlatformHealthChecks<DeveloperApiDbContext>();
 builder.Services.AddSingleton(TimeProvider.System);
@@ -136,7 +136,7 @@ using (var scope = app.Services.CreateScope())
     await scope.ServiceProvider.GetRequiredService<DeveloperApiDbContext>().Database.MigrateAsync();
 }
 
-app.Run();
+await app.RunAsync();
 
 public partial class Program
 {

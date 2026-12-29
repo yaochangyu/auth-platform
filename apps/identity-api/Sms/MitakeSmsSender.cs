@@ -35,18 +35,21 @@ public partial class MitakeSmsSender(
                 var code = match.Groups[1].Value;
                 if (code == "1" || code == "0")
                 {
-                    logger.LogInformation("成功透過三竹簡訊發送至 {PhoneNumber} (StatusCode: {Code})", phoneNumber, code);
+                    logger.LogInformation("成功透過三竹簡訊發送簡訊 (StatusCode: {Code})", code);
                     return;
                 }
             }
 
-            logger.LogError("三竹簡訊發送至 {PhoneNumber} 失敗，回應內容：{ResponseBody}", phoneNumber, responseBody);
-            throw new InvalidOperationException($"三竹簡訊發送失敗：{responseBody.Trim()}");
+            var statusCode = match.Success ? match.Groups[1].Value : "unknown";
+            logger.LogError("三竹簡訊發送失敗 (StatusCode: {StatusCode})", statusCode);
+            throw new SmsDeliveryException($"三竹簡訊發送失敗 (StatusCode: {statusCode})");
         }
-        catch (Exception ex) when (ex is not InvalidOperationException)
+        catch (Exception ex) when (ex is not SmsDeliveryException
+            && (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
         {
-            logger.LogError(ex, "調用三竹簡訊 API ({Endpoint}) 發送至 {PhoneNumber} 異常：{ErrorMessage}",
-                _options.EndpointUrl, phoneNumber, ex.Message);
+            // 不記錄例外物件與原文，避免上游回應或異常訊息夾帶手機號碼等個資
+            logger.LogError("調用三竹簡訊 API ({Endpoint}) 發生異常 ({ExceptionType})",
+                _options.EndpointUrl, ex.GetType().Name);
             throw;
         }
     }

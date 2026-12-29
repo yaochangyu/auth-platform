@@ -108,9 +108,11 @@ public class SendSmsOtpHandler(
             {
                 await smsSender.SendAsync(request.PhoneNumber, smsMessage, cancellationToken);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is Sms.SmsDeliveryException or HttpRequestException
+                || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
             {
-                return new SendSmsOtpResult(SendSmsOtpOutcome.Failed, ex.Message);
+                logger.LogWarning("簡訊發送失敗 ({ExceptionType})", ex.GetType().Name);
+                return new SendSmsOtpResult(SendSmsOtpOutcome.Failed, "簡訊發送失敗");
             }
 
             return new SendSmsOtpResult(SendSmsOtpOutcome.Success, "驗證碼已發送至指定手機號碼，請於 5 分鐘內完成驗證。", (int)CooldownDuration.TotalSeconds);

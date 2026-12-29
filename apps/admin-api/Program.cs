@@ -32,7 +32,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 
 builder.Services.AddControllers()
     .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
-builder.Services.AddProblemDetails();
+builder.Services.AddPlatformProblemDetails();
 builder.Services.AddPlatformHealthChecks<AdminApiDbContext>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<IValidator<StatusChangeRequest>, StatusChangeRequestValidator>();
@@ -91,7 +91,7 @@ using (var scope = app.Services.CreateScope())
     await scope.ServiceProvider.GetRequiredService<AdminApiDbContext>().Database.MigrateAsync();
 }
 
-app.Run();
+await app.RunAsync();
 
 public partial class Program
 {

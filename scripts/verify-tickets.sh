@@ -294,7 +294,7 @@ seg_lifecycle() {
   allow "merge 提示詞要求失敗時保存證據、重跑整組與 trace 判讀規則" bash -c \
     "grep -qE 'test-results.*重跑|保存證據' '$wt/.scratch/prompt-merge.txt' && ! grep -q '重跑失敗案例' '$wt/.scratch/prompt-merge.txt' && grep -q '重跑失敗的那一整組' '$wt/.scratch/prompt-merge.txt' && grep -q '整組通過' '$wt/.scratch/prompt-merge.txt' && grep -q '兩次結果' '$wt/.scratch/prompt-merge.txt' && grep -q '五組數字填重跑後' '$wt/.scratch/prompt-merge.txt' && grep -q '_failureText' '$wt/.scratch/prompt-merge.txt' && grep -q 'net::ERR_NETWORK_CHANGED' '$wt/.scratch/prompt-merge.txt' && grep -q '不可寫成不穩定' '$wt/.scratch/prompt-merge.txt'"
   allow "merge 提示詞要求不可停止或刪除其他容器" grep -qE '不可停止|其他.*容器' "$wt/.scratch/prompt-merge.txt"
-  allow "merge 提示詞含五組固定格式範例" grep -q 'IdentityApi.Tests: <N> 通過, 0 失敗, <N> 略過' "$wt/.scratch/prompt-merge.txt"
+  allow "merge 提示詞含六組固定格式範例" grep -q 'IdentityApi.Tests: <N> 通過, 0 失敗, <N> 略過' "$wt/.scratch/prompt-merge.txt" && grep -q 'DemoHub.Tests: <N> 通過, 0 失敗, <N> 略過' "$wt/.scratch/prompt-merge.txt"
 
   # 3. sync.sh（含產生檔衝突自動解決 + 一般衝突中止）
   echo "main change" >"$repo/main-only.txt"
@@ -386,6 +386,7 @@ Commit: $1
 IdentityApi.Tests: 10 通過, 0 失敗, 0 略過
 DeveloperApi.Tests: 5 通過, 0 失敗, 0 略過
 AdminApi.Tests: 4 通過, 0 失敗, 0 略過
+DemoHub.Tests: 7 通過, 0 失敗, 0 略過
 E2E.Tests: 3 通過, 0 失敗, 0 略過
 npm run test:e2e: 8 通過, 0 失敗, 0 略過
 EOF
@@ -416,6 +417,7 @@ Commit: $wt_head
 IdentityApi.Tests: 10 通過, 1 失敗, 0 略過
 DeveloperApi.Tests: 5 通過, 0 失敗, 0 略過
 AdminApi.Tests: 4 通過, 0 失敗, 0 略過
+DemoHub.Tests: 7 通過, 0 失敗, 0 略過
 E2E.Tests: 3 通過, 0 失敗, 0 略過
 npm run test:e2e: 8 通過, 0 失敗, 0 略過
 EOF
@@ -433,6 +435,7 @@ Commit: $wt_head
 IdentityApi.Tests: 10 通過, 0 失敗, 0 略過
 DeveloperApi.Tests: 5 通過, 0 失敗, 0 略過
 AdminApi.Tests: 4 通過, 0 失敗, 0 略過
+DemoHub.Tests: 7 通過, 0 失敗, 0 略過
 E2E.Tests: 3 通過, 0 失敗, 0 略過
 npm run test:e2e: 8 通過, 0 失敗, 0 略過
 未達標，不可寫「結論：通過」
@@ -447,6 +450,7 @@ EOF
     echo "IdentityApi.Tests: 10 通過, 0 失敗, 0 略過"
     echo "DeveloperApi.Tests: 5 通過, 0 失敗, 0 略過"
     echo "AdminApi.Tests: 4 通過, 0 失敗, 0 略過"
+    echo "DemoHub.Tests: 7 通過, 0 失敗, 0 略過"
     echo "E2E.Tests: 3 通過, 0 失敗, 0 略過"
     echo "npm run test:e2e: 8 通過, 0 失敗, 0 略過"
   } >"$wt/.scratch/merge.md"
@@ -460,18 +464,20 @@ Commit: $wt_head
 IdentityApi.Tests: 10 通過, 0 失敗, 0 略過
 DeveloperApi.Tests: 5 通過, 0 失敗, 0 略過
 AdminApi.Tests: 4 通過, 0 失敗, 0 略過
+DemoHub.Tests: 7 通過, 0 失敗, 0 略過
 E2E.Tests: 3 通過, 0 失敗, 0 略過
 EOF
-  block "報告缺測試組別中止" 'npm run test:e2e|缺.*測試|五組' "$tdir/finish.sh" 212 212-guard
+  block "報告缺測試組別中止" 'npm run test:e2e|缺.*測試|六組' "$tdir/finish.sh" 212 212-guard
   assert_untouched "缺組別"
 
-  # 2c. 寫了結論通過且五組都在，但其中一組失敗數非 0
+  # 2c. 寫了結論通過且六組都在，但其中一組失敗數非 0
   cat >"$wt/.scratch/merge.md" <<EOF
 結論：通過
 Commit: $wt_head
 IdentityApi.Tests: 10 通過, 0 失敗, 0 略過
 DeveloperApi.Tests: 5 通過, 0 失敗, 0 略過
 AdminApi.Tests: 4 通過, 0 失敗, 0 略過
+DemoHub.Tests: 7 通過, 0 失敗, 0 略過
 E2E.Tests: 2 通過, 1 失敗, 0 略過
 npm run test:e2e: 8 通過, 0 失敗, 0 略過
 EOF
