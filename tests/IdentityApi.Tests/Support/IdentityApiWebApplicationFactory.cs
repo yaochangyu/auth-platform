@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using System.Net;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -6,12 +7,68 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 
 using Microsoft.AspNetCore.TestHost;
 
 namespace IdentityApi.Tests.Support;
+
+public sealed record CapturedLogEntry(
+    EventId Id,
+    string Message,
+    LogLevel Level,
+    IReadOnlyList<KeyValuePair<string, object?>> Properties,
+    IReadOnlyList<object> Scopes,
+    Exception? Exception)
+{
+    public void Deconstruct(out EventId id, out string message, out LogLevel level)
+    {
+        id = this.Id;
+        message = this.Message;
+        level = this.Level;
+    }
+
+    public bool ContainsText(string needle)
+    {
+        if (this.Message.Contains(needle, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (this.Exception?.ToString().Contains(needle, StringComparison.OrdinalIgnoreCase) == true)
+        {
+            return true;
+        }
+
+        if (this.Properties.Any(p =>
+            p.Key.Contains(needle, StringComparison.OrdinalIgnoreCase)
+            || (p.Value?.ToString()?.Contains(needle, StringComparison.OrdinalIgnoreCase) ?? false)))
+        {
+            return true;
+        }
+
+        foreach (var scope in this.Scopes)
+        {
+            if (scope is IEnumerable<KeyValuePair<string, object?>> scopePairs)
+            {
+                if (scopePairs.Any(p =>
+                    p.Key.Contains(needle, StringComparison.OrdinalIgnoreCase)
+                    || (p.Value?.ToString()?.Contains(needle, StringComparison.OrdinalIgnoreCase) ?? false)))
+                {
+                    return true;
+                }
+            }
+            else if (scope.ToString()?.Contains(needle, StringComparison.OrdinalIgnoreCase) == true)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+}
 
 public class IdentityApiWebApplicationFactory(string connectionString) : WebApplicationFactory<Program>
 {
@@ -53,7 +110,9 @@ public class IdentityApiWebApplicationFactory(string connectionString) : WebAppl
     // 同上，掛在授權伺服器的 AuthServerDbContext（啟動時同步內建 Client）。
     public List<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor> AuthDbInterceptors { get; } = [];
 
-    public ConcurrentQueue<(EventId Id, string Message, LogLevel Level)> Logs { get; } = new();
+    public ConcurrentQueue<CapturedLogEntry> Logs { get; } = new();
+
+    public bool DisableEmailDispatchWorker { get; set; }
 
     private int _passwordVerifications;
 
@@ -134,6 +193,16 @@ public class IdentityApiWebApplicationFactory(string connectionString) : WebAppl
                 }));
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(this.TimeProvider);
+            if (this.DisableEmailDispatchWorker)
+            {
+                var workerDescriptor = services.FirstOrDefault(d =>
+                    d.ServiceType == typeof(IHostedService)
+                    && d.ImplementationType == typeof(IdentityApi.Workers.EmailDispatchWorker));
+                if (workerDescriptor is not null)
+                {
+                    services.Remove(workerDescriptor);
+                }
+            }
             if (this.DbInterceptors.Count > 0)
             {
                 services.AddSingleton<Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptionsConfiguration<IdentityApi.Infrastructure.Persistence.IdentityApiDbContext>>(
@@ -172,19 +241,39 @@ public class IdentityApiWebApplicationFactory(string connectionString) : WebAppl
         }
     }
 
-    private sealed class CapturingLoggerProvider(ConcurrentQueue<(EventId, string, LogLevel)> logs) : ILoggerProvider, ILogger
+    private sealed class CapturingLoggerProvider(ConcurrentQueue<CapturedLogEntry> logs) : ILoggerProvider, ILogger
     {
+        private static readonly AsyncLocal<ImmutableStack<object>?> CurrentScopes = new();
+
         public ILogger CreateLogger(string categoryName) => this;
 
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull
+        {
+            var previous = CurrentScopes.Value;
+            CurrentScopes.Value = (previous ?? ImmutableStack<object>.Empty).Push(state);
+            return new ScopeGuard(previous);
+        }
 
         public bool IsEnabled(LogLevel logLevel) => true;
 
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-            logs.Enqueue((eventId, formatter(state, exception), logLevel));
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            var properties = state is IEnumerable<KeyValuePair<string, object?>> pairs
+                ? pairs.ToArray()
+                : [];
+            var scopes = CurrentScopes.Value is { IsEmpty: false } stack
+                ? stack.Reverse().ToArray()
+                : [];
+            logs.Enqueue(new CapturedLogEntry(eventId, formatter(state, exception), logLevel, properties, scopes, exception));
+        }
 
         public void Dispose()
         {
+        }
+
+        private sealed class ScopeGuard(ImmutableStack<object>? previous) : IDisposable
+        {
+            public void Dispose() => CurrentScopes.Value = previous;
         }
     }
 

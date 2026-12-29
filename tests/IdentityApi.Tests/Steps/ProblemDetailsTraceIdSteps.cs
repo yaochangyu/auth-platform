@@ -16,11 +16,14 @@ public sealed class ProblemDetailsTraceIdSteps(PostgreSqlTestBase testBase)
     private HttpResponseMessage? _response;
     private string _responseBody = string.Empty;
     private string? _sessionCookie;
-    private string? _changeToken;
+    private string? _email;
+    private string? _password;
 
     [Given("系統已存在密碼已到期的會員 \"([^\"]*)\"，密碼為 \"([^\"]*)\"")]
     public async Task Given密碼到期會員(string email, string password)
     {
+        this._email = email;
+        this._password = password;
         var member = await MemberSeeder.SeedMemberAsync(testBase.Factory, email, MemberStatus.Active, password);
         using var scope = testBase.Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
@@ -29,27 +32,10 @@ public sealed class ProblemDetailsTraceIdSteps(PostgreSqlTestBase testBase)
         await db.SaveChangesAsync();
     }
 
-    [When("該會員嘗試在密碼到期狀態下登入並取得 changeToken")]
-    public async Task When密碼到期登入()
+    [When("未登入會員呼叫受保護的個人資料端點")]
+    public async Task When未登入呼叫個人資料端點()
     {
-        this._response = await testBase.Client.PostAsJsonAsync(
-            "/api/v1/auth/login",
-            new LoginRequest("expired-trace@1111.com.tw", "P@ssw0rd2026!", null));
-        testBase.LastResponse = this._response;
-        this._responseBody = await this._response.Content.ReadAsStringAsync();
-        using var doc = JsonDocument.Parse(this._responseBody);
-        if (doc.RootElement.TryGetProperty("changeToken", out var tokenProp))
-        {
-            this._changeToken = tokenProp.GetString();
-        }
-    }
-
-    [When("該會員在密碼到期變更端點漏填目前密碼")]
-    public async Task When到期變更漏填目前密碼()
-    {
-        this._response = await testBase.Client.PostAsJsonAsync(
-            "/api/v1/auth/expired-password",
-            new { changeToken = this._changeToken, currentPassword = (string?)null, newPassword = "N3wP@ssw0rd2026!" });
+        this._response = await testBase.Client.PatchAsJsonAsync("/api/v1/member/profile", new { displayName = "Anon" });
         testBase.LastResponse = this._response;
         this._responseBody = await this._response.Content.ReadAsStringAsync();
     }
@@ -136,9 +122,17 @@ public sealed class ProblemDetailsTraceIdSteps(PostgreSqlTestBase testBase)
         this._responseBody = await this._response.Content.ReadAsStringAsync();
     }
 
-    [Then("最新錯誤回應應包含有效的 traceId")]
-    public void Then最新錯誤回應包含TraceId()
+    [Then("最新錯誤回應類型應為 \"([^\"]*)\"")]
+    public void Then最新錯誤回應類型應為(string expectedType)
     {
+        using var doc = JsonDocument.Parse(this._responseBody);
+        Assert.Equal(expectedType, doc.RootElement.GetProperty("type").GetString());
+    }
+
+    [Then("最新錯誤回應的 Content-Type 應為 application/problem+json 且包含有效的 traceId")]
+    public void Then最新錯誤回應包含TraceId與ContentType()
+    {
+        Assert.Equal("application/problem+json", this._response!.Content.Headers.ContentType?.MediaType);
         using var doc = JsonDocument.Parse(this._responseBody);
         Assert.True(
             doc.RootElement.TryGetProperty("traceId", out var traceIdProp) && !string.IsNullOrWhiteSpace(traceIdProp.GetString()),

@@ -13,6 +13,13 @@ Feature: 示範站台錯誤回應 traceId 與同時建立代稱衝突處理
     And 409 衝突回應的標題應為 "站台代碼 concurrent-shop 已存在。" 且包含有效的 traceId
     And 資料庫中代稱 "concurrent-shop" 應只存在 1 筆示範站台
 
+  Scenario: 同時送出相同代稱一鍵申請示範站台時，一個成功、一個得到既有的衝突回應
+    Given 已連結開發者帳號且 developer-api 可正常建立申請單
+    When 同時送出 2 筆相同代稱 "concurrent-provision" 的一鍵申請示範站台請求
+    Then 應恰有 1 筆回應 201 與 1 筆回應 409
+    And 409 衝突回應的標題應為 "站台代碼 concurrent-provision 已存在。" 且包含有效的 traceId
+    And 資料庫中代稱 "concurrent-provision" 應只存在 1 筆示範站台
+
   Scenario Outline: 示範站台與站台驗證錯誤回應皆包含有效的 traceId
     When 呼叫 "<端點>"
     Then 回應狀態碼應為 <狀態碼>

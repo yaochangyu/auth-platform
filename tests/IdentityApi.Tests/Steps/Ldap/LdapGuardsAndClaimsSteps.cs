@@ -658,7 +658,7 @@ public sealed class LdapGuardsAndClaimsSteps(
         return query.TryGetValue(name, out var val) ? val.ToString() : null;
     }
 
-    private static string ExtractBootstrapToken(System.Collections.Concurrent.ConcurrentQueue<(Microsoft.Extensions.Logging.EventId Id, string Message, Microsoft.Extensions.Logging.LogLevel Level)> logs)
+    private static string ExtractBootstrapToken(System.Collections.Concurrent.ConcurrentQueue<IdentityApi.Tests.Support.CapturedLogEntry> logs)
     {
         foreach (var (_, msg, _) in logs)
         {

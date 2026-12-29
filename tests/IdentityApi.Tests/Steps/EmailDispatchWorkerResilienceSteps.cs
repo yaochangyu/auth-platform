@@ -407,7 +407,7 @@ public class EmailDispatchWorkerResilienceSteps(PostgreSqlTestBase testBase)
         CloseWithoutReply,
         HoldFirstQuitThenReply,
         NormalReply,
-        RejectImmediately,
+        RejectRcptWithRecipientEmail,
     }
 
     private sealed class FakeSmtpServer : IDisposable
@@ -449,12 +449,6 @@ public class EmailDispatchWorkerResilienceSteps(PostgreSqlTestBase testBase)
 
         private async Task HandleClientAsync(TcpClient client)
         {
-            if (this._quitBehavior == FakeSmtpQuitBehavior.RejectImmediately)
-            {
-                client.Close();
-                return;
-            }
-
             using (client)
             using (var stream = client.GetStream())
             using (var reader = new StreamReader(stream, Encoding.ASCII, leaveOpen: true))
@@ -484,6 +478,11 @@ public class EmailDispatchWorkerResilienceSteps(PostgreSqlTestBase testBase)
                         {
                             await writer.WriteLineAsync("250-localhost");
                             await writer.WriteLineAsync("250 SIZE 35882577");
+                        }
+                        else if (this._quitBehavior == FakeSmtpQuitBehavior.RejectRcptWithRecipientEmail
+                            && line.StartsWith("RCPT TO:", StringComparison.OrdinalIgnoreCase))
+                        {
+                            await writer.WriteLineAsync($"550 5.1.1 {line[8..].Trim()} User unknown");
                         }
                         else if (line.StartsWith("DATA", StringComparison.OrdinalIgnoreCase))
                         {
@@ -530,7 +529,7 @@ public class EmailDispatchWorkerResilienceSteps(PostgreSqlTestBase testBase)
         }
     }
 
-    private static bool HasRetryWarning(ConcurrentQueue<(EventId Id, string Message, LogLevel Level)> logs) =>
+    private static bool HasRetryWarning(ConcurrentQueue<CapturedLogEntry> logs) =>
         logs.Any(log => log.Level == LogLevel.Warning && log.Message.Contains("下個週期重試", StringComparison.Ordinal));
 
     private sealed class OutboxFailureInterceptor : DbCommandInterceptor
@@ -582,10 +581,10 @@ public class EmailDispatchWorkerResilienceSteps(PostgreSqlTestBase testBase)
         await this.SetupSmtpWorkerWithCodeAsync(email, code, FakeSmtpQuitBehavior.NormalReply);
     }
 
-    [Given("獨立資料庫有一筆待派發的含驗證碼 \"([^\"]*)\" Outbox 信件給 \"([^\"]*)\"，且本機 SMTP 伺服器會在連線後立即中斷")]
-    public async Task Given待派發含驗證碼信件與中斷Smtp(string code, string email)
+    [Given("獨立資料庫有一筆待派發的含驗證碼 \"([^\"]*)\" Outbox 信件給 \"([^\"]*)\"，且本機 SMTP 伺服器在收件階段回傳含收件人地址的 550 錯誤")]
+    public async Task Given待派發含驗證碼信件與550錯誤Smtp(string code, string email)
     {
-        await this.SetupSmtpWorkerWithCodeAsync(email, code, FakeSmtpQuitBehavior.RejectImmediately);
+        await this.SetupSmtpWorkerWithCodeAsync(email, code, FakeSmtpQuitBehavior.RejectRcptWithRecipientEmail);
     }
 
     [When("EmailDispatchWorker 執行一次輪詢派發信件")]
@@ -596,22 +595,32 @@ public class EmailDispatchWorkerResilienceSteps(PostgreSqlTestBase testBase)
         await this._worker.StopAsync(CancellationToken.None);
     }
 
-    [Then("寄信相關日誌應包含該封 Outbox 信件的識別碼")]
-    public void Then寄信日誌應包含信件識別碼()
+    [Then("寄信成功日誌應包含該封 Outbox 信件的識別碼")]
+    public void Then寄信成功日誌應包含信件識別碼()
     {
         var idText = this._trackedOutboxId.ToString();
-        var allMessages = this._recordingLogger!.Entries.Concat(this._smtpLogger!.Entries).Select(e => e.Message).ToList();
-        Assert.Contains(allMessages, m => m.Contains(idText, StringComparison.OrdinalIgnoreCase));
+        Assert.NotEmpty(this._smtpLogger!.Entries);
+        Assert.Contains(this._smtpLogger.Entries, e => e.Message.Contains(idText, StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Then("寄信失敗日誌中 Worker 與 Sender 皆應包含該封 Outbox 信件的識別碼")]
+    public void Then寄信失敗日誌皆應包含信件識別碼()
+    {
+        var idText = this._trackedOutboxId.ToString();
+        Assert.NotEmpty(this._smtpLogger!.Entries);
+        Assert.Contains(this._smtpLogger.Entries, e => e.Message.Contains(idText, StringComparison.OrdinalIgnoreCase));
+        Assert.NotEmpty(this._recordingLogger!.Entries);
+        Assert.Contains(this._recordingLogger.Entries, e => e.Message.Contains(idText, StringComparison.OrdinalIgnoreCase));
     }
 
     [Then("寄信相關日誌不應包含 \"([^\"]*)\" 或 \"([^\"]*)\"")]
     public void Then寄信日誌不應包含(string first, string second)
     {
-        var allMessages = this._recordingLogger!.Entries.Concat(this._smtpLogger!.Entries).Select(e => e.Message).ToList();
-        Assert.All(allMessages, m =>
+        var allEntries = this._recordingLogger!.Entries.Concat(this._smtpLogger!.Entries).ToList();
+        Assert.All(allEntries, entry =>
         {
-            Assert.DoesNotContain(first, m, StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain(second, m, StringComparison.OrdinalIgnoreCase);
+            Assert.False(entry.ContainsText(first), $"日誌（含訊息/屬性/Scope/例外）不應包含 {first}：{entry.Message} / {entry.Exception}");
+            Assert.False(entry.ContainsText(second), $"日誌（含訊息/屬性/Scope/例外）不應包含 {second}：{entry.Message} / {entry.Exception}");
         });
     }
 
@@ -628,14 +637,34 @@ public class EmailDispatchWorkerResilienceSteps(PostgreSqlTestBase testBase)
 
     private sealed class RecordingLogger<T> : ILogger<T>
     {
-        public ConcurrentQueue<(LogLevel Level, string Message)> Entries { get; } = new();
+        private static readonly AsyncLocal<System.Collections.Immutable.ImmutableStack<object>?> CurrentScopes = new();
 
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public ConcurrentQueue<CapturedLogEntry> Entries { get; } = new();
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull
+        {
+            var previous = CurrentScopes.Value;
+            CurrentScopes.Value = (previous ?? System.Collections.Immutable.ImmutableStack<object>.Empty).Push(state);
+            return new ScopeGuard(previous);
+        }
 
         public bool IsEnabled(LogLevel logLevel) => true;
 
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-            this.Entries.Enqueue((logLevel, formatter(state, exception)));
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            var properties = state is IEnumerable<KeyValuePair<string, object?>> pairs
+                ? pairs.ToArray()
+                : [];
+            var scopes = CurrentScopes.Value is { IsEmpty: false } stack
+                ? stack.Reverse().ToArray()
+                : [];
+            this.Entries.Enqueue(new CapturedLogEntry(eventId, formatter(state, exception), logLevel, properties, scopes, exception));
+        }
+
+        private sealed class ScopeGuard(System.Collections.Immutable.ImmutableStack<object>? previous) : IDisposable
+        {
+            public void Dispose() => CurrentScopes.Value = previous;
+        }
     }
 
     private sealed class SignalingFakeTimeProvider(DateTimeOffset startDateTime) : FakeTimeProvider(startDateTime)

@@ -1,10 +1,14 @@
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using DemoHub.Contracts;
+using DemoHub.Controllers;
 using DemoHub.Infrastructure;
 using DemoHub.Tests.Support;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Reqnroll;
 
@@ -17,10 +21,13 @@ public sealed class DemoSitesSteps : IDisposable
     private HttpClient? _client;
     private HttpResponseMessage? _response;
     private string _responseBody = string.Empty;
+    private string? _devSessionCookie;
+    private InsertRendezvousInterceptor? _insertRendezvous;
     private (HttpStatusCode Status, string Body)[] _concurrentResults = [];
 
     public void Dispose()
     {
+        this._insertRendezvous?.Dispose();
         this._response?.Dispose();
         this._client?.Dispose();
         this._factory?.Dispose();
@@ -30,14 +37,34 @@ public sealed class DemoSitesSteps : IDisposable
     public void Given初始化DemoHub()
     {
         this._factory = new DemoHubWebApplicationFactory(TestRunHooks.ConnectionString);
-        this._client = this._factory.CreateClient();
+        this._insertRendezvous = new InsertRendezvousInterceptor(TimeSpan.FromSeconds(5));
+        this._factory.DbInterceptors.Add(this._insertRendezvous);
+    }
+
+    [Given("已連結開發者帳號且 developer-api 可正常建立申請單")]
+    public void Given已連結開發者帳號()
+    {
+        this._factory!.DeveloperApiHandler = new StubDeveloperApiHandler();
+        var client = this.EnsureClient();
+        using var scope = this._factory.Services.CreateScope();
+        var store = scope.ServiceProvider.GetRequiredService<OAuthFlowStore>();
+        var session = store.SaveDevSession(new DevSessionState
+        {
+            SessionId = $"dev-{Guid.NewGuid():N}",
+            AccessToken = "fake-dev-access-token",
+            Email = "dev@example.com",
+            Nickname = "Developer",
+            ExpiresAt = DateTimeOffset.UtcNow.AddHours(1),
+        });
+        this._devSessionCookie = $"{DeveloperAuthController.DevCookieName}={session.SessionId}";
+        _ = client;
     }
 
     [When("同時送出 (\\d+) 筆相同代稱 \"([^\"]*)\" 的建立示範站台請求")]
     public async Task When同時送出建立請求(int count, string slug)
     {
-        // 多跑幾輪提高碰撞機率? 先用單次 Barrier(count) 同步觸發，若兩個請求同時通過 AnyAsync 檢查就會在 SaveChangesAsync 撞唯一鍵。
-        using var gate = new Barrier(count);
+        var client = this.EnsureClient();
+        this._insertRendezvous!.Arm(count);
         var tasks = Enumerable.Range(0, count).Select(i => Task.Run(async () =>
         {
             var payload = new CreateDemoSiteRequest(
@@ -48,13 +75,42 @@ public sealed class DemoSitesSteps : IDisposable
                 $"client_{slug}_{i}",
                 "secret-12345",
                 ["openid"]);
-            gate.SignalAndWait(TimeSpan.FromSeconds(5));
-            using var res = await this._client!.PostAsJsonAsync("/api/demo/sites", payload);
+            using var res = await client.PostAsJsonAsync("/api/demo/sites", payload);
             var body = await res.Content.ReadAsStringAsync();
             return (res.StatusCode, body);
         }));
 
         this._concurrentResults = await Task.WhenAll(tasks);
+        Assert.True(this._insertRendezvous.InsertCount >= count, $"預期至少執行 {count} 次 INSERT，實際 {this._insertRendezvous.InsertCount} 次");
+    }
+
+    [When("同時送出 (\\d+) 筆相同代稱 \"([^\"]*)\" 的一鍵申請示範站台請求")]
+    public async Task When同時送出一鍵申請請求(int count, string slug)
+    {
+        var client = this.EnsureClient();
+        this._insertRendezvous!.Arm(count);
+        var tasks = Enumerable.Range(0, count).Select(i => Task.Run(async () =>
+        {
+            var payload = new ProvisionDemoSiteRequest(
+                slug,
+                $"Provisioned {i}",
+                "Concurrent provision test",
+                "Testing concurrent slug conflict",
+                "Auth Platform",
+                "#0f766e",
+                ["openid"]);
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/api/demo/sites/provision")
+            {
+                Content = JsonContent.Create(payload),
+            };
+            request.Headers.Add("Cookie", this._devSessionCookie);
+            using var res = await client.SendAsync(request);
+            var body = await res.Content.ReadAsStringAsync();
+            return (res.StatusCode, body);
+        }));
+
+        this._concurrentResults = await Task.WhenAll(tasks);
+        Assert.True(this._insertRendezvous.InsertCount >= count, $"預期至少執行 {count} 次 INSERT，實際 {this._insertRendezvous.InsertCount} 次");
     }
 
     [Then("應恰有 (\\d+) 筆回應 (\\d+) 與 (\\d+) 筆回應 (\\d+)")]
@@ -89,13 +145,14 @@ public sealed class DemoSitesSteps : IDisposable
     [When("呼叫 \"([^\"]*)\"")]
     public async Task When呼叫端點(string target)
     {
+        var client = this.EnsureClient();
         this._response = target switch
         {
-            "GET /api/demo/sites/non-existent-slug" => await this._client!.GetAsync("/api/demo/sites/non-existent-slug"),
-            "POST /api/demo/sites (invalid)" => await this._client!.PostAsJsonAsync("/api/demo/sites", new CreateDemoSiteRequest("", "", "", null, "", "", null)),
-            "POST /api/demo/sites/provision (unauth)" => await this._client!.PostAsJsonAsync("/api/demo/sites/provision", new ProvisionDemoSiteRequest("s1", "n1", "d1", "p1", null, null, null)),
-            "POST /api/demo/sites/x/issue-secret (unauth)" => await this._client!.PostAsync("/api/demo/sites/x/issue-secret", null),
-            "GET /sites/non-existent-slug/token" => await this._client!.GetAsync("/sites/non-existent-slug/token"),
+            "GET /api/demo/sites/non-existent-slug" => await client.GetAsync("/api/demo/sites/non-existent-slug"),
+            "POST /api/demo/sites (invalid)" => await client.PostAsJsonAsync("/api/demo/sites", new CreateDemoSiteRequest("", "", "", null, "", "", null)),
+            "POST /api/demo/sites/provision (unauth)" => await client.PostAsJsonAsync("/api/demo/sites/provision", new ProvisionDemoSiteRequest("s1", "n1", "d1", "p1", null, null, null)),
+            "POST /api/demo/sites/x/issue-secret (unauth)" => await client.PostAsync("/api/demo/sites/x/issue-secret", null),
+            "GET /sites/non-existent-slug/token" => await client.GetAsync("/sites/non-existent-slug/token"),
             _ => throw new ArgumentOutOfRangeException(nameof(target), target, null),
         };
         this._responseBody = await this._response.Content.ReadAsStringAsync();
@@ -114,5 +171,82 @@ public sealed class DemoSitesSteps : IDisposable
         Assert.True(
             doc.RootElement.TryGetProperty("traceId", out var traceIdProp) && !string.IsNullOrWhiteSpace(traceIdProp.GetString()),
             $"預期 ProblemDetails 包含非空 traceId，實際回應：{this._responseBody}");
+    }
+
+    private HttpClient EnsureClient() => this._client ??= this._factory!.CreateClient();
+
+    private sealed class StubDeveloperApiHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var body = JsonSerializer.Serialize(new
+            {
+                id = Guid.NewGuid(),
+                clientId = $"app_prov_{Guid.NewGuid():N}"[..16],
+            });
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Created)
+            {
+                Content = new StringContent(body, Encoding.UTF8, "application/json"),
+            });
+        }
+    }
+
+    private sealed class InsertRendezvousInterceptor(TimeSpan timeout) : DbCommandInterceptor, IDisposable
+    {
+        private Barrier? _barrier;
+        private int _insertCount;
+        private int _armed;
+
+        public int InsertCount => Volatile.Read(ref this._insertCount);
+
+        public void Arm(int count)
+        {
+            this._barrier?.Dispose();
+            this._barrier = new Barrier(count);
+            Volatile.Write(ref this._insertCount, 0);
+            Volatile.Write(ref this._armed, 1);
+        }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            this.TryRendezvous(command);
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            this.TryRendezvous(command);
+            return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        private void TryRendezvous(DbCommand command)
+        {
+            if (Volatile.Read(ref this._armed) == 0)
+            {
+                return;
+            }
+
+            if (!command.CommandText.Contains("INSERT INTO", StringComparison.OrdinalIgnoreCase)
+                || !command.CommandText.Contains("demo_sites", StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            Interlocked.Increment(ref this._insertCount);
+            if (!this._barrier!.SignalAndWait(timeout))
+            {
+                throw new TimeoutException($"demo_sites INSERT 會合逾時（{timeout.TotalSeconds:0.#} 秒），可能僅有單筆 INSERT 進入資料庫。");
+            }
+        }
+
+        public void Dispose() => this._barrier?.Dispose();
     }
 }

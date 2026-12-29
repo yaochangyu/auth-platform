@@ -41,6 +41,18 @@ public sealed partial class SmsDeliveryAndLoggingSteps : IDisposable
         }
     }
 
+    [Given("測試伺服器設定為使用三竹簡訊，且閘道發生 \"([^\"]*)\"")]
+    public void Given三竹閘道發生故障(string faultType)
+    {
+        Exception? fault = faultType switch
+        {
+            "HTTP 500" => null,
+            "逾時" => new TaskCanceledException("Timed out calling MitakeSecret gateway for 0912345678"),
+            _ => throw new ArgumentOutOfRangeException(nameof(faultType), faultType, null),
+        };
+        this.SetupMitakeFactory(HttpStatusCode.InternalServerError, "MitakeSecret_500_Body_0912345678", fault);
+    }
+
     [Given("測試伺服器設定為使用三竹簡訊，且閘道回應狀態為 \"([^\"]*)\"")]
     public void Given三竹閘道回應失敗(string rawBody)
     {
@@ -69,15 +81,15 @@ public sealed partial class SmsDeliveryAndLoggingSteps : IDisposable
         this._client = this._factory.CreateClient();
     }
 
-    [Given("測試伺服器以 Production 環境啟動並設定 Email 與 Sms Provider 為 Logging")]
-    public void GivenProduction環境Logging設定()
+    [Given("測試伺服器以 \"([^\"]*)\" 環境啟動並設定 Email 與 Sms Provider 為 Logging")]
+    public void Given非開發環境Logging設定(string environment)
     {
         this._tempKeyDir = Path.Combine(Path.GetTempPath(), $"dp-keys-{Guid.NewGuid():N}");
         Directory.CreateDirectory(this._tempKeyDir);
         this._baseFactory = new IdentityApiWebApplicationFactory(TestRunHooks.ConnectionString);
         this._factory = this._baseFactory.WithWebHostBuilder(builder =>
         {
-            builder.UseEnvironment("Production");
+            builder.UseEnvironment(environment);
             builder.UseSetting("Auth:DataProtectionKeyDirectory", this._tempKeyDir);
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
@@ -153,14 +165,14 @@ public sealed partial class SmsDeliveryAndLoggingSteps : IDisposable
     public void Then日誌不應包含手機號碼(string phoneNumber)
     {
         Assert.All(this._baseFactory!.Logs, log =>
-            Assert.DoesNotContain(phoneNumber, log.Message, StringComparison.Ordinal));
+            Assert.False(log.ContainsText(phoneNumber), $"日誌（含訊息/屬性/Scope/例外）不應包含手機號碼 {phoneNumber}：{log.Message} / {log.Exception}"));
     }
 
     [Then("簡訊相關日誌不應包含回應本文 \"([^\"]*)\"")]
     public void Then日誌不應包含回應本文(string fragment)
     {
         Assert.All(this._baseFactory!.Logs, log =>
-            Assert.DoesNotContain(fragment, log.Message, StringComparison.Ordinal));
+            Assert.False(log.ContainsText(fragment), $"日誌（含訊息/屬性/Scope/例外）不應包含回應本文 {fragment}：{log.Message} / {log.Exception}"));
     }
 
     [Then("簡訊相關日誌應記錄成功發送狀態碼 \"([^\"]*)\"")]
@@ -176,32 +188,45 @@ public sealed partial class SmsDeliveryAndLoggingSteps : IDisposable
     {
         Assert.False(string.IsNullOrEmpty(this._lastSentOtp));
         Assert.All(this._baseFactory!.Logs, log =>
-            Assert.DoesNotContain(this._lastSentOtp!, log.Message, StringComparison.Ordinal));
+            Assert.False(log.ContainsText(this._lastSentOtp!), $"日誌（含訊息/屬性/Scope/例外）不應包含簡訊驗證碼：{log.Message} / {log.Exception}"));
     }
 
-    [Then("測試伺服器應記錄 Error 等級日誌")]
-    public void Then應記錄Error日誌()
+    [Then("測試伺服器應記錄包含 \"([^\"]*)\" 的 Error 等級日誌")]
+    public void Then應記錄Error日誌(string expectedDetail)
     {
-        Assert.Contains(this._baseFactory!.Logs, log => log.Level == LogLevel.Error);
+        Assert.Contains(this._baseFactory!.Logs, log =>
+            log.Level == LogLevel.Error
+            && log.Exception is NotSupportedException
+            && log.Exception.Message.Contains(expectedDetail, StringComparison.Ordinal));
     }
 
-    [Then("解析出的 IEmailSender 不應為 LoggingEmailSender")]
-    public void ThenIEmailSender不應為Logging()
+    [Then("解析出的 IEmailSender 應為 SmtpEmailSender")]
+    public void ThenIEmailSender應為Smtp()
     {
         using var scope = this._factory!.Services.CreateScope();
         var sender = scope.ServiceProvider.GetRequiredService<IEmailSender>();
-        Assert.IsNotType<LoggingEmailSender>(sender);
+        Assert.IsType<SmtpEmailSender>(sender);
     }
 
-    [Then("解析出的 ISmsSender 不應為 LoggingSmsSender")]
-    public void ThenISmsSender不應為Logging()
+    [Then("解析出的 ISmsSender 應為 MitakeSmsSender")]
+    public void ThenISmsSender應為Mitake()
     {
         using var scope = this._factory!.Services.CreateScope();
         var sender = scope.ServiceProvider.GetRequiredService<ISmsSender>();
-        Assert.IsNotType<LoggingSmsSender>(sender);
+        Assert.IsType<MitakeSmsSender>(sender);
     }
 
-    private void SetupMitakeFactory(HttpStatusCode statusCode, string responseBody)
+    [Then("測試伺服器應記錄 Warning 等級的回退日誌")]
+    public void Then應記錄Warning回退日誌()
+    {
+        Assert.Contains(this._baseFactory!.Logs, log =>
+            log.Level == LogLevel.Warning
+            && (log.Message.Contains("Logging", StringComparison.OrdinalIgnoreCase)
+                || log.Message.Contains("Smtp", StringComparison.OrdinalIgnoreCase)
+                || log.Message.Contains("Mitake", StringComparison.OrdinalIgnoreCase)));
+    }
+
+    private void SetupMitakeFactory(HttpStatusCode statusCode, string responseBody, Exception? fault = null)
     {
         this._baseFactory = new IdentityApiWebApplicationFactory(TestRunHooks.ConnectionString);
         this._factory = this._baseFactory.WithWebHostBuilder(builder =>
@@ -217,7 +242,8 @@ public sealed partial class SmsDeliveryAndLoggingSteps : IDisposable
                     .ConfigurePrimaryHttpMessageHandler(() => new StubMitakeHandler(
                         statusCode,
                         responseBody,
-                        otp => this._lastSentOtp = otp));
+                        otp => this._lastSentOtp = otp,
+                        fault));
             });
         });
         this._client = this._factory.CreateClient();
@@ -232,10 +258,15 @@ public sealed partial class SmsDeliveryAndLoggingSteps : IDisposable
     private sealed class StubMitakeHandler(
         HttpStatusCode statusCode,
         string responseBody,
-        Action<string?> onOtpCaptured) : HttpMessageHandler
+        Action<string?> onOtpCaptured,
+        Exception? fault = null) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            if (fault is not null)
+            {
+                throw fault;
+            }
             if (request.Content is not null)
             {
                 var formText = await request.Content.ReadAsStringAsync(cancellationToken);

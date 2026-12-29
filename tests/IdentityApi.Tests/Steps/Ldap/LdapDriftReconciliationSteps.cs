@@ -667,12 +667,15 @@ public sealed class LdapDriftReconciliationSteps(
         Assert.False(await admDb.AuditLogs.AsNoTracking().AnyAsync(l => l.Action == action));
     }
 
-    [Then("定期比對後應有包含 {string} 的警告日誌")]
-    public void ThenWarningLoggedContaining(string text)
+    [Then("定期比對後應有略過無效 RDN 的警告日誌且不含 {string}")]
+    public void ThenInvalidRdnWarningLoggedWithoutRawDn(string forbiddenUid)
     {
         Assert.Contains(
             testBase.Factory.Logs,
-            entry => entry.Level == LogLevel.Warning && entry.Message.Contains(text, StringComparison.OrdinalIgnoreCase));
+            entry => entry.Level == LogLevel.Warning && entry.Message.Contains("GUID", StringComparison.OrdinalIgnoreCase));
+        Assert.All(
+            testBase.Factory.Logs,
+            entry => Assert.False(entry.ContainsText(forbiddenUid), $"日誌不應包含原始無效 RDN {forbiddenUid}：{entry.Message}"));
     }
 
     [When("稽核表無法寫入時，以 {string} 與密碼 {string} 登入回傳 {int}")]

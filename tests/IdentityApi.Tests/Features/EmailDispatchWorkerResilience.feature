@@ -51,12 +51,12 @@ Feature: 寄信背景工作韌性
     Given 獨立資料庫有一筆待派發的含驗證碼 "654321" Outbox 信件給 "privacy-ok@example.com"，且本機 SMTP 伺服器正常收信
     When EmailDispatchWorker 執行一次輪詢派發信件
     Then 寄給 "privacy-ok@example.com" 的 Outbox 信件應已完成派發
-    And 寄信相關日誌應包含該封 Outbox 信件的識別碼
+    And 寄信成功日誌應包含該封 Outbox 信件的識別碼
     And 寄信相關日誌不應包含 "privacy-ok@example.com" 或 "654321"
 
-  Scenario: 寄信失敗時，EmailDispatchWorker 與 SmtpEmailSender 日誌不含收件人 Email 與驗證碼，仍能以信件識別碼追查
-    Given 獨立資料庫有一筆待派發的含驗證碼 "987654" Outbox 信件給 "privacy-fail@example.com"，且本機 SMTP 伺服器會在連線後立即中斷
+  Scenario: 寄信失敗時，EmailDispatchWorker 與 SmtpEmailSender 日誌（含例外物件）皆不含收件人 Email 與驗證碼，且雙方皆能以信件識別碼追查
+    Given 獨立資料庫有一筆待派發的含驗證碼 "987654" Outbox 信件給 "privacy-fail@example.com"，且本機 SMTP 伺服器在收件階段回傳含收件人地址的 550 錯誤
     When EmailDispatchWorker 執行一次輪詢派發信件
     Then 寄給 "privacy-fail@example.com" 的 Outbox 信件 RetryCount 應為 1
-    And 寄信相關日誌應包含該封 Outbox 信件的識別碼
+    And 寄信失敗日誌中 Worker 與 Sender 皆應包含該封 Outbox 信件的識別碼
     And 寄信相關日誌不應包含 "privacy-fail@example.com" 或 "987654"

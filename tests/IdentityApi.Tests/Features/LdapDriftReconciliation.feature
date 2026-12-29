@@ -129,13 +129,13 @@ Feature: 定期比對發現平台外的 OpenLDAP 變更並依規格處置
     And 定期比對後 OpenLDAP 仍應保留孤兒條目 "orphan.staff@1111.com.tw"
     And 定期比對後應有包含孤兒條目 uid 的警告日誌且無 "ldap.drift" 稽核
 
-  Scenario: OpenLDAP 存在 uid 不是 GUID 的條目時，定期比對記警告並略過，不中止整輪
+  Scenario: OpenLDAP 存在 uid 不是 GUID 的條目時，定期比對記警告並略過且日誌不含原始 DN，不中止整輪
     Given 平台外於 OpenLDAP 存在 uid 為 "not-a-guid" 的條目
     And 定期比對測試已存在 Active LDAP 員工 "drift.nonguid@1111.com.tw"，LDAP 密碼為 "Ld@pPass2026!"
     And 該員工在平台持有有效登入 Session
     When 平台外直接於 OpenLDAP 修改 "drift.nonguid@1111.com.tw" 的密碼為 "Outside@2026!"
     And 推進定期比對假時鐘 5 分鐘並等待完成
-    Then 定期比對後應有包含 "not-a-guid" 的警告日誌
+    Then 定期比對後應有略過無效 RDN 的警告日誌且不含 "not-a-guid"
     And 定期比對後 "drift.nonguid@1111.com.tw" 的最新 Session 應已失效且有 1 筆 "ldap.drift" 稽核
 
   Scenario: 條目存在但 entryUUID 不可讀時，定期比對整輪放棄且不誤撤銷員工 Session

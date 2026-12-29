@@ -210,11 +210,16 @@ public class ConnectedAppsSteps(PostgreSqlTestBase testBase, ScenarioContext sce
         return member.Id;
     }
 
+    private static readonly string[] SeedFields = ["nickname", "email", "birthday", "education", "job_title"];
+
     [Given("初始化可計算查詢次數的測試伺服器，且會員已登入並授權 (\\d+) 個應用程式")]
     public async Task Given可計算查詢次數測試伺服器(int count)
     {
         this._queryCounter = new QueryCountingInterceptor();
-        this._countingFactory = new IdentityApiWebApplicationFactory(TestRunHooks.ConnectionString);
+        this._countingFactory = new IdentityApiWebApplicationFactory(TestRunHooks.ConnectionString)
+        {
+            DisableEmailDispatchWorker = true,
+        };
         this._countingFactory.DbInterceptors.Add(this._queryCounter);
         this._countingFactory.AuthDbInterceptors.Add(this._queryCounter);
         this._countingClient = this._countingFactory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions
@@ -233,7 +238,7 @@ public class ConnectedAppsSteps(PostgreSqlTestBase testBase, ScenarioContext sce
         var baseTime = DateTimeOffset.UtcNow.AddMinutes(-10);
         for (var i = 1; i <= count; i++)
         {
-            await SeedTimedGrantAsync(this._countingFactory, member.Id, $"應用-{i}", baseTime.AddMinutes(i));
+            await SeedTimedGrantAsync(this._countingFactory, member.Id, $"應用-{i}", baseTime.AddMinutes(i), SeedFields[(i - 1) % SeedFields.Length]);
         }
     }
 
@@ -241,7 +246,10 @@ public class ConnectedAppsSteps(PostgreSqlTestBase testBase, ScenarioContext sce
     public async Task When查詢並記錄基準查詢次數()
     {
         this._queryCounter!.Reset();
-        await this.GetCountingListAsync();
+        using (this._queryCounter.BeginScope())
+        {
+            await this.GetCountingListAsync();
+        }
         this._baselineQueryCount = this._queryCounter.Count;
         Assert.True(this._baselineQueryCount > 0, "應有實際執行資料庫查詢");
     }
@@ -252,11 +260,15 @@ public class ConnectedAppsSteps(PostgreSqlTestBase testBase, ScenarioContext sce
         var baseTime = DateTimeOffset.UtcNow;
         for (var i = 1; i <= extraCount; i++)
         {
-            await SeedTimedGrantAsync(this._countingFactory!, this._countingMemberId, $"應用-{2 + i}", baseTime.AddMinutes(i));
+            var index = 2 + i;
+            await SeedTimedGrantAsync(this._countingFactory!, this._countingMemberId, $"應用-{index}", baseTime.AddMinutes(i), SeedFields[(index - 1) % SeedFields.Length]);
         }
 
         this._queryCounter!.Reset();
-        await this.GetCountingListAsync();
+        using (this._queryCounter.BeginScope())
+        {
+            await this.GetCountingListAsync();
+        }
         this._secondQueryCount = this._queryCounter.Count;
     }
 
@@ -277,6 +289,9 @@ public class ConnectedAppsSteps(PostgreSqlTestBase testBase, ScenarioContext sce
         Assert.Equal(
             ["應用-5", "應用-4", "應用-3", "應用-2", "應用-1"],
             this._listResponse.Items.Select(x => x.AppName).ToArray());
+        Assert.Equal(
+            ["job_title", "education", "birthday", "email", "nickname"],
+            this._listResponse.Items.Select(x => Assert.Single(x.ConsentedFields).Field).ToArray());
         Assert.All(this._listResponse.Items, item =>
         {
             Assert.NotNull(item.LastUsedAt);
@@ -301,51 +316,77 @@ public class ConnectedAppsSteps(PostgreSqlTestBase testBase, ScenarioContext sce
     }
 
     private static async Task SeedTimedGrantAsync(
-        IdentityApiWebApplicationFactory factory, Guid memberId, string appName, DateTimeOffset authorizedAt)
+        IdentityApiWebApplicationFactory factory, Guid memberId, string appName, DateTimeOffset authorizedAt, string field)
     {
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
         var applicationId = Guid.NewGuid().ToString();
+        var clientId = "app_" + Guid.NewGuid().ToString("N");
         var grantId = Guid.NewGuid();
         var tokenId = Guid.NewGuid().ToString();
+        var consentId = Guid.NewGuid();
         var subject = memberId.ToString();
-        await db.Database.ExecuteSqlAsync($"insert into openiddict_applications (id, client_id, display_name) values ({applicationId}, {"app_" + Guid.NewGuid().ToString("N")}, {appName})");
+        await db.Database.ExecuteSqlAsync($"insert into openiddict_applications (id, client_id, display_name) values ({applicationId}, {clientId}, {appName})");
         await db.Database.ExecuteSqlAsync($"insert into openiddict_authorizations (id, application_id, creation_date, scopes, status, subject, type) values ({grantId.ToString()}, {applicationId}, {authorizedAt}, '[\"openid\",\"profile\"]', 'valid', {subject}, 'permanent')");
         await db.Database.ExecuteSqlAsync($"insert into openiddict_tokens (id, authorization_id, creation_date, status, subject) values ({tokenId}, {grantId.ToString()}, {authorizedAt.AddSeconds(5)}, 'valid', {subject})");
+        await db.Database.ExecuteSqlAsync($"insert into member_field_consents (id, authorization_id, member_id, client_id, field, required, purpose, consented_at) values ({consentId}, {grantId.ToString()}, {memberId}, {clientId}, {field}, true, '測試用途', {authorizedAt})");
     }
 
     private sealed class QueryCountingInterceptor : DbCommandInterceptor
     {
+        private static readonly AsyncLocal<bool> IsActive = new();
         private int _count;
+
         public int Count => Volatile.Read(ref this._count);
+
         public void Reset() => Interlocked.Exchange(ref this._count, 0);
+
+        public IDisposable BeginScope()
+        {
+            var prev = IsActive.Value;
+            IsActive.Value = true;
+            return new ScopeGuard(prev);
+        }
+
+        private void TryCount()
+        {
+            if (IsActive.Value)
+            {
+                Interlocked.Increment(ref this._count);
+            }
+        }
 
         public override InterceptionResult<DbDataReader> ReaderExecuting(
             DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result)
         {
-            Interlocked.Increment(ref this._count);
+            this.TryCount();
             return base.ReaderExecuting(command, eventData, result);
         }
 
         public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
             DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
         {
-            Interlocked.Increment(ref this._count);
+            this.TryCount();
             return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
         }
 
         public override InterceptionResult<object> ScalarExecuting(
             DbCommand command, CommandEventData eventData, InterceptionResult<object> result)
         {
-            Interlocked.Increment(ref this._count);
+            this.TryCount();
             return base.ScalarExecuting(command, eventData, result);
         }
 
         public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(
             DbCommand command, CommandEventData eventData, InterceptionResult<object> result, CancellationToken cancellationToken = default)
         {
-            Interlocked.Increment(ref this._count);
+            this.TryCount();
             return base.ScalarExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        private sealed class ScopeGuard(bool previous) : IDisposable
+        {
+            public void Dispose() => IsActive.Value = previous;
         }
     }
 }
