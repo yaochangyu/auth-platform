@@ -125,3 +125,35 @@ Feature: 管理員角色異動的交易、並行與查詢次數
       | 撤銷 | bob@1111.com.tw   | 204    | 13   |
       | 升級 | bob@1111.com.tw   | 201    | 13   |
       | 降級 | carol@1111.com.tw | 204    | 13   |
+
+  # ---- #216：收斂稽核寫入與稽核表檢查前的保護 ----
+
+  Scenario: 稽核資料表不存在時，在任何寫入之前就回 503
+    Given 稽核資料表已不存在
+    And 寫入資料表 "outbox_messages" 會被拒絕
+    When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 指派 "amy@1111.com.tw"
+    Then 回應狀態碼應為 503
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/audit-not-ready"
+
+  # 角色指派的稽核表檢查依搜尋路徑找表（不指定 public.），寫入也是。
+  Scenario: 稽核資料表在搜尋路徑的其他 schema 時，角色指派照常寫入
+    Given 稽核資料表只存在於搜尋路徑上的其他 schema
+    When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 指派 "amy@1111.com.tw"
+    Then 回應狀態碼應為 201
+    And 稽核紀錄應有 1 筆
+
+  # 角色異動的來源 IP 原樣寫入，不像密碼事件會把 IPv4-mapped 位址轉回 IPv4。
+  Scenario: 指派管理員的稽核逐欄內容
+    Given 請求來源 IP 為 "::ffff:198.51.100.23"
+    When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 指派 "amy@1111.com.tw"
+    Then 回應狀態碼應為 201
+    And 稽核紀錄 "admin.grant" 逐欄應為
+      | 欄位            | 值                                                  |
+      | occurred_at     | 現在                                                |
+      | actor_member_id | {會員:root@1111.com.tw}                             |
+      | client_ip       | ::ffff:198.51.100.23                                |
+      | target_type     | member                                              |
+      | target_id       | {會員:amy@1111.com.tw}                              |
+      | before_json     | {"role":"member"}                                   |
+      | after_json      | {"role":"admin"}                                    |
+      | details_json    | {"email":"amy@1111.com.tw","authSource":"database"} |

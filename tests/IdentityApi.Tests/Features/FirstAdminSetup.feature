@@ -328,3 +328,42 @@ Feature: 首次啟動建立第一位超級管理員
     When 以啟動權杖建立第一位管理員 "root@1111.com.tw"，密碼為 "Abcdef12~x"
     Then 回應狀態碼應為 201
     And 以 Email "root@1111.com.tw" 密碼 "Abcdef12~x" 可成功登入
+
+  # ---- #216：收斂稽核寫入前的保護 ----
+
+  Scenario: 稽核寫不進去時不建立第一位管理員
+    Given 全新資料庫上啟動的測試伺服器
+    And 稽核資料表拒絕新增
+    When 以啟動權杖建立第一位管理員 "root@1111.com.tw"，密碼為 "P@ssw0rd2026!"
+    Then 回應狀態碼應為 500
+    And 會員 "root@1111.com.tw" 不應存在
+    And 稽核紀錄應有 0 筆
+    When 查詢初始設定狀態
+    Then 初始設定狀態應為需要
+
+  Scenario: 稽核寫不進去時既有會員的升級與登入撤銷全部回復
+    Given 全新資料庫上啟動的測試伺服器
+    And 初始設定資料庫有一位一般會員 "member@1111.com.tw"，密碼為 "P@ssw0rd2026!"
+    And 會員 "member@1111.com.tw" 已以密碼 "P@ssw0rd2026!" 在兩台裝置登入
+    And 稽核資料表拒絕新增
+    When 以啟動權杖建立第一位管理員 "member@1111.com.tw"，密碼為 "P@ssw0rd2026!"
+    Then 回應狀態碼應為 500
+    And 會員 "member@1111.com.tw" 的角色應為 "member"
+    And 兩台裝置的登入仍有效
+    And 稽核紀錄應有 0 筆
+
+  Scenario: 建立第一位管理員的稽核逐欄內容
+    Given 全新資料庫上啟動的測試伺服器
+    And 請求來源 IP 為 "::ffff:198.51.100.23"
+    When 以啟動權杖建立第一位管理員 "root@1111.com.tw"，密碼為 "P@ssw0rd2026!"
+    Then 回應狀態碼應為 201
+    And 稽核紀錄 "admin.bootstrap" 逐欄應為
+      | 欄位            | 值                                              |
+      | occurred_at     | 現在                                            |
+      | actor_member_id | {會員:root@1111.com.tw}                         |
+      | client_ip       | ::ffff:198.51.100.23                            |
+      | target_type     | member                                          |
+      | target_id       | {會員:root@1111.com.tw}                         |
+      | before_json     | (無)                                            |
+      | after_json      | (無)                                            |
+      | details_json    | {"email":"root@1111.com.tw","method":"created"} |

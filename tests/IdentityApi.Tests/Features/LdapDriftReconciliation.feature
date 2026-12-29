@@ -180,3 +180,26 @@ Feature: 定期比對發現平台外的 OpenLDAP 變更並依規格處置
     And 稽核恢復後推進定期比對假時鐘 5 分鐘並等待完成
     Then 定期比對後 "drift.login.recover@1111.com.tw" 的舊 Session 與第三方 Refresh Token 應已失效且 SecurityStamp 已輪替
     And 定期比對後應有 1 筆 "ldap.drift" 稽核紀錄，對象為 "drift.login.recover@1111.com.tw" 且 reason 為 "pwd_changed_time_newer"
+
+  # #216：收斂稽核寫入前的保護。
+  Scenario: 定期比對的稽核寫入失敗時整個員工處置回復，恢復後下一輪補記且逐欄正確
+    Given 定期比對測試已存在 Active LDAP 員工 "drift.reject@1111.com.tw"，LDAP 密碼為 "Ld@pPass2026!"
+    When 記錄 "drift.reject@1111.com.tw" 目前的 SecurityStamp 並建立新的登入 Session
+    And 寫入資料表 "audit_logs" 開始被拒絕
+    And 平台外直接於 OpenLDAP 修改 "drift.reject@1111.com.tw" 的密碼為 "Outside@2026!"
+    And 推進定期比對假時鐘 5 分鐘並等待完成
+    Then 定期比對後 "drift.reject@1111.com.tw" 的最新 Session 應仍有效且 SecurityStamp 未變
+    And 定期比對後應有 0 筆 "ldap.drift" 稽核紀錄，對象為 "drift.reject@1111.com.tw" 且 reason 為 "pwd_changed_time_newer"
+    When 資料表 "audit_logs" 恢復可寫入
+    And 推進定期比對假時鐘 5 分鐘並等待完成
+    Then 定期比對後 "drift.reject@1111.com.tw" 的最新 Session 應已失效且 SecurityStamp 已再度輪替
+    And 稽核紀錄 "ldap.drift" 逐欄應為
+      | 欄位            | 值                                                  |
+      | occurred_at     | 現在                                                |
+      | actor_member_id | 00000000-0000-0000-0000-000000000000                |
+      | client_ip       | system                                              |
+      | target_type     | member                                              |
+      | target_id       | {會員:drift.reject@1111.com.tw}                     |
+      | before_json     | (無)                                                |
+      | after_json      | (無)                                                |
+      | details_json    | {"reason":"pwd_changed_time_newer","authSource":"ldap"} |

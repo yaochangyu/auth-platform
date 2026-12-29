@@ -274,3 +274,35 @@ Feature: super_admin 建立員工帳號與作廢佔用的 Email
     And 錯誤類型應為 "https://auth.1111.com.tw/errors/email-in-use"
     And OpenLDAP 不應存在 mail 為 "comp.unique@1111.com.tw" 的條目
     And 資料庫不應存在 role 為 "employee" 且 Email 為 "comp.unique@1111.com.tw" 的會員
+
+  # ---- #216：收斂角色鎖與稽核表檢查前的保護 ----
+
+  Scenario: 取不到角色鎖時建立員工回 500 且不留半套
+    Given 目前資料庫取得角色鎖會失敗
+    When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 建立員工 "lock.new@1111.com.tw"，顯示名稱 "新員工"
+    Then 回應狀態碼應為 500
+    And 資料庫不應存在 Email 為 "lock.new@1111.com.tw" 的會員
+    And OpenLDAP 不應存在 mail 為 "lock.new@1111.com.tw" 的條目
+    And 稽核紀錄不應有 "member.ldap_create"
+
+  Scenario: 取得角色鎖的當下操作者失去超級管理員身分，建立員工不生效
+    Given 取得角色鎖的當下把 "root@1111.com.tw" 改為 "admin"
+    When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 建立員工 "demote.new@1111.com.tw"，顯示名稱 "新員工"
+    Then 回應狀態碼應為 403
+    And 資料庫不應存在 Email 為 "demote.new@1111.com.tw" 的會員
+    And OpenLDAP 不應存在 mail 為 "demote.new@1111.com.tw" 的條目
+
+  Scenario: 稽核資料表不存在時建立員工在任何寫入之前就回 503
+    Given 資料庫的 audit_logs 資料表已被移除
+    And 寫入資料表 "members" 會被拒絕
+    When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 建立員工 "early.new@1111.com.tw"，顯示名稱 "新員工"
+    Then 回應狀態碼應為 503
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/audit-not-ready"
+
+  # 建立員工的稽核表檢查指定 public.，與其他呼叫端不同：表只在其他 schema 時視為未就緒。
+  Scenario: 稽核資料表不在 public 時建立員工回 503
+    Given 稽核資料表只存在於搜尋路徑上的其他 schema
+    When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 建立員工 "schema.new@1111.com.tw"，顯示名稱 "新員工"
+    Then 回應狀態碼應為 503
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/audit-not-ready"
+    And OpenLDAP 不應存在 mail 為 "schema.new@1111.com.tw" 的條目

@@ -274,3 +274,76 @@ Feature: super_admin 重設員工密碼、修改員工 Email 與停權／復權�
     Then 隔離環境回應狀態碼應為 200
     And 隔離環境回應的 directorySynced 應為 false
     And 隔離環境員工的新 Email "email.503.new@1111.com.tw" 應已寫入資料庫且 EmailVerifiedAt 為空
+
+  # ---- #216：收斂角色鎖、稽核寫入與稽核表檢查前的保護 ----
+
+  Scenario Outline: 取不到角色鎖時重設密碼與修改 Email 回 500 且不做任何變更
+    Given 隔離環境已存在 Active LDAP 員工 "lock.emp@1111.com.tw"，LDAP 密碼為 "Ld@pPass2026!"
+    And 目前資料庫取得角色鎖會失敗
+    When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" <操作>
+    Then 隔離環境回應狀態碼應為 500
+    And 隔離環境員工 "lock.emp@1111.com.tw" 仍應以原密碼 "Ld@pPass2026!" 向 OpenLDAP bind 成功且 mail 未變
+    And 隔離環境應無 "member.ldap_password_reset" 與 "member.email_change" 稽核紀錄
+
+    Examples:
+      | 操作                                                           |
+      | 重設員工 "lock.emp@1111.com.tw" 的密碼                         |
+      | 將員工 "lock.emp@1111.com.tw" 的 Email 改為 "lock.new@1111.com.tw" |
+
+  Scenario Outline: 取得角色鎖的當下操作者失去超級管理員身分，重設密碼與修改 Email 不生效
+    Given 隔離環境已存在 Active LDAP 員工 "demote.emp@1111.com.tw"，LDAP 密碼為 "Ld@pPass2026!"
+    And 取得角色鎖的當下把 "root@1111.com.tw" 改為 "admin"
+    When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" <操作>
+    Then 隔離環境回應狀態碼應為 403
+    And 隔離環境員工 "demote.emp@1111.com.tw" 仍應以原密碼 "Ld@pPass2026!" 向 OpenLDAP bind 成功且 mail 未變
+    And 隔離環境應無 "member.ldap_password_reset" 與 "member.email_change" 稽核紀錄
+
+    Examples:
+      | 操作                                                               |
+      | 重設員工 "demote.emp@1111.com.tw" 的密碼                           |
+      | 將員工 "demote.emp@1111.com.tw" 的 Email 改為 "demote.new@1111.com.tw" |
+
+  Scenario Outline: 稽核資料表不存在時重設密碼與修改 Email 在任何寫入之前就回 503
+    Given 隔離環境已存在 Active LDAP 員工 "early.emp@1111.com.tw"，LDAP 密碼為 "Ld@pPass2026!"
+    And 隔離環境已移除 audit_logs 資料表
+    And 寫入資料表 "outbox_messages" 會被拒絕
+    When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" <操作>
+    Then 隔離環境回應狀態碼應為 503
+    And 隔離環境錯誤類型應為 "https://auth.1111.com.tw/errors/audit-not-ready"
+
+    Examples:
+      | 操作                                                             |
+      | 重設員工 "early.emp@1111.com.tw" 的密碼                          |
+      | 將員工 "early.emp@1111.com.tw" 的 Email 改為 "early.new@1111.com.tw" |
+
+  Scenario Outline: 重設密碼與修改 Email 的稽核寫入被拒時回 503 且全部回復
+    Given 隔離環境已存在 Active LDAP 員工 "audit.emp@1111.com.tw"，LDAP 密碼為 "Ld@pPass2026!"
+    And 隔離環境員工 "audit.emp@1111.com.tw" 已有登入 Session、信任裝置、未用權杖與登入失敗退避
+    And 隔離環境資料庫設定在寫入 "<稽核動作>" 稽核時失敗
+    When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" <操作>
+    Then 隔離環境回應狀態碼應為 503
+    And 隔離環境錯誤類型應為 "https://auth.1111.com.tw/errors/audit-not-ready"
+    And 隔離環境員工 "audit.emp@1111.com.tw" 的所有資料庫狀態、退避、通知信與 PasswordChangedAt 應完全未變且無 "<稽核動作>" 稽核
+    And 隔離環境員工 "audit.emp@1111.com.tw" 仍應以原密碼 "Ld@pPass2026!" 向 OpenLDAP bind 成功且 mail 未變
+
+    Examples:
+      | 稽核動作                   | 操作                                                             |
+      | member.ldap_password_reset | 重設員工 "audit.emp@1111.com.tw" 的密碼                          |
+      | member.email_change        | 將員工 "audit.emp@1111.com.tw" 的 Email 改為 "audit.new@1111.com.tw" |
+
+  # 密碼事件把 IPv4-mapped 位址轉回 IPv4。
+  Scenario: 重設員工密碼的稽核逐欄內容
+    Given 隔離環境已存在 Active LDAP 員工 "row.emp@1111.com.tw"，LDAP 密碼為 "Ld@pPass2026!"
+    And 受測伺服器看到的直接連線來源位址為 "::ffff:198.51.100.23"
+    When 超級管理員 "root@1111.com.tw" 以密碼 "P@ssw0rd2026!" 重設員工 "row.emp@1111.com.tw" 的密碼
+    Then 隔離環境回應狀態碼應為 200
+    And 稽核紀錄 "member.ldap_password_reset" 逐欄應為
+      | 欄位            | 值                             |
+      | occurred_at     | 現在                           |
+      | actor_member_id | {會員:root@1111.com.tw}        |
+      | client_ip       | 198.51.100.23                  |
+      | target_type     | member                         |
+      | target_id       | {會員:row.emp@1111.com.tw}     |
+      | before_json     | (無)                           |
+      | after_json      | (無)                           |
+      | details_json    | {"authSource":"ldap"}          |

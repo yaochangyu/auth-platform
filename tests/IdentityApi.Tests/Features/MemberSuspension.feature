@@ -433,3 +433,76 @@ Feature: 會員停權、復權與連帶緊急斷路
       | 動作 | 原狀態    |
       | 停權 | Active    |
       | 復權 | Suspended |
+
+  # ---- #216：收斂角色鎖、稽核寫入與稽核表檢查前的保護 ----
+
+  Scenario Outline: 取不到角色鎖時停權與復權回 500 且不做任何變更
+    Given 會員 "bob@1111.com.tw" 的狀態改為 "<原狀態>"
+    And 目前資料庫取得角色鎖會失敗
+    When 管理員 "amy@1111.com.tw" 以密碼 "P@ssw0rd2026!" <動作> "bob@1111.com.tw"，原因 "測試"
+    Then 回應狀態碼應為 500
+    And 會員 "bob@1111.com.tw" 的狀態應為 "<原狀態>"
+    And 稽核紀錄應有 0 筆
+
+    Examples:
+      | 動作 | 原狀態    |
+      | 停權 | Active    |
+      | 復權 | Suspended |
+
+  Scenario: 取得角色鎖的當下操作者失去管理員身分，復權不生效
+    Given 會員 "bob@1111.com.tw" 的狀態改為 "Suspended"
+    And 取得角色鎖的當下把 "amy@1111.com.tw" 改為 "member"
+    When 管理員 "amy@1111.com.tw" 以密碼 "P@ssw0rd2026!" 復權 "bob@1111.com.tw"，原因 "測試"
+    Then 回應狀態碼應為 403
+    And 會員 "bob@1111.com.tw" 的狀態應為 "Suspended"
+    And 稽核紀錄應有 0 筆
+
+  Scenario Outline: 稽核資料表不存在時停權與復權在任何寫入之前就回 503
+    Given 會員 "bob@1111.com.tw" 的狀態改為 "<原狀態>"
+    And 稽核資料表已不存在
+    And 寫入資料表 "outbox_messages" 會被拒絕
+    When 管理員 "amy@1111.com.tw" 以密碼 "P@ssw0rd2026!" <動作> "bob@1111.com.tw"，原因 "測試"
+    Then 回應狀態碼應為 503
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/audit-not-ready"
+
+    Examples:
+      | 動作 | 原狀態    |
+      | 停權 | Active    |
+      | 復權 | Suspended |
+
+  Scenario: 停權、連帶斷路與復權的稽核逐欄內容
+    Given 會員 "bob@1111.com.tw" 擁有應用專案 "Bob-Active-1"，狀態 "Active"
+    When 管理員 "amy@1111.com.tw" 經由反向代理以密碼 "P@ssw0rd2026!" 停權 "bob@1111.com.tw"，原因 "帳號異常"，客戶端 IP 為 "::ffff:198.51.100.7"
+    Then 回應狀態碼應為 200
+    And 稽核紀錄 "member.disable" 逐欄應為
+      | 欄位            | 值                                                                                                  |
+      | occurred_at     | 現在                                                                                                |
+      | actor_member_id | {會員:amy@1111.com.tw}                                                                              |
+      | client_ip       | ::ffff:198.51.100.7                                                                                 |
+      | target_type     | member                                                                                              |
+      | target_id       | {會員:bob@1111.com.tw}                                                                              |
+      | before_json     | {"status":"Active"}                                                                                 |
+      | after_json      | {"status":"Suspended"}                                                                              |
+      | details_json    | {"email":"bob@1111.com.tw","authSource":"database","reason":"帳號異常","suspendedApplications":1} |
+    And 稽核紀錄 "application.suspend" 逐欄應為
+      | 欄位            | 值                                                                                                                                                                     |
+      | occurred_at     | 現在                                                                                                                                                                   |
+      | actor_member_id | {會員:amy@1111.com.tw}                                                                                                                                                 |
+      | client_ip       | ::ffff:198.51.100.7                                                                                                                                                    |
+      | target_type     | application                                                                                                                                                            |
+      | target_id       | {應用:Bob-Active-1}                                                                                                                                                    |
+      | before_json     | {"status":"Active"}                                                                                                                                                    |
+      | after_json      | {"status":"Suspended"}                                                                                                                                                 |
+      | details_json    | {"reason":"帳號異常","clientId":"{client:Bob-Active-1}","revokedApiKeys":0,"revokedAuthorizations":0,"revokedTokens":0,"suspendedMemberId":"{會員:bob@1111.com.tw}"} |
+    When 管理員 "amy@1111.com.tw" 經由反向代理以密碼 "P@ssw0rd2026!" 復權 "bob@1111.com.tw"，原因 "調查完成"，客戶端 IP 為 "::ffff:198.51.100.8"
+    Then 回應狀態碼應為 200
+    And 稽核紀錄 "member.enable" 逐欄應為
+      | 欄位            | 值                                                                       |
+      | occurred_at     | 現在                                                                     |
+      | actor_member_id | {會員:amy@1111.com.tw}                                                   |
+      | client_ip       | ::ffff:198.51.100.8                                                      |
+      | target_type     | member                                                                   |
+      | target_id       | {會員:bob@1111.com.tw}                                                   |
+      | before_json     | {"status":"Suspended"}                                                   |
+      | after_json      | {"status":"Active"}                                                      |
+      | details_json    | {"email":"bob@1111.com.tw","authSource":"database","reason":"調查完成"} |
