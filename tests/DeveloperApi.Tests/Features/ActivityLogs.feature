@@ -95,6 +95,7 @@ Feature: 應用專案憑據與 OAuth 設定變更歷史（Activity Logs）
     When 開發者 "Alice" 查詢專案 "Alice-App" 的變更歷史，第 1 頁、每頁 20 筆
     Then 回應狀態碼應為 503
     And 回應應為 Problem Details
+    And 回應的 Problem Details 應包含有效的 traceId
     And Problem Details 的標題應為 "變更歷史暫時無法讀取，請稍後再試"
 
   Scenario: Confidential 改為 Public 清除全部有效 Secret 時，寫入一筆含 clearedSecrets 的設定變更紀錄
@@ -137,6 +138,7 @@ Feature: 應用專案憑據與 OAuth 設定變更歷史（Activity Logs）
     When 開發者 "Alice" 對專案 "Alice-App" 執行應失敗的變更 "<變更操作>"
     Then 回應狀態碼應為 503
     And 回應應為 Problem Details
+    And 回應的 Problem Details 應包含有效的 traceId
     And Problem Details 的類型應為 "https://auth.1111.com.tw/errors/audit-not-ready"
     And 回應內容不應包含任何憑據前綴明文
     And 專案 "Alice-App" 的變更狀態應維持原狀 "<變更操作>"

@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -6,6 +7,7 @@ using IdentityApi.Entities;
 using IdentityApi.Infrastructure.Persistence;
 using IdentityApi.Tests.Support;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Reqnroll;
 
@@ -18,6 +20,13 @@ public class ConnectedAppsSteps(PostgreSqlTestBase testBase, ScenarioContext sce
 
     private HttpResponseMessage _response = null!;
     private ConnectedAppListResponse? _listResponse;
+    private IdentityApiWebApplicationFactory? _countingFactory;
+    private HttpClient? _countingClient;
+    private QueryCountingInterceptor? _queryCounter;
+    private Guid _countingMemberId;
+    private string? _countingCookie;
+    private int _baselineQueryCount;
+    private int _secondQueryCount;
 
     [Given("該會員已授權應用程式「([^」]*)」")]
     public async Task Given該會員已授權應用程式(string appName)
@@ -199,5 +208,144 @@ public class ConnectedAppsSteps(PostgreSqlTestBase testBase, ScenarioContext sce
         var dbContext = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
         var member = await dbContext.Members.SingleAsync(m => m.Email == email);
         return member.Id;
+    }
+
+    [Given("初始化可計算查詢次數的測試伺服器，且會員已登入並授權 (\\d+) 個應用程式")]
+    public async Task Given可計算查詢次數測試伺服器(int count)
+    {
+        this._queryCounter = new QueryCountingInterceptor();
+        this._countingFactory = new IdentityApiWebApplicationFactory(TestRunHooks.ConnectionString);
+        this._countingFactory.DbInterceptors.Add(this._queryCounter);
+        this._countingFactory.AuthDbInterceptors.Add(this._queryCounter);
+        this._countingClient = this._countingFactory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions
+        {
+            HandleCookies = false,
+            BaseAddress = new Uri("https://auth.1111.com.tw"),
+        });
+
+        var email = $"connected-nplus1-{Guid.NewGuid():N}@1111.com.tw";
+        var member = await MemberSeeder.SeedMemberAsync(this._countingFactory, email, MemberStatus.Active, "P@ssw0rd2026!");
+        this._countingMemberId = member.Id;
+        using var loginRes = await this._countingClient.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest(email, "P@ssw0rd2026!", null));
+        loginRes.EnsureSuccessStatusCode();
+        this._countingCookie = loginRes.Headers.GetValues("Set-Cookie").First();
+
+        var baseTime = DateTimeOffset.UtcNow.AddMinutes(-10);
+        for (var i = 1; i <= count; i++)
+        {
+            await SeedTimedGrantAsync(this._countingFactory, member.Id, $"應用-{i}", baseTime.AddMinutes(i));
+        }
+    }
+
+    [When("查詢已連結應用程式清單並記錄查詢次數為基準")]
+    public async Task When查詢並記錄基準查詢次數()
+    {
+        this._queryCounter!.Reset();
+        await this.GetCountingListAsync();
+        this._baselineQueryCount = this._queryCounter.Count;
+        Assert.True(this._baselineQueryCount > 0, "應有實際執行資料庫查詢");
+    }
+
+    [When("該會員再授權 (\\d+) 個應用程式後再次查詢已連結應用程式清單")]
+    public async Task When再授權並再次查詢(int extraCount)
+    {
+        var baseTime = DateTimeOffset.UtcNow;
+        for (var i = 1; i <= extraCount; i++)
+        {
+            await SeedTimedGrantAsync(this._countingFactory!, this._countingMemberId, $"應用-{2 + i}", baseTime.AddMinutes(i));
+        }
+
+        this._queryCounter!.Reset();
+        await this.GetCountingListAsync();
+        this._secondQueryCount = this._queryCounter.Count;
+    }
+
+    [Then("第二次查詢的資料庫查詢次數不應高於基準")]
+    public void Then查詢次數不應高於基準()
+    {
+        Assert.True(
+            this._secondQueryCount <= this._baselineQueryCount,
+            $"查詢次數隨應用數量增加（2 個時 {this._baselineQueryCount} 次，5 個時 {this._secondQueryCount} 次）");
+    }
+
+    [Then("清單應包含全部 (\\d+) 個應用程式並依授權時間由新到舊排序")]
+    public void Then清單包含全部並依授權時間排序(int expectedCount)
+    {
+        Assert.NotNull(this._listResponse);
+        Assert.Equal(expectedCount, this._listResponse!.TotalCount);
+        Assert.Equal(expectedCount, this._listResponse.Items.Count);
+        Assert.Equal(
+            ["應用-5", "應用-4", "應用-3", "應用-2", "應用-1"],
+            this._listResponse.Items.Select(x => x.AppName).ToArray());
+        Assert.All(this._listResponse.Items, item =>
+        {
+            Assert.NotNull(item.LastUsedAt);
+            Assert.Contains("openid", item.Scopes);
+        });
+    }
+
+    [AfterScenario]
+    public void DisposeCountingFactory()
+    {
+        this._countingClient?.Dispose();
+        this._countingFactory?.Dispose();
+    }
+
+    private async Task GetCountingListAsync()
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/member/connected-apps");
+        request.Headers.Add("Cookie", this._countingCookie);
+        this._response = await this._countingClient!.SendAsync(request);
+        this._response.EnsureSuccessStatusCode();
+        this._listResponse = await this._response.Content.ReadFromJsonAsync<ConnectedAppListResponse>(JsonOptions);
+    }
+
+    private static async Task SeedTimedGrantAsync(
+        IdentityApiWebApplicationFactory factory, Guid memberId, string appName, DateTimeOffset authorizedAt)
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var applicationId = Guid.NewGuid().ToString();
+        var grantId = Guid.NewGuid();
+        var tokenId = Guid.NewGuid().ToString();
+        var subject = memberId.ToString();
+        await db.Database.ExecuteSqlAsync($"insert into openiddict_applications (id, client_id, display_name) values ({applicationId}, {"app_" + Guid.NewGuid().ToString("N")}, {appName})");
+        await db.Database.ExecuteSqlAsync($"insert into openiddict_authorizations (id, application_id, creation_date, scopes, status, subject, type) values ({grantId.ToString()}, {applicationId}, {authorizedAt}, '[\"openid\",\"profile\"]', 'valid', {subject}, 'permanent')");
+        await db.Database.ExecuteSqlAsync($"insert into openiddict_tokens (id, authorization_id, creation_date, status, subject) values ({tokenId}, {grantId.ToString()}, {authorizedAt.AddSeconds(5)}, 'valid', {subject})");
+    }
+
+    private sealed class QueryCountingInterceptor : DbCommandInterceptor
+    {
+        private int _count;
+        public int Count => Volatile.Read(ref this._count);
+        public void Reset() => Interlocked.Exchange(ref this._count, 0);
+
+        public override InterceptionResult<DbDataReader> ReaderExecuting(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result)
+        {
+            Interlocked.Increment(ref this._count);
+            return base.ReaderExecuting(command, eventData, result);
+        }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref this._count);
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        public override InterceptionResult<object> ScalarExecuting(
+            DbCommand command, CommandEventData eventData, InterceptionResult<object> result)
+        {
+            Interlocked.Increment(ref this._count);
+            return base.ScalarExecuting(command, eventData, result);
+        }
+
+        public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<object> result, CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref this._count);
+            return base.ScalarExecutingAsync(command, eventData, result, cancellationToken);
+        }
     }
 }

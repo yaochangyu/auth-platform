@@ -35,6 +35,8 @@ public class EmailDispatchWorkerResilienceSteps(PostgreSqlTestBase testBase)
     private CountingEmailSender? _countingSender;
     private SignalingFakeTimeProvider? _fakeTimeProvider;
     private RecordingLogger<EmailDispatchWorker>? _recordingLogger;
+    private RecordingLogger<SmtpEmailSender>? _smtpLogger;
+    private Guid _trackedOutboxId;
     private FakeSmtpServer? _fakeSmtpServer;
 
     [AfterScenario("email-dispatch-resilience")]
@@ -374,6 +376,7 @@ public class EmailDispatchWorkerResilienceSteps(PostgreSqlTestBase testBase)
         this._fakeSmtpServer = new FakeSmtpServer(quitBehavior);
         this._fakeTimeProvider = new SignalingFakeTimeProvider(DateTimeOffset.UtcNow);
         this._recordingLogger = new RecordingLogger<EmailDispatchWorker>();
+        this._smtpLogger = new RecordingLogger<SmtpEmailSender>();
 
         var smtpOptions = Options.Create(new SmtpOptions
         {
@@ -388,7 +391,7 @@ public class EmailDispatchWorkerResilienceSteps(PostgreSqlTestBase testBase)
         this._workerServices = new ServiceCollection()
             .AddDbContext<IdentityApiDbContext>(options =>
                 options.UseNpgsql(this._connectionString!).UseSnakeCaseNamingConvention())
-            .AddSingleton<IEmailSender>(new SmtpEmailSender(smtpOptions, new RecordingLogger<SmtpEmailSender>()))
+            .AddSingleton<IEmailSender>(new SmtpEmailSender(smtpOptions, this._smtpLogger))
             .BuildServiceProvider();
 
         this._worker = this.CreateSmtpWorker();
@@ -403,6 +406,8 @@ public class EmailDispatchWorkerResilienceSteps(PostgreSqlTestBase testBase)
     {
         CloseWithoutReply,
         HoldFirstQuitThenReply,
+        NormalReply,
+        RejectImmediately,
     }
 
     private sealed class FakeSmtpServer : IDisposable
@@ -444,6 +449,12 @@ public class EmailDispatchWorkerResilienceSteps(PostgreSqlTestBase testBase)
 
         private async Task HandleClientAsync(TcpClient client)
         {
+            if (this._quitBehavior == FakeSmtpQuitBehavior.RejectImmediately)
+            {
+                client.Close();
+                return;
+            }
+
             using (client)
             using (var stream = client.GetStream())
             using (var reader = new StreamReader(stream, Encoding.ASCII, leaveOpen: true))
@@ -563,6 +574,56 @@ public class EmailDispatchWorkerResilienceSteps(PostgreSqlTestBase testBase)
             this._entered.TrySetResult();
             return Task.Delay(Timeout.Infinite, cancellationToken);
         }
+    }
+
+    [Given("獨立資料庫有一筆待派發的含驗證碼 \"([^\"]*)\" Outbox 信件給 \"([^\"]*)\"，且本機 SMTP 伺服器正常收信")]
+    public async Task Given待派發含驗證碼信件與正常Smtp(string code, string email)
+    {
+        await this.SetupSmtpWorkerWithCodeAsync(email, code, FakeSmtpQuitBehavior.NormalReply);
+    }
+
+    [Given("獨立資料庫有一筆待派發的含驗證碼 \"([^\"]*)\" Outbox 信件給 \"([^\"]*)\"，且本機 SMTP 伺服器會在連線後立即中斷")]
+    public async Task Given待派發含驗證碼信件與中斷Smtp(string code, string email)
+    {
+        await this.SetupSmtpWorkerWithCodeAsync(email, code, FakeSmtpQuitBehavior.RejectImmediately);
+    }
+
+    [When("EmailDispatchWorker 執行一次輪詢派發信件")]
+    public async Task WhenWorker執行一次輪詢()
+    {
+        await this._worker!.StartAsync(CancellationToken.None);
+        Assert.True(await this._fakeTimeProvider!.WaitForNextPollAsync(TimeSpan.FromSeconds(5)), "輪詢逾時");
+        await this._worker.StopAsync(CancellationToken.None);
+    }
+
+    [Then("寄信相關日誌應包含該封 Outbox 信件的識別碼")]
+    public void Then寄信日誌應包含信件識別碼()
+    {
+        var idText = this._trackedOutboxId.ToString();
+        var allMessages = this._recordingLogger!.Entries.Concat(this._smtpLogger!.Entries).Select(e => e.Message).ToList();
+        Assert.Contains(allMessages, m => m.Contains(idText, StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Then("寄信相關日誌不應包含 \"([^\"]*)\" 或 \"([^\"]*)\"")]
+    public void Then寄信日誌不應包含(string first, string second)
+    {
+        var allMessages = this._recordingLogger!.Entries.Concat(this._smtpLogger!.Entries).Select(e => e.Message).ToList();
+        Assert.All(allMessages, m =>
+        {
+            Assert.DoesNotContain(first, m, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(second, m, StringComparison.OrdinalIgnoreCase);
+        });
+    }
+
+    private async Task SetupSmtpWorkerWithCodeAsync(string email, string code, FakeSmtpQuitBehavior quitBehavior)
+    {
+        await this.SetupSmtpWorkerAsync(email, quitBehavior);
+        using var scope = this._workerServices!.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var msg = await db.OutboxMessages.SingleAsync(m => m.ToEmail == email);
+        msg.Body = $"您的驗證碼為 {code}，請勿提供他人。";
+        await db.SaveChangesAsync();
+        this._trackedOutboxId = msg.Id;
     }
 
     private sealed class RecordingLogger<T> : ILogger<T>
