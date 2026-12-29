@@ -64,6 +64,7 @@ public sealed class DemoSitesSteps : IDisposable
     public async Task When同時送出建立請求(int count, string slug)
     {
         var client = this.EnsureClient();
+        await this.DeleteSiteAsync(slug);
         this._insertRendezvous!.Arm(count);
         var tasks = Enumerable.Range(0, count).Select(i => Task.Run(async () =>
         {
@@ -81,13 +82,14 @@ public sealed class DemoSitesSteps : IDisposable
         }));
 
         this._concurrentResults = await Task.WhenAll(tasks);
-        Assert.True(this._insertRendezvous.InsertCount >= count, $"預期至少執行 {count} 次 INSERT，實際 {this._insertRendezvous.InsertCount} 次");
+        this.AssertRendezvous();
     }
 
     [When("同時送出 (\\d+) 筆相同代稱 \"([^\"]*)\" 的一鍵申請示範站台請求")]
     public async Task When同時送出一鍵申請請求(int count, string slug)
     {
         var client = this.EnsureClient();
+        await this.DeleteSiteAsync(slug);
         this._insertRendezvous!.Arm(count);
         var tasks = Enumerable.Range(0, count).Select(i => Task.Run(async () =>
         {
@@ -110,8 +112,24 @@ public sealed class DemoSitesSteps : IDisposable
         }));
 
         this._concurrentResults = await Task.WhenAll(tasks);
-        Assert.True(this._insertRendezvous.InsertCount >= count, $"預期至少執行 {count} 次 INSERT，實際 {this._insertRendezvous.InsertCount} 次");
+        this.AssertRendezvous();
     }
+
+    // 只有一筆 INSERT（實作以鎖序列化）時由回應與資料庫筆數判斷；兩筆以上 INSERT 卻沒會合，代表沒測到併發
+    private void AssertRendezvous() => Assert.False(
+        this._insertRendezvous!.TimedOut && this._insertRendezvous.InsertCount > 1,
+        "demo_sites INSERT 會合逾時，併發情境沒有實際重疊");
+
+    private async Task DeleteSiteAsync(string slug)
+    {
+        using var scope = this._factory!.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DemoHubDbContext>();
+        await db.DemoSites.Where(s => s.Slug == slug).ExecuteDeleteAsync();
+    }
+
+    [Given("資料庫新增示範站台時回報唯一限制 \"([^\"]*)\" 衝突")]
+    public void Given回報其他唯一限制衝突(string constraintName) =>
+        this._factory!.DbInterceptors.Add(new UniqueViolationInterceptor(constraintName));
 
     [Then("應恰有 (\\d+) 筆回應 (\\d+) 與 (\\d+) 筆回應 (\\d+)")]
     public void Then併發結果應有一成功一衝突(int count1, int status1, int count2, int status2)
@@ -149,6 +167,7 @@ public sealed class DemoSitesSteps : IDisposable
         this._response = target switch
         {
             "GET /api/demo/sites/non-existent-slug" => await client.GetAsync("/api/demo/sites/non-existent-slug"),
+            "POST /api/demo/sites (valid)" => await client.PostAsJsonAsync("/api/demo/sites", new CreateDemoSiteRequest($"pk-{Guid.NewGuid():N}"[..20], "Shop", "Desc", "#0f766e", "client_pk", "secret-12345", ["openid"])),
             "POST /api/demo/sites (invalid)" => await client.PostAsJsonAsync("/api/demo/sites", new CreateDemoSiteRequest("", "", "", null, "", "", null)),
             "POST /api/demo/sites/provision (unauth)" => await client.PostAsJsonAsync("/api/demo/sites/provision", new ProvisionDemoSiteRequest("s1", "n1", "d1", "p1", null, null, null)),
             "POST /api/demo/sites/x/issue-secret (unauth)" => await client.PostAsync("/api/demo/sites/x/issue-secret", null),
@@ -196,6 +215,9 @@ public sealed class DemoSitesSteps : IDisposable
         private Barrier? _barrier;
         private int _insertCount;
         private int _armed;
+        private volatile bool _timedOut;
+
+        public bool TimedOut => this._timedOut;
 
         public int InsertCount => Volatile.Read(ref this._insertCount);
 
@@ -243,10 +265,19 @@ public sealed class DemoSitesSteps : IDisposable
             Interlocked.Increment(ref this._insertCount);
             if (!this._barrier!.SignalAndWait(timeout))
             {
-                throw new TimeoutException($"demo_sites INSERT 會合逾時（{timeout.TotalSeconds:0.#} 秒），可能僅有單筆 INSERT 進入資料庫。");
+                this._timedOut = true;
             }
         }
 
         public void Dispose() => this._barrier?.Dispose();
+    }
+
+    private sealed class UniqueViolationInterceptor(string constraintName) : DbCommandInterceptor
+    {
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default) =>
+            command.CommandText.Contains("INSERT INTO demo_sites", StringComparison.OrdinalIgnoreCase)
+                ? throw new Npgsql.PostgresException("duplicate key", "ERROR", "ERROR", Npgsql.PostgresErrorCodes.UniqueViolation, constraintName: constraintName)
+                : base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
     }
 }

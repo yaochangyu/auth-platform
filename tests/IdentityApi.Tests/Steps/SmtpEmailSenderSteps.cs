@@ -155,10 +155,6 @@ public sealed class SmtpEmailSenderSteps : IDisposable
         Assert.False(this._caughtException is OperationCanceledException, "非取消情境不應拋出 OperationCanceledException");
     }
 
-    [Then("SmtpEmailSender 應記錄 Error 日誌")]
-    public void Then應記錄Error日誌() =>
-        Assert.Contains(this._logger.Entries, entry => entry.Level >= LogLevel.Error);
-
     private void StartSmtpListener(bool closeImmediately)
     {
         this._listener = new TcpListener(IPAddress.Loopback, 0);

@@ -295,6 +295,7 @@ public class ConnectedAppsSteps(PostgreSqlTestBase testBase, ScenarioContext sce
         Assert.All(this._listResponse.Items, item =>
         {
             Assert.NotNull(item.LastUsedAt);
+            Assert.Equal(5, (item.LastUsedAt.Value - item.AuthorizedAt).TotalSeconds, precision: 3);
             Assert.Contains("openid", item.Scopes);
         });
     }
@@ -331,6 +332,8 @@ public class ConnectedAppsSteps(PostgreSqlTestBase testBase, ScenarioContext sce
         await db.Database.ExecuteSqlAsync($"insert into openiddict_applications (id, client_id, display_name) values ({applicationId}, {clientId}, {appName})");
         await db.Database.ExecuteSqlAsync($"insert into openiddict_authorizations (id, application_id, creation_date, scopes, status, subject, type) values ({grantId.ToString()}, {applicationId}, {authorizedAt}, '[\"openid\",\"profile\"]', 'valid', {subject}, 'permanent')");
         await db.Database.ExecuteSqlAsync($"insert into openiddict_tokens (id, authorization_id, creation_date, status, subject) values ({tokenId}, {grantId.ToString()}, {authorizedAt.AddSeconds(5)}, 'valid', {subject})");
+        // 同一授權兩筆不同時間的 Token（較舊的後寫入）：最後使用時間須取最新那筆
+        await db.Database.ExecuteSqlAsync($"insert into openiddict_tokens (id, authorization_id, creation_date, status, subject) values ({Guid.NewGuid().ToString()}, {grantId.ToString()}, {authorizedAt.AddSeconds(2)}, 'valid', {subject})");
         await db.Database.ExecuteSqlAsync($"insert into developer_applications (id, owner_member_id, client_id, name, description, contact_email, purpose, status, created_at, updated_at) values ({devAppId}, {memberId}, {clientId}, {appName}, '測試應用', 'dev@example.com', '測試用途', 1, {authorizedAt}, {authorizedAt})");
         await db.Database.ExecuteSqlAsync($"insert into developer_application_field_consents (id, application_id, stage, field, required, purpose, added_at) values ({devConsentId}, {devAppId}, 'approved', {field}, true, '測試用途', {authorizedAt.AddMinutes(-1)})");
         await db.Database.ExecuteSqlAsync($"insert into member_field_consents (id, authorization_id, member_id, client_id, field, required, purpose, consented_at) values ({consentId}, {grantId.ToString()}, {memberId}, {clientId}, {field}, true, '測試用途', {authorizedAt})");
@@ -338,7 +341,8 @@ public class ConnectedAppsSteps(PostgreSqlTestBase testBase, ScenarioContext sce
 
     private sealed class QueryCountingInterceptor : DbCommandInterceptor
     {
-        private static readonly AsyncLocal<bool> IsActive = new();
+        // TestServer 不流動 ExecutionContext（AsyncLocal 傳不到伺服器端）；本情境獨占一台伺服器且停用背景工作，用實例旗標即可
+        private volatile bool _active;
         private int _count;
 
         public int Count => Volatile.Read(ref this._count);
@@ -347,14 +351,13 @@ public class ConnectedAppsSteps(PostgreSqlTestBase testBase, ScenarioContext sce
 
         public IDisposable BeginScope()
         {
-            var prev = IsActive.Value;
-            IsActive.Value = true;
-            return new ScopeGuard(prev);
+            this._active = true;
+            return new ScopeGuard(this);
         }
 
         private void TryCount()
         {
-            if (IsActive.Value)
+            if (this._active)
             {
                 Interlocked.Increment(ref this._count);
             }
@@ -388,9 +391,9 @@ public class ConnectedAppsSteps(PostgreSqlTestBase testBase, ScenarioContext sce
             return base.ScalarExecutingAsync(command, eventData, result, cancellationToken);
         }
 
-        private sealed class ScopeGuard(bool previous) : IDisposable
+        private sealed class ScopeGuard(QueryCountingInterceptor owner) : IDisposable
         {
-            public void Dispose() => IsActive.Value = previous;
+            public void Dispose() => owner._active = false;
         }
     }
 }

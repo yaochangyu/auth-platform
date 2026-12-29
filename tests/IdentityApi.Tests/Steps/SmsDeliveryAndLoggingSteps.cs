@@ -44,13 +44,15 @@ public sealed partial class SmsDeliveryAndLoggingSteps : IDisposable
     [Given("測試伺服器設定為使用三竹簡訊，且閘道發生 \"([^\"]*)\"")]
     public void Given三竹閘道發生故障(string faultType)
     {
-        Exception? fault = faultType switch
+        // 故障訊息與回應本文帶上本次請求的門號，模擬上游把收件人夾帶回來
+        Func<string, Exception>? fault = faultType switch
         {
             "HTTP 500" => null,
-            "逾時" => new TaskCanceledException("Timed out calling MitakeSecret gateway for 0912345678"),
+            "逾時" => phone => new TaskCanceledException($"Timed out calling MitakeSecret gateway for {phone}", new TimeoutException()),
+            "連線失敗" => phone => new HttpRequestException(HttpRequestError.ConnectionError, $"MitakeSecret refused {phone}"),
             _ => throw new ArgumentOutOfRangeException(nameof(faultType), faultType, null),
         };
-        this.SetupMitakeFactory(HttpStatusCode.InternalServerError, "MitakeSecret_500_Body_0912345678", fault);
+        this.SetupMitakeFactory(HttpStatusCode.InternalServerError, "MitakeSecret_500_Body_{phone}", fault);
     }
 
     [Given("測試伺服器設定為使用三竹簡訊，且閘道回應狀態為 \"([^\"]*)\"")]
@@ -216,17 +218,23 @@ public sealed partial class SmsDeliveryAndLoggingSteps : IDisposable
         Assert.IsType<MitakeSmsSender>(sender);
     }
 
-    [Then("測試伺服器應記錄 Warning 等級的回退日誌")]
-    public void Then應記錄Warning回退日誌()
+    [Then("測試伺服器應記錄提及 \"([^\"]*)\" 的 Warning 回退日誌")]
+    public void Then應記錄Warning回退日誌(string sender)
     {
         Assert.Contains(this._baseFactory!.Logs, log =>
-            log.Level == LogLevel.Warning
-            && (log.Message.Contains("Logging", StringComparison.OrdinalIgnoreCase)
-                || log.Message.Contains("Smtp", StringComparison.OrdinalIgnoreCase)
-                || log.Message.Contains("Mitake", StringComparison.OrdinalIgnoreCase)));
+            log.Level == LogLevel.Warning && log.Message.Contains(sender, StringComparison.Ordinal));
     }
 
-    private void SetupMitakeFactory(HttpStatusCode statusCode, string responseBody, Exception? fault = null)
+    [Then("簡訊失敗應只記錄一筆 Error 日誌，且屬性 \"([^\"]*)\" 為 \"([^\"]*)\"")]
+    public void Then簡訊失敗只記一筆(string property, string expected)
+    {
+        var entry = Assert.Single(this._baseFactory!.Logs, log =>
+            log.Level >= LogLevel.Warning && log.Message.Contains("簡訊", StringComparison.Ordinal));
+        Assert.Equal(LogLevel.Error, entry.Level);
+        Assert.Equal(expected, entry.Properties.SingleOrDefault(p => p.Key == property).Value?.ToString());
+    }
+
+    private void SetupMitakeFactory(HttpStatusCode statusCode, string responseBody, Func<string, Exception>? fault = null)
     {
         this._baseFactory = new IdentityApiWebApplicationFactory(TestRunHooks.ConnectionString);
         this._factory = this._baseFactory.WithWebHostBuilder(builder =>
@@ -259,32 +267,26 @@ public sealed partial class SmsDeliveryAndLoggingSteps : IDisposable
         HttpStatusCode statusCode,
         string responseBody,
         Action<string?> onOtpCaptured,
-        Exception? fault = null) : HttpMessageHandler
+        Func<string, Exception>? fault = null) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            var parsed = HttpUtility.ParseQueryString(await request.Content!.ReadAsStringAsync(cancellationToken));
+            var phone = parsed["dstaddr"]!;
             if (fault is not null)
             {
-                throw fault;
+                throw fault(phone);
             }
-            if (request.Content is not null)
+
+            var match = OtpCodeRegex().Match(parsed["smbody"]!);
+            if (match.Success)
             {
-                var formText = await request.Content.ReadAsStringAsync(cancellationToken);
-                var parsed = HttpUtility.ParseQueryString(formText);
-                var smbody = parsed["smbody"];
-                if (!string.IsNullOrEmpty(smbody))
-                {
-                    var match = OtpCodeRegex().Match(smbody);
-                    if (match.Success)
-                    {
-                        onOtpCaptured(match.Value);
-                    }
-                }
+                onOtpCaptured(match.Value);
             }
 
             return new HttpResponseMessage(statusCode)
             {
-                Content = new StringContent(responseBody, Encoding.UTF8, "text/plain"),
+                Content = new StringContent(responseBody.Replace("{phone}", phone), Encoding.UTF8, "text/plain"),
             };
         }
     }

@@ -54,9 +54,19 @@ Feature: 寄信背景工作韌性
     And 寄信成功日誌應包含該封 Outbox 信件的識別碼
     And 寄信相關日誌不應包含 "privacy-ok@example.com" 或 "654321"
 
-  Scenario: 寄信失敗時，EmailDispatchWorker 與 SmtpEmailSender 日誌（含例外物件）皆不含收件人 Email 與驗證碼，且雙方皆能以信件識別碼追查
+  Scenario: 寄信失敗時只由 EmailDispatchWorker 記一筆日誌，日誌與 Outbox 錯誤摘要皆不含收件人 Email 與驗證碼
     Given 獨立資料庫有一筆待派發的含驗證碼 "987654" Outbox 信件給 "privacy-fail@example.com"，且本機 SMTP 伺服器在收件階段回傳含收件人地址的 550 錯誤
     When EmailDispatchWorker 執行一次輪詢派發信件
     Then 寄給 "privacy-fail@example.com" 的 Outbox 信件 RetryCount 應為 1
-    And 寄信失敗日誌中 Worker 與 Sender 皆應包含該封 Outbox 信件的識別碼
+    And 寄信失敗應只由 Worker 記一筆含信件識別碼的 Error 日誌
+    And 寄信失敗日誌屬性 "SmtpStatusCode" 應為 "MailboxUnavailable"
+    And 寄信失敗日誌屬性 "SmtpErrorCode" 應為 "RecipientNotAccepted"
+    And 寄給 "privacy-fail@example.com" 的 Outbox 錯誤摘要應為 "SmtpCommandException (MailboxUnavailable/RecipientNotAccepted)"
     And 寄信相關日誌不應包含 "privacy-fail@example.com" 或 "987654"
+
+  Scenario: SMTP 伺服器拒絕連線時，失敗日誌帶 Socket 錯誤碼
+    Given 獨立資料庫有一筆待派發的 Outbox 信件給 "refused@example.com"，且 SMTP 連接埠無人監聽
+    When EmailDispatchWorker 執行一次輪詢派發信件
+    Then 寄信失敗應只由 Worker 記一筆含信件識別碼的 Error 日誌
+    And 寄信失敗日誌屬性 "SocketErrorCode" 應為 "ConnectionRefused"
+    And 寄給 "refused@example.com" 的 Outbox 錯誤摘要應為 "SocketException"

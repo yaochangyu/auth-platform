@@ -16,21 +16,6 @@ public sealed class ProblemDetailsTraceIdSteps(PostgreSqlTestBase testBase)
     private HttpResponseMessage? _response;
     private string _responseBody = string.Empty;
     private string? _sessionCookie;
-    private string? _email;
-    private string? _password;
-
-    [Given("系統已存在密碼已到期的會員 \"([^\"]*)\"，密碼為 \"([^\"]*)\"")]
-    public async Task Given密碼到期會員(string email, string password)
-    {
-        this._email = email;
-        this._password = password;
-        var member = await MemberSeeder.SeedMemberAsync(testBase.Factory, email, MemberStatus.Active, password);
-        using var scope = testBase.Factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
-        var entity = await db.Members.SingleAsync(m => m.Id == member.Id);
-        entity.PasswordChangedAt = DateTimeOffset.UtcNow.AddDays(-200);
-        await db.SaveChangesAsync();
-    }
 
     [When("未登入會員呼叫受保護的個人資料端點")]
     public async Task When未登入呼叫個人資料端點()

@@ -292,9 +292,10 @@ seg_lifecycle() {
   allow "merge 提示詞要求後端測試結束後才跑瀏覽器測試且不可少跑或調設定" bash -c \
     "grep -qE '後端測試.*結束.*test:e2e|test:e2e.*後端測試' '$wt/.scratch/prompt-merge.txt' && grep -q '後端測試失敗仍要跑完前端' '$wt/.scratch/prompt-merge.txt' && grep -q '不可調整 workers' '$wt/.scratch/prompt-merge.txt'"
   allow "merge 提示詞要求失敗時保存證據、重跑整組與 trace 判讀規則" bash -c \
-    "grep -qE 'test-results.*重跑|保存證據' '$wt/.scratch/prompt-merge.txt' && ! grep -q '重跑失敗案例' '$wt/.scratch/prompt-merge.txt' && grep -q '重跑失敗的那一整組' '$wt/.scratch/prompt-merge.txt' && grep -q '整組通過' '$wt/.scratch/prompt-merge.txt' && grep -q '兩次結果' '$wt/.scratch/prompt-merge.txt' && grep -q '五組數字填重跑後' '$wt/.scratch/prompt-merge.txt' && grep -q '_failureText' '$wt/.scratch/prompt-merge.txt' && grep -q 'net::ERR_NETWORK_CHANGED' '$wt/.scratch/prompt-merge.txt' && grep -q '不可寫成不穩定' '$wt/.scratch/prompt-merge.txt'"
+    "grep -qE 'test-results.*重跑|保存證據' '$wt/.scratch/prompt-merge.txt' && ! grep -q '重跑失敗案例' '$wt/.scratch/prompt-merge.txt' && grep -q '重跑失敗的那一整組' '$wt/.scratch/prompt-merge.txt' && grep -q '整組通過' '$wt/.scratch/prompt-merge.txt' && grep -q '兩次結果' '$wt/.scratch/prompt-merge.txt' && grep -q '六組數字填重跑後' '$wt/.scratch/prompt-merge.txt' && grep -q '_failureText' '$wt/.scratch/prompt-merge.txt' && grep -q 'net::ERR_NETWORK_CHANGED' '$wt/.scratch/prompt-merge.txt' && grep -q '不可寫成不穩定' '$wt/.scratch/prompt-merge.txt'"
   allow "merge 提示詞要求不可停止或刪除其他容器" grep -qE '不可停止|其他.*容器' "$wt/.scratch/prompt-merge.txt"
-  allow "merge 提示詞含六組固定格式範例" grep -q 'IdentityApi.Tests: <N> 通過, 0 失敗, <N> 略過' "$wt/.scratch/prompt-merge.txt" && grep -q 'DemoHub.Tests: <N> 通過, 0 失敗, <N> 略過' "$wt/.scratch/prompt-merge.txt"
+  allow "merge 提示詞含六組固定格式範例" bash -c \
+    "grep -q 'IdentityApi.Tests: <N> 通過, 0 失敗, <N> 略過' '$wt/.scratch/prompt-merge.txt' && grep -q 'DemoHub.Tests: <N> 通過, 0 失敗, <N> 略過' '$wt/.scratch/prompt-merge.txt'"
 
   # 3. sync.sh（含產生檔衝突自動解決 + 一般衝突中止）
   echo "main change" >"$repo/main-only.txt"
@@ -790,7 +791,7 @@ seg_hygiene() {
   done
   local flow_doc="$ROOT/docs/agents/orca-ticket-flow.md"
   allow "orca-ticket-flow.md 含完整順序、blocked_by、格式範例、撞埠診斷、衝突處置與關單指令" bash -c \
-    "grep -q 'blocked_by' '$flow_doc' && grep -qE 'create\.sh.*review-test.*dev.*review-code.*fix.*sync\.sh.*merge.*finish\.sh' '$flow_doc' && grep -q 'IdentityApi.Tests: <N> 通過, 0 失敗, <N> 略過' '$flow_doc' && grep -q 'ss -ltnH' '$flow_doc' && grep -q 'merge --abort' '$flow_doc' && grep -q 'gh issue close' '$flow_doc'"
+    "grep -q 'blocked_by' '$flow_doc' && grep -qE 'create\.sh.*review-test.*dev.*review-code.*fix.*sync\.sh.*merge.*finish\.sh' '$flow_doc' && grep -q 'IdentityApi.Tests: <N> 通過, 0 失敗, <N> 略過' '$flow_doc' && grep -q 'DemoHub.Tests: <N> 通過, 0 失敗, <N> 略過' '$flow_doc' && grep -q 'ss -ltnH' '$flow_doc' && grep -q 'merge --abort' '$flow_doc' && grep -q 'gh issue close' '$flow_doc'"
   local forbidden='(/home/|/tmp/claude-|C:\\Users\\|wsl\.localhost|ghp_[A-Za-z0-9]+|glpat-[A-Za-z0-9]+|BEGIN [A-Z ]*PRIVATE KEY|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})'
   local hits rc
   hits=$(grep -nE "$forbidden" "${targets[@]}" 2>&1); rc=$?

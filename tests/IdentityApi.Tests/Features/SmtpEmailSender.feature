@@ -10,11 +10,11 @@ Feature: SmtpEmailSender 寄信取消與錯誤紀錄
     Then SmtpEmailSender 應拋出 OperationCanceledException
     And SmtpEmailSender 不應記錄任何 Error 日誌
 
-  Scenario: 非取消原因導致寄信失敗時，SmtpEmailSender 仍應記錄 Error 日誌並拋出例外
+  Scenario: 非取消原因導致寄信失敗時，SmtpEmailSender 只拋出例外，由呼叫端記唯一一筆日誌
     Given 一個會在連線後立即中斷的本機 SMTP 伺服器
     When 透過 SmtpEmailSender 寄信且未觸發取消
     Then SmtpEmailSender 應拋出寄信失敗例外
-    And SmtpEmailSender 應記錄 Error 日誌
+    And SmtpEmailSender 不應記錄任何 Error 日誌
 
   Scenario: 內文夾帶 HTML 標籤的信件仍以純文字寄出
     Given 一個會保存信件內容的本機 SMTP 伺服器

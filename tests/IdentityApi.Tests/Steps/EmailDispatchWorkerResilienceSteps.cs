@@ -95,9 +95,10 @@ public class EmailDispatchWorkerResilienceSteps(PostgreSqlTestBase testBase)
         await using (var db = new IdentityApiDbContext(identityOptions))
         {
             await db.Database.MigrateAsync();
+            this._trackedOutboxId = Guid.NewGuid();
             db.OutboxMessages.Add(new OutboxMessage
             {
-                Id = Guid.NewGuid(),
+                Id = this._trackedOutboxId,
                 ToEmail = email,
                 Subject = "Resilience Test",
                 Body = "Body",
@@ -521,6 +522,8 @@ public class EmailDispatchWorkerResilienceSteps(PostgreSqlTestBase testBase)
             }
         }
 
+        public void StopListening() => this._listener.Stop();
+
         public void Dispose()
         {
             this._cts.Cancel();
@@ -603,14 +606,36 @@ public class EmailDispatchWorkerResilienceSteps(PostgreSqlTestBase testBase)
         Assert.Contains(this._smtpLogger.Entries, e => e.Message.Contains(idText, StringComparison.OrdinalIgnoreCase));
     }
 
-    [Then("寄信失敗日誌中 Worker 與 Sender 皆應包含該封 Outbox 信件的識別碼")]
-    public void Then寄信失敗日誌皆應包含信件識別碼()
+    [Then("寄信失敗應只由 Worker 記一筆含信件識別碼的 Error 日誌")]
+    public void Then寄信失敗只記一筆()
     {
-        var idText = this._trackedOutboxId.ToString();
-        Assert.NotEmpty(this._smtpLogger!.Entries);
-        Assert.Contains(this._smtpLogger.Entries, e => e.Message.Contains(idText, StringComparison.OrdinalIgnoreCase));
-        Assert.NotEmpty(this._recordingLogger!.Entries);
-        Assert.Contains(this._recordingLogger.Entries, e => e.Message.Contains(idText, StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(this._smtpLogger!.Entries, e => e.Level >= LogLevel.Warning);
+        var entry = Assert.Single(this._recordingLogger!.Entries, e => e.Level >= LogLevel.Warning);
+        Assert.Equal(LogLevel.Error, entry.Level);
+        Assert.Contains(this._trackedOutboxId.ToString(), entry.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Then("寄信失敗日誌屬性 \"([^\"]*)\" 應為 \"([^\"]*)\"")]
+    public void Then寄信失敗日誌屬性(string property, string expected)
+    {
+        var entry = Assert.Single(this._recordingLogger!.Entries, e => e.Level >= LogLevel.Warning);
+        Assert.Equal(expected, entry.Properties.SingleOrDefault(p => p.Key == property).Value?.ToString());
+    }
+
+    [Then("寄給 \"([^\"]*)\" 的 Outbox 錯誤摘要應為 \"([^\"]*)\"")]
+    public async Task Then錯誤摘要應為(string email, string expected)
+    {
+        using var scope = this._workerServices!.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var message = await db.OutboxMessages.AsNoTracking().SingleAsync(m => m.ToEmail == email);
+        Assert.Equal(expected, message.ErrorMessage);
+    }
+
+    [Given("獨立資料庫有一筆待派發的 Outbox 信件給 \"([^\"]*)\"，且 SMTP 連接埠無人監聽")]
+    public async Task Given無人監聽的Smtp(string email)
+    {
+        await this.SetupSmtpWorkerAsync(email, FakeSmtpQuitBehavior.NormalReply);
+        this._fakeSmtpServer!.StopListening();
     }
 
     [Then("寄信相關日誌不應包含 \"([^\"]*)\" 或 \"([^\"]*)\"")]
@@ -632,7 +657,6 @@ public class EmailDispatchWorkerResilienceSteps(PostgreSqlTestBase testBase)
         var msg = await db.OutboxMessages.SingleAsync(m => m.ToEmail == email);
         msg.Body = $"您的驗證碼為 {code}，請勿提供他人。";
         await db.SaveChangesAsync();
-        this._trackedOutboxId = msg.Id;
     }
 
     private sealed class RecordingLogger<T> : ILogger<T>
