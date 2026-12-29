@@ -37,6 +37,8 @@ public class FirstAdminSetupSteps(PostgreSqlTestBase testBase)
     private readonly SuperAdminQueryGate _gate = new();
 
     internal string ConnectionString => this._database!;
+    internal AdministratorDataAccessSteps.CommandCounter Commands { get; } = new();
+    internal List<Task<HttpResponseMessage>> Pending { get; } = [];
 
     [AfterScenario("first-admin-setup", "administrator-management", "member-suspension")]
     public async Task 移除情境資料庫()
@@ -74,6 +76,18 @@ public class FirstAdminSetupSteps(PostgreSqlTestBase testBase)
     {
         await this.CreateDatabaseAsync(withAuditLogs: true);
         await this.StartServerAsync(factory => factory.DbInterceptors.Add(this._gate));
+    }
+
+    // 停用寄信 Worker：讓寄信佇列的內容與指令計數只受請求影響。
+    [Given("全新資料庫上啟動的測試伺服器，可計算資料庫指令")]
+    public async Task Given可計算指令()
+    {
+        await this.CreateDatabaseAsync(withAuditLogs: true);
+        await this.StartServerAsync(factory =>
+        {
+            factory.DisableEmailDispatchWorker = true;
+            factory.DbInterceptors.Add(this.Commands);
+        });
     }
 
     [Given("全新資料庫上啟動的測試伺服器，但沒有稽核資料表")]

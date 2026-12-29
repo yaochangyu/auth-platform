@@ -23,7 +23,7 @@ public class AdministratorSteps(PostgreSqlTestBase testBase, FirstAdminSetupStep
     private const string BaseUrl = "/api/v1/admin/administrators";
 
     private readonly Dictionary<string, string> _tokens = [];
-    private readonly List<Task<HttpResponseMessage>> _pending = [];
+    private List<HttpResponseMessage> _responses = [];
     private List<int> _concurrent = [];
     private NpgsqlConnection? _lock;
     private string _heldToken = string.Empty;
@@ -251,7 +251,7 @@ public class AdministratorSteps(PostgreSqlTestBase testBase, FirstAdminSetupStep
         await this.StartAsync(second, "降級", first);
     }
 
-    [When("^(?:超級)?管理員 \"([^\"]*)\" 送出(指派|升級) \"([^\"]*)\"$")]
+    [When("^(?:超級)?管理員 \"([^\"]*)\" 送出(指派|撤銷|升級|降級) \"([^\"]*)\"$")]
     public Task When送出(string actor, string action, string target) => this.StartAsync(actor, action, target);
 
     [When("^等到 (\\d+) 個請求在等鎖後放開$")]
@@ -380,6 +380,14 @@ public class AdministratorSteps(PostgreSqlTestBase testBase, FirstAdminSetupStep
     [Then("兩個回應應為一個 204 與一個 403")]
     public void Then互撤結果() => Assert.Equal([204, 403], this._concurrent.Order());
 
+    [Then("^併行回應應為一個 (\\d+) 與一個 409 \"([^\"]*)\"$")]
+    public async Task Then併行結果(int success, string error)
+    {
+        Assert.Equal(new[] { success, 409 }.Order(), this._concurrent.Order());
+        var rejected = Assert.Single(this._responses, response => (int)response.StatusCode == 409);
+        Assert.Contains($"/errors/{error}\"", await rejected.Content.ReadAsStringAsync());
+    }
+
     // ---- 輔助 ----
 
     private static void AssertNoPassword(string text)
@@ -478,7 +486,7 @@ public class AdministratorSteps(PostgreSqlTestBase testBase, FirstAdminSetupStep
     {
         var request = Change(action, await this.IdAsync(target), Password);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await this.TokenAsync(actor));
-        this._pending.Add(testBase.Client.SendAsync(request));
+        setup.Pending.Add(testBase.Client.SendAsync(request));
     }
 
     private async Task WaitForWaitersAsync(int expected)
@@ -506,7 +514,8 @@ public class AdministratorSteps(PostgreSqlTestBase testBase, FirstAdminSetupStep
         await this._lock!.DisposeAsync();
         NpgsqlConnection.ClearPool(this._lock);
         this._lock = null;
-        var responses = await Task.WhenAll(this._pending);
+        var responses = await Task.WhenAll(setup.Pending);
+        this._responses = [.. responses];
         this._concurrent = [.. responses.Select(response => (int)response.StatusCode)];
         await testBase.RecordAsync(responses[^1]);
     }
