@@ -13,6 +13,8 @@ Feature: 社群登入：未設定任何提供者
     When 前端查詢社群登入提供者清單
     Then 回應狀態碼應為 200
     And 提供者清單應為空
+    And 啟動日誌不應包含 Apple 設定警告
+    And 啟動日誌不應包含 Facebook 警告
 
   Scenario: 沒有啟用任何提供者時，開始登入回 404
     When 瀏覽器開始以 "google" 社群登入

@@ -75,6 +75,13 @@ public partial class SocialLoginSteps
         this._currentEmail = email;
     }
 
+    [Given("^假 Facebook 提供者的使用者為 id \"([^\"]*)\"、email \"([^\"]*)\"、name \"([^\"]*)\"、且額外回傳 email_verified 為 true$")]
+    public void Given假Facebook使用者含EmailVerified(string id, string email, string name)
+    {
+        this.FacebookIdp.User = new FakeFacebookUser(id, email, name, EmailVerified: true);
+        this._currentEmail = email;
+    }
+
     [Given("^假 Facebook 提供者的使用者為 id \"([^\"]*)\"、沒有 email、name \"([^\"]*)\"$")]
     public void Given假Facebook使用者無Email(string id, string name)
     {
@@ -214,5 +221,16 @@ public partial class SocialLoginSteps
         browser.SetCookie(this._sessions[session]);
         var path = $"/api/v1/member/social-identities/{provider}/link?returnUrl={Uri.EscapeDataString(returnUrl)}";
         await testBase.RecordAsync(await browser.GetAsync(this.Client, new Uri(path, UriKind.Relative)));
+    }
+
+    [Then("^Facebook 應以純 OAuth 2\\.0 註冊，Token 端點為 \"([^\"]*)\"，UserInfo 端點為 \"([^\"]*)\"$")]
+    public void ThenFacebook註冊端點(string expectedTokenEndpoint, string expectedUserInfoEndpoint)
+    {
+        var registration = testBase.Factory.Services
+            .GetRequiredService<IOptionsMonitor<OpenIddict.Client.OpenIddictClientOptions>>()
+            .CurrentValue.Registrations
+            .Single(candidate => candidate.ProviderName == "facebook");
+        Assert.Equal(expectedTokenEndpoint, registration.Configuration!.TokenEndpoint!.ToString());
+        Assert.Equal(expectedUserInfoEndpoint, registration.Configuration.UserInfoEndpoint!.ToString());
     }
 }
