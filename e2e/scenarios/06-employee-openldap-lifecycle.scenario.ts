@@ -2,6 +2,7 @@ import { test, expect } from '../support/test-fixtures'
 import { AdminPage } from '../pages/admin-page'
 import { MemberPage } from '../pages/member-page'
 import { clearEmailOtpCooldown, clearEmailVerified, promoteToAdmin, setMemberStatus } from '../support/db-helper'
+import { hasPwdEndTimeInLdap } from '../support/ldap-helper'
 import { PASSWORD, enableEmailOtp, newEmail, registerAndActivate } from '../support/member-flow'
 import { Director, saveScenarioVideo } from './director'
 
@@ -89,6 +90,7 @@ test('S6：員工帳號（OpenLDAP）全生命週期', async ({ page, browser, m
   await page.locator('#expired-confirm').fill(STAFF_NEW_PASSWORD)
   await page.getByRole('button', { name: '變更密碼並登入' }).click()
   await expect(page).toHaveURL(/\/member$/)
+  const { id: staffMemberId } = (await member.api('GET', '/api/v1/member/profile')).body as { id: string }
   await director.pause(1400)
 
   // 步驟 3：展示員工畫面限制（無社群綁定入口、不可自行修改 Email）
@@ -142,6 +144,7 @@ test('S6：員工帳號（OpenLDAP）全生命週期', async ({ page, browser, m
   await expect(staffRowForSuspend).toBeVisible()
   await admin.suspendMember(staffRowForSuspend, '員工離職停權同步 OpenLDAP', PASSWORD)
   await expect(staffRowForSuspend).toContainText('・停權')
+  expect(hasPwdEndTimeInLdap(staffMemberId)).toBe(true)
   await director.pause(1500)
 
   // 步驟 6：驗證停權後員工無法再登入

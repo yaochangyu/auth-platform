@@ -158,6 +158,12 @@ test('S5：管理員治理、緊急斷路、會員停權與稽核日誌', async 
   await demoHub.gotoSite(siteSlug)
   await page.getByRole('button', { name: '重新呼叫 /connect/userinfo' }).click()
   await expect(page.locator('[role="alert"], .text-\\[var\\(--danger\\)\\]').first()).toBeVisible()
+  await director.pause(1200)
+
+  await page.getByRole('button', { name: '登出本站（不影響其他站）' }).click()
+  await expect(page.getByRole('button', { name: '使用 Auth Platform SSO 登入' })).toBeVisible()
+  await demoHub.clickSsoLogin()
+  await expect(page.getByText(/error:|invalid_|停用|拒絕|無法/i).first()).toBeVisible()
   await director.pause(1500)
 
   // 步驟 8：管理員取消應用停用後，對開發者執行會員停權（連帶停用應用）與復權（應用不自動復原）
@@ -185,11 +191,15 @@ test('S5：管理員治理、緊急斷路、會員停權與稽核日誌', async 
   await expect(page.getByText('已停用', { exact: true })).toBeVisible()
   await director.pause(1400)
 
-  // 步驟 9：查閱不可篡改稽核日誌
+  // 步驟 9：查閱不可篡改稽核日誌（涵蓋退件、核准、斷路與會員停權軌跡）
   await director.step(9, '管理員', '查閱不可篡改稽核日誌軌跡')
-  await admin.gotoAuditLogs({ targetId: appId })
+  await admin.gotoAuditLogs()
   await expect(page.getByRole('heading', { name: '稽核紀錄' })).toBeVisible()
   await expect(page.locator('main ul > li').first()).toBeVisible()
+  const auditListText = await page.locator('main ul').innerText()
+  for (const action of ['application.reject', 'application.approve', 'application.suspend', 'member.disable']) {
+    expect(auditListText, `稽核日誌應包含 ${action}`).toContain(action)
+  }
   await director.pause(1600)
 
   // 步驟 10：超級管理員示範指派與撤銷平台管理員
