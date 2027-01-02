@@ -9,6 +9,7 @@ const portMappings = [
   ['auth.1111.com.tw:8091', e2ePort('E2E_AUTH_PORT')],
   ['developer.1111.com.tw:8092', e2ePort('E2E_DEVELOPER_PORT')],
   ['admin.1111.com.tw:8093', e2ePort('E2E_ADMIN_PORT')],
+  ...(process.env.E2E_MOCK_OIDC_PORT ? [['mock-oidc.1111.com.tw:8094', process.env.E2E_MOCK_OIDC_PORT]] : []),
 ].map(([origin, port]) => `MAP ${origin} 127.0.0.1:${port}`)
 
 export default defineConfig({
@@ -31,7 +32,7 @@ export default defineConfig({
       slowMo: 120,
       args: [
         `--host-resolver-rules=${[...portMappings, 'MAP *.1111.com.tw 127.0.0.1', 'MAP example.com ~NOTFOUND'].join(',')}`,
-        '--unsafely-treat-insecure-origin-as-secure=http://developer.1111.com.tw:8092,http://admin.1111.com.tw:8093',
+        '--unsafely-treat-insecure-origin-as-secure=http://member.1111.com.tw:8080,http://developer.1111.com.tw:8092,http://admin.1111.com.tw:8093',
       ],
     },
   },

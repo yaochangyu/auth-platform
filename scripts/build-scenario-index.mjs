@@ -44,6 +44,13 @@ const SCENARIOS = [
     roles: '超級管理員 → 員工 → 管理員',
     summary: '建立員工帳號與一次性臨時密碼 → 首次登入強制改密碼 → 員工畫面限制 → 重設 LDAP 密碼與停權同步',
   },
+  {
+    id: 'S7',
+    file: '07-social-login.webm',
+    title: '社群登入（Mock OIDC）、帳號綁定與 2FA 驗證',
+    roles: '會員',
+    summary: 'Google 社群首次授權自動註冊登入 → 既有用戶先登入後綁定防護（link-required）→ 會員中心綁定社群帳號 → 啟用 2FA 後社群登入動態顯示可用第二因子驗證',
+  },
 ]
 
 const esc = (s) =>

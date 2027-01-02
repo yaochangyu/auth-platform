@@ -35,7 +35,7 @@ export class MemberPage {
     await this.page.locator('#email').fill(account)
     await this.page.locator('#password').fill(password)
   }
-  submitLogin() { return this.page.getByRole('button', { name: '登入' }).click() }
+  submitLogin() { return this.page.getByRole('button', { name: '登入', exact: true }).click() }
 
   async getProfileData() {
     const row = (label: string) =>

@@ -181,7 +181,7 @@ eval "$(scripts/tickets/env.sh <單號>)"
 # 啟動隔離錄影環境（疊加 demo-hub 與測試用 Redirect URI 設定）
 docker compose -p "$E2E_COMPOSE_PROJECT" -f docker-compose.yml -f docker-compose.e2e.yml -f docker-compose.record.yml up -d --build --wait
 
-# 錄製全部 6 支場景（S1～S6）並自動產生離線展示頁
+# 錄製全部 7 支場景（S1～S7，含本機 Mock OIDC 社群登入）並自動產生離線展示頁
 npm run record:scenarios
 
 # 僅重錄單一場景（例如 S2）

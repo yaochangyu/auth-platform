@@ -87,6 +87,7 @@ Auth Platform 已具備完整的會員中心、授權中心（OAuth 2.1 / OIDC�
 | **S4** | `04-member-security-and-sessions.webm` | 會員 | 登入會員中心啟用第二因子（TOTP／Email OTP）並檢視復原碼 → 登出後重新登入通過 2FA（勾選信任裝置）→ 檢視登入紀錄與裝置會話、執行撤銷裝置或登出所有裝置 → 執行忘記密碼透過 Mailpit 完成重設（背景輔助 context 驗證 Security Stamp 秒級踢出舊會話為 401，主鏡頭浮標呈現驗證結果）→ 觸發密碼到期強制變更（`password-expired`）完成更新 |
 | **S5** | `05-admin-governance-circuit-breaker.webm` | 開發者 → 管理員 → 開發者 → 管理員 → 會員 → 超級管理員 | 開發者送出應用申請 → 管理員退件並填寫原因 → 開發者修正後重送（`resubmit`）→ 管理員核准上線 → 管理員觸發一鍵緊急斷路（應用狀態轉為「停用」`Suspended`）→ 驗證 DemoHub 既有授權與新登入立即失效 → 管理員執行會員停權（連帶停用其應用專案）與復權 → 查閱不可篡改稽核日誌（Audit Log）→ 超級管理員示範指派／撤銷管理員 |
 | **S6** | `06-employee-openldap-lifecycle.webm` | 超級管理員 → 員工 → 管理員 | 超級管理員於管理後台建立員工帳號（含作廢未驗證佔用 Email、取得一次性臨時密碼）→ 員工以臨時密碼首次登入並強制變更密碼 → 驗證員工畫面限制（不可自行修改 Email、無社群登入入口）→ 管理員重設 LDAP 密碼並執行停權同步，驗證員工無法再登入 |
+| **S7** | `07-social-login.webm` | 會員 | 透過本機 `mock-oidc` 容器走 Google OIDC 授權首次註冊登入 → 檢視已綁定社群帳號 → 既有帳號未綁定時觸發 `link-required` 防護 → 登入後綁定 Google 帳號 → 啟用 2FA 後走社群登入依回呼動態顯示可用第二因子完成驗證（#237、#238） |
 
 ### 5. 輸出目錄、離線展示頁與交付方式
 
@@ -114,8 +115,8 @@ Auth Platform 已具備完整的會員中心、授權中心（OAuth 2.1 / OIDC�
 
 ## Out of Scope
 
-- **S7 社群登入（Social Login）真實 OAuth 跳轉錄影**：不於本階段引入額外的本機 Mock OIDC Provider 容器，留待後續視需求另開工單擴充。
-- **影片轉檔與後製**：不引入 `ffmpeg`、不轉檔為 `.mp4`、不製作配音、不產出 `.srt`/`.vtt` 外掛字幕、不做影片剪輯拼接。
+- **S7 社群登入（Social Login）真實 OAuth 跳轉錄影**：已於 #237 補齊本機 `mock-oidc` 容器與 `07-social-login.scenario.ts` 錄影（第一階段僅交付 S1～S6）。
+- **影片轉檔與後製**：已於 #239 補齊片頭去空白、WebVTT 字幕與 `edge-tts` 繁中旁白（第一階段僅交付無聲純畫面）。
 - **產品程式碼改動**：不修改任何後端 API（`identity-api`、`developer-api`、`admin-api`、`demo-hub`）與前端 SPA（`member-web`、`developer-web`、`admin-web`、`demo-hub/web`）的業務邏輯或畫面結構。
 - **領域詞彙與 ADR 變更**：不在 `GLOSSARY.md` 新增錄影工具詞彙，也不另行撰寫 ADR。
 - **PR 強制 CI 錄影**：不在每次 Pull Request 自動執行整套錄影，避免拖慢日常開發回饋速度。

@@ -18,6 +18,30 @@ services:
       Auth__SeedRedirectUris__demo-shop-a__0: http://127.0.0.1:${E2E_DEMO_HUB_PORT:?}/sites/shop-a/callback
       Auth__DemoForumSecret: *demo-forum-secret
       Auth__SeedRedirectUris__demo-forum-b__0: http://127.0.0.1:${E2E_DEMO_HUB_PORT:?}/sites/forum-b/callback
+      Social__Google__Enabled: "true"
+      Social__Google__ClientId: "mock-google-client"
+      Social__Google__ClientSecret: "mock-google-secret"
+      Social__Google__Issuer: "http://mock-oidc.1111.com.tw:8094/"
+    depends_on:
+      mock-oidc:
+        condition: service_healthy
+
+  mock-oidc:
+    build:
+      context: tools/mock-oidc
+    environment:
+      MOCK_OIDC_ISSUER: http://mock-oidc.1111.com.tw:8094/
+    networks:
+      default:
+        aliases:
+          - mock-oidc.1111.com.tw
+    ports:
+      - "127.0.0.1:${E2E_MOCK_OIDC_PORT:?}:8094"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8094/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   demo-hub:
     build:
