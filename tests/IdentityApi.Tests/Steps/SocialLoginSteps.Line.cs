@@ -1,7 +1,10 @@
 using IdentityApi.Domain;
 using IdentityApi.Entities;
 using IdentityApi.Infrastructure.Persistence;
+using IdentityApi.Security;
 using IdentityApi.Tests.Support;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -12,6 +15,10 @@ namespace IdentityApi.Tests.Steps;
 
 public partial class SocialLoginSteps
 {
+    [Given("^初始化測試伺服器，並啟用社群登入提供者 \"([^\"]*)\"、\"([^\"]*)\" 與 \"([^\"]*)\"$")]
+    public Task Given初始化測試伺服器並啟用三個提供者(string first, string second, string third) =>
+        testBase.StartAsync(factory => factory.SocialProviders.AddRange([first, second, third]));
+
     [Given("^初始化測試伺服器，並啟用社群登入提供者 \"([^\"]*)\" 且設定 \"([^\"]*)\" 為 \"([^\"]*)\"$")]
     public Task Given初始化測試伺服器並啟用提供者且設定(string provider, string key, string value) =>
         testBase.StartAsync(factory =>
@@ -62,6 +69,21 @@ public partial class SocialLoginSteps
         this._currentEmail = email;
     }
 
+    [Given("^該 LDAP 員工已建立 Session 並記下 Session 為 \"([^\"]*)\"$")]
+    public async Task GivenLdap員工建立Session(string session)
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var member = await db.Members.SingleAsync(m => m.Email == this._currentEmail);
+        var sessionStore = scope.ServiceProvider.GetRequiredService<SessionStore>();
+        var sessionId = await sessionStore.CreateAsync(member.Id, SessionAuthMethods.Password, CancellationToken.None);
+        var principal = MemberClaimsFactory.Build(member, CookieAuthenticationDefaults.AuthenticationScheme, sessionId);
+        var cookieOpts = scope.ServiceProvider.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
+            .Get(CookieAuthenticationDefaults.AuthenticationScheme);
+        var ticket = new AuthenticationTicket(principal, CookieAuthenticationDefaults.AuthenticationScheme);
+        this._sessions[session] = $"{cookieOpts.Cookie.Name}={cookieOpts.TicketDataFormat.Protect(ticket)}";
+    }
+
     [Then("^LINE 應以通用 OIDC 註冊，預設 Issuer 為 \"([^\"]*)\"，回呼端點為本站的 line 回呼，並要求 openid、email、profile$")]
     public void ThenLine通用Oidc註冊(string expectedIssuer)
     {
@@ -79,6 +101,7 @@ public partial class SocialLoginSteps
         Assert.Equal(FakeOidcProvider.ClientId, query["client_id"]);
         Assert.Equal(responseType, query["response_type"]);
         var scopes = query["scope"].ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(2, scopes.Length);
         Assert.Contains(scope1, scopes);
         Assert.Contains(scope2, scopes);
         Assert.DoesNotContain(excludedScope, scopes);

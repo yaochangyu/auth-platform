@@ -125,7 +125,7 @@ public sealed class FakeOidcProvider : HttpMessageHandler
             return Json(new { error = "invalid_client" }, HttpStatusCode.Unauthorized);
         }
 
-        if (this.RequireIdTokenKeyTypeJwk && form["id_token_key_type"].ToString() != "JWK")
+        if (this.RequireIdTokenKeyTypeJwk && (!form.TryGetValue("id_token_key_type", out var keyType) || keyType.ToString() != "JWK"))
         {
             return Json(new { error = "invalid_request", error_description = "missing id_token_key_type=JWK" }, HttpStatusCode.BadRequest);
         }

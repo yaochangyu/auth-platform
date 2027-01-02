@@ -37,23 +37,38 @@ Feature: 社群登入：LINE 提供者整合
     And 該會員應綁定 "line" 社群身分，提供者使用者代號為 "line-1001"
     And 該會員應有 1 筆登入方式為 "line" 的成功登入紀錄
 
-  Scenario: 同時啟用 Google 與 LINE 時，Google 的 Token 請求不會誤帶 id_token_key_type
-    Given 初始化測試伺服器，並啟用社群登入提供者 "google" 與 "line"
+  Scenario: 同時啟用 Google、Microsoft 與 LINE 時，僅 LINE 的 Token 請求會帶 id_token_key_type
+    Given 初始化測試伺服器，並啟用社群登入提供者 "google"、"microsoft" 與 "line"
     And 假提供者的使用者為 sub "g-line-guard"、email "google-guard@example.com"、email 已驗證、name "谷歌使用者"
     When 瀏覽器以 "google" 社群登入，returnUrl 為 "https://member.1111.com.tw/profile"，並在提供者端同意
     Then 回應狀態碼應為 302
     And 導向的網址應為 "https://member.1111.com.tw/profile"
     And 最近一次向假提供者發出的 Token 請求不應包含 "id_token_key_type"
+    Given 假提供者的使用者為 sub "m-line-guard"、email "ms-guard@example.com"、email 已驗證、name "微軟使用者"
+    When 瀏覽器以 "microsoft" 社群登入，returnUrl 為 "https://member.1111.com.tw/profile"，並在提供者端同意
+    Then 回應狀態碼應為 302
+    And 導向的網址應為 "https://member.1111.com.tw/profile"
+    And 最近一次向假提供者發出的 Token 請求不應包含 "id_token_key_type"
+    Given 假提供者的使用者為 sub "l-line-guard"、email "line-guard@example.com"、無 email_verified、name "賴使用者"
+    When 瀏覽器以 "line" 社群登入，returnUrl 為 "https://member.1111.com.tw/profile"，並在提供者端同意
+    Then 回應狀態碼應為 302
+    And 導向的網址應為 "https://member.1111.com.tw/profile"
+    And 最近一次向假提供者發出的 Token 請求應包含 "id_token_key_type" 為 "JWK"
 
-  Scenario: 同 Email 的既有已驗證會員以 LINE 首次登入永不自動綁定
+  Scenario Outline: 同 Email 的既有已驗證會員以 LINE 首次登入永不自動綁定
     Given 初始化測試伺服器，並啟用社群登入提供者 "line"
     And 已存在一名 Email 已驗證 的 Active 會員，Email 為 "Line-Exists@Example.com"，密碼為 "P@ssw0rd2026!"
-    And 假提供者的使用者為 sub "line-2001"、email "line-exists@example.com"、無 email_verified、name "同信箱訪客"
+    And 假提供者的使用者為 sub "<sub >"、email "line-exists@example.com"、<email_verified_state>、name "同信箱訪客"
     When 瀏覽器以 "line" 社群登入，returnUrl 為 "https://member.1111.com.tw/profile"，並在提供者端同意
     Then 回應狀態碼應為 302
     And 導向的網址應為 "https://member.1111.com.tw/login?social=link-required&provider=line"
     And 回應不應發行 Session Cookie
-    And 資料庫不應有提供者使用者代號為 "line-2001" 的社群身分
+    And 資料庫不應有提供者使用者代號為 "<sub >" 的社群身分
+
+    Examples:
+      | sub       | email_verified_state |
+      | line-2001 | 無 email_verified    |
+      | line-2002 | email 已驗證         |
 
   Scenario: LINE ID Token 未回傳 Email 時導向補填流程並建立會員
     Given 初始化測試伺服器，並啟用社群登入提供者 "line"
@@ -92,7 +107,7 @@ Feature: 社群登入：LINE 提供者整合
     Then 回應狀態碼應為 202
     When 使用者以補填票證與最近寄到的驗證碼完成註冊，Email 為 "line-downgrade@example.com"
     Then 回應狀態碼應為 200
-    And 該會員應綁定 "line" 社群身分，提供者使用者代號為 "line-4001"
+    And Email 為 "line-downgrade@example.com" 的會員應綁定 "line" 社群身分，提供者使用者代號為 "line-4001"
 
   Scenario: 已登入會員綁定與解除綁定 LINE 外部身分
     Given 初始化測試伺服器，並啟用社群登入提供者 "line"
@@ -111,17 +126,24 @@ Feature: 社群登入：LINE 提供者整合
     When 瀏覽器以 "line" 社群登入，returnUrl 為 "https://member.1111.com.tw/profile"，並在提供者端同意
     Then 導向的網址應為 "https://member.1111.com.tw/login?social=link-required&provider=line"
 
-  Scenario: 停權會員與 LDAP 員工帳號受既有規則限制，不能以 LINE 登入或綁定
+  Scenario: 已綁定 LINE 的會員被停權後，以 LINE 回訪登入被拒
     Given 初始化測試伺服器，並啟用社群登入提供者 "line"
-    And 已存在一名 Email 已驗證 的 Active 會員，Email 為 "line-suspended@example.com"，密碼為 "P@ssw0rd2026!"
-    And 該會員已被停權
     And 假提供者的使用者為 sub "line-6001"、email "line-suspended@example.com"、無 email_verified、name "停權賴"
+    And 瀏覽器已以 "line" 社群登入並在提供者端同意
+    And 該會員已被停權
     When 瀏覽器以 "line" 社群登入，returnUrl 為 "https://member.1111.com.tw/profile"，並在提供者端同意
     Then 導向的網址應為 "https://member.1111.com.tw/login?social=error&code=suspended"
     And 回應不應發行 Session Cookie
-    Given 資料庫已存在一名 Email 已驗證 的 Active LDAP 員工會員，Email 為 "line-ldap@example.com"
+
+  Scenario: LDAP 員工帳號不能以 LINE 登入或發起綁定
+    Given 初始化測試伺服器，並啟用社群登入提供者 "line"
+    And 資料庫已存在一名 Email 已驗證 的 Active LDAP 員工會員，Email 為 "line-ldap@example.com"
+    And 該 LDAP 員工已建立 Session 並記下 Session 為 "員工"
     And 假提供者的使用者為 sub "line-6002"、email "line-ldap@example.com"、無 email_verified、name "員工賴"
     When 瀏覽器以 "line" 社群登入，returnUrl 為 "https://member.1111.com.tw/profile"，並在提供者端同意
     Then 導向的網址應為 "https://member.1111.com.tw/login?social=link-required&provider=line"
     And 回應不應發行 Session Cookie
     And 資料庫不應有提供者使用者代號為 "line-6002" 的社群身分
+    When 以 Session "員工" 請求 /api/v1/member/social-identities/line/link?returnUrl=https%3A%2F%2Fmember.1111.com.tw%2Fsecurity
+    Then 回應狀態碼應為 403
+    And 錯誤類型應為 "https://auth.1111.com.tw/errors/employee-account-not-allowed"
