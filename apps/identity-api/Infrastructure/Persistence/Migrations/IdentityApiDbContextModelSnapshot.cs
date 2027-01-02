@@ -253,66 +253,6 @@ namespace IdentityApi.Infrastructure.Persistence.Migrations
                     b.ToTable("login_throttles", (string)null);
                 });
 
-            modelBuilder.Entity("IdentityApi.Entities.MemberFieldConsent", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid")
-                        .HasColumnName("id");
-
-                    b.Property<string>("AuthorizationId")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("authorization_id");
-
-                    b.Property<string>("ClientId")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("client_id");
-
-                    b.Property<DateTimeOffset>("ConsentedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("consented_at");
-
-                    b.Property<string>("Field")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("field");
-
-                    b.Property<Guid>("MemberId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("member_id");
-
-                    b.Property<string>("Purpose")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("purpose");
-
-                    b.Property<bool>("Required")
-                        .HasColumnType("boolean")
-                        .HasColumnName("required");
-
-                    b.Property<DateTimeOffset?>("RevokedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("revoked_at");
-
-                    b.HasKey("Id")
-                        .HasName("pk_member_field_consents");
-
-                    b.HasIndex("AuthorizationId", "Field")
-                        .IsUnique()
-                        .HasDatabaseName("ix_member_field_consents_authorization_id_field");
-
-                    b.HasIndex("MemberId", "ClientId")
-                        .HasDatabaseName("ix_member_field_consents_member_id_client_id");
-
-                    b.ToTable("member_field_consents", null, t =>
-                        {
-                            t.HasCheckConstraint("ck_member_field_consents_field", "field IN ('nickname', 'email', 'birthday', 'education', 'job_title', 'address', 'phone_number')");
-                            t.HasCheckConstraint("ck_member_field_consents_purpose", "btrim(purpose) <> ''");
-                        });
-                });
-
             modelBuilder.Entity("IdentityApi.Entities.Member", b =>
                 {
                     b.Property<Guid>("Id")
@@ -423,6 +363,67 @@ namespace IdentityApi.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_members_member_database", "role <> 'member' OR auth_source = 'database'");
 
                             t.HasCheckConstraint("ck_members_super_admin_database", "role <> 'super_admin' OR auth_source = 'database'");
+                        });
+                });
+
+            modelBuilder.Entity("IdentityApi.Entities.MemberFieldConsent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("AuthorizationId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("authorization_id");
+
+                    b.Property<string>("ClientId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("client_id");
+
+                    b.Property<DateTimeOffset>("ConsentedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("consented_at");
+
+                    b.Property<string>("Field")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("field");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<string>("Purpose")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("purpose");
+
+                    b.Property<bool>("Required")
+                        .HasColumnType("boolean")
+                        .HasColumnName("required");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("revoked_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_member_field_consents");
+
+                    b.HasIndex("AuthorizationId", "Field")
+                        .IsUnique()
+                        .HasDatabaseName("ix_member_field_consents_authorization_id_field");
+
+                    b.HasIndex("MemberId", "ClientId")
+                        .HasDatabaseName("ix_member_field_consents_member_id_client_id");
+
+                    b.ToTable("member_field_consents", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_member_field_consents_field", "field IN ('nickname', 'email', 'birthday', 'education', 'job_title', 'address', 'phone_number')");
+
+                            t.HasCheckConstraint("ck_member_field_consents_purpose", "btrim(purpose) <> ''");
                         });
                 });
 
@@ -731,6 +732,77 @@ namespace IdentityApi.Infrastructure.Persistence.Migrations
                     b.ToTable("sms_otps", (string)null);
                 });
 
+            modelBuilder.Entity("IdentityApi.Entities.SocialCallbackTicket", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ConsumedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("consumed_at");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Email")
+                        .HasColumnType("text")
+                        .HasColumnName("email");
+
+                    b.Property<bool>("EmailVerified")
+                        .HasColumnType("boolean")
+                        .HasColumnName("email_verified");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<bool>("IsPrivateEmail")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_private_email");
+
+                    b.Property<Guid?>("LinkMemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("link_member_id");
+
+                    b.Property<string>("Name")
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("provider");
+
+                    b.Property<string>("ReturnUrl")
+                        .HasColumnType("text")
+                        .HasColumnName("return_url");
+
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("subject");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("token_hash");
+
+                    b.HasKey("Id")
+                        .HasName("pk_social_callback_tickets");
+
+                    b.HasIndex("ExpiresAt")
+                        .HasDatabaseName("ix_social_callback_tickets_expires_at");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_social_callback_tickets_token_hash");
+
+                    b.ToTable("social_callback_tickets", (string)null);
+                });
+
             modelBuilder.Entity("IdentityApi.Entities.SocialSignupTicket", b =>
                 {
                     b.Property<Guid>("Id")
@@ -965,16 +1037,6 @@ namespace IdentityApi.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_login_attempts_members_member_id");
                 });
 
-            modelBuilder.Entity("IdentityApi.Entities.PasswordHistory", b =>
-                {
-                    b.HasOne("IdentityApi.Entities.Member", null)
-                        .WithMany()
-                        .HasForeignKey("MemberId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired()
-                        .HasConstraintName("fk_password_histories_members_member_id");
-                });
-
             modelBuilder.Entity("IdentityApi.Entities.MemberFieldConsent", b =>
                 {
                     b.HasOne("IdentityApi.Entities.Member", null)
@@ -983,6 +1045,16 @@ namespace IdentityApi.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_member_field_consents_members_member_id");
+                });
+
+            modelBuilder.Entity("IdentityApi.Entities.PasswordHistory", b =>
+                {
+                    b.HasOne("IdentityApi.Entities.Member", null)
+                        .WithMany()
+                        .HasForeignKey("MemberId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_password_histories_members_member_id");
                 });
 
             modelBuilder.Entity("IdentityApi.Entities.RecoveryCode", b =>

@@ -92,6 +92,12 @@ public class IdentityApiWebApplicationFactory(string connectionString) : WebAppl
 
     public FakeOidcProvider FakeIdp { get; } = new();
 
+    public System.Security.Cryptography.ECDsa AppleSigningKey { get; } = System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
+
+    public string ApplePrivateKeyPem => this.AppleSigningKey.ExportPkcs8PrivateKeyPem();
+
+    public FakeFacebookProvider FakeFacebook { get; } = new();
+
     public IPAddress RemoteIp { get; set; } = IPAddress.Parse(TrustedProxyIp);
 
     // 各情境共用資料庫與同一個假來源 IP，預設把每 IP 每日簡訊額度放寬；額度情境才調低。
@@ -137,26 +143,26 @@ public class IdentityApiWebApplicationFactory(string connectionString) : WebAppl
         builder.UseSetting("Auth:TrustedProxies:0", TrustedProxyIp);
         // 社群登入的註冊在 Program.cs 啟動時就讀設定，必須用 UseSetting（ConfigureAppConfiguration 來不及）。
         // TestServer 是 http：OpenIddict Client 的傳輸安全要求隨 Auth:RequireHttps 一併放寬。
-        if (this.SocialProviders.Count + this.DefaultEndpointProviders.Count > 0)
+        if (this.SocialProviders.Count + this.DefaultEndpointProviders.Count > 0
+            || this.Settings.Keys.Any(key => key.StartsWith("Social:", StringComparison.OrdinalIgnoreCase)))
         {
             builder.UseSetting("Auth:RequireHttps", "false");
         }
 
         foreach (var name in this.DefaultEndpointProviders)
         {
-            var section = $"Social:{char.ToUpperInvariant(name[0])}{name[1..]}";
-            builder.UseSetting($"{section}:Enabled", "true");
-            builder.UseSetting($"{section}:ClientId", FakeOidcProvider.ClientId);
-            builder.UseSetting($"{section}:ClientSecret", FakeOidcProvider.ClientSecret);
+            this.ApplyProviderDefaults(builder, name, overrideIssuer: false);
         }
 
         foreach (var name in this.SocialProviders)
         {
-            var section = $"Social:{char.ToUpperInvariant(name[0])}{name[1..]}";
-            builder.UseSetting($"{section}:Enabled", "true");
-            builder.UseSetting($"{section}:ClientId", FakeOidcProvider.ClientId);
-            builder.UseSetting($"{section}:ClientSecret", FakeOidcProvider.ClientSecret);
-            builder.UseSetting($"{section}:Issuer", FakeOidcProvider.Issuer);
+            this.ApplyProviderDefaults(builder, name, overrideIssuer: true);
+        }
+
+        // 允許測試以 Settings 覆寫個別欄位（例如 Fail-Closed 測試缺少必要欄位或無效私鑰）。
+        foreach (var (key, value) in this.Settings)
+        {
+            builder.UseSetting(key, value);
         }
 
         // 各 Feature 共用資料庫、假時鐘各自推進，清除 Worker 會誤刪別人的資料；清除情境手動啟動 Worker。
@@ -188,7 +194,7 @@ public class IdentityApiWebApplicationFactory(string connectionString) : WebAppl
                 {
                     if (handler.Name?.StartsWith("OpenIddict.Client", StringComparison.Ordinal) == true)
                     {
-                        handler.PrimaryHandler = this.FakeIdp;
+                        handler.PrimaryHandler = new RoutingProviderHandler(this.FakeIdp, this.FakeFacebook);
                     }
                 }));
             services.RemoveAll<TimeProvider>();
@@ -227,6 +233,39 @@ public class IdentityApiWebApplicationFactory(string connectionString) : WebAppl
                     options.ConfigurationManager = new Microsoft.IdentityModel.Protocols.StaticConfigurationManager<Microsoft.IdentityModel.Protocols.OpenIdConnect.OpenIdConnectConfiguration>(configuration);
                 });
         });
+    }
+
+    private void ApplyProviderDefaults(IWebHostBuilder builder, string name, bool overrideIssuer)
+    {
+        var section = $"Social:{char.ToUpperInvariant(name[0])}{name[1..]}";
+        builder.UseSetting($"{section}:Enabled", "true");
+        if (string.Equals(name, "apple", StringComparison.OrdinalIgnoreCase))
+        {
+            this.FakeIdp.ExpectedApplePublicKey = this.AppleSigningKey;
+            builder.UseSetting($"{section}:ClientId", FakeOidcProvider.AppleClientId);
+            builder.UseSetting($"{section}:TeamId", FakeOidcProvider.AppleTeamId);
+            builder.UseSetting($"{section}:KeyId", FakeOidcProvider.AppleKeyId);
+            builder.UseSetting($"{section}:PrivateKey", this.ApplePrivateKeyPem);
+            if (overrideIssuer)
+            {
+                builder.UseSetting($"{section}:Issuer", FakeOidcProvider.Issuer);
+            }
+            return;
+        }
+
+        var isFacebook = string.Equals(name, "facebook", StringComparison.OrdinalIgnoreCase);
+        if (!this.Settings.ContainsKey($"{section}:ClientId"))
+        {
+            builder.UseSetting($"{section}:ClientId", isFacebook ? FakeFacebookProvider.ClientId : FakeOidcProvider.ClientId);
+        }
+        if (!this.Settings.ContainsKey($"{section}:ClientSecret"))
+        {
+            builder.UseSetting($"{section}:ClientSecret", isFacebook ? FakeFacebookProvider.ClientSecret : FakeOidcProvider.ClientSecret);
+        }
+        if (overrideIssuer && !this.Settings.ContainsKey($"{section}:Issuer"))
+        {
+            builder.UseSetting($"{section}:Issuer", isFacebook ? FakeFacebookProvider.Issuer : FakeOidcProvider.Issuer);
+        }
     }
 
     private sealed class CountingPasswordHasher(IdentityApiWebApplicationFactory factory)
@@ -296,5 +335,19 @@ public class IdentityApiWebApplicationFactory(string connectionString) : WebAppl
     {
         public void Configure(IServiceProvider serviceProvider, Microsoft.EntityFrameworkCore.DbContextOptionsBuilder optionsBuilder) =>
             optionsBuilder.AddInterceptors(interceptors);
+    }
+
+    private sealed class RoutingProviderHandler(FakeOidcProvider oidc, FakeFacebookProvider facebook) : HttpMessageHandler
+    {
+        private readonly HttpMessageInvoker _oidcInvoker = new(oidc, disposeHandler: false);
+        private readonly HttpMessageInvoker _facebookInvoker = new(facebook, disposeHandler: false);
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var invoker = string.Equals(request.RequestUri?.Host, "fake-facebook.test", StringComparison.OrdinalIgnoreCase)
+                ? this._facebookInvoker
+                : this._oidcInvoker;
+            return invoker.SendAsync(request, cancellationToken);
+        }
     }
 }

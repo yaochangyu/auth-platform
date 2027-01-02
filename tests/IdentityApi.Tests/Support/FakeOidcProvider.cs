@@ -19,6 +19,9 @@ public sealed class FakeOidcProvider : HttpMessageHandler
     public const string Issuer = "https://fake-idp.test/";
     public const string ClientId = "test-google-client-id";
     public const string ClientSecret = "test-google-client-secret";
+    public const string AppleClientId = "test-apple-client-id";
+    public const string AppleTeamId = "TEAM123456";
+    public const string AppleKeyId = "KEY1234567";
 
     private readonly RsaSecurityKey _signingKey = NewKey();
     private readonly RsaSecurityKey _foreignKey = NewKey();
@@ -29,6 +32,19 @@ public sealed class FakeOidcProvider : HttpMessageHandler
 
     // 下一次簽發的 id_token 內容與刻意的錯誤。
     public FakeUser User { get; set; } = new("g-default", "default@example.com", true, "預設使用者");
+
+    /// <summary>覆寫 id_token 的 email_verified 宣稱值（支援 bool、string 或 ClaimControl.Omit）。</summary>
+    public object? EmailVerifiedClaim { get; set; }
+
+    /// <summary>覆寫 id_token 的 is_private_email 宣稱值（支援 bool、string 或 null 省略）。</summary>
+    public object? IsPrivateEmailClaim { get; set; }
+
+    /// <summary>若設定，/token 端點改以 ES256 client_secret JWT 驗證（供 Apple 整合測試使用）。</summary>
+    public ECDsa? ExpectedApplePublicKey { get; set; }
+
+    public string? LastClientSecretJwt { get; private set; }
+
+    public int TokenRequestCount { get; private set; }
 
     public IdTokenFault Fault { get; set; } = IdTokenFault.None;
 
@@ -65,10 +81,55 @@ public sealed class FakeOidcProvider : HttpMessageHandler
         var code = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
         lock (this._gate)
         {
-            this._codes[code] = new PendingCode(query["nonce"].ToString(), query["code_challenge"].ToString(), redirectUri, this.User, this.Fault);
+            this._codes[code] = new PendingCode(query["nonce"].ToString(), query["code_challenge"].ToString(), redirectUri, ClientId, this.User, this.Fault, this.EmailVerifiedClaim, this.IsPrivateEmailClaim);
         }
 
         return new Uri(QueryHelpers.AddQueryString(redirectUri, new Dictionary<string, string?> { ["code"] = code, ["state"] = state }));
+    }
+
+    /// <summary>模擬 Apple response_mode=form_post 授權回呼：回傳回呼端點與表單欄位。</summary>
+    public (Uri RedirectUri, Dictionary<string, string> FormFields) AuthorizeFormPost(Uri authorizeUrl, bool consent = true, string? userJson = null)
+    {
+        var query = QueryHelpers.ParseQuery(authorizeUrl.Query);
+        var redirectUri = query["redirect_uri"].ToString();
+        var state = query["state"].ToString();
+        var clientId = query["client_id"].ToString();
+        if (clientId != AppleClientId)
+        {
+            throw new InvalidOperationException($"授權網址的 client_id 不正確：{clientId}");
+        }
+
+        if (query["response_mode"].ToString() != "form_post")
+        {
+            throw new InvalidOperationException($"Apple 授權網址必須帶有 response_mode=form_post，實際為：{query["response_mode"]}");
+        }
+
+        if (!consent)
+        {
+            return (new Uri(redirectUri), new Dictionary<string, string>
+            {
+                ["error"] = "user_cancelled_authorize",
+                ["state"] = state,
+            });
+        }
+
+        var code = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+        lock (this._gate)
+        {
+            this._codes[code] = new PendingCode(query["nonce"].ToString(), query["code_challenge"].ToString(), redirectUri, clientId, this.User, this.Fault, this.EmailVerifiedClaim, this.IsPrivateEmailClaim);
+        }
+
+        var fields = new Dictionary<string, string>
+        {
+            ["code"] = code,
+            ["state"] = state,
+        };
+        if (userJson is not null)
+        {
+            fields["user"] = userJson;
+        }
+
+        return (new Uri(redirectUri), fields);
     }
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -83,9 +144,10 @@ public sealed class FakeOidcProvider : HttpMessageHandler
                 ["token_endpoint"] = Issuer + "token",
                 ["jwks_uri"] = Issuer + "jwks",
                 ["response_types_supported"] = new[] { "code" },
+                ["response_modes_supported"] = new[] { "query", "form_post" },
                 ["subject_types_supported"] = new[] { "public" },
                 ["id_token_signing_alg_values_supported"] = new[] { this.UseEs256 ? "ES256" : "RS256" },
-                ["scopes_supported"] = new[] { "openid", "email", "profile" },
+                ["scopes_supported"] = new[] { "openid", "email", "profile", "name" },
                 ["grant_types_supported"] = new[] { "authorization_code" },
                 ["code_challenge_methods_supported"] = new[] { "S256" },
                 ["token_endpoint_auth_methods_supported"] = new[] { "client_secret_basic", "client_secret_post" },
@@ -106,6 +168,7 @@ public sealed class FakeOidcProvider : HttpMessageHandler
 
         if (request.Method == HttpMethod.Post && path == "/token")
         {
+            this.TokenRequestCount++;
             var form = QueryHelpers.ParseQuery(await request.Content!.ReadAsStringAsync(cancellationToken));
             lock (this._gate)
             {
@@ -146,10 +209,33 @@ public sealed class FakeOidcProvider : HttpMessageHandler
         if (pending.User.Email is not null)
         {
             claims.Add(new Claim("email", pending.User.Email));
-            if (!pending.User.OmitEmailVerified)
+            if (pending.EmailVerifiedClaim is not ClaimControl.OmitValue)
             {
-                claims.Add(new Claim("email_verified", pending.User.EmailVerified ? "true" : "false", ClaimValueTypes.Boolean));
+                switch (pending.EmailVerifiedClaim)
+                {
+                    case bool b:
+                        claims.Add(new Claim("email_verified", b ? "true" : "false", ClaimValueTypes.Boolean));
+                        break;
+                    case string s:
+                        claims.Add(new Claim("email_verified", s, ClaimValueTypes.String));
+                        break;
+                    default:
+                        if (!pending.User.OmitEmailVerified)
+                        {
+                            claims.Add(new Claim("email_verified", pending.User.EmailVerified ? "true" : "false", ClaimValueTypes.Boolean));
+                        }
+                        break;
+                }
             }
+        }
+
+        if (pending.IsPrivateEmailClaim is bool privBool)
+        {
+            claims.Add(new Claim("is_private_email", privBool ? "true" : "false", ClaimValueTypes.Boolean));
+        }
+        else if (pending.IsPrivateEmailClaim is string privStr)
+        {
+            claims.Add(new Claim("is_private_email", privStr, ClaimValueTypes.String));
         }
 
         if (pending.User.Name is not null)
@@ -163,7 +249,7 @@ public sealed class FakeOidcProvider : HttpMessageHandler
             : new SigningCredentials(pending.Fault == IdTokenFault.UnpublishedSigningKey ? this._foreignKey : this._signingKey, SecurityAlgorithms.RsaSha256);
         var token = new JwtSecurityToken(
             Issuer,
-            pending.Fault == IdTokenFault.WrongAudience ? "someone-else" : ClientId,
+            pending.Fault == IdTokenFault.WrongAudience ? "someone-else" : pending.ClientId,
             claims,
             now.UtcDateTime.AddSeconds(-1),
             now.UtcDateTime.AddMinutes(10),
@@ -181,13 +267,86 @@ public sealed class FakeOidcProvider : HttpMessageHandler
 
     private bool ClientAuthenticated(HttpRequestMessage request, Dictionary<string, Microsoft.Extensions.Primitives.StringValues> form)
     {
+        var clientId = form["client_id"].ToString();
+        var clientSecret = form["client_secret"].ToString();
         if (request.Headers.Authorization is { Scheme: "Basic", Parameter: { } basic })
         {
             var pair = Encoding.UTF8.GetString(Convert.FromBase64String(basic)).Split(':', 2);
-            return Uri.UnescapeDataString(pair[0].Replace('+', ' ')) == ClientId && Uri.UnescapeDataString(pair[1].Replace('+', ' ')) == ClientSecret;
+            clientId = Uri.UnescapeDataString(pair[0].Replace('+', ' '));
+            clientSecret = Uri.UnescapeDataString(pair[1].Replace('+', ' '));
         }
 
-        return form["client_id"] == ClientId && form["client_secret"] == ClientSecret;
+        if (clientId == AppleClientId && this.ExpectedApplePublicKey is not null)
+        {
+            var formSecret = form["client_secret"].ToString();
+            return !string.IsNullOrEmpty(formSecret) && this.VerifyAppleClientSecretJwt(formSecret);
+        }
+
+        return clientId == ClientId && clientSecret == ClientSecret;
+    }
+
+    private bool VerifyAppleClientSecretJwt(string jwt)
+    {
+        var handler = new JwtSecurityTokenHandler();
+        if (!handler.CanReadToken(jwt))
+        {
+            return false;
+        }
+
+        var key = new ECDsaSecurityKey(this.ExpectedApplePublicKey) { KeyId = AppleKeyId };
+        var now = this.Clock().UtcDateTime;
+        var parameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = AppleTeamId,
+            ValidateAudience = true,
+            ValidAudience = Issuer.TrimEnd('/'),
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = key,
+            ValidAlgorithms = [SecurityAlgorithms.EcdsaSha256],
+            ValidateLifetime = true,
+            ClockSkew = TimeSpan.FromSeconds(5),
+            LifetimeValidator = (notBefore, expires, _, _) =>
+                expires.HasValue && expires.Value > now && (!notBefore.HasValue || notBefore.Value <= now.AddSeconds(5)),
+        };
+
+        try
+        {
+            var principal = handler.ValidateToken(jwt, parameters, out var validatedToken);
+            if (validatedToken is not JwtSecurityToken token)
+            {
+                return false;
+            }
+
+            if (token.Header.Alg != SecurityAlgorithms.EcdsaSha256 || token.Header.Kid != AppleKeyId)
+            {
+                return false;
+            }
+
+            if (principal.FindFirst("sub")?.Value != AppleClientId && token.Subject != AppleClientId)
+            {
+                return false;
+            }
+
+            if (!token.Payload.ContainsKey("iat") || Math.Abs((token.IssuedAt - now).TotalSeconds) > 5)
+            {
+                return false;
+            }
+
+            var iat = token.IssuedAt;
+            var exp = token.ValidTo;
+            if (Math.Abs((exp - iat).TotalMinutes - 5) > 0.1)
+            {
+                return false;
+            }
+
+            this.LastClientSecretJwt = jwt;
+            return true;
+        }
+        catch (Exception ex) when (ex is SecurityTokenException or ArgumentException)
+        {
+            return false;
+        }
     }
 
     private static bool PkceMatches(string verifier, string challenge) =>
@@ -210,7 +369,25 @@ public sealed class FakeOidcProvider : HttpMessageHandler
         return key;
     }
 
-    private sealed record PendingCode(string Nonce, string CodeChallenge, string RedirectUri, FakeUser User, IdTokenFault Fault);
+    private sealed record PendingCode(
+        string Nonce,
+        string CodeChallenge,
+        string RedirectUri,
+        string ClientId,
+        FakeUser User,
+        IdTokenFault Fault,
+        object? EmailVerifiedClaim,
+        object? IsPrivateEmailClaim);
+}
+
+public static class ClaimControl
+{
+    public sealed class OmitValue
+    {
+        internal OmitValue() { }
+    }
+
+    public static readonly OmitValue Omit = new();
 }
 
 public sealed record FakeUser(string Subject, string? Email, bool EmailVerified, string? Name, bool OmitEmailVerified = false);

@@ -136,6 +136,19 @@ builder.Services.AddControllers(options =>
     .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddOpenApi();
 builder.Services.AddPlatformProblemDetails();
+builder.Services.PostConfigure<ProblemDetailsOptions>(options =>
+{
+    var previous = options.CustomizeProblemDetails;
+    options.CustomizeProblemDetails = ctx =>
+    {
+        previous?.Invoke(ctx);
+        if (ctx.HttpContext.Request.Path.Value?.EndsWith("/callback/complete", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            ctx.HttpContext.Response.Headers.CacheControl = "no-store";
+            ctx.HttpContext.Response.Headers["Referrer-Policy"] = "no-referrer";
+        }
+    };
+});
 builder.Services.AddScoped<IValidator<RegisterRequest>, RegisterRequestValidator>();
 builder.Services.AddScoped<IValidator<CompleteRegistrationRequest>, CompleteRegistrationRequestValidator>();
 builder.Services.AddScoped<IValidator<VerifyEmailRequest>, VerifyEmailRequestValidator>();
@@ -438,6 +451,7 @@ builder.Services.AddScoped<VerifyEmailHandler>();
 builder.Services.AddScoped<LoginHandler>();
 builder.Services.AddScoped<LoginChallengeIssuer>();
 builder.Services.AddScoped<SocialLoginHandler>();
+builder.Services.AddScoped<SocialCallbackHandler>();
 builder.Services.AddScoped<SocialSignupHandler>();
 builder.Services.AddScoped<SocialIdentityHandler>();
 builder.Services.AddScoped<ForgotPasswordHandler>();
@@ -530,6 +544,11 @@ builder.Services.AddOAuthServer(builder.Configuration, requireHttps);
 builder.Services.AddSocialLogin(builder.Configuration, requireHttps);
 
 var app = builder.Build();
+
+foreach (var warning in app.Services.GetRequiredService<IdentityApi.Social.SocialProviderCatalog>().Warnings)
+{
+    app.Logger.LogWarning("{Warning}", warning);
+}
 
 if (!app.Environment.IsDevelopment())
 {
