@@ -18,7 +18,7 @@ async function mockAuthenticatedMember(page: import('@playwright/test').Page) {
       }),
     }),
   )
-  await page.route('**/api/v1/member/password-status', (route) =>
+  await page.route('**/api/v1/member/password/status', (route) =>
     route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -57,7 +57,10 @@ test('登入頁顯示符合 LINE 品牌規範的「使用 LINE 登入」按鈕�
   // LINE 官方規範：底色 #06C755、文字 #FFFFFF、白色官方 SVG 圖示
   await expect(lineBtn).toHaveCSS('background-color', 'rgb(6, 199, 85)')
   await expect(lineBtn).toHaveCSS('color', 'rgb(255, 255, 255)')
-  await expect(lineBtn.locator('svg')).toBeVisible()
+  const lineSvg = lineBtn.locator('svg')
+  await expect(lineSvg).toBeVisible()
+  // 確保不是落入其他提供者的彩色 SVG，主要圖示路徑為白色單色
+  await expect(lineSvg.locator('path').first()).toHaveCSS('fill', 'rgb(255, 255, 255)')
 })
 
 test('社群登入 link-required 回呼顯示 LINE 提示文案', async ({ page }) => {
@@ -110,6 +113,7 @@ test('已綁定社群帳號管理清單顯示 LINE 名稱與未綁定時的綁�
 
   await page.goto(`${BASE}/social-identities`)
   await expect(page.getByText('LINE', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '綁定 LINE' })).toHaveCount(0)
 
   linked = false
   await page.reload()
