@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -332,5 +332,98 @@ test.describe('S3／S4 場景劇本檢核（#233）', () => {
       expect(content).toContain(`new Director(page, '${s.id}'`)
       expect(content).toContain(`saveScenarioVideo(page, '${s.webm}')`)
     }
+  })
+})
+
+test.describe('全套場景影片整合、README 操作手冊與手動錄影工作流（#236）', () => {
+  const ALL_SCENARIOS = [
+    { id: 'S1', name: '01-member-lifecycle', file: '01-member-lifecycle.webm' },
+    { id: 'S2', name: '02-developer-admin-sso-consent', file: '02-developer-admin-sso-consent.webm' },
+    { id: 'S3', name: '03-field-change-routing', file: '03-field-change-routing.webm' },
+    { id: 'S4', name: '04-member-security-and-sessions', file: '04-member-security-and-sessions.webm' },
+    { id: 'S5', name: '05-admin-governance-circuit-breaker', file: '05-admin-governance-circuit-breaker.webm' },
+    { id: 'S6', name: '06-employee-openldap-lifecycle', file: '06-employee-openldap-lifecycle.webm' },
+  ] as const
+
+  test('playwright.record.config.ts --list 全部 6 支場景就緒且不送出請求', async () => {
+    const result = await runRecordList(COMPLETE_RECORD_ENV)
+    expect(result.code, `輸出：\n${result.output}`).toBe(0)
+    expect(result.requests).toBe('')
+    for (const s of ALL_SCENARIOS) {
+      expect(result.output, `缺少場景 ${s.name}`).toContain(s.name)
+    }
+  })
+
+  test('離線展示頁於 6 支影片皆存在時全數標示已錄製', () => {
+    const outDir = mkdtempSync(join(tmpdir(), 'e2e-236-index-'))
+    try {
+      for (const s of ALL_SCENARIOS) {
+        writeFileSync(join(outDir, s.file), 'dummy')
+      }
+      execFileSync('npm', ['run', '--silent', 'record:index', '--', outDir], { cwd: ROOT, encoding: 'utf8' })
+
+      const html = readFileSync(join(outDir, 'index.html'), 'utf8')
+      expect(html).not.toContain('尚未錄製')
+      for (const s of ALL_SCENARIOS) {
+        expect(html).toContain(`data-scenario="${s.id}"`)
+        expect(html).toContain(`./${s.file}`)
+      }
+    } finally {
+      rmSync(outDir, { recursive: true, force: true })
+    }
+  })
+
+  test('README.md 補齊隔離錄影環境變數、Compose 疊加啟動／清理、錄影與展示頁檢視說明', () => {
+    const readme = readFileSync(join(ROOT, 'README.md'), 'utf8')
+    expect(readme, '須說明 E2E_DEMO_HUB_PORT 隔離埠與 8094 防護規則').toContain('E2E_DEMO_HUB_PORT')
+    expect(readme, '須說明預設 demo 埠 8094 不可使用').toContain('8094')
+    expect(readme, '須說明 docker-compose.record.yml 疊加啟動與清理指令').toContain('docker-compose.record.yml')
+    expect(readme, '須說明 npm run record:scenarios 錄影指令').toContain('npm run record:scenarios')
+    expect(readme, '須說明離線展示頁 artifacts/scenario-videos/index.html').toContain('artifacts/scenario-videos/index.html')
+  })
+
+  test('選配手動錄影工作流僅設定 workflow_dispatch、支援全部或單一場景並上傳 14 天 Artifact', () => {
+    const workflowsDir = join(ROOT, '.github/workflows')
+    const workflowFiles = readdirSync(workflowsDir).filter(
+      (f) => /\.(ya?ml)$/i.test(f) && f !== 'ci.yml',
+    )
+    expect(workflowFiles.length, '.github/workflows/ 須新增選配手動錄影工作流檔案').toBeGreaterThan(0)
+
+    const recordWorkflow = workflowFiles
+      .map((name) => ({
+        name,
+        raw: readFileSync(join(workflowsDir, name), 'utf8'),
+      }))
+      .find((f) => f.raw.includes('record:scenarios') || f.raw.includes('scenario-videos'))
+
+    expect(recordWorkflow, '須有執行 record:scenarios 或產出 scenario-videos 的工作流').toBeTruthy()
+    const doc = parseYaml(recordWorkflow!.raw) as {
+      on?: Record<string, { inputs?: Record<string, { type?: string; options?: string[]; default?: string }> }>
+      permissions?: Record<string, string>
+      jobs?: Record<string, { steps?: Array<{ uses?: string; with?: Record<string, unknown>; run?: string }> }>
+    }
+
+    const triggers = Object.keys(doc.on ?? {})
+    expect(triggers, '不可掛載 push／pull_request，僅限 workflow_dispatch').toEqual(['workflow_dispatch'])
+
+    const inputs = Object.values(doc.on?.workflow_dispatch?.inputs ?? {})
+    expect(inputs.length, 'workflow_dispatch 須提供場景選擇輸入').toBeGreaterThan(0)
+    const scenarioInput = inputs.find((i) => Array.isArray(i.options) && i.options.length >= 7)
+    expect(scenarioInput, '須提供「全部」與 S1～S6 單一場景選項').toBeTruthy()
+
+    const allSteps = Object.values(doc.jobs ?? {}).flatMap((job) => job.steps ?? [])
+    const runText = allSteps.map((s) => s.run ?? '').join('\n')
+    expect(runText, '工作流須啟動隔離錄影 Compose 疊加層').toContain('docker-compose.record.yml')
+    expect(runText, '工作流須設定 E2E_DEMO_HUB_PORT').toContain('E2E_DEMO_HUB_PORT')
+    expect(runText, '工作流須執行 npm run record:scenarios').toContain('npm run record:scenarios')
+
+    const uploadStep = allSteps.find((s) => (s.uses ?? '').startsWith('actions/upload-artifact'))
+    expect(uploadStep, '須使用 actions/upload-artifact 上傳錄影產物').toBeTruthy()
+    expect(String(uploadStep?.with?.path ?? '')).toContain('artifacts/scenario-videos')
+    expect(uploadStep?.with?.['retention-days']).toBe(14)
+
+    const ciRaw = readFileSync(join(workflowsDir, 'ci.yml'), 'utf8')
+    expect(ciRaw, 'PR 必跑 ci.yml 不得納入錄影工作').not.toContain('record:scenarios')
+    expect(ciRaw, 'PR 必跑 ci.yml 不得納入 docker-compose.record.yml').not.toContain('docker-compose.record.yml')
   })
 })
