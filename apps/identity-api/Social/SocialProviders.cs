@@ -8,7 +8,7 @@ using static OpenIddict.Abstractions.OpenIddictConstants;
 
 namespace IdentityApi.Social;
 
-// 社群登入提供者的設定（環境變數 Social__{Name}__Enabled / ClientId / ClientSecret / Issuer）。
+// 社群登入提供者的設定（環境變數 Social__{Name}__Enabled / ClientId / ClientSecret / Issuer / 選填 RequestEmail）。
 // 未啟用或缺少 Client ID／Secret 的提供者視同不存在：不出現在清單，登入端點回 404。
 public sealed record SocialProvider(
     string Name,
@@ -36,13 +36,15 @@ public sealed partial class SocialProviderCatalog(IReadOnlyList<SocialProvider> 
     public SocialProvider? Find(string name) =>
         this.Providers.FirstOrDefault(provider => provider.Name.Equals(name, StringComparison.Ordinal));
 
+    // Issuer 可由設定覆寫，測試藉此改指向假提供者。
     private static readonly Dictionary<string, string> DefaultIssuers = new()
     {
         ["google"] = "https://accounts.google.com/",
         ["microsoft"] = "https://login.microsoftonline.com/common/v2.0",
+        ["line"] = "https://access.line.me",
     };
 
-    // Microsoft 與 Facebook 的 email 無法確定已驗證，一律視為未驗證，永遠不會自動綁定。
+    // Microsoft、LINE 與 Facebook 的 email 無法確定已驗證，一律視為未驗證，永遠不會自動綁定。
     private static readonly HashSet<string> EmailVerifiedTrusted = ["google"];
 
     [GeneratedRegex(@"^v\d+\.\d+$")]
@@ -63,7 +65,14 @@ public sealed partial class SocialProviderCatalog(IReadOnlyList<SocialProvider> 
                 continue;
             }
 
-            providers.Add(new SocialProvider(name, new Uri(section["Issuer"] ?? defaultIssuer), clientId, clientSecret, EmailVerifiedTrusted.Contains(name), section["Issuer"] is null && name == "microsoft" ? section["Tenant"] ?? "common" : null));
+            providers.Add(new SocialProvider(
+                name,
+                new Uri(section["Issuer"] ?? defaultIssuer),
+                clientId,
+                clientSecret,
+                EmailVerifiedTrusted.Contains(name),
+                section["Issuer"] is null && name == "microsoft" ? section["Tenant"] ?? "common" : null,
+                section.GetValue("RequestEmail", true)));
         }
 
         if (TryBuildFacebook(configuration.GetSection("Social:Facebook"), warnings) is { } facebook)
@@ -164,6 +173,18 @@ public static class SocialLoginExtensions
 
             options.UseSystemNetHttp();
 
+            // LINE Discovery 僅公開 ES256 公鑰，Token 端點預設回傳 HS256；僅依提供者名稱附加 id_token_key_type=JWK 改以 ES256 簽發。
+            options.AddEventHandler<OpenIddictClientEvents.PrepareTokenRequestContext>(builder =>
+                builder.UseInlineHandler(context =>
+                {
+                    if (string.Equals(context.Registration.ProviderName, "line", StringComparison.Ordinal))
+                    {
+                        context.Request["id_token_key_type"] = "JWK";
+                    }
+
+                    return default;
+                }));
+
             foreach (var provider in catalog.Providers)
             {
                 if (provider.Name == "facebook")
@@ -194,7 +215,9 @@ public static class SocialLoginExtensions
                     ClientSecret = provider.ClientSecret,
                     RedirectUri = new Uri(provider.CallbackPath, UriKind.Relative),
                 };
-                registration.Scopes.UnionWith(["openid", "email", "profile"]);
+                registration.Scopes.UnionWith(provider.RequestEmail
+                    ? ["openid", "email", "profile"]
+                    : ["openid", "profile"]);
                 options.AddRegistration(registration);
             }
 

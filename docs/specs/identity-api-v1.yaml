@@ -57,7 +57,7 @@ tags:
   - name: Connected Apps
     description: 已授權存取之第三方應用程式 (Connected Apps) 檢視與權限撤銷
   - name: Social Login
-    description: 第三方社群登入（第一階段：Google、Microsoft）、補填 Email、社群帳號綁定管理與無密碼會員設定密碼；規格見 docs/specs/social-login-spec.md
+    description: 第三方社群登入（Google、Microsoft、LINE）、補填 Email、社群帳號綁定管理與無密碼會員設定密碼；規格見 docs/specs/social-login-spec.md
 
 paths:
   /health:
@@ -2031,7 +2031,7 @@ paths:
         - Social Login
       summary: 取得已啟用的社群登入提供者 (List Social Providers)
       description: |
-        登入頁用來決定要顯示哪些社群登入按鈕；只回傳目前已啟用的提供者（例如 `google`、`microsoft`、`facebook`）。
+        登入頁用來決定要顯示哪些社群登入按鈕；只回傳目前已啟用的提供者（`google`、`microsoft`、`line`、`facebook`）。
       operationId: listSocialProviders
       security: []
       responses:
@@ -2094,7 +2094,7 @@ paths:
       description: |
         提供者完成驗證後由瀏覽器帶回。伺服器驗證 `state`、`nonce` 與 `id_token` 簽章後，以（提供者, `sub`）找到會員；結果以重新導向目標表達（302）；綁定社群帳號時寫入資料庫失敗、且原因不是重複綁定，回 500：
 
-        1. **已有此社群身分**，或**可自動綁定**（提供者回報 email 已驗證，且本站同 email 會員的 Email 也已驗證；Microsoft 因 email 一律視為未驗證，永不自動綁定）：套用與密碼登入相同的登入後處理（停用、登入紀錄、新位置通知）。
+        1. **已有此社群身分**，或**可自動綁定**（提供者回報 email 已驗證，且本站同 email 會員的 Email 也已驗證；Microsoft、LINE 因 email 一律視為未驗證，永不自動綁定）：套用與密碼登入相同的登入後處理（停用、登入紀錄、新位置通知）。
            - 無需第二因子（未啟用 2FA，或帶有效 `trusted_device` Cookie）：發行 Session Cookie，302 到 `returnUrl`（未帶則為會員中心首頁）。
            - 須第二因子：不發 Cookie，302 到會員登入頁，查詢字串 `social=two-factor`、`challengeToken`（沿用 `POST /api/v1/auth/login` 的待驗證票證）與 `returnUrl`，前端再呼叫 `POST /api/v1/auth/login/two-factor`。
         2. **本站已有同 email 的會員但不能自動綁定（含 `auth_source = ldap` 的員工帳號）**：不建立、不綁定，302 到登入頁 `social=link-required&provider=…`，請會員先用原方式登入，再到會員中心綁定。即使員工帳號與提供者的 Email 皆已驗證，亦**永不自動綁定**。
@@ -3441,8 +3441,9 @@ components:
       enum:
         - google
         - microsoft
+        - line
         - facebook
-      description: 支援的社群提供者（目前已包含 `google`、`microsoft`、`facebook`；日後依序擴充 `line`、`apple`）。
+      description: 支援的社群提供者（`google`、`microsoft`、`line`、`facebook`）；日後依序擴充 `apple`。
     SocialProviderListResponse:
       type: object
       required:
@@ -4417,8 +4418,9 @@ components:
             - reentry
             - google
             - microsoft
+            - line
             - facebook
-          description: 登入方式（`google`、`microsoft`、`facebook` 為社群登入，值為提供者名稱；`two-factor` 為密碼加第二因子；`trusted-device` 為密碼加信任裝置 Cookie、略過第二因子；`reentry` 為已登入會員在敏感操作重新輸入密碼的失敗紀錄（只記失敗與被拒）；之後的 OAuth 登入沿用此欄位擴充，client 應容忍未知值）
+          description: 登入方式（`google`、`microsoft`、`line`、`facebook` 為社群登入，值為提供者名稱；`two-factor` 為密碼加第二因子；`trusted-device` 為密碼加信任裝置 Cookie、略過第二因子；`reentry` 為已登入會員在敏感操作重新輸入密碼的失敗紀錄（只記失敗與被拒）；之後的 OAuth 登入沿用此欄位擴充，client 應容忍未知值）
         ipAddress:
           type: string
           description: 完整客戶端 IP
