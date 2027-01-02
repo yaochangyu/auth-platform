@@ -1,7 +1,10 @@
 using System.Security.Cryptography;
+using System.IdentityModel.Tokens.Jwt;
 using System.Text;
 using System.Text.RegularExpressions;
 using IdentityApi.OAuth;
+using Microsoft.AspNetCore;
+using Microsoft.IdentityModel.Tokens;
 using OpenIddict.Abstractions;
 using OpenIddict.Client;
 using static OpenIddict.Abstractions.OpenIddictConstants;
@@ -19,13 +22,16 @@ public sealed record SocialProvider(
     string? Tenant = null,
     bool RequestEmail = true,
     string? GraphApiVersion = null,
-    bool UsesCustomIssuer = false)
+    bool UsesCustomIssuer = false,
+    AppleClientCredentials? Apple = null)
 {
     // OpenIddict 註冊時使用的提供者名稱（整合版的名稱為 Microsoft）。
     public string RegistrationName => this.Tenant is not null ? "Microsoft" : this.Name;
 
     public string CallbackPath => $"/api/v1/auth/external/{this.Name}/callback";
 }
+
+public sealed record AppleClientCredentials(string TeamId, string KeyId, ECDsaSecurityKey SigningKey);
 
 public sealed partial class SocialProviderCatalog(IReadOnlyList<SocialProvider> providers, IReadOnlyList<string>? warnings = null)
 {
@@ -45,7 +51,7 @@ public sealed partial class SocialProviderCatalog(IReadOnlyList<SocialProvider> 
     };
 
     // Microsoft、LINE 與 Facebook 的 email 無法確定已驗證，一律視為未驗證，永遠不會自動綁定。
-    private static readonly HashSet<string> EmailVerifiedTrusted = ["google"];
+    private static readonly HashSet<string> EmailVerifiedTrusted = ["google", "apple"];
 
     [GeneratedRegex(@"^v\d+\.\d+$")]
     private static partial Regex GraphApiVersionPattern();
@@ -54,7 +60,6 @@ public sealed partial class SocialProviderCatalog(IReadOnlyList<SocialProvider> 
     {
         var providers = new List<SocialProvider>();
         var warnings = new List<string>();
-
         foreach (var (name, defaultIssuer) in DefaultIssuers)
         {
             var section = configuration.GetSection($"Social:{char.ToUpperInvariant(name[0])}{name[1..]}");
@@ -80,7 +85,100 @@ public sealed partial class SocialProviderCatalog(IReadOnlyList<SocialProvider> 
             providers.Add(facebook);
         }
 
+        TryLoadApple(configuration.GetSection("Social:Apple"), providers, warnings);
+
         return new SocialProviderCatalog(providers, warnings);
+    }
+
+    private static void TryLoadApple(IConfigurationSection section, List<SocialProvider> providers, List<string> warnings)
+    {
+        if (!section.GetValue("Enabled", false))
+        {
+            return;
+        }
+
+        var clientId = section["ClientId"];
+        var teamId = section["TeamId"];
+        var keyId = section["KeyId"];
+        if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(teamId) || string.IsNullOrWhiteSpace(keyId))
+        {
+            warnings.Add("Apple 社群登入設定無效：缺少 ClientId、TeamId 或 KeyId，已停用（Fail-Closed）。");
+            return;
+        }
+
+        var keyFile = section["PrivateKeyFile"];
+        string? pem;
+        if (!string.IsNullOrWhiteSpace(keyFile))
+        {
+            try
+            {
+                pem = File.ReadAllText(keyFile);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                warnings.Add($"Apple 社群登入設定無效：無法讀取 PrivateKeyFile（{ex.GetType().Name}），已停用（Fail-Closed）。");
+                return;
+            }
+        }
+        else
+        {
+            pem = section["PrivateKey"]?.Replace("\\n", "\n", StringComparison.Ordinal);
+        }
+
+        if (!TryParseEcP256Pkcs8(pem, keyId, out var signingKey))
+        {
+            warnings.Add("Apple 社群登入設定無效：私鑰缺失或非合法 ECDSA P-256（PKCS#8 PEM）格式，已停用（Fail-Closed）。");
+            return;
+        }
+
+        var issuerRaw = section["Issuer"];
+        var issuerText = string.IsNullOrWhiteSpace(issuerRaw) ? "https://appleid.apple.com" : issuerRaw.TrimEnd('/');
+        if (!Uri.TryCreate(issuerText, UriKind.Absolute, out var issuerUri)
+            || (issuerUri.Scheme != Uri.UriSchemeHttps && issuerUri.Scheme != Uri.UriSchemeHttp))
+        {
+            warnings.Add("Apple 社群登入設定無效：Issuer 不是有效的絕對網址，已停用（Fail-Closed）。");
+            return;
+        }
+
+        providers.Add(new SocialProvider(
+            "apple",
+            issuerUri,
+            clientId.Trim(),
+            string.Empty,
+            TrustsEmailVerified: true,
+            Apple: new AppleClientCredentials(teamId.Trim(), keyId.Trim(), signingKey!)));
+    }
+
+    private static bool TryParseEcP256Pkcs8(string? pem, string keyId, out ECDsaSecurityKey? securityKey)
+    {
+        securityKey = null;
+        if (string.IsNullOrWhiteSpace(pem)
+            || !PemEncoding.TryFind(pem, out var pemFields)
+            || !pem.AsSpan(pemFields.Label).SequenceEqual("PRIVATE KEY"))
+        {
+            return false;
+        }
+
+        ECDsa? ecdsa = null;
+        try
+        {
+            ecdsa = ECDsa.Create();
+            ecdsa.ImportFromPem(pem);
+            var parameters = ecdsa.ExportParameters(false);
+            if (ecdsa.KeySize != 256 || parameters.Curve.Oid?.Value != ECCurve.NamedCurves.nistP256.Oid?.Value)
+            {
+                ecdsa.Dispose();
+                return false;
+            }
+
+            securityKey = new ECDsaSecurityKey(ecdsa) { KeyId = keyId.Trim() };
+            return true;
+        }
+        catch (Exception ex) when (ex is ArgumentException or CryptographicException or NotSupportedException)
+        {
+            ecdsa?.Dispose();
+            return false;
+        }
     }
 
     private static SocialProvider? TryBuildFacebook(IConfigurationSection section, List<string> warnings)
@@ -207,7 +305,28 @@ public static class SocialLoginExtensions
                     continue;
                 }
 
-                var registration = new OpenIddictClientRegistration
+                if (provider.Apple is not null)
+                {
+                    var registration = new OpenIddictClientRegistration
+                    {
+                        ProviderName = provider.Name,
+                        Issuer = provider.Issuer,
+                        ClientId = provider.ClientId,
+                        ClientSecret = "dynamic-es256-jwt",
+                        RedirectUri = new Uri(provider.CallbackPath, UriKind.Relative),
+                    };
+                    registration.Scopes.UnionWith(["openid", "email", "name"]);
+                    options.AddRegistration(registration);
+                    continue;
+                }
+
+                if (provider.GraphApiVersion is not null)
+                {
+                    AddFacebookRegistration(options, provider);
+                    continue;
+                }
+
+                var oidcRegistration = new OpenIddictClientRegistration
                 {
                     ProviderName = provider.Name,
                     Issuer = provider.Issuer,
@@ -215,10 +334,26 @@ public static class SocialLoginExtensions
                     ClientSecret = provider.ClientSecret,
                     RedirectUri = new Uri(provider.CallbackPath, UriKind.Relative),
                 };
-                registration.Scopes.UnionWith(provider.RequestEmail
+                oidcRegistration.Scopes.UnionWith(provider.RequestEmail
                     ? ["openid", "email", "profile"]
                     : ["openid", "profile"]);
-                options.AddRegistration(registration);
+                options.AddRegistration(oidcRegistration);
+            }
+
+            if (catalog.Find("apple")?.Apple is not null)
+            {
+                options.AddEventHandler<OpenIddictClientEvents.PrepareAuthorizationRequestContext>(builder =>
+                    builder.UseInlineHandler(context =>
+                    {
+                        if (string.Equals(context.Registration.ProviderName, "apple", StringComparison.OrdinalIgnoreCase))
+                        {
+                            context.Request.ResponseMode = OpenIddictConstants.ResponseModes.FormPost;
+                        }
+                        return ValueTask.CompletedTask;
+                    }));
+
+                options.AddEventHandler<OpenIddictClientEvents.PrepareTokenRequestContext>(builder =>
+                    builder.UseScopedHandler<AppleClientSecretHandler>());
             }
 
             if (catalog.Find("facebook") is { } facebook)
@@ -227,7 +362,42 @@ public static class SocialLoginExtensions
             }
         });
 
+        services.AddScoped<AppleClientSecretHandler>();
+        services.AddHostedService<SocialProviderWarningLogger>();
+
         return services;
+    }
+
+    private sealed class AppleClientSecretHandler(TimeProvider timeProvider, SocialProviderCatalog catalog)
+        : IOpenIddictClientHandler<OpenIddictClientEvents.PrepareTokenRequestContext>
+    {
+        public ValueTask HandleAsync(OpenIddictClientEvents.PrepareTokenRequestContext context)
+        {
+            if (!string.Equals(context.Registration.ProviderName, "apple", StringComparison.OrdinalIgnoreCase))
+            {
+                return ValueTask.CompletedTask;
+            }
+
+            var appleProvider = catalog.Find("apple");
+            if (appleProvider?.Apple is not { } appleCredentials)
+            {
+                return ValueTask.CompletedTask;
+            }
+
+            var now = timeProvider.GetUtcNow();
+            var jwt = new JwtSecurityToken(
+                issuer: appleCredentials.TeamId,
+                audience: appleProvider.Issuer.ToString().TrimEnd('/'),
+                claims: [new System.Security.Claims.Claim("sub", appleProvider.ClientId)],
+                notBefore: null,
+                expires: now.UtcDateTime.AddMinutes(5),
+                signingCredentials: new SigningCredentials(appleCredentials.SigningKey, SecurityAlgorithms.EcdsaSha256));
+            jwt.Payload["iat"] = now.ToUnixTimeSeconds();
+            context.Request.ClientId = appleProvider.ClientId;
+            context.Request.ClientSecret = new JwtSecurityTokenHandler().WriteToken(jwt);
+            context.ClientAuthenticationMethod = OpenIddictConstants.ClientAuthenticationMethods.ClientSecretPost;
+            return ValueTask.CompletedTask;
+        }
     }
 
     private static void AddFacebookRegistration(OpenIddictClientBuilder options, SocialProvider provider)

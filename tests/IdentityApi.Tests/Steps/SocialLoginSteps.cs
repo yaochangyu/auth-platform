@@ -642,6 +642,8 @@ public partial class SocialLoginSteps(PostgreSqlTestBase testBase, ScenarioConte
 
         public void RemoveCookie(string name) => this._cookies.Remove(name);
 
+        public IReadOnlyDictionary<string, string> GetCookies() => this._cookies;
+
         public string? Ip { get; set; } = ip;
 
         public string? UserAgent { get; set; } = userAgent;

@@ -1,6 +1,6 @@
 using System.Diagnostics;
-using IdentityApi.Entities;
 using System.Security.Claims;
+using IdentityApi.Entities;
 using IdentityApi.Handlers;
 using IdentityApi.Security;
 using IdentityApi.Social;
@@ -30,6 +30,7 @@ public record SocialSignupResponse(string? ReturnUrl);
 public class ExternalAuthController(
     SocialProviderCatalog catalog,
     SocialLoginHandler socialLoginHandler,
+    SocialCallbackHandler socialCallbackHandler,
     SocialSignupHandler socialSignupHandler,
     SocialIdentityHandler socialIdentityHandler,
     SessionStore sessionStore,
@@ -77,39 +78,133 @@ public class ExternalAuthController(
 
     [HttpGet("{provider}/callback")]
     [ProducesResponseType(StatusCodes.Status302Found)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
     public async Task<IActionResult> Callback(string provider, CancellationToken cancellationToken)
     {
-        var result = await this.HttpContext.AuthenticateAsync(OpenIddictClientAspNetCoreDefaults.AuthenticationScheme);
-        var principal = result.Principal;
-        var subject = principal?.FindFirstValue(Claims.Subject);
-        if (!result.Succeeded || principal is null || string.IsNullOrEmpty(subject)
-            || !string.Equals(principal.FindFirstValue(Claims.Private.ProviderName), provider, StringComparison.OrdinalIgnoreCase))
+        var registered = catalog.Find(provider);
+        if (registered is null || registered.Apple is not null)
         {
-            // 綁定流程失敗（例如在提供者端取消）：回到發起綁定的頁面，而不是登入頁。
-            if (result.Properties?.GetString(SocialIdentitiesController.LinkMemberItem) is not null)
-            {
-                var failedReturn = result.Properties.GetString(ReturnUrlItem);
-                var safeReturn = !string.IsNullOrEmpty(failedReturn) && ReturnUrlPolicy.IsValid(failedReturn, !configuration.GetValue("Auth:RequireHttps", true), allowRelative: false) ? failedReturn : this.MemberHomeUrl();
-                return this.LinkResultRedirect(safeReturn, ("social", "error"), ("code", "failed"));
-            }
+            return this.LoginPageRedirect(("social", "error"), ("code", "failed"));
+        }
 
+        var auth = await this.AuthenticateCallbackAsync(provider);
+        if (!auth.Succeeded)
+        {
+            return this.Redirect(auth.FailureRedirectUrl!);
+        }
+
+        var principal = auth.Principal!;
+        var profile = new SocialProfile(
+            provider,
+            auth.Subject!,
+            principal.FindFirstValue(Claims.Email),
+            registered.TrustsEmailVerified && bool.TryParse(principal.FindFirstValue(Claims.EmailVerified), out var verified) && verified,
+            principal.FindFirstValue(Claims.Name));
+
+        return await this.CompleteLoginOrLinkAsync(provider, profile, auth.ReturnUrl, auth.LinkMemberIdRaw, cancellationToken);
+    }
+
+    [HttpPost("{provider}/callback")]
+    [ProducesResponseType(StatusCodes.Status303SeeOther)]
+    public async Task<IActionResult> CallbackPost(string provider, CancellationToken cancellationToken)
+    {
+        this.SetNoCacheNoReferrerHeaders();
+        var registered = catalog.Find(provider);
+        if (registered is null || registered.Apple is null)
+        {
+            return this.SeeOther(this.LoginPageUrl(("social", "error"), ("code", "failed")));
+        }
+
+        var auth = await this.AuthenticateCallbackAsync(provider);
+        if (!auth.Succeeded)
+        {
+            return this.SeeOther(auth.FailureRedirectUrl!);
+        }
+
+        var principal = auth.Principal!;
+        Guid? linkMemberId = Guid.TryParse(auth.LinkMemberIdRaw, out var parsedLinkMemberId) ? parsedLinkMemberId : null;
+        var rawUserJson = this.Request.HasFormContentType ? this.Request.Form["user"].ToString() : null;
+        var claimName = principal.FindFirstValue(Claims.Name);
+        var displayName = string.IsNullOrWhiteSpace(claimName) ? SocialCallbackHandler.TryParseAppleUserName(rawUserJson) : claimName;
+        var emailVerified = registered.TrustsEmailVerified && bool.TryParse(principal.FindFirstValue(Claims.EmailVerified), out var verified) && verified;
+        var isPrivateEmail = SocialCallbackHandler.ParseIsPrivateEmail(principal.FindFirstValue("is_private_email"));
+
+        var ticket = await socialCallbackHandler.IssueAsync(
+            provider,
+            auth.Subject!,
+            principal.FindFirstValue(Claims.Email),
+            emailVerified,
+            isPrivateEmail,
+            displayName,
+            auth.ReturnUrl,
+            linkMemberId,
+            cancellationToken);
+
+        return this.SeeOther($"/api/v1/auth/external/{provider}/callback/complete?ticket={Uri.EscapeDataString(ticket)}");
+    }
+
+    [HttpGet("{provider}/callback/complete")]
+    [ProducesResponseType(StatusCodes.Status302Found)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
+    public async Task<IActionResult> CompleteCallback(string provider, [FromQuery] string? ticket, CancellationToken cancellationToken)
+    {
+        this.SetNoCacheNoReferrerHeaders();
+        if (string.IsNullOrWhiteSpace(ticket) || catalog.Find(provider) is null)
+        {
+            return this.LoginPageRedirect(("social", "error"), ("code", "failed"));
+        }
+
+        var consumed = await socialCallbackHandler.ConsumeAsync(provider, ticket, cancellationToken);
+        if (consumed is null)
+        {
             return this.LoginPageRedirect(("social", "error"), ("code", "failed"));
         }
 
         var profile = new SocialProfile(
             provider,
-            subject,
-            principal.FindFirstValue(Claims.Email),
-            catalog.Find(provider)!.TrustsEmailVerified && bool.TryParse(principal.FindFirstValue(Claims.EmailVerified), out var verified) && verified,
-            principal.FindFirstValue(Claims.Name));
+            consumed.Subject,
+            consumed.Email,
+            consumed.EmailVerified,
+            consumed.Name,
+            consumed.IsPrivateEmail);
 
-        // 發起登入時已驗證過白名單，並存放在 state 權杖內（無法被瀏覽器竄改）；回呼時仍再驗一次（縱深防禦），不符合就視為沒有指定。
+        return await this.CompleteLoginOrLinkAsync(provider, profile, consumed.ReturnUrl, consumed.LinkMemberId?.ToString("N"), cancellationToken);
+    }
+
+    private sealed record CallbackAuthResult(
+        bool Succeeded,
+        ClaimsPrincipal? Principal = null,
+        string? Subject = null,
+        string? ReturnUrl = null,
+        string? LinkMemberIdRaw = null,
+        string? FailureRedirectUrl = null);
+
+    private async Task<CallbackAuthResult> AuthenticateCallbackAsync(string provider)
+    {
+        var result = await this.HttpContext.AuthenticateAsync(OpenIddictClientAspNetCoreDefaults.AuthenticationScheme);
+        var principal = result.Principal;
+        var subject = principal?.FindFirstValue(Claims.Subject);
         var allowHttp = !configuration.GetValue("Auth:RequireHttps", true);
         var stateReturnUrl = result.Properties?.GetString(ReturnUrlItem);
-        var returnUrl = !string.IsNullOrEmpty(stateReturnUrl) && ReturnUrlPolicy.IsValid(stateReturnUrl, allowHttp, allowRelative: false) ? stateReturnUrl : null;
+        var safeReturnUrl = !string.IsNullOrEmpty(stateReturnUrl) && ReturnUrlPolicy.IsValid(stateReturnUrl, allowHttp, allowRelative: false) ? stateReturnUrl : null;
+        var linkMemberRaw = result.Properties?.GetString(SocialIdentitiesController.LinkMemberItem);
 
+        if (!result.Succeeded || principal is null || string.IsNullOrEmpty(subject)
+            || !string.Equals(principal.FindFirstValue(Claims.Private.ProviderName), provider, StringComparison.OrdinalIgnoreCase))
+        {
+            var failureUrl = linkMemberRaw is not null
+                ? QueryHelpers.AddQueryString(safeReturnUrl ?? this.MemberHomeUrl(), new Dictionary<string, string?> { ["social"] = "error", ["code"] = "failed" })
+                : this.LoginPageUrl(("social", "error"), ("code", "failed"));
+            return new CallbackAuthResult(false, FailureRedirectUrl: failureUrl);
+        }
+
+        return new CallbackAuthResult(true, principal, subject, safeReturnUrl, linkMemberRaw);
+    }
+
+    private async Task<IActionResult> CompleteLoginOrLinkAsync(string provider, SocialProfile profile, string? returnUrl, string? linkMemberId, CancellationToken cancellationToken)
+    {
         // 已登入會員發起的「綁定」流程：回呼綁到目前會員，不走登入。
-        if (result.Properties?.GetString(SocialIdentitiesController.LinkMemberItem) is { } linkMemberId)
+        if (linkMemberId is not null)
         {
             var linkTarget = returnUrl ?? this.MemberHomeUrl();
             var currentMember = await this.HttpContext.AuthenticateAsync(CookieAuthenticationDefaults.AuthenticationScheme);
@@ -243,9 +338,24 @@ public class ExternalAuthController(
     private RedirectResult LinkResultRedirect(string target, params (string Key, string Value)[] query) =>
         this.Redirect(QueryHelpers.AddQueryString(target, query.Select(pair => new KeyValuePair<string, string?>(pair.Key, pair.Value))));
 
-    private RedirectResult LoginPageRedirect(params (string Key, string Value)[] query)
+    private RedirectResult LoginPageRedirect(params (string Key, string Value)[] query) =>
+        this.Redirect(this.LoginPageUrl(query));
+
+    private string LoginPageUrl(params (string Key, string Value)[] query)
     {
         var loginUrl = configuration["Auth:MemberLoginUrl"] ?? "https://member.1111.com.tw/login";
-        return this.Redirect(QueryHelpers.AddQueryString(loginUrl, query.Select(pair => new KeyValuePair<string, string?>(pair.Key, pair.Value))));
+        return QueryHelpers.AddQueryString(loginUrl, query.Select(pair => new KeyValuePair<string, string?>(pair.Key, pair.Value)));
+    }
+
+    private StatusCodeResult SeeOther(string location)
+    {
+        this.Response.Headers.Location = location;
+        return this.StatusCode(StatusCodes.Status303SeeOther);
+    }
+
+    private void SetNoCacheNoReferrerHeaders()
+    {
+        this.Response.Headers.CacheControl = "no-store";
+        this.Response.Headers["Referrer-Policy"] = "no-referrer";
     }
 }

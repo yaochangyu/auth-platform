@@ -92,6 +92,10 @@ public class IdentityApiWebApplicationFactory(string connectionString) : WebAppl
 
     public FakeOidcProvider FakeIdp { get; } = new();
 
+    public System.Security.Cryptography.ECDsa AppleSigningKey { get; } = System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
+
+    public string ApplePrivateKeyPem => this.AppleSigningKey.ExportPkcs8PrivateKeyPem();
+
     public FakeFacebookProvider FakeFacebook { get; } = new();
 
     public IPAddress RemoteIp { get; set; } = IPAddress.Parse(TrustedProxyIp);
@@ -147,30 +151,18 @@ public class IdentityApiWebApplicationFactory(string connectionString) : WebAppl
 
         foreach (var name in this.DefaultEndpointProviders)
         {
-            var section = $"Social:{char.ToUpperInvariant(name[0])}{name[1..]}";
-            var isFacebook = string.Equals(name, "facebook", StringComparison.Ordinal);
-            builder.UseSetting($"{section}:Enabled", "true");
-            builder.UseSetting($"{section}:ClientId", isFacebook ? FakeFacebookProvider.ClientId : FakeOidcProvider.ClientId);
-            builder.UseSetting($"{section}:ClientSecret", isFacebook ? FakeFacebookProvider.ClientSecret : FakeOidcProvider.ClientSecret);
+            this.ApplyProviderDefaults(builder, name, overrideIssuer: false);
         }
 
         foreach (var name in this.SocialProviders)
         {
-            var section = $"Social:{char.ToUpperInvariant(name[0])}{name[1..]}";
-            var isFacebook = string.Equals(name, "facebook", StringComparison.Ordinal);
-            builder.UseSetting($"{section}:Enabled", "true");
-            if (!this.Settings.ContainsKey($"{section}:ClientId"))
-            {
-                builder.UseSetting($"{section}:ClientId", isFacebook ? FakeFacebookProvider.ClientId : FakeOidcProvider.ClientId);
-            }
-            if (!this.Settings.ContainsKey($"{section}:ClientSecret"))
-            {
-                builder.UseSetting($"{section}:ClientSecret", isFacebook ? FakeFacebookProvider.ClientSecret : FakeOidcProvider.ClientSecret);
-            }
-            if (!this.Settings.ContainsKey($"{section}:Issuer"))
-            {
-                builder.UseSetting($"{section}:Issuer", isFacebook ? FakeFacebookProvider.Issuer : FakeOidcProvider.Issuer);
-            }
+            this.ApplyProviderDefaults(builder, name, overrideIssuer: true);
+        }
+
+        // 允許測試以 Settings 覆寫個別欄位（例如 Fail-Closed 測試缺少必要欄位或無效私鑰）。
+        foreach (var (key, value) in this.Settings)
+        {
+            builder.UseSetting(key, value);
         }
 
         // 各 Feature 共用資料庫、假時鐘各自推進，清除 Worker 會誤刪別人的資料；清除情境手動啟動 Worker。
@@ -241,6 +233,39 @@ public class IdentityApiWebApplicationFactory(string connectionString) : WebAppl
                     options.ConfigurationManager = new Microsoft.IdentityModel.Protocols.StaticConfigurationManager<Microsoft.IdentityModel.Protocols.OpenIdConnect.OpenIdConnectConfiguration>(configuration);
                 });
         });
+    }
+
+    private void ApplyProviderDefaults(IWebHostBuilder builder, string name, bool overrideIssuer)
+    {
+        var section = $"Social:{char.ToUpperInvariant(name[0])}{name[1..]}";
+        builder.UseSetting($"{section}:Enabled", "true");
+        if (string.Equals(name, "apple", StringComparison.OrdinalIgnoreCase))
+        {
+            this.FakeIdp.ExpectedApplePublicKey = this.AppleSigningKey;
+            builder.UseSetting($"{section}:ClientId", FakeOidcProvider.AppleClientId);
+            builder.UseSetting($"{section}:TeamId", FakeOidcProvider.AppleTeamId);
+            builder.UseSetting($"{section}:KeyId", FakeOidcProvider.AppleKeyId);
+            builder.UseSetting($"{section}:PrivateKey", this.ApplePrivateKeyPem);
+            if (overrideIssuer)
+            {
+                builder.UseSetting($"{section}:Issuer", FakeOidcProvider.Issuer);
+            }
+            return;
+        }
+
+        var isFacebook = string.Equals(name, "facebook", StringComparison.OrdinalIgnoreCase);
+        if (!this.Settings.ContainsKey($"{section}:ClientId"))
+        {
+            builder.UseSetting($"{section}:ClientId", isFacebook ? FakeFacebookProvider.ClientId : FakeOidcProvider.ClientId);
+        }
+        if (!this.Settings.ContainsKey($"{section}:ClientSecret"))
+        {
+            builder.UseSetting($"{section}:ClientSecret", isFacebook ? FakeFacebookProvider.ClientSecret : FakeOidcProvider.ClientSecret);
+        }
+        if (overrideIssuer && !this.Settings.ContainsKey($"{section}:Issuer"))
+        {
+            builder.UseSetting($"{section}:Issuer", isFacebook ? FakeFacebookProvider.Issuer : FakeOidcProvider.Issuer);
+        }
     }
 
     private sealed class CountingPasswordHasher(IdentityApiWebApplicationFactory factory)

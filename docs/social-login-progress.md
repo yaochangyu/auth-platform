@@ -2,13 +2,13 @@
 
 > 更新：2027-01-02。給下一位 AGENT：先讀這份，再讀 `docs/specs/social-login-spec.md`、`docs/specs/facebook-social-login-spec.md` 與 `docs/adr/0014-social-login-identity-and-linking.md`。
 
-## 提供者完成度：5 家中完成 3 家
+## 提供者完成度：5 家中完成 4 家
 
 | 提供者 | 狀態 | 備註 |
 |---|---|---|
 | Google | ✅ 已完成 | 通用 OIDC 設定；信任 `email_verified` |
 | Microsoft | ✅ 已完成 | OpenIddict 內建整合（tenant `common`）；email 一律視為未驗證，永不自動綁定 |
-| LINE | ⬜ 未做 | 需先確認平台申請與審核；email 需另外申請權限，可能拿不到 → 走補填流程 |
+| LINE | ✅ 已完成 | 通用 OIDC（`id_token_key_type=JWK` 走 `ES256` 驗簽）；email 一律視為未驗證，永不自動綁定。`Social__Line__RequestEmail` 預設 `true`；若 Channel 尚未核准 Email address permission，設為 `false` 改只請求 `openid`、`profile` 並銜接補填 Email 流程 |
 | Apple | ⬜ 未做 | 需 Apple Developer 帳號；client secret 為 JWT；只在首次授權回傳姓名；可能是 private relay email |
 | Facebook | ✅ 已完成 | 純 OAuth 2.0（OpenIddict Client 靜態設定＋Graph API `/me` ＋`appsecret_proof`）；email 一律視為未驗證，永不自動綁定；支援 `RequestEmail` 降級開關 |
 
@@ -57,7 +57,7 @@
 
 - 後端：`tests/IdentityApi.Tests/Features/Social/`
 - 跨服務：`tests/E2E.Tests/Features/SocialLoginIntegration.feature`
-- 瀏覽器：`e2e/specs/member-web-social-signup.spec.ts`（補填 Email）、`e2e/specs/member-web-facebook-social.spec.ts`（Facebook 按鈕與前端顯示）、`e2e/specs/api-connection-error.spec.ts`（綁定管理頁斷線）
+- 瀏覽器：`e2e/specs/member-web-social-signup.spec.ts`（補填 Email）、`e2e/specs/member-web-social-line.spec.ts`（LINE 按鈕品牌樣式、回呼提示、綁定清單、登入紀錄）、`e2e/specs/member-web-facebook-social.spec.ts`（Facebook 按鈕與前端顯示）、`e2e/specs/api-connection-error.spec.ts`（綁定管理頁斷線）
 
 ## Facebook 維運設定說明
 

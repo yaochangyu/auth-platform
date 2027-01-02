@@ -211,7 +211,7 @@ export interface TwoFactorChallengeResponse {
 }
 
 // 社群登入：後端回報已啟用的提供者；回呼後以 `social=` 查詢字串告知結果。
-export type SocialProviderName = 'google' | 'microsoft' | 'facebook'
+export type SocialProviderName = 'google' | 'microsoft' | 'line' | 'facebook'
 
 export type SocialLoginStatus = 'two-factor' | 'link-required' | 'email-required' | 'error'
 

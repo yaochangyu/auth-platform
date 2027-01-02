@@ -27,6 +27,7 @@ const LOGIN_METHODS: Record<string, string> = {
   reentry: '敏感操作重新輸入密碼',
   google: 'Google',
   microsoft: 'Microsoft',
+  line: 'LINE',
   facebook: 'Facebook',
 }
 

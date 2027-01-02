@@ -37,6 +37,7 @@ public class ExpiredRecordPurgeWorker(IServiceScopeFactory scopeFactory, TimePro
                 var smsCutoff = now - SmsOtpRetention;
                 var smsOtps = await dbContext.SmsOtps.Where(otp => otp.CreatedAt < smsCutoff).ExecuteDeleteAsync(stoppingToken);
                 var signupTickets = await dbContext.SocialSignupTickets.Where(ticket => ticket.ExpiresAt < now).ExecuteDeleteAsync(stoppingToken);
+                var callbackTickets = await dbContext.SocialCallbackTickets.Where(ticket => ticket.ExpiresAt < now || ticket.ConsumedAt != null).ExecuteDeleteAsync(stoppingToken);
                 var registrationTokenCutoff = now - RegistrationTokenRetention;
                 var registrationTokens = await dbContext.RegistrationTokens.Where(token => token.ExpiresAt < registrationTokenCutoff).ExecuteDeleteAsync(stoppingToken);
                 var cooldownCutoff = now - PasswordResetCooldownRetention;
@@ -49,9 +50,9 @@ public class ExpiredRecordPurgeWorker(IServiceScopeFactory scopeFactory, TimePro
                 await dbContext.LoginThrottles
                     .Where(throttle => throttle.AccountKey.StartsWith("u:") && throttle.DisabledAt == null && throttle.LastFailureAt < throttleCutoff)
                     .ExecuteDeleteAsync(stoppingToken);
-                if (devices + otps + smsOtps + signupTickets + registrationTokens > 0)
+                if (devices + otps + smsOtps + signupTickets + callbackTickets + registrationTokens > 0)
                 {
-                    logger.LogInformation("已清除 {Devices} 筆過期的信任裝置、{Otps} 筆過期的 Email 驗證碼、{SmsOtps} 筆超過保留期限的簡訊驗證碼與 {RegistrationTokens} 筆過期的註冊驗證權杖", devices, otps, smsOtps, registrationTokens);
+                    logger.LogInformation("已清除 {Devices} 筆過期的信任裝置、{Otps} 筆過期的 Email 驗證碼、{SmsOtps} 筆超過保留期限的簡訊驗證碼、{SignupTickets} 筆過期社群補填票證、{CallbackTickets} 筆過期社群回呼票證與 {RegistrationTokens} 筆過期的註冊驗證權杖", devices, otps, smsOtps, signupTickets, callbackTickets, registrationTokens);
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)

@@ -4,7 +4,7 @@ import type { SocialCallbackState } from '@/types/auth'
 
 const props = defineProps<{ state: SocialCallbackState }>()
 
-const PROVIDER_NAMES: Record<string, string> = { google: 'Google', microsoft: 'Microsoft', facebook: 'Facebook' }
+const PROVIDER_NAMES: Record<string, string> = { google: 'Google', microsoft: 'Microsoft', line: 'LINE', facebook: 'Facebook' }
 
 const message = computed(() => {
   const { status, provider, code } = props.state
