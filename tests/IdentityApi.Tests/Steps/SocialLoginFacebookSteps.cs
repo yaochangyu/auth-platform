@@ -121,7 +121,7 @@ public partial class SocialLoginSteps
     }
 
     [Given("^以該 LDAP 員工建立已登入 Session 為 \"([^\"]*)\"$")]
-    public async Task GivenLdap員工建立Session(string sessionName)
+    public async Task GivenFacebookLdap員工建立Session(string sessionName)
     {
         var member = await this.FindMemberAsync(this._currentEmail);
         using var scope = testBase.Factory.Services.CreateScope();
