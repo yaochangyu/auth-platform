@@ -1,6 +1,7 @@
-import { copyFileSync, mkdirSync } from 'node:fs'
+import { mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { Page } from '@playwright/test'
+import { postprocessScenarioVideo, type RawCue } from './video-postprocess'
 
 export type ScenarioRole = '會員' | '開發者' | '管理員' | '超級管理員' | '員工'
 
@@ -22,9 +23,23 @@ const ROLE_COLORS: Record<ScenarioRole, string> = {
 
 export const SCENARIO_OUTPUT_DIR = resolve(__dirname, '../../artifacts/scenario-videos')
 
-/** 零入侵錄影導演模組：管理頁頂角色／步驟浮標（Director HUD）、停頓節奏、角色切換與影片存檔 */
+const directorByPage = new WeakMap<Page, Director>()
+
+function toSpokenText(raw: string): string {
+  return raw
+    .replace(/／/g, '與')
+    .replace(/（/g, '，')
+    .replace(/）/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/** 零入侵錄影導演模組：管理頁頂角色／步驟浮標（Director HUD）、時間軸字幕與旁白軌記錄、角色切換與影片存檔 */
 export class Director {
   private state: HudState
+  readonly startedAt = Date.now()
+  firstContentAt: number | null = null
+  readonly cues: RawCue[] = []
 
   constructor(
     private readonly page: Page,
@@ -33,9 +48,17 @@ export class Director {
     initialRole: ScenarioRole = '會員',
   ) {
     this.state = { scenarioId, role: initialRole, step: 0, total: totalSteps, label: '準備開始' }
+    directorByPage.set(page, this)
   }
 
   async init(): Promise<void> {
+    this.page.on('domcontentloaded', () => {
+      const url = this.page.url()
+      if (url && url !== 'about:blank' && this.firstContentAt === null) {
+        this.firstContentAt = Date.now()
+      }
+    })
+
     await this.page.exposeFunction('__getScenarioHudState', () => ({
       ...this.state,
       color: ROLE_COLORS[this.state.role],
@@ -86,8 +109,16 @@ export class Director {
     })
   }
 
-  async step(step: number, role: ScenarioRole, label: string): Promise<void> {
+  async step(step: number, role: ScenarioRole, label: string, narration?: string): Promise<void> {
     this.state = { ...this.state, step, role, label }
+    this.cues.push({
+      recordedAt: Date.now(),
+      role,
+      step,
+      total: this.state.total,
+      label,
+      narration: narration ?? toSpokenText(`步驟 ${step}，${role}：${label}`),
+    })
     await this.renderCurrent()
   }
 
@@ -95,7 +126,7 @@ export class Director {
     await this.page.waitForTimeout(ms)
   }
 
-  async switchRole(role: ScenarioRole, label: string): Promise<void> {
+  async switchRole(role: ScenarioRole, label: string, narration?: string): Promise<void> {
     await this.page.context().clearCookies()
     await this.page.evaluate(() => {
       try {
@@ -106,6 +137,14 @@ export class Director {
       }
     })
     this.state = { ...this.state, role, label }
+    this.cues.push({
+      recordedAt: Date.now(),
+      role,
+      step: 0,
+      total: this.state.total,
+      label,
+      narration: narration ?? toSpokenText(`切換為${role}`),
+    })
     await this.renderCurrent()
     await this.pause(1200)
   }
@@ -149,14 +188,25 @@ export class Director {
   }
 }
 
-/** 關閉頁面以刷新 .webm 緩衝並存成固定檔名至 artifacts/scenario-videos/ */
+/** 關閉頁面以刷新 .webm 緩衝，並執行片頭去空白、WebVTT 字幕與 TTS 旁白後處理 */
 export async function saveScenarioVideo(page: Page, fileName: string, outDir = SCENARIO_OUTPUT_DIR): Promise<string> {
+  const director = directorByPage.get(page)
   const video = page.video()
   await page.close()
   if (!video) throw new Error('目前頁面未開啟錄影')
   const srcPath = await video.path()
   mkdirSync(outDir, { recursive: true })
   const destPath = join(outDir, fileName)
-  copyFileSync(srcPath, destPath)
+
+  const contentEndAt = Date.now()
+  const contentAnchorAt = director?.firstContentAt ?? director?.startedAt ?? contentEndAt
+
+  await postprocessScenarioVideo({
+    rawPath: srcPath,
+    destPath,
+    contentAnchorAt,
+    contentEndAt,
+    cues: director?.cues ?? [],
+  })
   return destPath
 }

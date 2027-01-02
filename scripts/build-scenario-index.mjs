@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 const SCENARIOS = [
@@ -54,8 +54,14 @@ mkdirSync(outDir, { recursive: true })
 
 const cards = SCENARIOS.map((s) => {
   const recorded = existsSync(join(outDir, s.file))
-  const statusText = recorded ? '已錄製' : '尚未錄製'
+  const vttFile = s.file.replace(/\.webm$/i, '.vtt')
+  const vttPath = join(outDir, vttFile)
+  const hasVtt = existsSync(vttPath)
+  const statusText = recorded ? (hasVtt ? '已錄製（含字幕）' : '已錄製') : '尚未錄製'
   const statusClass = recorded ? 'recorded' : 'pending'
+  const trackTag = hasVtt
+    ? `\n      <track kind="subtitles" srclang="zh-Hant" label="繁體中文" src="data:text/vtt;base64,${readFileSync(vttPath).toString('base64')}" default />`
+    : ''
   return `<article class="card" data-scenario="${esc(s.id)}">
     <header>
       <span class="badge">${esc(s.id)}</span>
@@ -64,8 +70,9 @@ const cards = SCENARIOS.map((s) => {
     <h2>${esc(s.title)}</h2>
     <p class="roles">涵蓋角色：${esc(s.roles)}</p>
     <p class="summary">${esc(s.summary)}</p>
-    <video controls preload="metadata" src="./${esc(s.file)}"></video>
-    <p class="filename">${esc(s.file)}</p>
+    <video controls preload="metadata" src="./${esc(s.file)}">${trackTag}
+    </video>
+    <p class="filename">${esc(s.file)}${hasVtt ? ` + ${esc(vttFile)}` : ''}</p>
   </article>`
 }).join('\n')
 

@@ -22,6 +22,9 @@ test('S2：開發者申請應用、管理員審核上架與 DemoHub 第三方 SS
   browser,
   mailpit,
 }) => {
+  const director = new Director(page, 'S2', 8, '開發者')
+  await director.init()
+
   // 鏡頭外前置準備：建立開發者、管理員與會員三個已啟用帳號
   const devEmail = newEmail()
   const adminEmail = newEmail()
@@ -38,9 +41,6 @@ test('S2：開發者申請應用、管理員審核上架與 DemoHub 第三方 SS
   } finally {
     await setupCtx.close()
   }
-
-  const director = new Director(page, 'S2', 8, '開發者')
-  await director.init()
 
   const dev = new DeveloperPage(page)
   const admin = new AdminPage(page)
