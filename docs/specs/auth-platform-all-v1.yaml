@@ -2892,7 +2892,7 @@ paths:
         - '[Member] Social Login'
       summary: 取得已啟用的社群登入提供者 (List Social Providers)
       description: |
-        登入頁用來決定要顯示哪些社群登入按鈕；只回傳目前已啟用的提供者（第一階段可能為 `google`、`microsoft`）。
+        登入頁用來決定要顯示哪些社群登入按鈕；只回傳目前已啟用的提供者（`google`、`microsoft`、`line`）。
       operationId: listSocialProviders
       security: []
       responses:
@@ -6188,7 +6188,8 @@ components:
       enum:
         - google
         - microsoft
-      description: 第一階段支援的社群提供者；日後依序擴充 line、apple、facebook。
+        - line
+      description: 支援的社群提供者（`google`、`microsoft`、`line`）；日後依序擴充 apple、facebook。
     Member_SocialProviderListResponse:
       type: object
       required:
@@ -7194,8 +7195,9 @@ components:
             - reentry
             - google
             - microsoft
+            - line
           description: >-
-            登入方式（`google`、`microsoft` 為社群登入，值為提供者名稱；`two-factor` 為密碼加第二因子；`trusted-device` 為密碼加信任裝置
+            登入方式（`google`、`microsoft`、`line` 為社群登入，值為提供者名稱；`two-factor` 為密碼加第二因子；`trusted-device` 為密碼加信任裝置
             Cookie、略過第二因子；`reentry` 為已登入會員在敏感操作重新輸入密碼的失敗紀錄（只記失敗與被拒）；之後的 OAuth 登入沿用此欄位擴充，client 應容忍未知值）
         ipAddress:
           type: string
