@@ -7,7 +7,7 @@ import type { SocialIdentity, SocialProviderName } from '@/types/auth'
 defineProps<{ identities: SocialIdentity[]; providers: SocialProviderName[]; hasPassword: boolean; isSubmitting: boolean; loadFailed?: boolean }>()
 const emit = defineEmits<{ link: [provider: SocialProviderName]; unlink: [provider: SocialProviderName, currentPassword: string] }>()
 
-const NAMES: Record<SocialProviderName, string> = { google: 'Google', microsoft: 'Microsoft' }
+const NAMES: Record<SocialProviderName, string> = { google: 'Google', microsoft: 'Microsoft', facebook: 'Facebook' }
 const passwords = reactive<Record<string, string>>({})
 const formatDate = (value: string) => new Date(value).toLocaleString('zh-TW')
 </script>

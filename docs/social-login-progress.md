@@ -1,8 +1,8 @@
 # 社群登入進度交接
 
-> 更新：2026-12-29。給下一位 AGENT：先讀這份，再讀 `docs/specs/social-login-spec.md` 與 `docs/adr/0014-social-login-identity-and-linking.md`。
+> 更新：2027-01-02。給下一位 AGENT：先讀這份，再讀 `docs/specs/social-login-spec.md`、`docs/specs/facebook-social-login-spec.md` 與 `docs/adr/0014-social-login-identity-and-linking.md`。
 
-## 提供者完成度：5 家中完成 2 家
+## 提供者完成度：5 家中完成 3 家
 
 | 提供者 | 狀態 | 備註 |
 |---|---|---|
@@ -10,7 +10,7 @@
 | Microsoft | ✅ 已完成 | OpenIddict 內建整合（tenant `common`）；email 一律視為未驗證，永不自動綁定 |
 | LINE | ⬜ 未做 | 需先確認平台申請與審核；email 需另外申請權限，可能拿不到 → 走補填流程 |
 | Apple | ⬜ 未做 | 需 Apple Developer 帳號；client secret 為 JWT；只在首次授權回傳姓名；可能是 private relay email |
-| Facebook | ⬜ 未做 | 應用審核最麻煩；email 不穩定、無 `email_verified`，建議一律視為未驗證 |
+| Facebook | ✅ 已完成 | 純 OAuth 2.0（OpenIddict Client 靜態設定＋Graph API `/me` ＋`appsecret_proof`）；email 一律視為未驗證，永不自動綁定；支援 `RequestEmail` 降級開關 |
 
 ## 第一階段工單 #97–#106 的內容
 
@@ -57,6 +57,16 @@
 
 - 後端：`tests/IdentityApi.Tests/Features/Social/`
 - 跨服務：`tests/E2E.Tests/Features/SocialLoginIntegration.feature`
-- 瀏覽器：`e2e/specs/member-web-social-signup.spec.ts`（補填 Email）、`e2e/specs/api-connection-error.spec.ts`（綁定管理頁斷線）
+- 瀏覽器：`e2e/specs/member-web-social-signup.spec.ts`（補填 Email）、`e2e/specs/member-web-facebook-social.spec.ts`（Facebook 按鈕與前端顯示）、`e2e/specs/api-connection-error.spec.ts`（綁定管理頁斷線）
+
+## Facebook 維運設定說明
+
+- **環境變數**（設定節 `Social:Facebook`）：
+  - `Social__Facebook__Enabled`：`true`／`false`
+  - `Social__Facebook__ClientId`、`Social__Facebook__ClientSecret`：Meta App 憑證（缺值或空白時 Fail-Closed 視同未啟用）
+  - `Social__Facebook__RequestEmail`：預設 `true`；若尚未取得或暫不請求 `email` 權限，可設 `false` 降級僅請求 `public_profile` 並由補填 Email 流程承接
+  - `Social__Facebook__GraphApiVersion`：預設 `v22.0`（須符合 `^v\d+\.\d+$`）
+  - `Social__Facebook__Issuer`：選用（正式環境留空，測試環境覆寫基底位址）
+- **Meta App Live Mode 合規**：上線前須於 Meta App 後台填寫靜態「資料刪除指示網址（Data Deletion Instructions URL）」（說明會員可至會員中心解除 Facebook 綁定或聯絡客服），本階段不實作資料刪除回呼端點；建議開啟「Require App Secret」（後端已強制每次 `/me` 呼叫附帶 HMAC-SHA256 `appsecret_proof`）。
 
 各單的突變測試結果見該單留言。
