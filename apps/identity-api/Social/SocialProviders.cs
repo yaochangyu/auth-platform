@@ -3,7 +3,7 @@ using OpenIddict.Client;
 
 namespace IdentityApi.Social;
 
-// 社群登入提供者的設定（環境變數 Social__{Name}__Enabled / ClientId / ClientSecret / Issuer）。
+// 社群登入提供者的設定（環境變數 Social__{Name}__Enabled / ClientId / ClientSecret / Issuer / 選填 RequestEmail）。
 // 未啟用或缺少 Client ID／Secret 的提供者視同不存在：不出現在清單，登入端點回 404。
 public sealed record SocialProvider(string Name, Uri Issuer, string ClientId, string ClientSecret, bool TrustsEmailVerified, string? Tenant = null, bool RequestEmail = true)
 {

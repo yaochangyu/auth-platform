@@ -58,12 +58,12 @@ Feature: 社群登入：LINE 提供者整合
   Scenario Outline: 同 Email 的既有已驗證會員以 LINE 首次登入永不自動綁定
     Given 初始化測試伺服器，並啟用社群登入提供者 "line"
     And 已存在一名 Email 已驗證 的 Active 會員，Email 為 "Line-Exists@Example.com"，密碼為 "P@ssw0rd2026!"
-    And 假提供者的使用者為 sub "<sub >"、email "line-exists@example.com"、<email_verified_state>、name "同信箱訪客"
+    And 假提供者的使用者為 sub "<sub>"、email "line-exists@example.com"、<email_verified_state>、name "同信箱訪客"
     When 瀏覽器以 "line" 社群登入，returnUrl 為 "https://member.1111.com.tw/profile"，並在提供者端同意
     Then 回應狀態碼應為 302
     And 導向的網址應為 "https://member.1111.com.tw/login?social=link-required&provider=line"
     And 回應不應發行 Session Cookie
-    And 資料庫不應有提供者使用者代號為 "<sub >" 的社群身分
+    And 資料庫不應有提供者使用者代號為 "<sub>" 的社群身分
 
     Examples:
       | sub       | email_verified_state |
