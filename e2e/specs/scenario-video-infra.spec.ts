@@ -274,3 +274,30 @@ test.describe('隔離錄影編排、指令與展示頁契約', () => {
     }
   })
 })
+
+test.describe('S2 開發者、管理員與 DemoHub SSO／授權同意劇本契約（#234）', () => {
+  const s2ScenarioPath = join(ROOT, 'e2e/scenarios/02-developer-admin-sso-consent.scenario.ts')
+
+  test('playwright.record.config.ts --list 包含 02-developer-admin-sso-consent 且不送出請求', async () => {
+    const result = await runRecordList(COMPLETE_RECORD_ENV)
+    expect(result.code, `輸出：\n${result.output}`).toBe(0)
+    expect(result.requests).toBe('')
+    expect(result.output).toContain('02-developer-admin-sso-consent')
+  })
+
+  test('S2 劇本存在並具備導演模組、跨角色切換與 DemoHub／授權同意結構', () => {
+    expect(existsSync(s2ScenarioPath), `缺少 ${s2ScenarioPath}`).toBe(true)
+    const source = readFileSync(s2ScenarioPath, 'utf8')
+
+    expect(source).toContain('new Director(')
+    expect(source).toContain("'S2'")
+    expect(source).toContain('saveScenarioVideo(')
+    expect(source).toContain("'02-developer-admin-sso-consent.webm'")
+    expect(source).toContain('switchRole(')
+    for (const role of ['開發者', '管理員', '會員']) {
+      expect(source, `劇本應涵蓋角色「${role}」`).toContain(`'${role}'`)
+    }
+    expect(source).toContain('E2E_DEMO_HUB_PORT')
+    expect(source).toContain('forum-b')
+  })
+})
