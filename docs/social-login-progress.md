@@ -1,16 +1,16 @@
 # 社群登入進度交接
 
-> 更新：2027-01-02。給下一位 AGENT：先讀這份，再讀 `docs/specs/social-login-spec.md`、`docs/specs/apple-social-login-spec.md` 與 `docs/adr/0014-social-login-identity-and-linking.md`。
+> 更新：2027-01-02。給下一位 AGENT：先讀這份，再讀 `docs/specs/social-login-spec.md`、`docs/specs/line-social-login-spec.md`、`docs/specs/apple-social-login-spec.md`、`docs/specs/facebook-social-login-spec.md` 與 `docs/adr/0014-social-login-identity-and-linking.md`。
 
-## 提供者完成度：5 家中完成 3 家
+## 提供者完成度：5 家中完成 5 家
 
 | 提供者 | 狀態 | 備註 |
 |---|---|---|
 | Google | ✅ 已完成 | 通用 OIDC 設定；信任 `email_verified` |
 | Microsoft | ✅ 已完成 | OpenIddict 內建整合（tenant `common`）；email 一律視為未驗證，永不自動綁定 |
-| LINE | ⬜ 未做 | 需先確認平台申請與審核；email 需另外申請權限，可能拿不到 → 走補填流程 |
+| LINE | ✅ 已完成 | 通用 OIDC（`id_token_key_type=JWK` 走 `ES256` 驗簽）；email 一律視為未驗證，永不自動綁定。`Social__Line__RequestEmail` 預設 `true`；若 Channel 尚未核准 Email address permission，設為 `false` 改只請求 `openid`、`profile` 並銜接補填 Email 流程 |
 | Apple | ✅ 已完成 | 通用 OIDC + 即時 5 分鐘 ES256 `client_secret` JWT；`form_post` + `303` 同站 `GET` 單次核銷保留 `SameSite=Lax`；Private Relay 永不自動綁定；只在首次授權 `user` JSON 擷取姓名 |
-| Facebook | ⬜ 未做 | 應用審核最麻煩；email 不穩定、無 `email_verified`，建議一律視為未驗證 |
+| Facebook | ✅ 已完成 | 純 OAuth 2.0（OpenIddict Client 靜態設定＋Graph API `/me` ＋`appsecret_proof`）；email 一律視為未驗證，永不自動綁定；支援 `RequestEmail` 降級開關 |
 
 ## 第一階段工單 #97–#106 的內容
 
@@ -57,12 +57,22 @@
 
 - 後端：`tests/IdentityApi.Tests/Features/Social/`
 - 跨服務：`tests/E2E.Tests/Features/SocialLoginIntegration.feature`
-- 瀏覽器：`e2e/specs/member-web-social-signup.spec.ts`（補填 Email）、`e2e/specs/member-web-apple-social.spec.ts`（Apple 登入按鈕品牌樣式與名稱顯示）、`e2e/specs/api-connection-error.spec.ts`（綁定管理頁斷線）
+- 瀏覽器：`e2e/specs/member-web-social-signup.spec.ts`（補填 Email）、`e2e/specs/member-web-social-line.spec.ts`（LINE 按鈕品牌樣式、回呼提示、綁定清單、登入紀錄）、`e2e/specs/member-web-apple-social.spec.ts`（Apple 登入按鈕品牌樣式與名稱顯示）、`e2e/specs/member-web-facebook-social.spec.ts`（Facebook 按鈕與前端顯示）、`e2e/specs/api-connection-error.spec.ts`（綁定管理頁斷線）
 
 ## Apple 維運設定提醒
 
 - 環境變數：`Social__Apple__Enabled`、`Social__Apple__ClientId`（Services ID）、`Social__Apple__TeamId`、`Social__Apple__KeyId`、`Social__Apple__PrivateKeyFile`（建議掛載 `.p8` ECDSA P-256 PKCS#8 PEM 檔案；若設定但讀檔或解析失敗採 Fail-Closed，不會回退至 `Social__Apple__PrivateKey`）。
 - Apple Email Communication：正式環境須於 Apple Developer Console 註冊本站寄信網域與 SPF/DKIM，確保寄往 `@privaterelay.appleid.com` 的驗證碼與通知信可正常送達。
 - 純 HTTP 本機／E2E 環境提醒：OpenIddict Client 的 Correlation Cookie 預設為 `SameSite=None`，若在純 HTTP（非 HTTPS）環境進行跨站 `form_post` 瀏覽器測試，現代瀏覽器會拒收未帶 `Secure` 的 `SameSite=None` Cookie，因此跨站 `form_post` 真實瀏覽器測試須於 HTTPS 或同站測試環境進行。
+
+## Facebook 維運設定說明
+
+- **環境變數**（設定節 `Social:Facebook`）：
+  - `Social__Facebook__Enabled`：`true`／`false`
+  - `Social__Facebook__ClientId`、`Social__Facebook__ClientSecret`：Meta App 憑證（缺值或空白時 Fail-Closed 視同未啟用）
+  - `Social__Facebook__RequestEmail`：預設 `true`；若尚未取得或暫不請求 `email` 權限，可設 `false` 降級僅請求 `public_profile` 並由補填 Email 流程承接
+  - `Social__Facebook__GraphApiVersion`：預設 `v22.0`（須符合 `^v\d+\.\d+$`）
+  - `Social__Facebook__Issuer`：選用（正式環境留空，測試環境覆寫基底位址）
+- **Meta App Live Mode 合規**：上線前須於 Meta App 後台填寫靜態「資料刪除指示網址（Data Deletion Instructions URL）」（說明會員可至會員中心解除 Facebook 綁定或聯絡客服），本階段不實作資料刪除回呼端點；建議開啟「Require App Secret」（後端已強制每次 `/me` 呼叫附帶 HMAC-SHA256 `appsecret_proof`）。
 
 各單的突變測試結果見該單留言。
