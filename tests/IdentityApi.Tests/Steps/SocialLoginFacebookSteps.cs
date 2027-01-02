@@ -106,7 +106,7 @@ public partial class SocialLoginSteps
             Email = email,
             DisplayName = "LDAP 員工",
             Status = MemberStatus.Active,
-            Role = MemberRoles.Member,
+            Role = MemberRoles.Employee,
             AuthSource = AuthSources.Ldap,
             LdapEntryUuid = Guid.NewGuid(),
             PasswordHash = null,
