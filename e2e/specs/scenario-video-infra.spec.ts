@@ -1,8 +1,9 @@
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { load as parseYaml } from 'js-yaml'
+import { pathToFileURL } from 'node:url'
+import { CORE_SCHEMA, Schema, load as parseYaml, mapTag, seqTag, strTag } from 'js-yaml'
 import { expect, test } from '@playwright/test'
 
 // #232：隔離錄影環境（含 DemoHub）、錄影組態、離線展示頁與 S1 劇本驗收測試。
@@ -20,6 +21,15 @@ const BASE_PORT_VARS = [
   'E2E_MAILPIT_PORT',
   'E2E_SMSPIT_PORT',
 ] as const
+
+const COMPOSE_SCHEMA = new Schema([
+  ...CORE_SCHEMA.tags,
+  ...(['!override', '!reset'] as const).flatMap((tagName) => [
+    { ...seqTag, tagName },
+    { ...mapTag, tagName },
+    { ...strTag, tagName },
+  ]),
+])
 
 type Env = Record<string, string>
 
@@ -76,13 +86,18 @@ function runRecordList(isolation: Env) {
   })
 }
 
+/** 只看錯誤訊息本身：過濾 Playwright 原始碼框與堆疊，避免假陽性 */
+const messageOf = (output: string) =>
+  output.split('\n').filter((line) => !/^\s*(>?\s*\d+\s*\||\||at )/.test(line)).join('\n')
+
 async function expectRecordAborted(isolation: Env, expectedVars: string[]) {
   const result = await runRecordList(isolation)
   expect(result.code, `應中止且結束碼非 0；輸出：\n${result.output}`).not.toBe(0)
   expect(result.code, '應自行中止，而非逾時被砍').not.toBeNull()
   expect(result.requests, '隔離防護中止前不應送出任何請求').toBe('')
+  const message = messageOf(result.output)
   for (const name of expectedVars) {
-    expect(result.output, `錯誤訊息應指出 ${name}`).toContain(name)
+    expect(message, `錯誤訊息應指出 ${name}`).toContain(name)
   }
 }
 
@@ -113,10 +128,19 @@ test.describe('錄影設定隔離防護（playwright.record.config.ts）', () =>
     expect(tsconfig.include ?? []).toContain(RECORD_CONFIG)
   })
 
-  test('缺少 E2E_DEMO_HUB_PORT 時中止並報錯', async () => {
+  test('既有隔離防護生效：缺 E2E_COMPOSE_PROJECT 或既有埠設為主環境預設埠時中止', async () => {
+    const withoutProject = { ...COMPLETE_RECORD_ENV }
+    delete withoutProject.E2E_COMPOSE_PROJECT
+    await expectRecordAborted(withoutProject, ['E2E_COMPOSE_PROJECT'])
+    await expectRecordAborted({ ...COMPLETE_RECORD_ENV, E2E_MEMBER_PORT: '8080' }, ['E2E_MEMBER_PORT'])
+  })
+
+  test('缺少或空白 E2E_DEMO_HUB_PORT 時中止並報錯', async () => {
     const env = { ...COMPLETE_RECORD_ENV }
     delete env.E2E_DEMO_HUB_PORT
     await expectRecordAborted(env, ['E2E_DEMO_HUB_PORT'])
+    await expectRecordAborted({ ...COMPLETE_RECORD_ENV, E2E_DEMO_HUB_PORT: '' }, ['E2E_DEMO_HUB_PORT'])
+    await expectRecordAborted({ ...COMPLETE_RECORD_ENV, E2E_DEMO_HUB_PORT: '   ' }, ['E2E_DEMO_HUB_PORT'])
   })
 
   test('E2E_DEMO_HUB_PORT 等於主環境預設埠 8094 時中止', async () => {
@@ -153,7 +177,7 @@ test.describe('隔離錄影編排、指令與展示頁契約', () => {
     expect(existsSync(composePath), '缺少 docker-compose.record.yml').toBe(true)
 
     const raw = readFileSync(composePath, 'utf8')
-    const doc = parseYaml(raw) as {
+    const doc = parseYaml(raw, { schema: COMPOSE_SCHEMA }) as {
       services?: {
         'demo-hub'?: { ports?: unknown[] }
         'identity-api'?: { environment?: Record<string, string> | string[] }
@@ -173,45 +197,79 @@ test.describe('隔離錄影編排、指令與展示頁契約', () => {
     expect(identityEnvText).toContain('E2E_DEMO_HUB_PORT')
   })
 
-  test('playwright.record.config.ts 符合錄影品質與節奏規格', () => {
+  test('playwright.record.config.ts 符合錄影品質與節奏規格', async () => {
     const configPath = join(ROOT, RECORD_CONFIG)
     expect(existsSync(configPath), `缺少 ${RECORD_CONFIG}`).toBe(true)
-    const content = readFileSync(configPath, 'utf8')
 
-    expect(content).toContain('1280')
-    expect(content).toContain('720')
-    expect(content).toMatch(/workers\s*:\s*1\b/)
-    expect(content).toMatch(/retries\s*:\s*0\b/)
-    expect(content).toMatch(/timeout\s*:\s*180_?000\b/)
-    expect(content).toMatch(/slowMo\s*:\s*120\b/)
-    expect(content).toContain('video')
+    const prev = { ...process.env }
+    Object.assign(process.env, COMPLETE_RECORD_ENV)
+    try {
+      const mod = await import(`${pathToFileURL(configPath).href}?t=${Date.now()}`) as {
+        default: {
+          workers?: number
+          retries?: number
+          timeout?: number
+          use?: {
+            viewport?: { width: number; height: number }
+            launchOptions?: { slowMo?: number }
+            video?: string | { mode?: string; size?: { width: number; height: number } }
+          }
+        }
+      }
+      const cfg = mod.default
+      expect(cfg.workers).toBe(1)
+      expect(cfg.retries).toBe(0)
+      expect(cfg.timeout).toBe(180_000)
+      expect(cfg.use?.viewport).toEqual({ width: 1280, height: 720 })
+      expect(cfg.use?.launchOptions?.slowMo).toBe(120)
+      expect(cfg.use?.video).toEqual({ mode: 'on', size: { width: 1280, height: 720 } })
+    } finally {
+      for (const key of Object.keys(COMPLETE_RECORD_ENV)) {
+        if (prev[key] === undefined) delete process.env[key]
+        else process.env[key] = prev[key]
+      }
+    }
   })
 
-  test('.gitignore 忽略 artifacts/scenario-videos/ 且 package.json 定義 record:scenarios', () => {
+  test('.gitignore 忽略 artifacts/scenario-videos/ 且 package.json 定義 record:scenarios 與 record:index', () => {
     const gitignore = readFileSync(join(ROOT, '.gitignore'), 'utf8')
     expect(gitignore).toContain('artifacts/scenario-videos/')
 
     const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { scripts?: Record<string, string> }
     expect(pkg.scripts?.['record:scenarios']).toBeTruthy()
+    expect(pkg.scripts?.['record:index']).toBeTruthy()
   })
 
-  test('離線展示頁產出 artifacts/scenario-videos/index.html（含 S1～S6、無外部依賴）', () => {
+  test('離線展示頁於暫存目錄正確產出 index.html（S1 已錄製、S2～S6 尚未錄製、無外部依賴）', () => {
     const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { scripts?: Record<string, string> }
-    const buildScript = Object.keys(pkg.scripts ?? {}).find((name) => name.startsWith('record:') && name !== 'record:scenarios')
-    expect(buildScript, 'package.json 須提供展示頁重產腳本（例如 record:index）').toBeTruthy()
+    expect(pkg.scripts?.['record:index'], 'package.json 須定義 record:index').toBeTruthy()
 
-    execFileSync('npm', ['run', '--silent', buildScript!], { cwd: ROOT, encoding: 'utf8' })
+    const outDir = mkdtempSync(join(tmpdir(), 'e2e-232-index-'))
+    try {
+      // 僅放入 S1 假影片，驗證 S1 標示「已錄製」且 S2～S6 標示「尚未錄製」
+      writeFileSync(join(outDir, '01-member-lifecycle.webm'), 'dummy')
+      execFileSync('npm', ['run', '--silent', 'record:index', '--', outDir], { cwd: ROOT, encoding: 'utf8' })
 
-    const indexPath = join(ROOT, 'artifacts/scenario-videos/index.html')
-    expect(existsSync(indexPath), '須產出 artifacts/scenario-videos/index.html').toBe(true)
+      const indexPath = join(outDir, 'index.html')
+      expect(existsSync(indexPath), '須產出 index.html').toBe(true)
 
-    const html = readFileSync(indexPath, 'utf8')
-    // 零外部依賴：不可載入外部 CDN 腳本或樣式
-    expect(html).not.toMatch(/<(script|link)[^>]+(src|href)=["']https?:\/\//i)
-    for (const id of ['S1', 'S2', 'S3', 'S4', 'S5', 'S6']) {
-      expect(html).toContain(id)
+      const html = readFileSync(indexPath, 'utf8')
+      expect(html).not.toMatch(/<(script|link)[^>]+(src|href)=["']https?:\/\//i)
+      expect(html).toContain('<video')
+
+      for (const id of ['S1', 'S2', 'S3', 'S4', 'S5', 'S6']) {
+        expect(html).toContain(id)
+      }
+      // 切分 S1～S6 區段確認狀態各自正確
+      const s1Start = html.indexOf('S1')
+      const s2Start = html.indexOf('S2')
+      expect(s1Start).toBeGreaterThan(-1)
+      expect(s2Start).toBeGreaterThan(s1Start)
+      expect(html.slice(s1Start, s2Start)).toContain('已錄製')
+      expect(html.slice(s1Start, s2Start)).not.toContain('尚未錄製')
+      expect(html.slice(s2Start)).toContain('尚未錄製')
+    } finally {
+      rmSync(outDir, { recursive: true, force: true })
     }
-    expect(html).toContain('<video')
-    expect(html).toMatch(/已錄製|尚未錄製/)
   })
 })
