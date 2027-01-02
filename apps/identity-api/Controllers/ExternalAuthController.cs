@@ -1,11 +1,7 @@
 using System.Diagnostics;
 using System.Security.Claims;
-using System.Security.Cryptography;
-using System.Text;
-using System.Text.Json;
 using IdentityApi.Entities;
 using IdentityApi.Handlers;
-using IdentityApi.Infrastructure.Persistence;
 using IdentityApi.Security;
 using IdentityApi.Social;
 using IdentityApi.Validators;
@@ -15,7 +11,6 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.WebUtilities;
-using Microsoft.EntityFrameworkCore;
 using OpenIddict.Client.AspNetCore;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
@@ -35,10 +30,9 @@ public record SocialSignupResponse(string? ReturnUrl);
 public class ExternalAuthController(
     SocialProviderCatalog catalog,
     SocialLoginHandler socialLoginHandler,
+    SocialCallbackHandler socialCallbackHandler,
     SocialSignupHandler socialSignupHandler,
     SocialIdentityHandler socialIdentityHandler,
-    IdentityApiDbContext dbContext,
-    TimeProvider timeProvider,
     SessionStore sessionStore,
     LoginAttemptRecorder loginAttemptRecorder,
     TwoFactorGuard twoFactorGuard,
@@ -46,7 +40,6 @@ public class ExternalAuthController(
 {
     private const string ReturnUrlItem = "returnUrl";
     private static readonly TimeSpan MinimumAuthDuration = TimeSpan.FromMilliseconds(500);
-    private static readonly TimeSpan CallbackTicketLifetime = TimeSpan.FromMinutes(2);
 
     [HttpGet("providers")]
     [ProducesResponseType(typeof(SocialProviderListResponse), StatusCodes.Status200OK)]
@@ -85,36 +78,30 @@ public class ExternalAuthController(
 
     [HttpGet("{provider}/callback")]
     [ProducesResponseType(StatusCodes.Status302Found)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
     public async Task<IActionResult> Callback(string provider, CancellationToken cancellationToken)
     {
-        var result = await this.HttpContext.AuthenticateAsync(OpenIddictClientAspNetCoreDefaults.AuthenticationScheme);
-        var principal = result.Principal;
-        var subject = principal?.FindFirstValue(Claims.Subject);
-        if (!result.Succeeded || principal is null || string.IsNullOrEmpty(subject)
-            || !string.Equals(principal.FindFirstValue(Claims.Private.ProviderName), provider, StringComparison.OrdinalIgnoreCase))
+        var registered = catalog.Find(provider);
+        if (registered is null || registered.Apple is not null)
         {
-            // 綁定流程失敗（例如在提供者端取消）：回到發起綁定的頁面，而不是登入頁。
-            if (result.Properties?.GetString(SocialIdentitiesController.LinkMemberItem) is not null)
-            {
-                var failedReturn = result.Properties.GetString(ReturnUrlItem);
-                var safeReturn = !string.IsNullOrEmpty(failedReturn) && ReturnUrlPolicy.IsValid(failedReturn, !configuration.GetValue("Auth:RequireHttps", true), allowRelative: false) ? failedReturn : this.MemberHomeUrl();
-                return this.LinkResultRedirect(safeReturn, ("social", "error"), ("code", "failed"));
-            }
-
             return this.LoginPageRedirect(("social", "error"), ("code", "failed"));
         }
 
+        var auth = await this.AuthenticateCallbackAsync(provider);
+        if (!auth.Succeeded)
+        {
+            return this.Redirect(auth.FailureRedirectUrl!);
+        }
+
+        var principal = auth.Principal!;
         var profile = new SocialProfile(
             provider,
-            subject,
+            auth.Subject!,
             principal.FindFirstValue(Claims.Email),
-            catalog.Find(provider)!.TrustsEmailVerified && bool.TryParse(principal.FindFirstValue(Claims.EmailVerified), out var verified) && verified,
+            registered.TrustsEmailVerified && bool.TryParse(principal.FindFirstValue(Claims.EmailVerified), out var verified) && verified,
             principal.FindFirstValue(Claims.Name));
 
-        var allowHttp = !configuration.GetValue("Auth:RequireHttps", true);
-        var stateReturnUrl = result.Properties?.GetString(ReturnUrlItem);
-        var returnUrl = !string.IsNullOrEmpty(stateReturnUrl) && ReturnUrlPolicy.IsValid(stateReturnUrl, allowHttp, allowRelative: false) ? stateReturnUrl : null;
-        return await this.CompleteLoginOrLinkAsync(provider, profile, returnUrl, result.Properties?.GetString(SocialIdentitiesController.LinkMemberItem), cancellationToken);
+        return await this.CompleteLoginOrLinkAsync(provider, profile, auth.ReturnUrl, auth.LinkMemberIdRaw, cancellationToken);
     }
 
     [HttpPost("{provider}/callback")]
@@ -128,59 +115,37 @@ public class ExternalAuthController(
             return this.SeeOther(this.LoginPageUrl(("social", "error"), ("code", "failed")));
         }
 
-        var result = await this.HttpContext.AuthenticateAsync(OpenIddictClientAspNetCoreDefaults.AuthenticationScheme);
-        var principal = result.Principal;
-        var subject = principal?.FindFirstValue(Claims.Subject);
-        var allowHttp = !configuration.GetValue("Auth:RequireHttps", true);
-        if (!result.Succeeded || principal is null || string.IsNullOrEmpty(subject)
-            || !string.Equals(principal.FindFirstValue(Claims.Private.ProviderName), provider, StringComparison.OrdinalIgnoreCase))
+        var auth = await this.AuthenticateCallbackAsync(provider);
+        if (!auth.Succeeded)
         {
-            if (result.Properties?.GetString(SocialIdentitiesController.LinkMemberItem) is not null)
-            {
-                var failedReturn = result.Properties.GetString(ReturnUrlItem);
-                var safeReturn = !string.IsNullOrEmpty(failedReturn) && ReturnUrlPolicy.IsValid(failedReturn, allowHttp, allowRelative: false) ? failedReturn : this.MemberHomeUrl();
-                return this.SeeOther(QueryHelpers.AddQueryString(safeReturn, new Dictionary<string, string?> { ["social"] = "error", ["code"] = "failed" }));
-            }
-
-            return this.SeeOther(this.LoginPageUrl(("social", "error"), ("code", "failed")));
+            return this.SeeOther(auth.FailureRedirectUrl!);
         }
 
-        var stateReturnUrl = result.Properties?.GetString(ReturnUrlItem);
-        var returnUrl = !string.IsNullOrEmpty(stateReturnUrl) && ReturnUrlPolicy.IsValid(stateReturnUrl, allowHttp, allowRelative: false) ? stateReturnUrl : null;
-        var linkMemberRaw = result.Properties?.GetString(SocialIdentitiesController.LinkMemberItem);
-        Guid? linkMemberId = Guid.TryParse(linkMemberRaw, out var parsedLinkMemberId) ? parsedLinkMemberId : null;
-
+        var principal = auth.Principal!;
+        Guid? linkMemberId = Guid.TryParse(auth.LinkMemberIdRaw, out var parsedLinkMemberId) ? parsedLinkMemberId : null;
         var rawUserJson = this.Request.HasFormContentType ? this.Request.Form["user"].ToString() : null;
-        var displayName = principal.FindFirstValue(Claims.Name) ?? TryParseAppleUserName(rawUserJson);
+        var claimName = principal.FindFirstValue(Claims.Name);
+        var displayName = string.IsNullOrWhiteSpace(claimName) ? SocialCallbackHandler.TryParseAppleUserName(rawUserJson) : claimName;
         var emailVerified = registered.TrustsEmailVerified && bool.TryParse(principal.FindFirstValue(Claims.EmailVerified), out var verified) && verified;
-        var isPrivateEmail = ParseIsPrivateEmail(principal.FindFirstValue("is_private_email"));
+        var isPrivateEmail = SocialCallbackHandler.ParseIsPrivateEmail(principal.FindFirstValue("is_private_email"));
 
-        var ticket = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
-        var tokenHash = HashCallbackTicket(ticket);
-        var now = timeProvider.GetUtcNow();
-
-        dbContext.SocialCallbackTickets.Add(new SocialCallbackTicket
-        {
-            Id = Guid.NewGuid(),
-            TokenHash = tokenHash,
-            Provider = provider,
-            Subject = subject,
-            Email = principal.FindFirstValue(Claims.Email),
-            EmailVerified = emailVerified,
-            IsPrivateEmail = isPrivateEmail,
-            Name = displayName,
-            ReturnUrl = returnUrl,
-            LinkMemberId = linkMemberId,
-            ExpiresAt = now.Add(CallbackTicketLifetime),
-            CreatedAt = now,
-        });
-        await dbContext.SaveChangesAsync(cancellationToken);
+        var ticket = await socialCallbackHandler.IssueAsync(
+            provider,
+            auth.Subject!,
+            principal.FindFirstValue(Claims.Email),
+            emailVerified,
+            isPrivateEmail,
+            displayName,
+            auth.ReturnUrl,
+            linkMemberId,
+            cancellationToken);
 
         return this.SeeOther($"/api/v1/auth/external/{provider}/callback/complete?ticket={Uri.EscapeDataString(ticket)}");
     }
 
     [HttpGet("{provider}/callback/complete")]
     [ProducesResponseType(StatusCodes.Status302Found)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
     public async Task<IActionResult> CompleteCallback(string provider, [FromQuery] string? ticket, CancellationToken cancellationToken)
     {
         this.SetNoCacheNoReferrerHeaders();
@@ -189,22 +154,7 @@ public class ExternalAuthController(
             return this.LoginPageRedirect(("social", "error"), ("code", "failed"));
         }
 
-        var tokenHash = HashCallbackTicket(ticket);
-        var now = timeProvider.GetUtcNow();
-        var consumedRows = await dbContext.SocialCallbackTickets
-            .FromSqlInterpolated($"""
-                UPDATE social_callback_tickets
-                SET consumed_at = {now}
-                WHERE token_hash = {tokenHash}
-                  AND provider = {provider}
-                  AND consumed_at IS NULL
-                  AND expires_at > {now}
-                RETURNING *
-                """)
-            .AsNoTracking()
-            .ToListAsync(cancellationToken);
-
-        var consumed = consumedRows.FirstOrDefault();
+        var consumed = await socialCallbackHandler.ConsumeAsync(provider, ticket, cancellationToken);
         if (consumed is null)
         {
             return this.LoginPageRedirect(("social", "error"), ("code", "failed"));
@@ -219,6 +169,36 @@ public class ExternalAuthController(
             consumed.IsPrivateEmail);
 
         return await this.CompleteLoginOrLinkAsync(provider, profile, consumed.ReturnUrl, consumed.LinkMemberId?.ToString("N"), cancellationToken);
+    }
+
+    private sealed record CallbackAuthResult(
+        bool Succeeded,
+        ClaimsPrincipal? Principal = null,
+        string? Subject = null,
+        string? ReturnUrl = null,
+        string? LinkMemberIdRaw = null,
+        string? FailureRedirectUrl = null);
+
+    private async Task<CallbackAuthResult> AuthenticateCallbackAsync(string provider)
+    {
+        var result = await this.HttpContext.AuthenticateAsync(OpenIddictClientAspNetCoreDefaults.AuthenticationScheme);
+        var principal = result.Principal;
+        var subject = principal?.FindFirstValue(Claims.Subject);
+        var allowHttp = !configuration.GetValue("Auth:RequireHttps", true);
+        var stateReturnUrl = result.Properties?.GetString(ReturnUrlItem);
+        var safeReturnUrl = !string.IsNullOrEmpty(stateReturnUrl) && ReturnUrlPolicy.IsValid(stateReturnUrl, allowHttp, allowRelative: false) ? stateReturnUrl : null;
+        var linkMemberRaw = result.Properties?.GetString(SocialIdentitiesController.LinkMemberItem);
+
+        if (!result.Succeeded || principal is null || string.IsNullOrEmpty(subject)
+            || !string.Equals(principal.FindFirstValue(Claims.Private.ProviderName), provider, StringComparison.OrdinalIgnoreCase))
+        {
+            var failureUrl = linkMemberRaw is not null
+                ? QueryHelpers.AddQueryString(safeReturnUrl ?? this.MemberHomeUrl(), new Dictionary<string, string?> { ["social"] = "error", ["code"] = "failed" })
+                : this.LoginPageUrl(("social", "error"), ("code", "failed"));
+            return new CallbackAuthResult(false, FailureRedirectUrl: failureUrl);
+        }
+
+        return new CallbackAuthResult(true, principal, subject, safeReturnUrl, linkMemberRaw);
     }
 
     private async Task<IActionResult> CompleteLoginOrLinkAsync(string provider, SocialProfile profile, string? returnUrl, string? linkMemberId, CancellationToken cancellationToken)
@@ -377,40 +357,5 @@ public class ExternalAuthController(
     {
         this.Response.Headers.CacheControl = "no-store";
         this.Response.Headers["Referrer-Policy"] = "no-referrer";
-    }
-
-    private static string HashCallbackTicket(string ticket) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(ticket)));
-
-    // 缺失視為 false；存在但無法解析則保守視為 true，禁止自動綁定。
-    private static bool ParseIsPrivateEmail(string? raw) =>
-        raw is not null && (!bool.TryParse(raw, out var parsed) || parsed);
-
-    private static string? TryParseAppleUserName(string? userJson)
-    {
-        if (string.IsNullOrWhiteSpace(userJson))
-        {
-            return null;
-        }
-
-        try
-        {
-            using var doc = JsonDocument.Parse(userJson);
-            if (doc.RootElement.ValueKind != JsonValueKind.Object
-                || !doc.RootElement.TryGetProperty("name", out var nameEl)
-                || nameEl.ValueKind != JsonValueKind.Object)
-            {
-                return null;
-            }
-
-            var first = nameEl.TryGetProperty("firstName", out var f) && f.ValueKind == JsonValueKind.String ? f.GetString()?.Trim() : null;
-            var last = nameEl.TryGetProperty("lastName", out var l) && l.ValueKind == JsonValueKind.String ? l.GetString()?.Trim() : null;
-            var parts = new[] { first, last }.Where(s => !string.IsNullOrEmpty(s)).ToArray();
-            return parts.Length == 0 ? null : string.Join(' ', parts);
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
     }
 }

@@ -2123,15 +2123,6 @@ paths:
               description: 僅在登入完成（情境 1 無需第二因子、情境 3）時發行 Session Cookie
         '500':
           description: 綁定社群帳號時寫入資料庫失敗（原因不是重複綁定），不建立綁定
-          headers:
-            Cache-Control:
-              schema:
-                type: string
-                example: no-store
-            Referrer-Policy:
-              schema:
-                type: string
-                example: no-referrer
           content:
             application/problem+json:
               schema:

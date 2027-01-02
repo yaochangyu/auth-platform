@@ -39,7 +39,7 @@ public partial class SocialLoginSteps
                     File.Delete(path);
                 }
             }
-            catch
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 // 測試暫存檔清理失敗不影響測試結果
             }
@@ -314,6 +314,12 @@ public partial class SocialLoginSteps
     {
         var url = new Uri($"/api/v1/auth/external/{provider}/callback/complete?ticket={Uri.EscapeDataString(this._lastCompleteTicket!)}", UriKind.Relative);
         await testBase.RecordAsync(await this.NewBrowser().GetAsync(this.Client, url));
+    }
+
+    [When("^瀏覽器直接以 GET 呼叫 Apple 回呼端點$")]
+    public async Task When直接以GET呼叫Apple回呼()
+    {
+        await testBase.RecordAsync(await this.NewBrowser().GetAsync(this.Client, new Uri("/api/v1/auth/external/apple/callback?code=fake&state=fake", UriKind.Relative)));
     }
 
     [When("^瀏覽器以偽造的完成票證 \"([^\"]*)\" 呼叫 Apple 完成端點$")]

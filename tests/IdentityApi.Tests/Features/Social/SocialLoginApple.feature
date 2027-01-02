@@ -144,6 +144,12 @@ Feature: 社群登入：Apple form_post 登入、首次姓名、票證核銷與�
       | 提供者簽發的 id_token，其 audience 不是本站 Client ID |
       | 回呼的瀏覽器沒有帶發起時的綁定 Cookie               |
 
+  Scenario: 直接以 GET 呼叫 Apple 回呼端點被拒，導回登入頁且不發 Session
+    When 瀏覽器直接以 GET 呼叫 Apple 回呼端點
+    Then 回應狀態碼應為 302
+    And 導向的網址應為 "https://member.1111.com.tw/login?social=error&code=failed"
+    And 回應不應發行 Session Cookie
+
   Scenario: 惡意 returnUrl 發起 Apple 登入時回 400
     When 瀏覽器開始以 "apple" 社群登入，returnUrl 為 "https://evil.example.com/steal"
     Then 回應狀態碼應為 400

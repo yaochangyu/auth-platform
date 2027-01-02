@@ -91,7 +91,7 @@ public sealed class SocialProviderCatalog(IReadOnlyList<SocialProvider> provider
             {
                 pem = File.ReadAllText(keyFile);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
                 warnings.Add($"Apple 社群登入設定無效：無法讀取 PrivateKeyFile（{ex.GetType().Name}），已停用（Fail-Closed）。");
                 return;
@@ -109,10 +109,17 @@ public sealed class SocialProviderCatalog(IReadOnlyList<SocialProvider> provider
         }
 
         var issuerRaw = section["Issuer"];
-        var issuer = string.IsNullOrWhiteSpace(issuerRaw) ? "https://appleid.apple.com" : issuerRaw.TrimEnd('/');
+        var issuerText = string.IsNullOrWhiteSpace(issuerRaw) ? "https://appleid.apple.com" : issuerRaw.TrimEnd('/');
+        if (!Uri.TryCreate(issuerText, UriKind.Absolute, out var issuerUri)
+            || (issuerUri.Scheme != Uri.UriSchemeHttps && issuerUri.Scheme != Uri.UriSchemeHttp))
+        {
+            warnings.Add("Apple 社群登入設定無效：Issuer 不是有效的絕對網址，已停用（Fail-Closed）。");
+            return;
+        }
+
         providers.Add(new SocialProvider(
             "apple",
-            new Uri(issuer),
+            issuerUri,
             clientId.Trim(),
             string.Empty,
             TrustsEmailVerified: true,
@@ -142,7 +149,7 @@ public sealed class SocialProviderCatalog(IReadOnlyList<SocialProvider> provider
             securityKey = new ECDsaSecurityKey(ecdsa) { KeyId = keyId.Trim() };
             return true;
         }
-        catch
+        catch (Exception ex) when (ex is ArgumentException or CryptographicException or NotSupportedException)
         {
             ecdsa?.Dispose();
             return false;
@@ -228,9 +235,8 @@ public static class SocialLoginExtensions
                 options.AddRegistration(oidcRegistration);
             }
 
-            if (catalog.Find("apple")?.Apple is { } appleCredentials)
+            if (catalog.Find("apple")?.Apple is not null)
             {
-                var appleProvider = catalog.Find("apple")!;
                 options.AddEventHandler<OpenIddictClientEvents.PrepareAuthorizationRequestContext>(builder =>
                     builder.UseInlineHandler(context =>
                     {

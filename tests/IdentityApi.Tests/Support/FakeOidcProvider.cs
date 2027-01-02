@@ -311,7 +311,7 @@ public sealed class FakeOidcProvider : HttpMessageHandler
             this.LastClientSecretJwt = jwt;
             return true;
         }
-        catch
+        catch (Exception ex) when (ex is SecurityTokenException or ArgumentException)
         {
             return false;
         }
