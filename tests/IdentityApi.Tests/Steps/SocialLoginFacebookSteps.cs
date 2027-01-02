@@ -215,4 +215,15 @@ public partial class SocialLoginSteps
         var path = $"/api/v1/member/social-identities/{provider}/link?returnUrl={Uri.EscapeDataString(returnUrl)}";
         await testBase.RecordAsync(await browser.GetAsync(this.Client, new Uri(path, UriKind.Relative)));
     }
+
+    [Then("^Facebook 應以純 OAuth 2\\.0 註冊，Token 端點為 \"([^\"]*)\"，UserInfo 端點為 \"([^\"]*)\"$")]
+    public void ThenFacebook註冊端點(string expectedTokenEndpoint, string expectedUserInfoEndpoint)
+    {
+        var registration = testBase.Factory.Services
+            .GetRequiredService<IOptionsMonitor<OpenIddict.Client.OpenIddictClientOptions>>()
+            .CurrentValue.Registrations
+            .Single(candidate => candidate.ProviderName == "facebook");
+        Assert.Equal(expectedTokenEndpoint, registration.Configuration!.TokenEndpoint!.ToString());
+        Assert.Equal(expectedUserInfoEndpoint, registration.Configuration.UserInfoEndpoint!.ToString());
+    }
 }

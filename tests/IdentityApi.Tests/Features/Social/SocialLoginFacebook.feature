@@ -17,6 +17,7 @@ Feature: 社群登入：Facebook 純 OAuth 2.0 整合與安全邊界
     When 前端查詢社群登入提供者清單
     Then 回應狀態碼應為 200
     And 提供者清單應只包含 "facebook"
+    And Facebook 應以純 OAuth 2.0 註冊，Token 端點為 "https://graph.facebook.com/v22.0/oauth/access_token"，UserInfo 端點為 "https://graph.facebook.com/v22.0/me"
     When 瀏覽器開始以 "facebook" 社群登入，returnUrl 為 "https://member.1111.com.tw/profile"
     Then 回應狀態碼應為 302
     And 導向的網址應為 Facebook 預設授權端點 "https://www.facebook.com/v22.0/dialog/oauth"
@@ -30,6 +31,12 @@ Feature: 社群登入：Facebook 純 OAuth 2.0 整合與安全邊界
     When 瀏覽器開始以 "facebook" 社群登入，returnUrl 為 "https://member.1111.com.tw/profile"
     Then 回應狀態碼應為 302
     And 導向的網址應為 Facebook 預設授權端點 "https://www.facebook.com/v23.0/dialog/oauth"
+
+  Scenario: 自訂含路徑且無尾斜線的 Facebook Issuer 時，保留路徑前綴組裝端點
+    Given 初始化測試伺服器，並啟用社群登入提供者 "facebook"，GraphApiVersion 為 "v22.0"、Issuer 為 "https://fake-facebook.test/fb"
+    When 瀏覽器開始以 "facebook" 社群登入，returnUrl 為 "https://member.1111.com.tw/profile"
+    Then 回應狀態碼應為 302
+    And 導向的網址應為 Facebook 預設授權端點 "https://fake-facebook.test/fb/v22.0/dialog/oauth"
 
   Scenario: 自訂 GraphApiVersion 與無尾斜線 Issuer 時，能正常組裝端點並完成完整登入流程
     Given 初始化測試伺服器，並啟用社群登入提供者 "facebook"，GraphApiVersion 為 "v23.0"、Issuer 為 "https://fake-facebook.test"
