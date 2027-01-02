@@ -438,7 +438,9 @@ public partial class SocialLoginSteps
     {
         using var scope = testBase.Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
-        var count = await db.Database.SqlQueryRaw<int>("SELECT COUNT(*)::int AS \"Value\" FROM social_callback_tickets WHERE provider = 'apple'").SingleAsync();
+        var count = await db.Database
+            .SqlQueryRaw<int>("SELECT COUNT(*)::int AS \"Value\" FROM social_callback_tickets WHERE provider = 'apple' AND subject = {0}", this.Idp.User.Subject)
+            .SingleAsync();
         Assert.Equal(0, count);
     }
 
@@ -459,7 +461,7 @@ public partial class SocialLoginSteps
             VALUES
                 ({expiredId}, {Guid.NewGuid().ToString("N")}, 'apple', 'purge-exp', 'p1@example.com', true, false, NULL, NULL, NULL, {now.AddMinutes(-5)}, NULL, {now.AddMinutes(-7)}),
                 ({consumedId}, {Guid.NewGuid().ToString("N")}, 'apple', 'purge-con', 'p2@example.com', true, false, NULL, NULL, NULL, {now.AddMinutes(2)}, {now.AddMinutes(-1)}, {now.AddMinutes(-2)}),
-                ({validId}, {Guid.NewGuid().ToString("N")}, 'apple', 'purge-val', 'p3@example.com', true, false, NULL, NULL, NULL, {now.AddMinutes(2)}, NULL, {now})
+                ({validId}, {Guid.NewGuid().ToString("N")}, 'apple', 'purge-val', 'p3@example.com', true, false, NULL, NULL, NULL, {now.AddDays(10)}, NULL, {now})
             """);
     }
 

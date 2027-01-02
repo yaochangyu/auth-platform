@@ -531,6 +531,11 @@ builder.Services.AddSocialLogin(builder.Configuration, requireHttps);
 
 var app = builder.Build();
 
+foreach (var warning in app.Services.GetRequiredService<IdentityApi.Social.SocialProviderCatalog>().Warnings)
+{
+    app.Logger.LogWarning("{Warning}", warning);
+}
+
 if (!app.Environment.IsDevelopment())
 {
     if (string.Equals(app.Configuration["Email:Provider"], "Logging", StringComparison.OrdinalIgnoreCase))

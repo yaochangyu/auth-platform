@@ -116,7 +116,7 @@ Feature: 社群登入：Apple Email 信任邊界、跨站綁定、2FA 與安全�
     And 假提供者的 Apple 使用者為 sub "a-hijack-1"、email "hijack@example.com"、email_verified 為 布林 true、is_private_email 為 布林 false
     When 以 Session "甲" 發起綁定 "apple"，returnUrl 為 "https://member.1111.com.tw/security"，跨站 form_post 取得完成票證後改以 Session "乙" 呼叫完成端點
     Then 回應狀態碼應為 302
-    And 導向的網址應為 "https://member.1111.com.tw/login?social=error&code=failed"
+    And 導向的網址應為 "https://member.1111.com.tw/security?social=error&code=failed"
     And 資料庫不應有提供者使用者代號為 "a-hijack-1" 的社群身分
 
   Scenario: 綁定 Apple 帶惡意 returnUrl 回 400

@@ -37,6 +37,7 @@ public class ExpiredRecordPurgeWorker(IServiceScopeFactory scopeFactory, TimePro
                 var smsCutoff = now - SmsOtpRetention;
                 var smsOtps = await dbContext.SmsOtps.Where(otp => otp.CreatedAt < smsCutoff).ExecuteDeleteAsync(stoppingToken);
                 var signupTickets = await dbContext.SocialSignupTickets.Where(ticket => ticket.ExpiresAt < now).ExecuteDeleteAsync(stoppingToken);
+                var callbackTickets = await dbContext.SocialCallbackTickets.Where(ticket => ticket.ExpiresAt < now || ticket.ConsumedAt != null).ExecuteDeleteAsync(stoppingToken);
                 var registrationTokenCutoff = now - RegistrationTokenRetention;
                 var registrationTokens = await dbContext.RegistrationTokens.Where(token => token.ExpiresAt < registrationTokenCutoff).ExecuteDeleteAsync(stoppingToken);
                 var cooldownCutoff = now - PasswordResetCooldownRetention;

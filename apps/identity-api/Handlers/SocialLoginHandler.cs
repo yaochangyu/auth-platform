@@ -21,7 +21,7 @@ public enum SocialLoginOutcome
 public sealed record SocialLoginResult(SocialLoginOutcome Outcome, Member? Member = null, TwoFactorChallengeResponse? Challenge = null);
 
 // 提供者回傳的資料一律視為不可信輸入：email 驗證格式與長度，名稱截斷到顯示名稱上限。
-public sealed record SocialProfile(string Provider, string Subject, string? Email, bool EmailVerified, string? Name);
+public sealed record SocialProfile(string Provider, string Subject, string? Email, bool EmailVerified, string? Name, bool IsPrivateEmail = false);
 
 public class SocialLoginHandler(IdentityApiDbContext dbContext, TimeProvider timeProvider, LoginAttemptRecorder loginAttemptRecorder, LoginChallengeIssuer challengeIssuer, LoginGuard loginGuard)
 {
@@ -66,9 +66,14 @@ public class SocialLoginHandler(IdentityApiDbContext dbContext, TimeProvider tim
             }
 
             // 只有「提供者保證這個 email 已驗證」且「本站會員的 Email 也已驗證」，才能證明兩邊是同一個人而自動綁定；
-            // #125 §5.11：LDAP 員工帳號永不自動綁定，一律回 link-required。
-            // 其餘一律不綁定：會員資料與既有登入方式完全不動，請對方先用原方式登入再到會員中心綁定。
-            if (sameEmailMembers.Count > 1 || sameEmail.AuthSource == AuthSources.Ldap || !profile.EmailVerified || sameEmail.EmailVerifiedAt is null)
+            // #125 §5.11：LDAP 員工帳號永不自動綁定，一律回 link-required；
+            // #225：Private Relay Email（is_private_email 或 @privaterelay.appleid.com）永不自動綁定。
+            if (sameEmailMembers.Count > 1
+                || sameEmail.AuthSource == AuthSources.Ldap
+                || !profile.EmailVerified
+                || profile.IsPrivateEmail
+                || IsPrivateRelayDomain(email)
+                || sameEmail.EmailVerifiedAt is null)
             {
                 return new SocialLoginResult(SocialLoginOutcome.LinkRequired);
             }
@@ -197,6 +202,9 @@ public class SocialLoginHandler(IdentityApiDbContext dbContext, TimeProvider tim
 
         return null;
     }
+
+    public static bool IsPrivateRelayDomain(string email) =>
+        email.EndsWith("@privaterelay.appleid.com", StringComparison.OrdinalIgnoreCase);
 
     public static bool IsUsableEmail([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] string? email) =>
         !string.IsNullOrEmpty(email)

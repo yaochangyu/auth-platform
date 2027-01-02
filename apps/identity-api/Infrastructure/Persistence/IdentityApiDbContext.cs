@@ -35,6 +35,8 @@ public class IdentityApiDbContext(DbContextOptions<IdentityApiDbContext> options
 
     public DbSet<SocialSignupTicket> SocialSignupTickets => this.Set<SocialSignupTicket>();
 
+    public DbSet<SocialCallbackTicket> SocialCallbackTickets => this.Set<SocialCallbackTicket>();
+
     public DbSet<ExternalIdentity> ExternalIdentities => this.Set<ExternalIdentity>();
 
     public DbSet<LoginThrottle> LoginThrottles => this.Set<LoginThrottle>();
@@ -89,6 +91,12 @@ public class IdentityApiDbContext(DbContextOptions<IdentityApiDbContext> options
 
         modelBuilder.Entity<SocialSignupTicket>(builder =>
         {
+            builder.HasIndex(ticket => ticket.ExpiresAt);
+        });
+
+        modelBuilder.Entity<SocialCallbackTicket>(builder =>
+        {
+            builder.HasIndex(ticket => ticket.TokenHash).IsUnique();
             builder.HasIndex(ticket => ticket.ExpiresAt);
         });
 

@@ -1,7 +1,11 @@
 using System.Diagnostics;
-using IdentityApi.Entities;
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using IdentityApi.Entities;
 using IdentityApi.Handlers;
+using IdentityApi.Infrastructure.Persistence;
 using IdentityApi.Security;
 using IdentityApi.Social;
 using IdentityApi.Validators;
@@ -11,6 +15,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.EntityFrameworkCore;
 using OpenIddict.Client.AspNetCore;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
@@ -32,6 +37,8 @@ public class ExternalAuthController(
     SocialLoginHandler socialLoginHandler,
     SocialSignupHandler socialSignupHandler,
     SocialIdentityHandler socialIdentityHandler,
+    IdentityApiDbContext dbContext,
+    TimeProvider timeProvider,
     SessionStore sessionStore,
     LoginAttemptRecorder loginAttemptRecorder,
     TwoFactorGuard twoFactorGuard,
@@ -39,6 +46,7 @@ public class ExternalAuthController(
 {
     private const string ReturnUrlItem = "returnUrl";
     private static readonly TimeSpan MinimumAuthDuration = TimeSpan.FromMilliseconds(500);
+    private static readonly TimeSpan CallbackTicketLifetime = TimeSpan.FromMinutes(2);
 
     [HttpGet("providers")]
     [ProducesResponseType(typeof(SocialProviderListResponse), StatusCodes.Status200OK)]
@@ -103,13 +111,120 @@ public class ExternalAuthController(
             catalog.Find(provider)!.TrustsEmailVerified && bool.TryParse(principal.FindFirstValue(Claims.EmailVerified), out var verified) && verified,
             principal.FindFirstValue(Claims.Name));
 
-        // 發起登入時已驗證過白名單，並存放在 state 權杖內（無法被瀏覽器竄改）；回呼時仍再驗一次（縱深防禦），不符合就視為沒有指定。
         var allowHttp = !configuration.GetValue("Auth:RequireHttps", true);
         var stateReturnUrl = result.Properties?.GetString(ReturnUrlItem);
         var returnUrl = !string.IsNullOrEmpty(stateReturnUrl) && ReturnUrlPolicy.IsValid(stateReturnUrl, allowHttp, allowRelative: false) ? stateReturnUrl : null;
+        return await this.CompleteLoginOrLinkAsync(provider, profile, returnUrl, result.Properties?.GetString(SocialIdentitiesController.LinkMemberItem), cancellationToken);
+    }
 
+    [HttpPost("{provider}/callback")]
+    [ProducesResponseType(StatusCodes.Status303SeeOther)]
+    public async Task<IActionResult> CallbackPost(string provider, CancellationToken cancellationToken)
+    {
+        this.SetNoCacheNoReferrerHeaders();
+        var registered = catalog.Find(provider);
+        if (registered is null || registered.Apple is null)
+        {
+            return this.SeeOther(this.LoginPageUrl(("social", "error"), ("code", "failed")));
+        }
+
+        var result = await this.HttpContext.AuthenticateAsync(OpenIddictClientAspNetCoreDefaults.AuthenticationScheme);
+        var principal = result.Principal;
+        var subject = principal?.FindFirstValue(Claims.Subject);
+        var allowHttp = !configuration.GetValue("Auth:RequireHttps", true);
+        if (!result.Succeeded || principal is null || string.IsNullOrEmpty(subject)
+            || !string.Equals(principal.FindFirstValue(Claims.Private.ProviderName), provider, StringComparison.OrdinalIgnoreCase))
+        {
+            if (result.Properties?.GetString(SocialIdentitiesController.LinkMemberItem) is not null)
+            {
+                var failedReturn = result.Properties.GetString(ReturnUrlItem);
+                var safeReturn = !string.IsNullOrEmpty(failedReturn) && ReturnUrlPolicy.IsValid(failedReturn, allowHttp, allowRelative: false) ? failedReturn : this.MemberHomeUrl();
+                return this.SeeOther(QueryHelpers.AddQueryString(safeReturn, new Dictionary<string, string?> { ["social"] = "error", ["code"] = "failed" }));
+            }
+
+            return this.SeeOther(this.LoginPageUrl(("social", "error"), ("code", "failed")));
+        }
+
+        var stateReturnUrl = result.Properties?.GetString(ReturnUrlItem);
+        var returnUrl = !string.IsNullOrEmpty(stateReturnUrl) && ReturnUrlPolicy.IsValid(stateReturnUrl, allowHttp, allowRelative: false) ? stateReturnUrl : null;
+        var linkMemberRaw = result.Properties?.GetString(SocialIdentitiesController.LinkMemberItem);
+        Guid? linkMemberId = Guid.TryParse(linkMemberRaw, out var parsedLinkMemberId) ? parsedLinkMemberId : null;
+
+        var rawUserJson = this.Request.HasFormContentType ? this.Request.Form["user"].ToString() : null;
+        var displayName = principal.FindFirstValue(Claims.Name) ?? TryParseAppleUserName(rawUserJson);
+        var emailVerified = registered.TrustsEmailVerified && bool.TryParse(principal.FindFirstValue(Claims.EmailVerified), out var verified) && verified;
+        var isPrivateEmail = ParseIsPrivateEmail(principal.FindFirstValue("is_private_email"));
+
+        var ticket = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
+        var tokenHash = HashCallbackTicket(ticket);
+        var now = timeProvider.GetUtcNow();
+
+        dbContext.SocialCallbackTickets.Add(new SocialCallbackTicket
+        {
+            Id = Guid.NewGuid(),
+            TokenHash = tokenHash,
+            Provider = provider,
+            Subject = subject,
+            Email = principal.FindFirstValue(Claims.Email),
+            EmailVerified = emailVerified,
+            IsPrivateEmail = isPrivateEmail,
+            Name = displayName,
+            ReturnUrl = returnUrl,
+            LinkMemberId = linkMemberId,
+            ExpiresAt = now.Add(CallbackTicketLifetime),
+            CreatedAt = now,
+        });
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return this.SeeOther($"/api/v1/auth/external/{provider}/callback/complete?ticket={Uri.EscapeDataString(ticket)}");
+    }
+
+    [HttpGet("{provider}/callback/complete")]
+    [ProducesResponseType(StatusCodes.Status302Found)]
+    public async Task<IActionResult> CompleteCallback(string provider, [FromQuery] string? ticket, CancellationToken cancellationToken)
+    {
+        this.SetNoCacheNoReferrerHeaders();
+        if (string.IsNullOrWhiteSpace(ticket) || catalog.Find(provider) is null)
+        {
+            return this.LoginPageRedirect(("social", "error"), ("code", "failed"));
+        }
+
+        var tokenHash = HashCallbackTicket(ticket);
+        var now = timeProvider.GetUtcNow();
+        var consumedRows = await dbContext.SocialCallbackTickets
+            .FromSqlInterpolated($"""
+                UPDATE social_callback_tickets
+                SET consumed_at = {now}
+                WHERE token_hash = {tokenHash}
+                  AND provider = {provider}
+                  AND consumed_at IS NULL
+                  AND expires_at > {now}
+                RETURNING *
+                """)
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+
+        var consumed = consumedRows.FirstOrDefault();
+        if (consumed is null)
+        {
+            return this.LoginPageRedirect(("social", "error"), ("code", "failed"));
+        }
+
+        var profile = new SocialProfile(
+            provider,
+            consumed.Subject,
+            consumed.Email,
+            consumed.EmailVerified,
+            consumed.Name,
+            consumed.IsPrivateEmail);
+
+        return await this.CompleteLoginOrLinkAsync(provider, profile, consumed.ReturnUrl, consumed.LinkMemberId?.ToString("N"), cancellationToken);
+    }
+
+    private async Task<IActionResult> CompleteLoginOrLinkAsync(string provider, SocialProfile profile, string? returnUrl, string? linkMemberId, CancellationToken cancellationToken)
+    {
         // 已登入會員發起的「綁定」流程：回呼綁到目前會員，不走登入。
-        if (result.Properties?.GetString(SocialIdentitiesController.LinkMemberItem) is { } linkMemberId)
+        if (linkMemberId is not null)
         {
             var linkTarget = returnUrl ?? this.MemberHomeUrl();
             var currentMember = await this.HttpContext.AuthenticateAsync(CookieAuthenticationDefaults.AuthenticationScheme);
@@ -243,9 +358,59 @@ public class ExternalAuthController(
     private RedirectResult LinkResultRedirect(string target, params (string Key, string Value)[] query) =>
         this.Redirect(QueryHelpers.AddQueryString(target, query.Select(pair => new KeyValuePair<string, string?>(pair.Key, pair.Value))));
 
-    private RedirectResult LoginPageRedirect(params (string Key, string Value)[] query)
+    private RedirectResult LoginPageRedirect(params (string Key, string Value)[] query) =>
+        this.Redirect(this.LoginPageUrl(query));
+
+    private string LoginPageUrl(params (string Key, string Value)[] query)
     {
         var loginUrl = configuration["Auth:MemberLoginUrl"] ?? "https://member.1111.com.tw/login";
-        return this.Redirect(QueryHelpers.AddQueryString(loginUrl, query.Select(pair => new KeyValuePair<string, string?>(pair.Key, pair.Value))));
+        return QueryHelpers.AddQueryString(loginUrl, query.Select(pair => new KeyValuePair<string, string?>(pair.Key, pair.Value)));
+    }
+
+    private StatusCodeResult SeeOther(string location)
+    {
+        this.Response.Headers.Location = location;
+        return this.StatusCode(StatusCodes.Status303SeeOther);
+    }
+
+    private void SetNoCacheNoReferrerHeaders()
+    {
+        this.Response.Headers.CacheControl = "no-store";
+        this.Response.Headers["Referrer-Policy"] = "no-referrer";
+    }
+
+    private static string HashCallbackTicket(string ticket) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(ticket)));
+
+    // 缺失視為 false；存在但無法解析則保守視為 true，禁止自動綁定。
+    private static bool ParseIsPrivateEmail(string? raw) =>
+        raw is not null && (!bool.TryParse(raw, out var parsed) || parsed);
+
+    private static string? TryParseAppleUserName(string? userJson)
+    {
+        if (string.IsNullOrWhiteSpace(userJson))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(userJson);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object
+                || !doc.RootElement.TryGetProperty("name", out var nameEl)
+                || nameEl.ValueKind != JsonValueKind.Object)
+            {
+                return null;
+            }
+
+            var first = nameEl.TryGetProperty("firstName", out var f) && f.ValueKind == JsonValueKind.String ? f.GetString()?.Trim() : null;
+            var last = nameEl.TryGetProperty("lastName", out var l) && l.ValueKind == JsonValueKind.String ? l.GetString()?.Trim() : null;
+            var parts = new[] { first, last }.Where(s => !string.IsNullOrEmpty(s)).ToArray();
+            return parts.Length == 0 ? null : string.Join(' ', parts);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 }
