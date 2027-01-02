@@ -77,7 +77,7 @@ public sealed class FakeFacebookProvider : HttpMessageHandler
         if (request.Method == HttpMethod.Post && path == $"/{this.GraphApiVersion}/oauth/access_token")
         {
             var form = QueryHelpers.ParseQuery(await request.Content!.ReadAsStringAsync(cancellationToken));
-            return this.IssueAccessToken(form);
+            return this.IssueAccessToken(request, form);
         }
 
         if (request.Method == HttpMethod.Get && path == $"/{this.GraphApiVersion}/me")
@@ -88,9 +88,23 @@ public sealed class FakeFacebookProvider : HttpMessageHandler
         return new HttpResponseMessage(HttpStatusCode.NotFound);
     }
 
-    private HttpResponseMessage IssueAccessToken(Dictionary<string, Microsoft.Extensions.Primitives.StringValues> form)
+    private HttpResponseMessage IssueAccessToken(HttpRequestMessage request, Dictionary<string, Microsoft.Extensions.Primitives.StringValues> form)
     {
-        if (form["client_id"] != ClientId || form["client_secret"] != ClientSecret)
+        if (request.Headers.Authorization is { Scheme: var scheme } && string.Equals(scheme, "Basic", StringComparison.OrdinalIgnoreCase))
+        {
+            return Json(new
+            {
+                error = new
+                {
+                    message = "client_secret_basic is not allowed; use client_secret_post.",
+                    type = "OAuthException",
+                    code = 1,
+                },
+            }, HttpStatusCode.BadRequest);
+        }
+
+        if (!form.TryGetValue("client_id", out var clientId) || clientId.ToString() != ClientId
+            || !form.TryGetValue("client_secret", out var clientSecret) || clientSecret.ToString() != ClientSecret)
         {
             return Json(new
             {
@@ -103,13 +117,29 @@ public sealed class FakeFacebookProvider : HttpMessageHandler
             }, HttpStatusCode.BadRequest);
         }
 
-        PendingCode? pending;
-        lock (this._gate)
+        if (!form.TryGetValue("grant_type", out var grantType) || grantType.ToString() != "authorization_code")
         {
-            this._codes.Remove(form["code"].ToString(), out pending);
+            return Json(new
+            {
+                error = new
+                {
+                    message = "Invalid grant_type.",
+                    type = "OAuthException",
+                    code = 100,
+                },
+            }, HttpStatusCode.BadRequest);
         }
 
-        if (pending is null || pending.RedirectUri != form["redirect_uri"].ToString())
+        PendingCode? pending = null;
+        if (form.TryGetValue("code", out var code))
+        {
+            lock (this._gate)
+            {
+                this._codes.Remove(code.ToString(), out pending);
+            }
+        }
+
+        if (pending is null || !form.TryGetValue("redirect_uri", out var redirectUri) || pending.RedirectUri != redirectUri.ToString())
         {
             return Json(new
             {
@@ -209,6 +239,19 @@ public sealed class FakeFacebookProvider : HttpMessageHandler
             }, HttpStatusCode.BadRequest);
         }
 
+        if (tokenEntry.Fault == FacebookFault.MeInvalidAppSecretProof)
+        {
+            return Json(new
+            {
+                error = new
+                {
+                    message = "Invalid appsecret_proof provided in the API argument",
+                    type = "OAuthException",
+                    code = 100,
+                },
+            }, HttpStatusCode.BadRequest);
+        }
+
         if (tokenEntry.Fault == FacebookFault.MeOAuthException)
         {
             return Json(new
@@ -223,7 +266,11 @@ public sealed class FakeFacebookProvider : HttpMessageHandler
         }
 
         var payload = new Dictionary<string, object?>();
-        if (tokenEntry.Fault != FacebookFault.MeMissingId)
+        if (tokenEntry.Fault == FacebookFault.MeBlankId)
+        {
+            payload["id"] = "   ";
+        }
+        else if (tokenEntry.Fault != FacebookFault.MeMissingId)
         {
             payload["id"] = tokenEntry.User.Id;
         }
@@ -264,5 +311,7 @@ public enum FacebookFault
     None,
     TokenEndpointError,
     MeOAuthException,
+    MeInvalidAppSecretProof,
     MeMissingId,
+    MeBlankId,
 }

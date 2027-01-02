@@ -31,6 +31,19 @@ Feature: 社群登入：Facebook 純 OAuth 2.0 整合與安全邊界
     Then 回應狀態碼應為 302
     And 導向的網址應為 Facebook 預設授權端點 "https://www.facebook.com/v23.0/dialog/oauth"
 
+  Scenario: 自訂 GraphApiVersion 與無尾斜線 Issuer 時，能正常組裝端點並完成完整登入流程
+    Given 初始化測試伺服器，並啟用社群登入提供者 "facebook"，GraphApiVersion 為 "v23.0"、Issuer 為 "https://fake-facebook.test"
+    When 瀏覽器開始以 "facebook" 社群登入，returnUrl 為 "https://member.1111.com.tw/profile"
+    Then 回應狀態碼應為 302
+    And 導向的網址應為假 Facebook 提供者的授權端點
+    Given 假 Facebook 提供者的使用者為 id "fb-1002"、email "fb-v23@example.com"、name "自訂版本會員"
+    When 瀏覽器以 "facebook" 社群登入，returnUrl 為 "https://member.1111.com.tw/profile"，並在提供者端同意
+    Then 回應狀態碼應為 302
+    And 導向的網址應為 "https://member.1111.com.tw/profile"
+    And 回應應發行 Session Cookie
+    And 資料庫應有 Email 為 "fb-v23@example.com" 的會員，狀態為 "Active"，Email 未驗證，顯示名稱為 "自訂版本會員"，且沒有設定密碼
+    And 該會員應綁定 "facebook" 社群身分，提供者使用者代號為 "fb-1002"
+
   Scenario Outline: Facebook 設定無效時 Fail-Closed 視同未啟用，端點回 404 且日誌不洩漏密鑰
     Given 初始化測試伺服器，並依下表設定 Facebook：
       | Key             | Value             |
@@ -54,10 +67,27 @@ Feature: 社群登入：Facebook 純 OAuth 2.0 整合與安全邊界
       | true    | fb-client-id |              | v22.0           | https://fake-facebook.test/ |
       | true    | fb-client-id |    "   "     | v22.0           | https://fake-facebook.test/ |
       | true    | fb-client-id | <SECRET>     |                 | https://fake-facebook.test/ |
+      | true    | fb-client-id | <SECRET>     |     "   "       | https://fake-facebook.test/ |
       | true    | fb-client-id | <SECRET>     | 22.0            | https://fake-facebook.test/ |
       | true    | fb-client-id | <SECRET>     | v22             | https://fake-facebook.test/ |
       | true    | fb-client-id | <SECRET>     | v22.0           | not-a-uri                   |
       | true    | fb-client-id | <SECRET>     | v22.0           | ftp://fake-facebook.test/   |
+
+  Scenario: Facebook Enabled 為 false 搭配有效憑證時，視同未啟用且啟動日誌不含 Facebook 警告
+    Given 初始化測試伺服器，並依下表設定 Facebook：
+      | Key             | Value                       |
+      | Enabled         | false                       |
+      | ClientId        | fb-client-id                |
+      | ClientSecret    | <SECRET>                    |
+      | GraphApiVersion | v22.0                       |
+      | Issuer          | https://fake-facebook.test/ |
+    When 前端查詢社群登入提供者清單
+    Then 回應狀態碼應為 200
+    And 提供者清單應為空
+    When 瀏覽器開始以 "facebook" 社群登入
+    Then 回應狀態碼應為 404
+    And 回應不應導向任何網址
+    And 啟動日誌不應包含 Facebook 警告
 
   # ---- 2. 首次純 OAuth 2.0 登入（無 id_token + /me + appsecret_proof）與不干擾 OIDC ----
 
@@ -202,10 +232,12 @@ Feature: 社群登入：Facebook 純 OAuth 2.0 整合與安全邊界
     And 回應不應發行 Session Cookie
 
     Examples:
-      | fault              |
-      | TokenEndpointError |
-      | MeOAuthException   |
-      | MeMissingId        |
+      | fault                   |
+      | TokenEndpointError      |
+      | MeOAuthException        |
+      | MeInvalidAppSecretProof |
+      | MeMissingId             |
+      | MeBlankId               |
 
   Scenario: 手動綁定 Facebook 時在提供者端取消授權，導回發起綁定頁 failed
     Given 初始化測試伺服器，並啟用社群登入提供者 "facebook"

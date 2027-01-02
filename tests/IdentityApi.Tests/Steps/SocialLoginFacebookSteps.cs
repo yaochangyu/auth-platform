@@ -6,6 +6,7 @@ using System.Text.Json;
 using IdentityApi.Domain;
 using IdentityApi.Entities;
 using IdentityApi.Infrastructure.Persistence;
+using IdentityApi.Security;
 using IdentityApi.Tests.Support;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -31,13 +32,14 @@ public partial class SocialLoginSteps
             factory.Settings[$"{section}:RequestEmail"] = requestEmail;
         });
 
-    [Given("^初始化測試伺服器，並啟用社群登入提供者 \"([^\"]*)\"，且 GraphApiVersion 為 \"([^\"]*)\"$")]
-    public Task Given初始化測試伺服器並設定GraphApiVersion(string provider, string version) =>
+    [Given("^初始化測試伺服器，並啟用社群登入提供者 \"([^\"]*)\"，GraphApiVersion 為 \"([^\"]*)\"、Issuer 為 \"([^\"]*)\"$")]
+    public Task Given初始化測試伺服器並設定GraphApiVersion(string provider, string version, string issuer) =>
         testBase.StartAsync(factory =>
         {
             factory.SocialProviders.Add(provider);
             var section = $"Social:{char.ToUpperInvariant(provider[0])}{provider[1..]}";
             factory.Settings[$"{section}:GraphApiVersion"] = version;
+            factory.Settings[$"{section}:Issuer"] = issuer;
             factory.FakeFacebook.GraphApiVersion = version;
         });
 
@@ -83,19 +85,6 @@ public partial class SocialLoginSteps
     public void Given假Facebook使用者無Name(string id, string email)
     {
         this.FacebookIdp.User = new FakeFacebookUser(id, email, null);
-        this._currentEmail = email;
-    }
-
-    [Given("^假 Facebook 提供者的使用者為 id \"([^\"]*)\"、沒有 email、也沒有 name$")]
-    public void Given假Facebook使用者無Email無Name(string id)
-    {
-        this.FacebookIdp.User = new FakeFacebookUser(id, null, null);
-    }
-
-    [Given("^假 Facebook 提供者的使用者為 id \"([^\"]*)\"、email \"([^\"]*)\"、name 為 (\\d+) 個字的字串$")]
-    public void Given假Facebook使用者長Name(string id, string email, int length)
-    {
-        this.FacebookIdp.User = new FakeFacebookUser(id, email, new string('字', length));
         this._currentEmail = email;
     }
 
@@ -148,18 +137,10 @@ public partial class SocialLoginSteps
         });
         await db.SaveChangesAsync();
 
-        var claims = new List<Claim>
-        {
-            new(ClaimTypes.NameIdentifier, member.Id.ToString()),
-            new(ClaimTypes.Email, member.Email),
-            new(ClaimTypes.Name, member.DisplayName),
-            new("security_stamp", member.SecurityStamp),
-            new("session_id", sessionId.ToString()),
-        };
-        var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
+        var principal = MemberClaimsFactory.Build(member, CookieAuthenticationDefaults.AuthenticationScheme, sessionId);
         var options = scope.ServiceProvider.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
             .Get(CookieAuthenticationDefaults.AuthenticationScheme);
-        var ticket = new AuthenticationTicket(new ClaimsPrincipal(identity), CookieAuthenticationDefaults.AuthenticationScheme);
+        var ticket = new AuthenticationTicket(principal, CookieAuthenticationDefaults.AuthenticationScheme);
         this._sessions[sessionName] = $"{SessionCookieName}={options.TicketDataFormat.Protect(ticket)}";
     }
 
@@ -168,6 +149,12 @@ public partial class SocialLoginSteps
     {
         Assert.Contains(testBase.Factory.Logs, entry => entry.Level >= LogLevel.Warning && entry.ContainsText("Facebook"));
         Assert.DoesNotContain(testBase.Factory.Logs, entry => entry.ContainsText(FacebookSecretLeakProbe));
+    }
+
+    [Then("^啟動日誌不應包含 Facebook 警告$")]
+    public void Then啟動日誌不含Facebook警告()
+    {
+        Assert.DoesNotContain(testBase.Factory.Logs, entry => entry.Level >= LogLevel.Warning && entry.ContainsText("Facebook"));
     }
 
     [Then("^導向的網址應為 Facebook 預設授權端點 \"([^\"]*)\"$")]
@@ -190,6 +177,7 @@ public partial class SocialLoginSteps
     public void ThenFacebook授權參數(string responseType, string expectedScopesCsv)
     {
         var query = this.AuthorizeQuery();
+        Assert.False(string.IsNullOrEmpty(query["state"]));
         Assert.Equal(FakeFacebookProvider.ClientId, query["client_id"]);
         Assert.Equal(responseType, query["response_type"]);
         var expectedScopes = expectedScopesCsv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);

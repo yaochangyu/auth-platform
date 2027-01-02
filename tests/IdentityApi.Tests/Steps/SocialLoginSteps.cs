@@ -290,7 +290,7 @@ public partial class SocialLoginSteps(PostgreSqlTestBase testBase, ScenarioConte
 
         var responses = await Task.WhenAll(browsers.Select((browser, index) => browser.GetAsync(this.Client, callbacks[index])));
         scenarioContext.Set(responses, "raceResponses");
-        this._currentEmail = this.Idp.User.Email!;
+        this._currentEmail = (string.Equals(provider, "facebook", StringComparison.Ordinal) ? this.FacebookIdp.User.Email : this.Idp.User.Email)!;
     }
 
     [Then("^每個瀏覽器的回呼都應為 302 並導向 returnUrl，且都發行 Session Cookie$")]
