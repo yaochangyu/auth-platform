@@ -10,14 +10,11 @@ import { Director, saveScenarioVideo } from './director'
 
 const MEMBER_BASE = 'http://member.1111.com.tw:8080'
 
-async function loginIfOnAuthPage(page: import('@playwright/test').Page, email: string) {
-  await page.waitForURL((url) => !url.pathname.includes('/callback'))
-  const isVisible = await page.locator('#email').isVisible().catch(() => false)
-  if (isVisible) {
-    await page.locator('#email').fill(email)
-    await page.locator('#password').fill(PASSWORD)
-    await page.getByRole('button', { name: '登入' }).click()
-  }
+async function loginViaSso(page: import('@playwright/test').Page, email: string) {
+  await page.waitForURL(/\/login/)
+  await page.locator('#email').fill(email)
+  await page.locator('#password').fill(PASSWORD)
+  await page.getByRole('button', { name: '登入' }).click()
 }
 
 test('S2：開發者申請應用、管理員審核上架與 DemoHub 第三方 SSO／授權同意全流程', async ({
@@ -58,7 +55,7 @@ test('S2：開發者申請應用、管理員審核上架與 DemoHub 第三方 SS
   // 步驟 1：[開發者] 登入開發者後台、建立應用專案並申請會員資料欄位
   await director.step(1, '開發者', '登入開發者後台並申請應用專案與會員資料欄位')
   await dev.gotoNewApp()
-  await loginIfOnAuthPage(page, devEmail)
+  await loginViaSso(page, devEmail)
   await page.waitForURL(/\/apps\/new/)
 
   await dev.fillAppForm({
@@ -94,7 +91,7 @@ test('S2：開發者申請應用、管理員審核上架與 DemoHub 第三方 SS
   await director.switchRole('管理員', '切換至管理員檢視申請欄位並核准上架')
   await director.step(2, '管理員', '檢視申請的會員資料欄位並核准應用上架')
   await admin.gotoAppDetail(appId)
-  await loginIfOnAuthPage(page, adminEmail)
+  await loginViaSso(page, adminEmail)
   await page.waitForURL(new RegExp(`/applications/${appId}$`))
 
   const adminFieldSection = page.getByRole('region', { name: '申請的會員資料欄位' })
@@ -111,7 +108,7 @@ test('S2：開發者申請應用、管理員審核上架與 DemoHub 第三方 SS
   await director.switchRole('開發者', '切回開發者設定 OAuth Client 與雙金鑰輪替')
   await director.step(3, '開發者', '設定 Confidential Client 並示範雙金鑰平滑輪替')
   await dev.gotoOAuth(appId)
-  await loginIfOnAuthPage(page, devEmail)
+  await loginViaSso(page, devEmail)
   await page.waitForURL(new RegExp(`/apps/${appId}/oauth$`))
 
   await dev.fillOAuthForm({
@@ -124,7 +121,7 @@ test('S2：開發者申請應用、管理員審核上架與 DemoHub 第三方 SS
 
   await dev.issueSecret()
   await expect(page.getByRole('alert')).toBeVisible()
-  await director.pause(1000)
+  await director.pause(1200)
   await dev.dismissSecret()
 
   await dev.issueSecret()
@@ -149,7 +146,11 @@ test('S2：開發者申請應用、管理員審核上架與 DemoHub 第三方 SS
   await page.getByPlaceholder('例如 shop-c').fill(siteSlug)
   await page.getByPlaceholder('例如 C 線上書店').fill(appName)
   await page.getByPlaceholder('簡述此站台用途或要演示的授權情境').fill('S2 第三方 SSO 與逐欄授權同意展示')
-  await page.locator('form').locator('input').nth(3).fill(clientId)
+  await page
+    .locator('form label', { hasText: /^Client ID$/ })
+    .locator('..')
+    .locator('input')
+    .fill(clientId)
   await page.getByPlaceholder('貼上開發者後台發行的 Secret').fill(clientSecret)
   await director.pause(1200)
   await page.locator('form').getByRole('button', { name: '建立站台' }).click()
@@ -184,6 +185,15 @@ test('S2：開發者申請應用、管理員審核上架與 DemoHub 第三方 SS
   await expect(page.getByText('已透過 Auth Platform SSO 登入')).toBeVisible()
   await expect(page.getByText(memberEmail, { exact: true })).toBeVisible()
   await expect(page.getByText('OAuth 2.1 / OIDC 流程追蹤面板')).toBeVisible()
+  const userInfoSection = page
+    .locator('div', { has: page.locator('p', { hasText: '/connect/userinfo 原始回應' }) })
+    .last()
+  await userInfoSection.scrollIntoViewIfNeeded()
+  await expect(userInfoSection).toBeVisible()
+  await expect(userInfoSection).toContainText(memberEmail)
+  await expect(userInfoSection).toContainText('nickname')
+  await expect(userInfoSection).not.toContainText('education')
+  await expect(userInfoSection).not.toContainText('phone_number')
   await director.pause(1800)
 
   // 步驟 7：[會員] 切換至 DemoHub 第二站（forum-b）體驗跨站免密 Silent SSO
