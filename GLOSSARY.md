@@ -241,7 +241,7 @@ _避免使用_: MixedAuth (混合驗證), HybridLogin (混合登入)
 _避免使用_: TokenDelete (權杖刪除), ExpireToken (過期權杖)
 
 **External Identity (外部身分)**:
-會員在某個社群登入提供者（Google、Microsoft、LINE…）上的（提供者, `sub`）識別；身分以它為準，不以 Email 為準。解除綁定採軟刪除，已解除的社群帳號不會被自動綁回。
+會員在某個社群登入提供者（Google、Microsoft、LINE、Apple、Facebook…）上的（提供者, `sub`）識別；身分以它為準，不以 Email 為準。解除綁定採軟刪除，已解除的社群帳號不會被自動綁回。
 _避免使用_: SocialAccount (社群帳號), OAuthLink (OAuth 連結), FederatedUser (聯合使用者)
 
 **Social Login (社群登入)**:
