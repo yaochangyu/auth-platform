@@ -36,3 +36,40 @@ export function e2ePort(name: (typeof PORT_VARS)[number]): string {
   if (!value) throw new Error(`缺少 ${name}`)
   return value
 }
+
+const MAIN_DEMO_HUB_PORT = 8094
+
+/** 錄影設定專用隔離防護：除既有 assertIsolation 外，額外檢查 E2E_DEMO_HUB_PORT */
+export function assertRecordIsolation(env: Record<string, string | undefined>): void {
+  const problems: string[] = []
+  try {
+    assertIsolation(env)
+  } catch (err) {
+    const lines = String(err instanceof Error ? err.message : err)
+      .split('\n')
+      .filter((line) => line.startsWith('  ✘ '))
+    problems.push(...lines.map((line) => line.replace(/^  ✘ /, '')))
+  }
+
+  const raw = env.E2E_DEMO_HUB_PORT?.trim()
+  const port = Number(raw)
+  if (!raw) {
+    problems.push('缺少 E2E_DEMO_HUB_PORT')
+  } else if (!/^\d+$/.test(raw) || port < 1 || port > 65535) {
+    problems.push(`E2E_DEMO_HUB_PORT=${raw} 不是 1～65535 的埠號`)
+  } else if (port === MAIN_DEMO_HUB_PORT || MAIN_PORTS.includes(port)) {
+    problems.push(`E2E_DEMO_HUB_PORT=${raw} 是主環境的預設埠`)
+  } else {
+    for (const name of PORT_VARS) {
+      if (Number(env[name]?.trim()) === port) {
+        problems.push(`${name} 與 E2E_DEMO_HUB_PORT 埠號相同`)
+      }
+    }
+  }
+
+  if (problems.length) {
+    throw new Error(
+      [...problems.map((problem) => `  ✘ ${problem}`), '錄影只能在隔離環境執行，請依 README.md 設定後再執行。'].join('\n'),
+    )
+  }
+}
