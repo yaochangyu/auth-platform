@@ -110,7 +110,7 @@
 
 ## Out of Scope
 
-- LINE、Apple、Facebook（後續階段；本規格的架構要能直接擴充）。
+- Apple、Facebook（後續階段；本規格的架構要能直接擴充；LINE 已另立專章規格，見 [會員中心 LINE 社群登入整合](./line-social-login-spec.md)）。
 - 以社群帳號登入開發者後台與管理後台（維持現狀，仍走會員登入）。
 - 使用提供者的 API（讀聯絡人、發訊息等）；不儲存也不使用提供者 Token。
 - 以電話號碼為主的社群登入、無 Email 帳號的長期支援。
