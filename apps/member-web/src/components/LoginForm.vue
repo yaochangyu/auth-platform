@@ -93,7 +93,7 @@ function onSubmit() {
         <button v-if="twoFactorMethods.includes('email-otp')" type="button" class="hover:underline" @click="chooseMethod('email-otp')">
           {{ secondFactor.method === 'email-otp' ? '重新寄送 Email 驗證碼' : '改用 Email 驗證碼' }}
         </button>
-        <button v-if="secondFactor.method !== 'recovery-code'" type="button" class="hover:underline" @click="chooseMethod('recovery-code')">改用復原碼</button>
+        <button v-if="twoFactorMethods.includes('recovery-code') && secondFactor.method !== 'recovery-code'" type="button" class="hover:underline" @click="chooseMethod('recovery-code')">改用復原碼</button>
       </div>
     </div>
 

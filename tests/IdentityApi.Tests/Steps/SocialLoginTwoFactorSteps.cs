@@ -66,6 +66,14 @@ public partial class SocialLoginSteps
         Assert.False(string.IsNullOrEmpty(this._challengeToken));
     }
 
+    [Then("^登入頁網址應帶有可用二階段方式 \"([^\"]*)\" 與預設方式 \"([^\"]*)\"$")]
+    public void Then登入頁帶可用二階段方式與預設方式(string methods, string defaultMethod)
+    {
+        var query = QueryHelpers.ParseQuery(testBase.LastResponse!.Headers.Location!.Query);
+        Assert.Equal(methods, query["methods"].ToString());
+        Assert.Equal(defaultMethod, query["defaultMethod"].ToString());
+    }
+
     [When("^瀏覽器以 Authenticator 目前的驗證碼完成第二步$")]
     public Task When以目前驗證碼完成第二步() => this.CompleteSecondFactorAsync(new { code = TotpTestHelper.CodeAt(TotpSecret, testBase.TimeProvider.GetUtcNow()) });
 

@@ -220,6 +220,8 @@ export interface SocialCallbackState {
   provider?: string
   code?: string
   challengeToken?: string
+  methods?: string[]
+  defaultMethod?: 'totp' | 'email-otp'
   ticket?: string
 }
 

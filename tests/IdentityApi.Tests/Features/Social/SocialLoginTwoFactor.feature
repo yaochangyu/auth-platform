@@ -116,3 +116,26 @@ Feature: 社群登入：二階段驗證
     And 回應不應發行 Session Cookie
     When 瀏覽器要求寄送 Email 驗證碼
     Then 回應狀態碼應為 403
+
+  Scenario: 社群登入 2FA 回呼依會員實際啟用狀態帶入可用方式與預設方式
+    Given 假提供者的使用者為 sub "g-3013"、email "tfa-methods-totp@example.com"、email 已驗證、name "僅 TOTP 會員"
+    And 瀏覽器已以 "google" 社群登入並在提供者端同意
+    And 該會員已啟用 Authenticator 第二因子
+    When 瀏覽器以 "google" 社群登入並在提供者端同意
+    Then 回應狀態碼應為 302
+    And 登入頁網址應帶有可用二階段方式 "totp,recovery-code" 與預設方式 "totp"
+
+    Given 假提供者的使用者為 sub "g-3014"、email "tfa-methods-email@example.com"、email 已驗證、name "僅 Email 會員"
+    And 瀏覽器已以 "google" 社群登入並在提供者端同意
+    And 該會員已啟用 Email 驗證碼第二因子
+    When 瀏覽器以 "google" 社群登入並在提供者端同意
+    Then 回應狀態碼應為 302
+    And 登入頁網址應帶有可用二階段方式 "email-otp,recovery-code" 與預設方式 "email-otp"
+
+    Given 假提供者的使用者為 sub "g-3015"、email "tfa-methods-both@example.com"、email 已驗證、name "雙 2FA 會員"
+    And 瀏覽器已以 "google" 社群登入並在提供者端同意
+    And 該會員已啟用 Authenticator 第二因子
+    And 該會員已啟用 Email 驗證碼第二因子
+    When 瀏覽器以 "google" 社群登入並在提供者端同意
+    Then 回應狀態碼應為 302
+    And 登入頁網址應帶有可用二階段方式 "totp,email-otp,recovery-code" 與預設方式 "totp"

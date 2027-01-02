@@ -231,7 +231,14 @@ public class ExternalAuthController(
         switch (outcome.Outcome)
         {
             case SocialLoginOutcome.TwoFactorRequired:
-                var query = new List<(string, string)> { ("social", "two-factor"), ("challengeToken", outcome.Challenge!.ChallengeToken) };
+                var challenge = outcome.Challenge!;
+                var query = new List<(string, string)>
+                {
+                    ("social", "two-factor"),
+                    ("challengeToken", challenge.ChallengeToken),
+                    ("methods", string.Join(",", challenge.Methods)),
+                    ("defaultMethod", challenge.DefaultMethod),
+                };
                 if (returnUrl is not null)
                 {
                     query.Add(("returnUrl", returnUrl));

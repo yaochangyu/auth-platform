@@ -50,7 +50,7 @@
 
 1. **已決定並完成**：密碼登入停用中仍可發起綁定（#112）；停權由既有檢查擋下（`Pending` 亦同）。
 2. #104、#105 完成時只驗證 `vue-tsc -b` 與 `vite build`；後續已於 `e2e/`（Playwright，mock API）涵蓋補填 Email 頁、綁定管理頁、登入頁各提供者品牌按鈕（LINE、Apple、Facebook）與登入紀錄顯示。實際外部提供者真實帳號的端到端 OAuth 登入尚未於瀏覽器實測。
-3. 社群登入走到 2FA 時回呼只帶票證、不帶可用方式；前端暫時提供 totp／email-otp／復原碼三種。
+3. **已決定並完成**：社群登入走到 2FA 時回呼已帶入 `methods` 與 `defaultMethod`（#238），前端依會員實際啟用的第二因子動態顯示，不再固定顯示全部三種選項。
 4. 綁定時在提供者端取消，導回 `returnUrl?social=error&code=failed`（測試通過，但未針對 OpenIddict 取消時的 state 內容另行驗證）。
 
 ## 測試位置

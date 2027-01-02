@@ -248,7 +248,7 @@ test('社群補填 Email 票證無效或過期時顯示重新登入入口並可�
   await expect(page).not.toHaveURL(/social=/)
   await expect(page).not.toHaveURL(/ticket=/)
   expect(new URL(page.url()).searchParams.get('returnUrl')).toBe(returnUrl)
-  await expect(page.getByRole('button', { name: '登入' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '登入', exact: true })).toBeVisible()
 })
 
 test('社群補填 Email 驗證碼步驟票證過期或無效時保留欄位並顯示重新登入入口', async ({ page }) => {
@@ -292,7 +292,7 @@ test('社群補填 Email 驗證碼步驟票證過期或無效時保留欄位並�
   await expect(page).not.toHaveURL(/social=/)
   await expect(page).not.toHaveURL(/ticket=/)
   expect(new URL(page.url()).searchParams.get('returnUrl')).toBe(returnUrl)
-  await expect(page.getByRole('button', { name: '登入' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '登入', exact: true })).toBeVisible()
 })
 
 test('社群補填 Email 驗證碼步驟發生網路斷線時保留輸入並可再次送出', async ({ page }) => {
@@ -368,4 +368,38 @@ test('社群補填 Email 錯誤使用 ProblemNotice 顯示退避倒數並停用�
 
   await expect(submit).toBeEnabled({ timeout: 10_000 })
   await expect(alert.getByText(/請於 .*後再試/)).toBeHidden()
+})
+
+test('社群登入 2FA 回呼依 methods 與 defaultMethod 僅顯示可用第二因子選項', async ({ page }) => {
+  let emailOtpSendCount = 0
+  await page.route('**/api/v1/auth/login/two-factor/email-otp', (route) => {
+    emailOtpSendCount += 1
+    return route.fulfill({ status: 204, body: '' })
+  })
+
+  // 1. 僅啟用 TOTP：不應出現「改用 Email 驗證碼」
+  await page.goto(
+    `${BASE}/login?social=two-factor&challengeToken=tok-totp&methods=totp,recovery-code&defaultMethod=totp`,
+  )
+  await expect(page.getByText('Authenticator 的 6 碼驗證碼')).toBeVisible()
+  await expect(page.getByRole('button', { name: '改用復原碼' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Email 驗證碼/ })).toBeHidden()
+  expect(emailOtpSendCount).toBe(0)
+
+  // 2. 僅啟用 Email OTP：預設切換為 Email OTP、自動寄碼，且不應出現「改用 Authenticator」
+  await page.goto(
+    `${BASE}/login?social=two-factor&challengeToken=tok-email&methods=email-otp,recovery-code&defaultMethod=email-otp`,
+  )
+  await expect(page.getByText('信箱收到的 6 碼驗證碼')).toBeVisible()
+  await expect.poll(() => emailOtpSendCount).toBe(1)
+  await expect(page.getByRole('button', { name: '改用復原碼' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '改用 Authenticator' })).toBeHidden()
+
+  // 3. 同時啟用 TOTP 與 Email OTP：預設 TOTP，且提供切換 Email 驗證碼與復原碼
+  await page.goto(
+    `${BASE}/login?social=two-factor&challengeToken=tok-both&methods=totp,email-otp,recovery-code&defaultMethod=totp`,
+  )
+  await expect(page.getByText('Authenticator 的 6 碼驗證碼')).toBeVisible()
+  await expect(page.getByRole('button', { name: '改用 Email 驗證碼' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '改用復原碼' })).toBeVisible()
 })
