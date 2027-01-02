@@ -1,15 +1,15 @@
 # 社群登入進度交接
 
-> 更新：2026-12-29。給下一位 AGENT：先讀這份，再讀 `docs/specs/social-login-spec.md` 與 `docs/adr/0014-social-login-identity-and-linking.md`。
+> 更新：2027-01-02。給下一位 AGENT：先讀這份，再讀 `docs/specs/social-login-spec.md`、`docs/specs/apple-social-login-spec.md` 與 `docs/adr/0014-social-login-identity-and-linking.md`。
 
-## 提供者完成度：5 家中完成 2 家
+## 提供者完成度：5 家中完成 3 家
 
 | 提供者 | 狀態 | 備註 |
 |---|---|---|
 | Google | ✅ 已完成 | 通用 OIDC 設定；信任 `email_verified` |
 | Microsoft | ✅ 已完成 | OpenIddict 內建整合（tenant `common`）；email 一律視為未驗證，永不自動綁定 |
 | LINE | ⬜ 未做 | 需先確認平台申請與審核；email 需另外申請權限，可能拿不到 → 走補填流程 |
-| Apple | ⬜ 未做 | 需 Apple Developer 帳號；client secret 為 JWT；只在首次授權回傳姓名；可能是 private relay email |
+| Apple | ✅ 已完成 | 通用 OIDC + 即時 5 分鐘 ES256 `client_secret` JWT；`form_post` + `303` 同站 `GET` 單次核銷保留 `SameSite=Lax`；Private Relay 永不自動綁定；只在首次授權 `user` JSON 擷取姓名 |
 | Facebook | ⬜ 未做 | 應用審核最麻煩；email 不穩定、無 `email_verified`，建議一律視為未驗證 |
 
 ## 第一階段工單 #97–#106 的內容
@@ -57,6 +57,12 @@
 
 - 後端：`tests/IdentityApi.Tests/Features/Social/`
 - 跨服務：`tests/E2E.Tests/Features/SocialLoginIntegration.feature`
-- 瀏覽器：`e2e/specs/member-web-social-signup.spec.ts`（補填 Email）、`e2e/specs/api-connection-error.spec.ts`（綁定管理頁斷線）
+- 瀏覽器：`e2e/specs/member-web-social-signup.spec.ts`（補填 Email）、`e2e/specs/member-web-apple-social.spec.ts`（Apple 登入按鈕品牌樣式與名稱顯示）、`e2e/specs/api-connection-error.spec.ts`（綁定管理頁斷線）
+
+## Apple 維運設定提醒
+
+- 環境變數：`Social__Apple__Enabled`、`Social__Apple__ClientId`（Services ID）、`Social__Apple__TeamId`、`Social__Apple__KeyId`、`Social__Apple__PrivateKeyFile`（建議掛載 `.p8` ECDSA P-256 PKCS#8 PEM 檔案；若設定但讀檔或解析失敗採 Fail-Closed，不會回退至 `Social__Apple__PrivateKey`）。
+- Apple Email Communication：正式環境須於 Apple Developer Console 註冊本站寄信網域與 SPF/DKIM，確保寄往 `@privaterelay.appleid.com` 的驗證碼與通知信可正常送達。
+- 純 HTTP 本機／E2E 環境提醒：OpenIddict Client 的 Correlation Cookie 預設為 `SameSite=None`，若在純 HTTP（非 HTTPS）環境進行跨站 `form_post` 瀏覽器測試，現代瀏覽器會拒收未帶 `Secure` 的 `SameSite=None` Cookie，因此跨站 `form_post` 真實瀏覽器測試須於 HTTPS 或同站測試環境進行。
 
 各單的突變測試結果見該單留言。
