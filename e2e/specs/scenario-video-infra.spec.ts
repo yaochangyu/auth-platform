@@ -411,10 +411,12 @@ test.describe('全套場景影片整合、README 操作手冊與手動錄影工�
     const scenarioInput = inputs.find((i) => Array.isArray(i.options) && i.options.length >= 7)
     expect(scenarioInput, '須提供「全部」與 S1～S6 單一場景選項').toBeTruthy()
 
-    const allSteps = Object.values(doc.jobs ?? {}).flatMap((job) => job.steps ?? [])
+    const allJobs = Object.values(doc.jobs ?? {})
+    const allSteps = allJobs.flatMap((job) => job.steps ?? [])
     const runText = allSteps.map((s) => s.run ?? '').join('\n')
+    const jobsText = JSON.stringify(allJobs)
     expect(runText, '工作流須啟動隔離錄影 Compose 疊加層').toContain('docker-compose.record.yml')
-    expect(runText, '工作流須設定 E2E_DEMO_HUB_PORT').toContain('E2E_DEMO_HUB_PORT')
+    expect(jobsText, '工作流須設定 E2E_DEMO_HUB_PORT').toContain('E2E_DEMO_HUB_PORT')
     expect(runText, '工作流須執行 npm run record:scenarios').toContain('npm run record:scenarios')
 
     const uploadStep = allSteps.find((s) => (s.uses ?? '').startsWith('actions/upload-artifact'))

@@ -1,0 +1,70 @@
+name: Record Scenario Videos
+
+on:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: '選擇要錄製的場景（all 為全部 6 支）'
+        required: true
+        type: choice
+        default: 'all'
+        options:
+          - all
+          - 01-member-lifecycle
+          - 02-developer-admin-sso-consent
+          - 03-field-change-routing
+          - 04-member-security-and-sessions
+          - 05-admin-governance-circuit-breaker
+          - 06-employee-openldap-lifecycle
+
+permissions:
+  contents: read
+
+jobs:
+  record:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      E2E_COMPOSE_PROJECT: auth-e2e-record
+      AUTH_NET_PREFIX: '10.201.199'
+      E2E_MEMBER_PORT: '19900'
+      E2E_AUTH_PORT: '19901'
+      E2E_DEVELOPER_PORT: '19902'
+      E2E_ADMIN_PORT: '19903'
+      E2E_MAILPIT_PORT: '19904'
+      E2E_SMSPIT_PORT: '19905'
+      E2E_DEMO_HUB_PORT: '19906'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install playwright install chromium
+
+      - name: Start isolated recording environment
+        run: docker compose -p "$E2E_COMPOSE_PROJECT" -f docker-compose.yml -f docker-compose.e2e.yml -f docker-compose.record.yml up -d --build --wait
+
+      - name: Record scenario videos
+        run: |
+          if [ "${{ inputs.scenario }}" = "all" ]; then
+            npm run record:scenarios
+          else
+            npm run record:scenarios -- "${{ inputs.scenario }}"
+          fi
+
+      - name: Upload scenario videos artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scenario-videos-${{ inputs.scenario }}
+          path: artifacts/scenario-videos
+          retention-days: 14
+
+      - name: Tear down isolated recording environment
+        if: always()
+        run: docker compose -p "$E2E_COMPOSE_PROJECT" -f docker-compose.yml -f docker-compose.e2e.yml -f docker-compose.record.yml down -v --rmi local

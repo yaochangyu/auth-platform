@@ -168,6 +168,34 @@ docker compose -p "$E2E_COMPOSE_PROJECT" -f docker-compose.yml -f docker-compose
 >
 > 跑 e2e 時**不要**設定 `MEMBER_PORT`、`AUTH_PORT`、`DEVELOPER_PORT`、`ADMIN_PORT`：e2e 只用 `E2E_*` 換主機埠，瀏覽器內的網址與 issuer 須維持 8080／8091～8093。
 
+#### 錄製使用場景操作影片（Playwright + DemoHub）
+
+若需產出 6 支跨角色端到端操作影片（`.webm`，1280×720）與離線展示總覽頁，須在既有隔離環境變數之外額外設定 `E2E_DEMO_HUB_PORT`（`scripts/tickets/env.sh <單號>` 會一併輸出），並疊加 `docker-compose.record.yml` 啟動 `demo-hub`：
+
+- `E2E_DEMO_HUB_PORT` 必填、須為 `1～65535` 整數、不可為預設 demo 埠 `8094`，且不可與上述 6 個 `E2E_*_PORT` 重複；`playwright.record.config.ts` 載入時若不符即在送出任何請求前中止。
+
+```bash
+# 產生隔離環境變數（含 E2E_DEMO_HUB_PORT），或手動 export
+eval "$(scripts/tickets/env.sh <單號>)"
+
+# 啟動隔離錄影環境（疊加 demo-hub 與測試用 Redirect URI 設定）
+docker compose -p "$E2E_COMPOSE_PROJECT" -f docker-compose.yml -f docker-compose.e2e.yml -f docker-compose.record.yml up -d --build --wait
+
+# 錄製全部 6 支場景（S1～S6）並自動產生離線展示頁
+npm run record:scenarios
+
+# 僅重錄單一場景（例如 S2）
+npm run record:scenarios -- 02-developer-admin-sso-consent
+
+# 僅重建離線展示總覽頁（不重錄影片）
+npm run record:index
+
+# 清理隔離錄影環境
+docker compose -p "$E2E_COMPOSE_PROJECT" -f docker-compose.yml -f docker-compose.e2e.yml -f docker-compose.record.yml down -v --rmi local
+```
+
+錄影完成後，可直接以瀏覽器開啟 `artifacts/scenario-videos/index.html`（零外部依賴，支援 `file://` 離線播放 6 支 `.webm` 並顯示「已錄製／尚未錄製」狀態）；`artifacts/scenario-videos/` 已列入 `.gitignore`，不納入版控。團隊亦可於 GitHub Actions 手動觸發 `.github/workflows/record-scenarios.yml`（`workflow_dispatch`）遠端產出並下載保留 14 天的 Artifact。
+
 #### commit 前檢查與 CI
 
 `npm run check` 檢查 e2e 型別、`scripts/*.sh`、`scripts/tickets/*.sh` 與 `.githooks/*` 語法，以及 `docs:build` 的產出物是否與來源同步（**不含互動圖** `docs/diagrams-interactive/`）。
