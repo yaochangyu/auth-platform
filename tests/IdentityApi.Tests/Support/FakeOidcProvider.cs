@@ -83,9 +83,14 @@ public sealed class FakeOidcProvider : HttpMessageHandler
         var redirectUri = query["redirect_uri"].ToString();
         var state = query["state"].ToString();
         var clientId = query["client_id"].ToString();
-        if (clientId != AppleClientId && clientId != ClientId)
+        if (clientId != AppleClientId)
         {
             throw new InvalidOperationException($"授權網址的 client_id 不正確：{clientId}");
+        }
+
+        if (query["response_mode"].ToString() != "form_post")
+        {
+            throw new InvalidOperationException($"Apple 授權網址必須帶有 response_mode=form_post，實際為：{query["response_mode"]}");
         }
 
         if (!consent)
@@ -128,9 +133,10 @@ public sealed class FakeOidcProvider : HttpMessageHandler
                 ["token_endpoint"] = Issuer + "token",
                 ["jwks_uri"] = Issuer + "jwks",
                 ["response_types_supported"] = new[] { "code" },
+                ["response_modes_supported"] = new[] { "query", "form_post" },
                 ["subject_types_supported"] = new[] { "public" },
                 ["id_token_signing_alg_values_supported"] = new[] { "RS256" },
-                ["scopes_supported"] = new[] { "openid", "email", "profile" },
+                ["scopes_supported"] = new[] { "openid", "email", "profile", "name" },
                 ["grant_types_supported"] = new[] { "authorization_code" },
                 ["code_challenge_methods_supported"] = new[] { "S256" },
                 ["token_endpoint_auth_methods_supported"] = new[] { "client_secret_basic", "client_secret_post" },
@@ -240,7 +246,8 @@ public sealed class FakeOidcProvider : HttpMessageHandler
 
         if (clientId == AppleClientId && this.ExpectedApplePublicKey is not null)
         {
-            return !string.IsNullOrEmpty(clientSecret) && this.VerifyAppleClientSecretJwt(clientSecret);
+            var formSecret = form["client_secret"].ToString();
+            return !string.IsNullOrEmpty(formSecret) && this.VerifyAppleClientSecretJwt(formSecret);
         }
 
         return clientId == ClientId && clientSecret == ClientSecret;
@@ -285,6 +292,11 @@ public sealed class FakeOidcProvider : HttpMessageHandler
             }
 
             if (principal.FindFirst("sub")?.Value != AppleClientId && token.Subject != AppleClientId)
+            {
+                return false;
+            }
+
+            if (!token.Payload.ContainsKey("iat") || Math.Abs((token.IssuedAt - now).TotalSeconds) > 5)
             {
                 return false;
             }

@@ -43,10 +43,13 @@ Feature: 社群登入：Apple form_post 登入、首次姓名、票證核銷與�
     And 資料庫應有 Email 為 "fallback-name@example.com" 的會員，狀態為 "Active"，Email 已驗證，顯示名稱為 "fallback-name"，且沒有設定密碼
 
     Examples:
-      | user         |
-      | (無)         |
-      | {not-json    |
-      | {"name":{}}  |
+      | user            |
+      | (無)            |
+      | {not-json       |
+      | []              |
+      | null            |
+      | {"name":"bad"}  |
+      | {"name":{}}     |
 
   Scenario: 嚴禁信任未簽章表單 user.email：id_token 與 user.email 不一致時只採 id_token
     Given 假提供者的 Apple 使用者為 sub "a-1005"、email "signed-idtoken@example.com"、email_verified 為 布林 true、is_private_email 為 布林 false
@@ -93,11 +96,32 @@ Feature: 社群登入：Apple form_post 登入、首次姓名、票證核銷與�
     And 回應不應發行 Session Cookie
     And 資料庫不應有 Email 為 "apple-expired@example.com" 的會員
 
-  Scenario: 偽造的 Apple 完成票證被拒
-    When 瀏覽器以偽造的完成票證 "forged-opaque-ticket-value" 呼叫 Apple 完成端點
+  Scenario Outline: 偽造、空白或缺少 ticket 參數呼叫 Apple 完成端點皆被拒且帶安全標頭
+    When <請求>
     Then 回應狀態碼應為 302
     And 導向的網址應為 "https://member.1111.com.tw/login?social=error&code=failed"
+    And 回應應包含安全標頭 Cache-Control "no-store" 與 Referrer-Policy "no-referrer"
     And 回應不應發行 Session Cookie
+
+    Examples:
+      | 請求                                                         |
+      | 瀏覽器以偽造的完成票證 "forged-opaque-ticket-value" 呼叫 Apple 完成端點 |
+      | 瀏覽器以空票證呼叫 Apple 完成端點                            |
+      | 瀏覽器不帶 ticket 參數呼叫 Apple 完成端點                    |
+
+  Scenario: 多個並行請求同時核銷同一張 Apple 完成票證，僅有一個成功、其餘全部被拒
+    Given 假提供者的 Apple 使用者為 sub "a-conc-1"、email "apple-conc@example.com"、email_verified 為 布林 true、is_private_email 為 布林 false
+    When 瀏覽器向 Apple 發起登入並提交 form_post 回呼，returnUrl 為 "https://member.1111.com.tw/profile"，首次授權 user 為 {"name":{"firstName":"併發"}}
+    Then 回應狀態碼應為 303
+    And 導向的網址應為同站 Apple 完成端點，且不含 email 或 sub 等個資
+    When 5 個瀏覽器同時以剛才的 Apple 完成票證呼叫完成端點
+    Then 恰有 1 個請求導向 "https://member.1111.com.tw/profile" 並發行 Session Cookie，其餘全部導向 "https://member.1111.com.tw/login?social=error&code=failed" 且不發 Cookie
+    And 資料庫中 Email 為 "apple-conc@example.com" 的會員應只有 1 位
+
+  Scenario: 過期與已核銷的 Apple 完成票證納入背景清除作業，有效票證保留
+    Given 資料庫中存在已過期、已核銷與尚有效的 Apple 完成票證
+    When 執行過期資料清除作業清除 Apple 完成票證
+    Then 已過期與已核銷的 Apple 完成票證應已清除，尚有效的票證應保留
 
   Scenario Outline: form_post 回呼取消或驗證失敗時，直接回 303 導回登入頁且不建會員
     Given 假提供者的 Apple 使用者為 sub "a-evil"、email "apple-attacker@example.com"、email_verified 為 布林 true、is_private_email 為 布林 false
@@ -108,6 +132,7 @@ Feature: 社群登入：Apple form_post 登入、首次姓名、票證核銷與�
     And 回應不應發行 Session Cookie
     And 資料庫不應有 Email 為 "apple-attacker@example.com" 的會員
     And 資料庫不應有提供者使用者代號為 "a-evil" 的社群身分
+    And 資料庫不應建立任何 Apple 完成票證
 
     Examples:
       | 狀況                                                |

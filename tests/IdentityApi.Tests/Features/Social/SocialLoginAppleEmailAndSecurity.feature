@@ -54,14 +54,16 @@ Feature: 社群登入：Apple Email 信任邊界、跨站綁定、2FA 與安全�
     And 資料庫不應有提供者使用者代號為 "<sub>" 的社群身分
 
     Examples:
-      | sub       | email                                 | ev          | ip           |
-      | a-nobind1 | relay-hit@privaterelay.appleid.com    | 布林 true   | 布林 false   |
-      | a-nobind2 | priv-bool@example.com                 | 布林 true   | 布林 true    |
-      | a-nobind3 | priv-str@example.com                  | 字串 "true" | 字串 "true"  |
-      | a-nobind4 | priv-bad@example.com                  | 布林 true   | 字串 "invalid" |
-      | a-nobind5 | unverified-b@example.com              | 布林 false  | 布林 false   |
-      | a-nobind6 | unverified-s@example.com              | 字串 "false" | 布林 false   |
-      | a-nobind7 | unverified-o@example.com              | 省略        | 布林 false   |
+      | sub       | email                                 | ev           | ip             |
+      | a-nobind1 | relay-hit@privaterelay.appleid.com    | 布林 true    | 布林 false     |
+      | a-nobind8 | relay-upper@PRIVATERELAY.APPLEID.COM  | 布林 true    | 布林 false     |
+      | a-nobind2 | priv-bool@example.com                 | 布林 true    | 布林 true      |
+      | a-nobind3 | priv-str@example.com                  | 字串 "true"  | 字串 "true"    |
+      | a-nobind4 | priv-bad@example.com                  | 布林 true    | 字串 "invalid" |
+      | a-nobind5 | unverified-b@example.com              | 布林 false   | 布林 false     |
+      | a-nobind6 | unverified-s@example.com              | 字串 "false" | 布林 false     |
+      | a-nobind9 | unverified-bad@example.com            | 字串 "invalid" | 布林 false   |
+      | a-nobind7 | unverified-o@example.com              | 省略         | 布林 false     |
 
   Scenario Outline: email_verified 非 true 且無對應會員時，建立 Email 未驗證的無密碼會員
     Given 假提供者的 Apple 使用者為 sub "<sub>"、email "<email>"、email_verified 為 <ev>、is_private_email 為 布林 false
@@ -101,13 +103,40 @@ Feature: 社群登入：Apple Email 信任邊界、跨站綁定、2FA 與安全�
     Then 回應狀態碼應為 204
     When 以 Session "甲" 查詢已綁定的社群帳號
     Then 已綁定清單應為空，hasPassword 為 true
+    When 瀏覽器完成 Apple form_post 登入，returnUrl 為 "https://member.1111.com.tw/profile"
+    Then 回應狀態碼應為 302
+    And 導向的網址應為 "https://member.1111.com.tw/login?social=link-required&provider=apple"
+    And 回應不應發行 Session Cookie
 
-  Scenario: 綁定 Apple 在提供者端取消時，直接回 303 導回白名單 returnUrl
+  Scenario: 跨站 form_post 綁定取得票證後由其他會員核銷被拒（LinkMemberId 劫持防護）
+    Given 已存在一名 Email 已驗證 的 Active 會員，Email 為 "apple-victim@example.com"，密碼為 "P@ssw0rd2026!"
+    And 該會員以密碼 "P@ssw0rd2026!" 登入並記下 Session 為 "甲"
+    And 已存在一名 Email 已驗證 的 Active 會員，Email 為 "apple-hijacker@example.com"，密碼為 "P@ssw0rd2026!"
+    And 該會員以密碼 "P@ssw0rd2026!" 登入並記下 Session 為 "乙"
+    And 假提供者的 Apple 使用者為 sub "a-hijack-1"、email "hijack@example.com"、email_verified 為 布林 true、is_private_email 為 布林 false
+    When 以 Session "甲" 發起綁定 "apple"，returnUrl 為 "https://member.1111.com.tw/security"，跨站 form_post 取得完成票證後改以 Session "乙" 呼叫完成端點
+    Then 回應狀態碼應為 302
+    And 導向的網址應為 "https://member.1111.com.tw/login?social=error&code=failed"
+    And 資料庫不應有提供者使用者代號為 "a-hijack-1" 的社群身分
+
+  Scenario: 綁定 Apple 帶惡意 returnUrl 回 400
+    Given 已存在一名 Email 已驗證 的 Active 會員，Email 為 "apple-badret@example.com"，密碼為 "P@ssw0rd2026!"
+    And 該會員以密碼 "P@ssw0rd2026!" 登入並記下 Session 為 "甲"
+    When 以 Session "甲" 呼叫 Apple 綁定端點且 returnUrl 為 "https://evil.example.com/steal"
+    Then 回應狀態碼應為 400
+    And 回應不應導向任何網址
+
+  Scenario: 綁定 Apple 在提供者端取消時，直接回 303 導回白名單 returnUrl（未帶則回首頁）並帶安全標頭
     Given 已存在一名 Email 已驗證 的 Active 會員，Email 為 "apple-link-cancel@example.com"，密碼為 "P@ssw0rd2026!"
     And 該會員以密碼 "P@ssw0rd2026!" 登入並記下 Session 為 "甲"
     When 以 Session "甲" 發起綁定 "apple"，returnUrl 為 "https://member.1111.com.tw/security"，並在提供者端取消 form_post
     Then 回應狀態碼應為 303
     And 導向的網址應為 "https://member.1111.com.tw/security?social=error&code=failed"
+    And 回應應包含安全標頭 Cache-Control "no-store" 與 Referrer-Policy "no-referrer"
+    When 以 Session "甲" 發起綁定 "apple"，returnUrl 為 "(無)"，並在提供者端取消 form_post
+    Then 回應狀態碼應為 303
+    And 導向的網址應為 "https://member.1111.com.tw/?social=error&code=failed"
+    And 回應應包含安全標頭 Cache-Control "no-store" 與 Referrer-Policy "no-referrer"
 
   Scenario: 啟用 2FA 的會員以 Apple 登入仍須第二步；持有 SameSite=Lax 信任裝置 Cookie 時略過第二步
     Given 假提供者的 Apple 使用者為 sub "a-tfa-1"、email "apple-tfa@example.com"、email_verified 為 布林 true、is_private_email 為 布林 false
@@ -124,6 +153,15 @@ Feature: 社群登入：Apple Email 信任邊界、跨站綁定、2FA 與安全�
     Then 回應狀態碼應為 302
     And 導向的網址應為 "https://member.1111.com.tw/profile"
     And 回應應發行 Session Cookie
+
+  Scenario: 未啟用（Pending）會員以同 Email 的 Apple 登入被拒，不自動綁定也不建新帳號
+    Given 已存在一名 Email 未驗證 的 Pending 會員，Email 為 "apple-pending@example.com"，密碼為 "P@ssw0rd2026!"
+    And 假提供者的 Apple 使用者為 sub "a-pend-1"、email "apple-pending@example.com"、email_verified 為 布林 true、is_private_email 為 布林 false
+    When 瀏覽器完成 Apple form_post 登入，returnUrl 為 "https://member.1111.com.tw/profile"
+    Then 回應狀態碼應為 302
+    And 導向的網址應為 "https://member.1111.com.tw/login?social=link-required&provider=apple"
+    And 回應不應發行 Session Cookie
+    And 資料庫不應有提供者使用者代號為 "a-pend-1" 的社群身分
 
   Scenario: 被停權的會員以 Apple 登入被拒，並留下失敗紀錄
     Given 假提供者的 Apple 使用者為 sub "a-susp-1"、email "apple-suspended@example.com"、email_verified 為 布林 true、is_private_email 為 布林 false
