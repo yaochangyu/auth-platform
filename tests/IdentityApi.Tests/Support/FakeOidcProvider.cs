@@ -25,6 +25,8 @@ public sealed class FakeOidcProvider : HttpMessageHandler
 
     private readonly RsaSecurityKey _signingKey = NewKey();
     private readonly RsaSecurityKey _foreignKey = NewKey();
+    private readonly ECDsaSecurityKey _ecSigningKey = NewEcKey();
+    private readonly ECDsaSecurityKey _ecForeignKey = NewEcKey();
     private readonly Dictionary<string, PendingCode> _codes = [];
     private readonly object _gate = new();
 
@@ -45,6 +47,15 @@ public sealed class FakeOidcProvider : HttpMessageHandler
     public int TokenRequestCount { get; private set; }
 
     public IdTokenFault Fault { get; set; } = IdTokenFault.None;
+
+    /// <summary>為 true 時改用 ES256（ECDSA P-256）簽發 id_token，Discovery 與 JWKS 同步宣告 ES256。</summary>
+    public bool UseEs256 { get; set; }
+
+    /// <summary>為 true 時要求 /token 請求表單必須包含 id_token_key_type=JWK，否則回 400 invalid_request。</summary>
+    public bool RequireIdTokenKeyTypeJwk { get; set; }
+
+    /// <summary>記錄每次 /token 請求收到的表單欄位（不含秘密檢核邏輯，供測試驗證 id_token_key_type 等參數）。</summary>
+    public List<IReadOnlyDictionary<string, string>> TokenRequests { get; } = [];
 
     // 與受測主機共用同一個（可推進的）時鐘：id_token 的 iat／exp 才會和 OpenIddict 驗證時的現在一致。
     public Func<DateTimeOffset> Clock { get; set; } = () => DateTimeOffset.UtcNow;
@@ -135,7 +146,7 @@ public sealed class FakeOidcProvider : HttpMessageHandler
                 ["response_types_supported"] = new[] { "code" },
                 ["response_modes_supported"] = new[] { "query", "form_post" },
                 ["subject_types_supported"] = new[] { "public" },
-                ["id_token_signing_alg_values_supported"] = new[] { "RS256" },
+                ["id_token_signing_alg_values_supported"] = new[] { this.UseEs256 ? "ES256" : "RS256" },
                 ["scopes_supported"] = new[] { "openid", "email", "profile", "name" },
                 ["grant_types_supported"] = new[] { "authorization_code" },
                 ["code_challenge_methods_supported"] = new[] { "S256" },
@@ -145,6 +156,12 @@ public sealed class FakeOidcProvider : HttpMessageHandler
 
         if (request.Method == HttpMethod.Get && path == "/jwks")
         {
+            if (this.UseEs256)
+            {
+                var ecJwk = JsonWebKeyConverter.ConvertFromECDsaSecurityKey(this._ecSigningKey);
+                return Json(new { keys = new[] { new { kty = ecJwk.Kty, use = "sig", alg = "ES256", crv = ecJwk.Crv, kid = ecJwk.Kid, x = ecJwk.X, y = ecJwk.Y } } });
+            }
+
             var jwk = JsonWebKeyConverter.ConvertFromRSASecurityKey(this._signingKey);
             return Json(new { keys = new[] { new { kty = jwk.Kty, use = "sig", alg = "RS256", kid = jwk.Kid, n = jwk.N, e = jwk.E } } });
         }
@@ -153,6 +170,11 @@ public sealed class FakeOidcProvider : HttpMessageHandler
         {
             this.TokenRequestCount++;
             var form = QueryHelpers.ParseQuery(await request.Content!.ReadAsStringAsync(cancellationToken));
+            lock (this._gate)
+            {
+                this.TokenRequests.Add(form.ToDictionary(pair => pair.Key, pair => pair.Value.ToString()));
+            }
+
             return this.IssueToken(request, form);
         }
 
@@ -164,6 +186,11 @@ public sealed class FakeOidcProvider : HttpMessageHandler
         if (!this.ClientAuthenticated(request, form))
         {
             return Json(new { error = "invalid_client" }, HttpStatusCode.Unauthorized);
+        }
+
+        if (this.RequireIdTokenKeyTypeJwk && (!form.TryGetValue("id_token_key_type", out var keyType) || keyType.ToString() != "JWK"))
+        {
+            return Json(new { error = "invalid_request", error_description = "missing id_token_key_type=JWK" }, HttpStatusCode.BadRequest);
         }
 
         PendingCode? pending;
@@ -193,7 +220,10 @@ public sealed class FakeOidcProvider : HttpMessageHandler
                         claims.Add(new Claim("email_verified", s, ClaimValueTypes.String));
                         break;
                     default:
-                        claims.Add(new Claim("email_verified", pending.User.EmailVerified ? "true" : "false", ClaimValueTypes.Boolean));
+                        if (!pending.User.OmitEmailVerified)
+                        {
+                            claims.Add(new Claim("email_verified", pending.User.EmailVerified ? "true" : "false", ClaimValueTypes.Boolean));
+                        }
                         break;
                 }
             }
@@ -214,14 +244,16 @@ public sealed class FakeOidcProvider : HttpMessageHandler
         }
 
         claims.Add(new Claim("nonce", pending.Fault == IdTokenFault.WrongNonce ? "not-the-nonce-you-sent" : pending.Nonce));
-        var key = pending.Fault == IdTokenFault.UnpublishedSigningKey ? this._foreignKey : this._signingKey;
+        SigningCredentials credentials = this.UseEs256
+            ? new SigningCredentials(pending.Fault == IdTokenFault.UnpublishedSigningKey ? this._ecForeignKey : this._ecSigningKey, SecurityAlgorithms.EcdsaSha256)
+            : new SigningCredentials(pending.Fault == IdTokenFault.UnpublishedSigningKey ? this._foreignKey : this._signingKey, SecurityAlgorithms.RsaSha256);
         var token = new JwtSecurityToken(
             Issuer,
             pending.Fault == IdTokenFault.WrongAudience ? "someone-else" : pending.ClientId,
             claims,
             now.UtcDateTime.AddSeconds(-1),
             now.UtcDateTime.AddMinutes(10),
-            new SigningCredentials(key, SecurityAlgorithms.RsaSha256));
+            credentials);
         token.Payload["iat"] = now.ToUnixTimeSeconds();
 
         return Json(new
@@ -330,6 +362,13 @@ public sealed class FakeOidcProvider : HttpMessageHandler
         return key;
     }
 
+    private static ECDsaSecurityKey NewEcKey()
+    {
+        var key = new ECDsaSecurityKey(ECDsa.Create(ECCurve.NamedCurves.nistP256));
+        key.KeyId = Base64UrlEncoder.Encode(key.ComputeJwkThumbprint());
+        return key;
+    }
+
     private sealed record PendingCode(
         string Nonce,
         string CodeChallenge,
@@ -351,7 +390,7 @@ public static class ClaimControl
     public static readonly OmitValue Omit = new();
 }
 
-public sealed record FakeUser(string Subject, string? Email, bool EmailVerified, string? Name);
+public sealed record FakeUser(string Subject, string? Email, bool EmailVerified, string? Name, bool OmitEmailVerified = false);
 
 public enum IdTokenFault
 {

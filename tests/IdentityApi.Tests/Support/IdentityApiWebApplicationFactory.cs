@@ -96,6 +96,8 @@ public class IdentityApiWebApplicationFactory(string connectionString) : WebAppl
 
     public string ApplePrivateKeyPem => this.AppleSigningKey.ExportPkcs8PrivateKeyPem();
 
+    public FakeFacebookProvider FakeFacebook { get; } = new();
+
     public IPAddress RemoteIp { get; set; } = IPAddress.Parse(TrustedProxyIp);
 
     // 各情境共用資料庫與同一個假來源 IP，預設把每 IP 每日簡訊額度放寬；額度情境才調低。
@@ -141,7 +143,8 @@ public class IdentityApiWebApplicationFactory(string connectionString) : WebAppl
         builder.UseSetting("Auth:TrustedProxies:0", TrustedProxyIp);
         // 社群登入的註冊在 Program.cs 啟動時就讀設定，必須用 UseSetting（ConfigureAppConfiguration 來不及）。
         // TestServer 是 http：OpenIddict Client 的傳輸安全要求隨 Auth:RequireHttps 一併放寬。
-        if (this.SocialProviders.Count + this.DefaultEndpointProviders.Count > 0)
+        if (this.SocialProviders.Count + this.DefaultEndpointProviders.Count > 0
+            || this.Settings.Keys.Any(key => key.StartsWith("Social:", StringComparison.OrdinalIgnoreCase)))
         {
             builder.UseSetting("Auth:RequireHttps", "false");
         }
@@ -191,7 +194,7 @@ public class IdentityApiWebApplicationFactory(string connectionString) : WebAppl
                 {
                     if (handler.Name?.StartsWith("OpenIddict.Client", StringComparison.Ordinal) == true)
                     {
-                        handler.PrimaryHandler = this.FakeIdp;
+                        handler.PrimaryHandler = new RoutingProviderHandler(this.FakeIdp, this.FakeFacebook);
                     }
                 }));
             services.RemoveAll<TimeProvider>();
@@ -323,5 +326,19 @@ public class IdentityApiWebApplicationFactory(string connectionString) : WebAppl
     {
         public void Configure(IServiceProvider serviceProvider, Microsoft.EntityFrameworkCore.DbContextOptionsBuilder optionsBuilder) =>
             optionsBuilder.AddInterceptors(interceptors);
+    }
+
+    private sealed class RoutingProviderHandler(FakeOidcProvider oidc, FakeFacebookProvider facebook) : HttpMessageHandler
+    {
+        private readonly HttpMessageInvoker _oidcInvoker = new(oidc, disposeHandler: false);
+        private readonly HttpMessageInvoker _facebookInvoker = new(facebook, disposeHandler: false);
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var invoker = string.Equals(request.RequestUri?.Host, "fake-facebook.test", StringComparison.OrdinalIgnoreCase)
+                ? this._facebookInvoker
+                : this._oidcInvoker;
+            return invoker.SendAsync(request, cancellationToken);
+        }
     }
 }
