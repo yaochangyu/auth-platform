@@ -72,5 +72,8 @@ Feature: 社群登入：Apple 設定註冊與 Fail-Closed
       | 無效的私鑰格式                                         |
       | RSA 私鑰而非 ECDSA P-256                               |
       | ECDSA P-384 私鑰而非 P-256                             |
+      | ECDSA secp256k1（256 位元但非 P-256）私鑰              |
+      | Issuer 格式無效（非 URI）                              |
+      | Issuer 非 http 或 https 協定                           |
       | PrivateKeyFile 指向不存在的檔案，即使同時設有有效 PrivateKey |
       | PrivateKeyFile 內容無效，即使同時設有有效 PrivateKey     |

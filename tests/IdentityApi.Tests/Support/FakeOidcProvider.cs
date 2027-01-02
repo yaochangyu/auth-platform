@@ -183,7 +183,7 @@ public sealed class FakeOidcProvider : HttpMessageHandler
 
     private HttpResponseMessage IssueToken(HttpRequestMessage request, Dictionary<string, Microsoft.Extensions.Primitives.StringValues> form)
     {
-        if (!this.ClientAuthenticated(request, form))
+        if (!this.TryAuthenticateClient(request, form, out var authenticatedClientId))
         {
             return Json(new { error = "invalid_client" }, HttpStatusCode.Unauthorized);
         }
@@ -199,7 +199,10 @@ public sealed class FakeOidcProvider : HttpMessageHandler
             this._codes.Remove(form["code"].ToString(), out pending);
         }
 
-        if (pending is null || pending.RedirectUri != form["redirect_uri"].ToString() || !PkceMatches(form["code_verifier"].ToString(), pending.CodeChallenge))
+        if (pending is null
+            || pending.ClientId != authenticatedClientId
+            || pending.RedirectUri != form["redirect_uri"].ToString()
+            || !PkceMatches(form["code_verifier"].ToString(), pending.CodeChallenge))
         {
             return Json(new { error = "invalid_grant" }, HttpStatusCode.BadRequest);
         }
@@ -265,9 +268,9 @@ public sealed class FakeOidcProvider : HttpMessageHandler
         });
     }
 
-    private bool ClientAuthenticated(HttpRequestMessage request, Dictionary<string, Microsoft.Extensions.Primitives.StringValues> form)
+    private bool TryAuthenticateClient(HttpRequestMessage request, Dictionary<string, Microsoft.Extensions.Primitives.StringValues> form, out string clientId)
     {
-        var clientId = form["client_id"].ToString();
+        clientId = form["client_id"].ToString();
         var clientSecret = form["client_secret"].ToString();
         if (request.Headers.Authorization is { Scheme: "Basic", Parameter: { } basic })
         {

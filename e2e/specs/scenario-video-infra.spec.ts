@@ -305,3 +305,32 @@ test.describe('S2 開發者、管理員與 DemoHub SSO／授權同意劇本契�
     }
   })
 })
+
+test.describe('S3／S4 場景劇本檢核（#233）', () => {
+  test('playwright.record.config.ts --list 包含 S3（03-field-change-routing）與 S4（04-member-security-and-sessions）', async () => {
+    const result = await runRecordList(COMPLETE_RECORD_ENV)
+    expect(result.code, `輸出：\n${result.output}`).toBe(0)
+    expect(result.requests).toBe('')
+    expect(result.output).toContain('03-field-change-routing')
+    expect(result.output).toContain('04-member-security-and-sessions')
+  })
+
+  test('S3 與 S4 劇本檔案存在且使用 Director 與 saveScenarioVideo 輸出對應 .webm', () => {
+    const scenarios = [
+      { file: 'e2e/scenarios/03-field-change-routing.scenario.ts', webm: '03-field-change-routing.webm', id: 'S3' },
+      {
+        file: 'e2e/scenarios/04-member-security-and-sessions.scenario.ts',
+        webm: '04-member-security-and-sessions.webm',
+        id: 'S4',
+      },
+    ]
+
+    for (const s of scenarios) {
+      const fullPath = join(ROOT, s.file)
+      expect(existsSync(fullPath), `缺少 ${s.file}`).toBe(true)
+      const content = readFileSync(fullPath, 'utf8')
+      expect(content).toContain(`new Director(page, '${s.id}'`)
+      expect(content).toContain(`saveScenarioVideo(page, '${s.webm}')`)
+    }
+  })
+})

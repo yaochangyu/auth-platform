@@ -125,6 +125,20 @@ public partial class SocialLoginSteps
                         this._injectedSecrets.Add(p384Pem);
                     }
                     break;
+                case "ECDSA secp256k1（256 位元但非 P-256）私鑰":
+                    using (var ecdsa256k1 = ECDsa.Create(ECCurve.CreateFromFriendlyName("secp256k1")))
+                    {
+                        var secp256k1Pem = ecdsa256k1.ExportPkcs8PrivateKeyPem();
+                        factory.Settings["Social:Apple:PrivateKey"] = secp256k1Pem;
+                        this._injectedSecrets.Add(secp256k1Pem);
+                    }
+                    break;
+                case "Issuer 格式無效（非 URI）":
+                    factory.Settings["Social:Apple:Issuer"] = "not-a-valid-uri";
+                    break;
+                case "Issuer 非 http 或 https 協定":
+                    factory.Settings["Social:Apple:Issuer"] = "ftp://appleid.apple.com";
+                    break;
                 case "PrivateKeyFile 指向不存在的檔案，即使同時設有有效 PrivateKey":
                     factory.Settings["Social:Apple:PrivateKeyFile"] = Path.Combine(Path.GetTempPath(), $"missing-{Guid.NewGuid():N}.p8");
                     break;
@@ -221,6 +235,15 @@ public partial class SocialLoginSteps
         Assert.Contains(scope1, scopes);
         Assert.Contains(scope2, scopes);
         Assert.Contains(scope3, scopes);
+    }
+
+    [Given("^假提供者的 Apple 使用者為 sub \"([^\"]*)\"、email \"([^\"]*)\"、name \"([^\"]*)\"、email_verified 為 (.+)、is_private_email 為 (.+)$")]
+    public void Given假提供者Apple使用者含Name(string subject, string email, string name, string emailVerifiedSpec, string isPrivateSpec)
+    {
+        this.Idp.User = new FakeUser(subject, email, true, name);
+        this.Idp.EmailVerifiedClaim = ParseClaimSpec(emailVerifiedSpec);
+        this.Idp.IsPrivateEmailClaim = ParseClaimSpec(isPrivateSpec);
+        this._currentEmail = email;
     }
 
     [Given("^假提供者的 Apple 使用者為 sub \"([^\"]*)\"、email \"([^\"]*)\"、email_verified 為 (.+)、is_private_email 為 (.+)$")]
@@ -320,6 +343,45 @@ public partial class SocialLoginSteps
     public async Task When直接以GET呼叫Apple回呼()
     {
         await testBase.RecordAsync(await this.NewBrowser().GetAsync(this.Client, new Uri("/api/v1/auth/external/apple/callback?code=fake&state=fake", UriKind.Relative)));
+    }
+
+    [When("^瀏覽器直接以 GET 呼叫 \"([^\"]*)\" 回呼端點$")]
+    public async Task When直接以GET呼叫指定提供者回呼(string provider)
+    {
+        await testBase.RecordAsync(await this.NewBrowser().GetAsync(this.Client, new Uri($"/api/v1/auth/external/{provider}/callback?code=fake&state=fake", UriKind.Relative)));
+    }
+
+    [When("^瀏覽器直接以 POST 呼叫 \"([^\"]*)\" 回呼端點$")]
+    public async Task When直接以POST呼叫指定提供者回呼(string provider)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/auth/external/{provider}/callback")
+        {
+            Content = new FormUrlEncodedContent(new Dictionary<string, string> { ["code"] = "fake", ["state"] = "fake" }),
+        };
+        await testBase.SendAndRecordAsync(request, this.Client);
+    }
+
+    [Then("^回應不應包含 Referrer-Policy \"([^\"]*)\" 標頭$")]
+    public void Then回應不應包含ReferrerPolicy(string forbiddenValue)
+    {
+        var response = testBase.LastResponse!;
+        if (response.Headers.TryGetValues("Referrer-Policy", out var values))
+        {
+            Assert.DoesNotContain(forbiddenValue, values, StringComparer.OrdinalIgnoreCase);
+        }
+    }
+
+    [Then("^回應應為包含 traceId 的 Problem Details$")]
+    public async Task Then回應為包含TraceId的ProblemDetails()
+    {
+        var response = testBase.LastResponse!;
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        var body = await response.Content.ReadAsStringAsync();
+        using var doc = System.Text.Json.JsonDocument.Parse(body);
+        Assert.True(
+            doc.RootElement.TryGetProperty("traceId", out var traceIdProp)
+                && !string.IsNullOrWhiteSpace(traceIdProp.GetString()),
+            $"預期 ProblemDetails 包含 traceId，實際：{body}");
     }
 
     [When("^瀏覽器以偽造的完成票證 \"([^\"]*)\" 呼叫 Apple 完成端點$")]
@@ -522,6 +584,12 @@ public partial class SocialLoginSteps
     {
         Assert.False(string.IsNullOrEmpty(this.Idp.LastClientSecretJwt));
         Assert.True(this.Idp.TokenRequestCount >= 1);
+    }
+
+    [Then("^假提供者不應驗證過 ES256 client_secret JWT$")]
+    public void Then不應驗證ES256ClientSecret()
+    {
+        Assert.True(string.IsNullOrEmpty(this.Idp.LastClientSecretJwt));
     }
 
     [Then("^導向的網址應為同站 Apple 完成端點，且不含 email 或 sub 等個資$")]

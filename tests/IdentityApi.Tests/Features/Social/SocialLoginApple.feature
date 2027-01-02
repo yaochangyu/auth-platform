@@ -51,6 +51,23 @@ Feature: 社群登入：Apple form_post 登入、首次姓名、票證核銷與�
       | {"name":"bad"}  |
       | {"name":{}}     |
 
+  Scenario Outline: 表單 user 姓名欄位僅部分為字串時，只保留字串欄位不中斷登入
+    Given 假提供者的 Apple 使用者為 sub "<sub>"、email "<email>"、email_verified 為 布林 true、is_private_email 為 布林 false
+    When 瀏覽器完成 Apple form_post 登入，returnUrl 為 "https://member.1111.com.tw/profile"，首次授權 user 為 <user>
+    Then 回應狀態碼應為 302
+    And 資料庫應有 Email 為 "<email>" 的會員，狀態為 "Active"，Email 已驗證，顯示名稱為 "<expectedName>"，且沒有設定密碼
+
+    Examples:
+      | sub        | email                          | user                                      | expectedName |
+      | a-1004-p1  | apple-partial-1@example.com    | {"name":{"firstName":123,"lastName":"王"}} | 王           |
+      | a-1004-p2  | apple-partial-2@example.com    | {"name":{"firstName":"小明","lastName":123}} | 小明         |
+
+  Scenario: id_token 已有 name 聲明時優先採用，不被表單 user 覆蓋
+    Given 假提供者的 Apple 使用者為 sub "a-1010"、email "apple-claimname@example.com"、name "蘋果本名"、email_verified 為 布林 true、is_private_email 為 布林 false
+    When 瀏覽器完成 Apple form_post 登入，returnUrl 為 "https://member.1111.com.tw/profile"，首次授權 user 為 {"name":{"firstName":"表單名"}}
+    Then 回應狀態碼應為 302
+    And 資料庫應有 Email 為 "apple-claimname@example.com" 的會員，狀態為 "Active"，Email 已驗證，顯示名稱為 "蘋果本名"，且沒有設定密碼
+
   Scenario: 嚴禁信任未簽章表單 user.email：id_token 與 user.email 不一致時只採 id_token
     Given 假提供者的 Apple 使用者為 sub "a-1005"、email "signed-idtoken@example.com"、email_verified 為 布林 true、is_private_email 為 布林 false
     When 瀏覽器完成 Apple form_post 登入，returnUrl 為 "https://member.1111.com.tw/profile"，首次授權 user 為 {"name":{"firstName":"誠實"},"email":"forged-victim@example.com"}
@@ -154,3 +171,42 @@ Feature: 社群登入：Apple form_post 登入、首次姓名、票證核銷與�
     When 瀏覽器開始以 "apple" 社群登入，returnUrl 為 "https://evil.example.com/steal"
     Then 回應狀態碼應為 400
     And 回應不應導向任何網址
+
+  Scenario: 直接以 GET 呼叫未啟用提供者的回呼端點被拒，導回登入頁且不發 Session
+    When 瀏覽器直接以 GET 呼叫 "unknown" 回呼端點
+    Then 回應狀態碼應為 302
+    And 導向的網址應為 "https://member.1111.com.tw/login?social=error&code=failed"
+    And 回應不應發行 Session Cookie
+
+  Scenario: 直接以 POST 呼叫未啟用或非 Apple 提供者的回呼端點被拒，回 303 導回登入頁且帶安全標頭
+    Given 初始化測試伺服器，並啟用社群登入提供者 "google" 與 "apple"
+    When 瀏覽器直接以 POST 呼叫 "unknown" 回呼端點
+    Then 回應狀態碼應為 303
+    And 導向的網址應為 "https://member.1111.com.tw/login?social=error&code=failed"
+    And 回應應包含安全標頭 Cache-Control "no-store" 與 Referrer-Policy "no-referrer"
+    And 回應不應發行 Session Cookie
+    When 瀏覽器直接以 POST 呼叫 "google" 回呼端點
+    Then 回應狀態碼應為 303
+    And 導向的網址應為 "https://member.1111.com.tw/login?social=error&code=failed"
+    And 回應應包含安全標頭 Cache-Control "no-store" 與 Referrer-Policy "no-referrer"
+    And 回應不應發行 Session Cookie
+
+  Scenario: Apple 完成端點發生 500 伺服器錯誤時仍保留安全標頭與 traceId，非完成端點 500 不加 Referrer-Policy
+    Given 初始化可模擬資料庫錯誤的測試伺服器，並啟用社群登入提供者 "apple"
+    And 假提供者的 Apple 使用者為 sub "a-500-1"、email "apple-500@example.com"、email_verified 為 布林 true、is_private_email 為 布林 false
+    When 瀏覽器向 Apple 發起登入並提交 form_post 回呼，returnUrl 為 "https://member.1111.com.tw/profile"，首次授權 user 為 (無)
+    Then 回應狀態碼應為 303
+    Given 之後執行 "UPDATE social_callback_tickets" 時資料庫回報錯誤碼 "42501"
+    When 瀏覽器跟隨 303 完成同站 GET 回呼
+    Then 模擬的資料庫錯誤應已發生
+    And 回應狀態碼應為 500
+    And 回應應包含安全標頭 Cache-Control "no-store" 與 Referrer-Policy "no-referrer"
+    And 回應應為包含 traceId 的 Problem Details
+    When 解除模擬的資料庫錯誤
+    Given 系統有一名狀態為 "Active" 的會員 "non-complete-500@example.com"，密碼為 "P@ssw0rd2026!"
+    And 會員 "non-complete-500@example.com" 已以密碼 "P@ssw0rd2026!" 登入並持有 Session Cookie
+    And 之後執行 "INSERT INTO email_otps" 時資料庫回報錯誤碼 "42501"
+    When 會員 "non-complete-500@example.com" 以密碼 "P@ssw0rd2026!" 寄出 "啟用" 用的 Email 驗證碼
+    Then 模擬的資料庫錯誤應已發生
+    And 回應狀態碼應為 500
+    And 回應不應包含 Referrer-Policy "no-referrer" 標頭
