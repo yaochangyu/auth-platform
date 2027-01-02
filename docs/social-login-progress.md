@@ -29,7 +29,7 @@
 | 105 | member-web 綁定管理與設定密碼 |
 | 106 | ADR 0014、導讀／狀態機文件、E2E 旅程三（社群登入進授權流程） |
 
-## 加新提供者的做法（LINE、Apple、Facebook）
+## 加新提供者的做法
 
 1. 先在 `docs/specs/social-login-spec.md` 與 `docs/specs/identity-api-v1.yaml`（`SocialProvider` enum）加入，API First。
 2. `apps/identity-api/Social/SocialProviders.cs`：在 `DefaultIssuers` 加一組，並決定是否列入 `EmailVerifiedTrusted`（目前只有 google）；非通用 OIDC 的提供者另需調整 `RegistrationName` 與 OpenIddict 註冊。設定節 `Social:<Name>`（`Enabled`、`ClientId`、`ClientSecret`）。
@@ -49,7 +49,7 @@
 ## 已知限制與待決事項
 
 1. **已決定並完成**：密碼登入停用中仍可發起綁定（#112）；停權由既有檢查擋下（`Pending` 亦同）。
-2. #104、#105 完成時只驗證 `vue-tsc -b` 與 `vite build`。之後 `e2e/`（Playwright）已涵蓋補填 Email 頁與綁定管理頁的部分情境；登入頁的社群按鈕與實際提供者登入仍未在瀏覽器驗證。
+2. #104、#105 完成時只驗證 `vue-tsc -b` 與 `vite build`；後續已於 `e2e/`（Playwright，mock API）涵蓋補填 Email 頁、綁定管理頁、登入頁各提供者品牌按鈕（LINE、Apple、Facebook）與登入紀錄顯示。實際外部提供者真實帳號的端到端 OAuth 登入尚未於瀏覽器實測。
 3. 社群登入走到 2FA 時回呼只帶票證、不帶可用方式；前端暫時提供 totp／email-otp／復原碼三種。
 4. 綁定時在提供者端取消，導回 `returnUrl?social=error&code=failed`（測試通過，但未針對 OpenIddict 取消時的 state 內容另行驗證）。
 
