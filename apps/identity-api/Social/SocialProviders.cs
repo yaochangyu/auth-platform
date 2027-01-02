@@ -1,6 +1,5 @@
 using System.Security.Cryptography;
 using System.IdentityModel.Tokens.Jwt;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using IdentityApi.OAuth;
@@ -59,8 +58,6 @@ public sealed partial class SocialProviderCatalog(IReadOnlyList<SocialProvider> 
 
     public static SocialProviderCatalog FromConfiguration(IConfiguration configuration)
     {
-        var providers = new List<SocialProvider>();
-        var warnings = new List<string>();
         var providers = new List<SocialProvider>();
         var warnings = new List<string>();
         foreach (var (name, defaultIssuer) in DefaultIssuers)
@@ -155,7 +152,9 @@ public sealed partial class SocialProviderCatalog(IReadOnlyList<SocialProvider> 
     private static bool TryParseEcP256Pkcs8(string? pem, string keyId, out ECDsaSecurityKey? securityKey)
     {
         securityKey = null;
-        if (string.IsNullOrWhiteSpace(pem) || !pem.Contains("-----BEGIN PRIVATE KEY-----", StringComparison.Ordinal))
+        if (string.IsNullOrWhiteSpace(pem)
+            || !PemEncoding.TryFind(pem, out var pemFields)
+            || !pem.AsSpan(pemFields.Label).SequenceEqual("PRIVATE KEY"))
         {
             return false;
         }
@@ -230,6 +229,7 @@ public sealed partial class SocialProviderCatalog(IReadOnlyList<SocialProvider> 
             GraphApiVersion: version,
             UsesCustomIssuer: customIssuer is not null);
     }
+}
 
 public static class SocialLoginExtensions
 {

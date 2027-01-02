@@ -246,16 +246,25 @@ public class IdentityApiWebApplicationFactory(string connectionString) : WebAppl
             builder.UseSetting($"{section}:TeamId", FakeOidcProvider.AppleTeamId);
             builder.UseSetting($"{section}:KeyId", FakeOidcProvider.AppleKeyId);
             builder.UseSetting($"{section}:PrivateKey", this.ApplePrivateKeyPem);
-        }
-        else
-        {
-            builder.UseSetting($"{section}:ClientId", FakeOidcProvider.ClientId);
-            builder.UseSetting($"{section}:ClientSecret", FakeOidcProvider.ClientSecret);
+            if (overrideIssuer)
+            {
+                builder.UseSetting($"{section}:Issuer", FakeOidcProvider.Issuer);
+            }
+            return;
         }
 
-        if (overrideIssuer)
+        var isFacebook = string.Equals(name, "facebook", StringComparison.OrdinalIgnoreCase);
+        if (!this.Settings.ContainsKey($"{section}:ClientId"))
         {
-            builder.UseSetting($"{section}:Issuer", FakeOidcProvider.Issuer);
+            builder.UseSetting($"{section}:ClientId", isFacebook ? FakeFacebookProvider.ClientId : FakeOidcProvider.ClientId);
+        }
+        if (!this.Settings.ContainsKey($"{section}:ClientSecret"))
+        {
+            builder.UseSetting($"{section}:ClientSecret", isFacebook ? FakeFacebookProvider.ClientSecret : FakeOidcProvider.ClientSecret);
+        }
+        if (overrideIssuer && !this.Settings.ContainsKey($"{section}:Issuer"))
+        {
+            builder.UseSetting($"{section}:Issuer", isFacebook ? FakeFacebookProvider.Issuer : FakeOidcProvider.Issuer);
         }
     }
 
