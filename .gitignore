@@ -45,6 +45,7 @@ auth-encryption.key*
 # Playwright
 test-results/
 playwright-report/
+artifacts/scenario-videos/
 blob-report/
 
 # GeoIP 資料庫（授權限制，不進版控）

@@ -204,8 +204,9 @@ test.describe('隔離錄影編排、指令與展示頁契約', () => {
     const prev = { ...process.env }
     Object.assign(process.env, COMPLETE_RECORD_ENV)
     try {
-      const mod = await import(`${pathToFileURL(configPath).href}?t=${Date.now()}`) as {
+      const raw = await import(`${pathToFileURL(configPath).href}?t=${Date.now()}`) as {
         default: {
+          default?: Record<string, unknown>
           workers?: number
           retries?: number
           timeout?: number
@@ -216,7 +217,7 @@ test.describe('隔離錄影編排、指令與展示頁契約', () => {
           }
         }
       }
-      const cfg = mod.default
+      const cfg = (raw.default?.default ?? raw.default) as typeof raw.default
       expect(cfg.workers).toBe(1)
       expect(cfg.retries).toBe(0)
       expect(cfg.timeout).toBe(180_000)

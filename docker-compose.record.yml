@@ -1,0 +1,62 @@
+# 隔離錄影環境覆寫（疊加於 docker-compose.yml 與 docker-compose.e2e.yml 之上）：
+#   docker compose -f docker-compose.yml -f docker-compose.e2e.yml -f docker-compose.record.yml up -d --build
+#
+# DemoHub 綁定 127.0.0.1:${E2E_DEMO_HUB_PORT}，與平台 *.1111.com.tw 主網域完全隔離 Cookie。
+
+x-shared-db: &shared-db
+  Host=postgres;Database=member_api;Username=member_api;Password=member_api
+
+x-demo-secrets:
+  shop-a: &demo-shop-secret "demo-shop-a-local-secret-2026"
+  forum-b: &demo-forum-secret "demo-forum-b-local-secret-2026"
+
+services:
+  identity-api:
+    environment:
+      Auth__SeedRedirectUris__demo-hub__0: http://127.0.0.1:${E2E_DEMO_HUB_PORT:?}/auth/developer/callback
+      Auth__DemoShopSecret: *demo-shop-secret
+      Auth__SeedRedirectUris__demo-shop-a__0: http://127.0.0.1:${E2E_DEMO_HUB_PORT:?}/sites/shop-a/callback
+      Auth__DemoForumSecret: *demo-forum-secret
+      Auth__SeedRedirectUris__demo-forum-b__0: http://127.0.0.1:${E2E_DEMO_HUB_PORT:?}/sites/forum-b/callback
+
+  demo-hub:
+    build:
+      context: .
+      dockerfile: apps/demo-hub/Dockerfile
+    environment:
+      ConnectionStrings__DemoHubDb: *shared-db
+      Auth__DataProtectionKeyDirectory: /keys/dp
+      DemoHub__PublicBaseUrl: http://127.0.0.1:${E2E_DEMO_HUB_PORT:?}
+      DemoHub__AuthPublicBaseUrl: http://auth.1111.com.tw:8091
+      DemoHub__AuthInternalBaseUrl: http://identity-api:8091
+      DemoHub__MemberWebPublicBaseUrl: http://member.1111.com.tw:8080
+      DemoHub__DeveloperWebPublicBaseUrl: http://developer.1111.com.tw:8092
+      DemoHub__AdminWebPublicBaseUrl: http://admin.1111.com.tw:8093
+      DemoHub__DeveloperApiBaseUrl: http://developer-api:8080
+      DemoHub__MailpitBaseUrl: http://mailpit:8025
+      DemoHub__SmspitBaseUrl: http://smspit:8026
+      DemoHub__MailpitPublicUrl: http://127.0.0.1:${E2E_MAILPIT_PORT:?}
+      DemoHub__SmspitPublicUrl: http://127.0.0.1:${E2E_SMSPIT_PORT:?}
+      DemoHub__DevHubClientId: demo-hub
+      DemoHub__SeedShopSecret: *demo-shop-secret
+      DemoHub__SeedForumSecret: *demo-forum-secret
+    volumes:
+      - dp-keys:/keys/dp
+    depends_on:
+      postgres:
+        condition: service_healthy
+      identity-api:
+        condition: service_healthy
+      developer-api:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+      smspit:
+        condition: service_started
+    ports:
+      - "127.0.0.1:${E2E_DEMO_HUB_PORT:?}:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
