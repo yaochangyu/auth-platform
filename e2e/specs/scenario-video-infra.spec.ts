@@ -1,0 +1,217 @@
+import { execFileSync, spawn } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { load as parseYaml } from 'js-yaml'
+import { expect, test } from '@playwright/test'
+
+// #232：隔離錄影環境（含 DemoHub）、錄影組態、離線展示頁與 S1 劇本驗收測試。
+// 隔離防護與組態驗證不需啟動容器，透過 network-tripwire.cjs 確保未送出任何網路或 docker 請求。
+
+const ROOT = resolve(__dirname, '../..')
+const TRIPWIRE = join(ROOT, 'e2e/support/network-tripwire.cjs')
+const RECORD_CONFIG = 'playwright.record.config.ts'
+
+const BASE_PORT_VARS = [
+  'E2E_MEMBER_PORT',
+  'E2E_AUTH_PORT',
+  'E2E_DEVELOPER_PORT',
+  'E2E_ADMIN_PORT',
+  'E2E_MAILPIT_PORT',
+  'E2E_SMSPIT_PORT',
+] as const
+
+type Env = Record<string, string>
+
+const COMPLETE_RECORD_ENV: Env = {
+  E2E_COMPOSE_PROJECT: 'auth-e2e-232-guard',
+  E2E_MEMBER_PORT: '23200',
+  E2E_AUTH_PORT: '23201',
+  E2E_DEVELOPER_PORT: '23202',
+  E2E_ADMIN_PORT: '23203',
+  E2E_MAILPIT_PORT: '23204',
+  E2E_SMSPIT_PORT: '23205',
+  E2E_DEMO_HUB_PORT: '23206',
+}
+
+function runRecordList(isolation: Env) {
+  const dir = mkdtempSync(join(tmpdir(), 'e2e-232-'))
+  const netlog = join(dir, 'netlog')
+  const inherited = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !/^(E2E_|TEST_|PW_|PWTEST_|FORCE_COLOR$|NODE_OPTIONS$)/.test(key)),
+  )
+  const proc = spawn(
+    'npx',
+    ['--no-install', 'playwright', 'test', `--config=${RECORD_CONFIG}`, '--list', `--output=${join(dir, 'results')}`],
+    {
+      cwd: ROOT,
+      env: {
+        ...inherited,
+        ...isolation,
+        npm_config_update_notifier: 'false',
+        NODE_OPTIONS: `--require=${TRIPWIRE}`,
+        E2E_GUARD_NETLOG: netlog,
+      },
+      detached: true,
+    },
+  )
+
+  let output = ''
+  proc.stdout.on('data', (chunk) => { output += chunk })
+  proc.stderr.on('data', (chunk) => { output += chunk })
+
+  const exit = new Promise<number | null>((done) => proc.on('close', done))
+  const kill = () => {
+    if (proc.exitCode === null && proc.signalCode === null) process.kill(-proc.pid!, 'SIGKILL')
+  }
+
+  return new Promise<{ code: number | null; output: string; requests: string }>((resolveResult) => {
+    const timer = setTimeout(kill, 30_000)
+    exit.then((code) => {
+      clearTimeout(timer)
+      const requests = existsSync(netlog) ? readFileSync(netlog, 'utf8').trim() : ''
+      rmSync(dir, { recursive: true, force: true })
+      resolveResult({ code, output, requests })
+    })
+  })
+}
+
+async function expectRecordAborted(isolation: Env, expectedVars: string[]) {
+  const result = await runRecordList(isolation)
+  expect(result.code, `應中止且結束碼非 0；輸出：\n${result.output}`).not.toBe(0)
+  expect(result.code, '應自行中止，而非逾時被砍').not.toBeNull()
+  expect(result.requests, '隔離防護中止前不應送出任何請求').toBe('')
+  for (const name of expectedVars) {
+    expect(result.output, `錯誤訊息應指出 ${name}`).toContain(name)
+  }
+}
+
+test.describe('單號環境腳本擴充（E2E_DEMO_HUB_PORT）', () => {
+  test('scripts/tickets/env.sh 輸出不重疊且非 8094 的 E2E_DEMO_HUB_PORT', () => {
+    const stdout = execFileSync('bash', ['scripts/tickets/env.sh', '232'], { cwd: ROOT, encoding: 'utf8' })
+    const vars = new Map<string, string>()
+    for (const match of stdout.matchAll(/^export ([A-Z0-9_]+)=(.+)$/gm)) {
+      vars.set(match[1], match[2].trim())
+    }
+
+    const demoHubPort = vars.get('E2E_DEMO_HUB_PORT')
+    expect(demoHubPort, 'env.sh 須輸出 E2E_DEMO_HUB_PORT').toBeTruthy()
+    expect(demoHubPort).toMatch(/^\d+$/)
+    expect(Number(demoHubPort)).toBeGreaterThanOrEqual(1)
+    expect(Number(demoHubPort)).toBeLessThanOrEqual(65535)
+    expect(Number(demoHubPort)).not.toBe(8094)
+
+    const existingPorts = BASE_PORT_VARS.map((name) => vars.get(name))
+    expect(existingPorts).not.toContain(demoHubPort)
+  })
+})
+
+test.describe('錄影設定隔離防護（playwright.record.config.ts）', () => {
+  test('設定檔存在並納入 tsconfig.e2e.json', () => {
+    expect(existsSync(join(ROOT, RECORD_CONFIG)), `缺少 ${RECORD_CONFIG}`).toBe(true)
+    const tsconfig = JSON.parse(readFileSync(join(ROOT, 'tsconfig.e2e.json'), 'utf8')) as { include?: string[] }
+    expect(tsconfig.include ?? []).toContain(RECORD_CONFIG)
+  })
+
+  test('缺少 E2E_DEMO_HUB_PORT 時中止並報錯', async () => {
+    const env = { ...COMPLETE_RECORD_ENV }
+    delete env.E2E_DEMO_HUB_PORT
+    await expectRecordAborted(env, ['E2E_DEMO_HUB_PORT'])
+  })
+
+  test('E2E_DEMO_HUB_PORT 等於主環境預設埠 8094 時中止', async () => {
+    await expectRecordAborted({ ...COMPLETE_RECORD_ENV, E2E_DEMO_HUB_PORT: '8094' }, ['E2E_DEMO_HUB_PORT'])
+    await expectRecordAborted({ ...COMPLETE_RECORD_ENV, E2E_DEMO_HUB_PORT: '08094' }, ['E2E_DEMO_HUB_PORT'])
+  })
+
+  test('E2E_DEMO_HUB_PORT 為無效埠號時中止', async () => {
+    for (const invalid of ['abc', '0', '65536', '-1']) {
+      await expectRecordAborted({ ...COMPLETE_RECORD_ENV, E2E_DEMO_HUB_PORT: invalid }, ['E2E_DEMO_HUB_PORT'])
+    }
+  })
+
+  test('E2E_DEMO_HUB_PORT 與既有 E2E_*_PORT 重複時中止', async () => {
+    for (const other of BASE_PORT_VARS) {
+      await expectRecordAborted(
+        { ...COMPLETE_RECORD_ENV, E2E_DEMO_HUB_PORT: COMPLETE_RECORD_ENV[other] },
+        ['E2E_DEMO_HUB_PORT', other],
+      )
+    }
+  })
+
+  test('設定完整時 --list 成功列出 S1 劇本且不送出請求', async () => {
+    const result = await runRecordList(COMPLETE_RECORD_ENV)
+    expect(result.code, `輸出：\n${result.output}`).toBe(0)
+    expect(result.requests).toBe('')
+    expect(result.output).toContain('01-member-lifecycle')
+  })
+})
+
+test.describe('隔離錄影編排、指令與展示頁契約', () => {
+  test('docker-compose.record.yml 疊加 demo-hub 與 identity-api 種子設定', () => {
+    const composePath = join(ROOT, 'docker-compose.record.yml')
+    expect(existsSync(composePath), '缺少 docker-compose.record.yml').toBe(true)
+
+    const raw = readFileSync(composePath, 'utf8')
+    const doc = parseYaml(raw) as {
+      services?: {
+        'demo-hub'?: { ports?: unknown[] }
+        'identity-api'?: { environment?: Record<string, string> | string[] }
+      }
+    }
+
+    expect(doc.services?.['demo-hub'], '須定義 demo-hub 服務').toBeTruthy()
+    const portsText = JSON.stringify(doc.services?.['demo-hub']?.ports ?? [])
+    expect(portsText).toContain('127.0.0.1:')
+    expect(portsText).toContain('E2E_DEMO_HUB_PORT')
+
+    expect(doc.services?.['identity-api'], '須為 identity-api 補齊 demo 用戶端設定').toBeTruthy()
+    const identityEnvText = JSON.stringify(doc.services?.['identity-api']?.environment ?? {})
+    expect(identityEnvText).toContain('demo-hub')
+    expect(identityEnvText).toContain('demo-shop-a')
+    expect(identityEnvText).toContain('demo-forum-b')
+    expect(identityEnvText).toContain('E2E_DEMO_HUB_PORT')
+  })
+
+  test('playwright.record.config.ts 符合錄影品質與節奏規格', () => {
+    const configPath = join(ROOT, RECORD_CONFIG)
+    expect(existsSync(configPath), `缺少 ${RECORD_CONFIG}`).toBe(true)
+    const content = readFileSync(configPath, 'utf8')
+
+    expect(content).toContain('1280')
+    expect(content).toContain('720')
+    expect(content).toMatch(/workers\s*:\s*1\b/)
+    expect(content).toMatch(/retries\s*:\s*0\b/)
+    expect(content).toMatch(/timeout\s*:\s*180_?000\b/)
+    expect(content).toMatch(/slowMo\s*:\s*120\b/)
+    expect(content).toContain('video')
+  })
+
+  test('.gitignore 忽略 artifacts/scenario-videos/ 且 package.json 定義 record:scenarios', () => {
+    const gitignore = readFileSync(join(ROOT, '.gitignore'), 'utf8')
+    expect(gitignore).toContain('artifacts/scenario-videos/')
+
+    const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { scripts?: Record<string, string> }
+    expect(pkg.scripts?.['record:scenarios']).toBeTruthy()
+  })
+
+  test('離線展示頁產出 artifacts/scenario-videos/index.html（含 S1～S6、無外部依賴）', () => {
+    const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { scripts?: Record<string, string> }
+    const buildScript = Object.keys(pkg.scripts ?? {}).find((name) => name.startsWith('record:') && name !== 'record:scenarios')
+    expect(buildScript, 'package.json 須提供展示頁重產腳本（例如 record:index）').toBeTruthy()
+
+    execFileSync('npm', ['run', '--silent', buildScript!], { cwd: ROOT, encoding: 'utf8' })
+
+    const indexPath = join(ROOT, 'artifacts/scenario-videos/index.html')
+    expect(existsSync(indexPath), '須產出 artifacts/scenario-videos/index.html').toBe(true)
+
+    const html = readFileSync(indexPath, 'utf8')
+    // 零外部依賴：不可載入外部 CDN 腳本或樣式
+    expect(html).not.toMatch(/<(script|link)[^>]+(src|href)=["']https?:\/\//i)
+    for (const id of ['S1', 'S2', 'S3', 'S4', 'S5', 'S6']) {
+      expect(html).toContain(id)
+    }
+    expect(html).toContain('<video')
+    expect(html).toMatch(/已錄製|尚未錄製/)
+  })
+})
