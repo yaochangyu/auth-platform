@@ -320,12 +320,6 @@ public static class SocialLoginExtensions
                     continue;
                 }
 
-                if (provider.GraphApiVersion is not null)
-                {
-                    AddFacebookRegistration(options, provider);
-                    continue;
-                }
-
                 var oidcRegistration = new OpenIddictClientRegistration
                 {
                     ProviderName = provider.Name,
@@ -363,7 +357,6 @@ public static class SocialLoginExtensions
         });
 
         services.AddScoped<AppleClientSecretHandler>();
-        services.AddHostedService<SocialProviderWarningLogger>();
 
         return services;
     }
