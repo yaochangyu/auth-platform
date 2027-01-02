@@ -35,6 +35,13 @@ public partial class SocialLoginSteps(PostgreSqlTestBase testBase, ScenarioConte
 
     private FakeOidcProvider Idp => testBase.Factory.FakeIdp;
 
+    private FakeFacebookProvider FacebookIdp => testBase.Factory.FakeFacebook;
+
+    private Uri AuthorizeProvider(string provider, Uri authorizeUrl, bool consent = true) =>
+        string.Equals(provider, "facebook", StringComparison.Ordinal)
+            ? this.FacebookIdp.Authorize(authorizeUrl, consent)
+            : this.Idp.Authorize(authorizeUrl, consent);
+
     [Given("^初始化測試伺服器，並啟用社群登入提供者 \"([^\"]*)\"$")]
     public async Task Given初始化測試伺服器並啟用提供者(string provider)
     {
@@ -278,7 +285,7 @@ public partial class SocialLoginSteps(PostgreSqlTestBase testBase, ScenarioConte
         foreach (var browser in browsers)
         {
             var start = await browser.GetAsync(this.Client, new Uri($"/api/v1/auth/external/{provider}/login?returnUrl={Uri.EscapeDataString(ProfileReturnUrl)}", UriKind.Relative));
-            callbacks.Add(this.Idp.Authorize(start.Headers.Location!));
+            callbacks.Add(this.AuthorizeProvider(provider, start.Headers.Location!));
         }
 
         var responses = await Task.WhenAll(browsers.Select((browser, index) => browser.GetAsync(this.Client, callbacks[index])));
@@ -557,7 +564,7 @@ public partial class SocialLoginSteps(PostgreSqlTestBase testBase, ScenarioConte
     {
         await this.StartAsync(browser, provider, returnUrl);
         Assert.Equal(HttpStatusCode.Found, testBase.LastResponse!.StatusCode);
-        var callbackUrl = this.Idp.Authorize(this._authorizeUrl!, consent);
+        var callbackUrl = this.AuthorizeProvider(provider, this._authorizeUrl!, consent);
         this._lastBrowser = callbackBrowser ?? browser;
         this._lastCallback = callback?.Invoke(callbackUrl) ?? callbackUrl;
         var response = await this._lastBrowser.GetAsync(this.Client, this._lastCallback);
@@ -582,7 +589,7 @@ public partial class SocialLoginSteps(PostgreSqlTestBase testBase, ScenarioConte
             this._challengeToken = token;
         }
 
-        this._currentEmail = this.Idp.User.Email ?? this._currentEmail;
+        this._currentEmail = (string.Equals(provider, "facebook", StringComparison.Ordinal) ? this.FacebookIdp.User.Email : this.Idp.User.Email) ?? this._currentEmail;
     }
 
     private static Uri Replace(Uri url, string key, string? value)

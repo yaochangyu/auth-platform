@@ -158,7 +158,7 @@ public partial class SocialLoginSteps
         var start = await browser.GetAsync(this.Client, new Uri(path, UriKind.Relative));
         await testBase.RecordAsync(start);
         Assert.Equal(System.Net.HttpStatusCode.Found, start.StatusCode);
-        return (browser, this.Idp.Authorize(start.Headers.Location!, consent));
+        return (browser, this.AuthorizeProvider(provider, start.Headers.Location!, consent));
     }
 
     private async Task LinkAsync(string session, string provider, string? returnUrl, bool consent, string? callbackSession = null, bool dropSession = false)
