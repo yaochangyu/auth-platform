@@ -276,8 +276,6 @@ test.describe('隔離錄影編排、指令與展示頁契約', () => {
 })
 
 test.describe('S2 開發者、管理員與 DemoHub SSO／授權同意劇本契約（#234）', () => {
-  const s2ScenarioPath = join(ROOT, 'e2e/scenarios/02-developer-admin-sso-consent.scenario.ts')
-
   test('playwright.record.config.ts --list 包含 02-developer-admin-sso-consent 且不送出請求', async () => {
     const result = await runRecordList(COMPLETE_RECORD_ENV)
     expect(result.code, `輸出：\n${result.output}`).toBe(0)
@@ -285,19 +283,25 @@ test.describe('S2 開發者、管理員與 DemoHub SSO／授權同意劇本契�
     expect(result.output).toContain('02-developer-admin-sso-consent')
   })
 
-  test('S2 劇本存在並具備導演模組、跨角色切換與 DemoHub／授權同意結構', () => {
-    expect(existsSync(s2ScenarioPath), `缺少 ${s2ScenarioPath}`).toBe(true)
-    const source = readFileSync(s2ScenarioPath, 'utf8')
+  test('離線展示頁於 S2 影片存在時正確顯示 S2 已錄製且綁定檔案', () => {
+    const outDir = mkdtempSync(join(tmpdir(), 'e2e-234-index-'))
+    try {
+      writeFileSync(join(outDir, '02-developer-admin-sso-consent.webm'), 'dummy')
+      execFileSync('npm', ['run', '--silent', 'record:index', '--', outDir], { cwd: ROOT, encoding: 'utf8' })
 
-    expect(source).toContain('new Director(')
-    expect(source).toContain("'S2'")
-    expect(source).toContain('saveScenarioVideo(')
-    expect(source).toContain("'02-developer-admin-sso-consent.webm'")
-    expect(source).toContain('switchRole(')
-    for (const role of ['開發者', '管理員', '會員']) {
-      expect(source, `劇本應涵蓋角色「${role}」`).toContain(`'${role}'`)
+      const html = readFileSync(join(outDir, 'index.html'), 'utf8')
+      const s2Start = html.indexOf('data-scenario="S2"')
+      const s3Start = html.indexOf('data-scenario="S3"')
+      expect(s2Start).toBeGreaterThan(-1)
+      expect(s3Start).toBeGreaterThan(s2Start)
+
+      const s2Section = html.slice(s2Start, s3Start)
+      expect(s2Section).toContain('已錄製')
+      expect(s2Section).toContain('./02-developer-admin-sso-consent.webm')
+      expect(s2Section).not.toContain('尚未錄製')
+      expect(html.slice(s3Start)).toContain('尚未錄製')
+    } finally {
+      rmSync(outDir, { recursive: true, force: true })
     }
-    expect(source).toContain('E2E_DEMO_HUB_PORT')
-    expect(source).toContain('forum-b')
   })
 })
