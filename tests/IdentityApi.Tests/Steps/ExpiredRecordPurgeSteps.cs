@@ -251,7 +251,53 @@ public partial class IdentityEditSteps
         var now = this.PurgeClock.GetUtcNow();
         return await db.TrustedDevices.CountAsync(device => device.ExpiresAt < now && device.CreatedAt < now.AddDays(-29))
             + await db.EmailOtps.CountAsync(otp => otp.ExpiresAt < now && otp.SentAt < now)
+            + await db.SocialSignupTickets.CountAsync(ticket => this._purgeSignupTicketIds.Contains(ticket.Id) && ticket.ExpiresAt < now)
             + await db.SocialCallbackTickets.CountAsync(ticket => this._purgeCallbackTicketIds.Contains(ticket.Id) && (ticket.ExpiresAt < now || ticket.ConsumedAt != null));
+    }
+
+    private readonly List<Guid> _purgeSignupTicketIds = [];
+    private Guid? _validSignupTicketId;
+
+    [Given("^有一筆已過期 1 小時的社群補填票證與一筆還有 1 小時才過期的社群補填票證$")]
+    public async Task PurgeGiven社群補填票證()
+    {
+        var now = this.PurgeClock.GetUtcNow();
+        var expiredId = Guid.NewGuid();
+        var validId = Guid.NewGuid();
+        this._validSignupTicketId = validId;
+        this._purgeSignupTicketIds.AddRange([expiredId, validId]);
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        db.SocialSignupTickets.AddRange(
+            new SocialSignupTicket
+            {
+                Id = expiredId,
+                NonceHash = Guid.NewGuid().ToString("N"),
+                Provider = "google",
+                Subject = $"purge-signup-expired-{expiredId:N}",
+                ExpiresAt = now.AddHours(-1),
+            },
+            new SocialSignupTicket
+            {
+                Id = validId,
+                NonceHash = Guid.NewGuid().ToString("N"),
+                Provider = "google",
+                Subject = $"purge-signup-valid-{validId:N}",
+                ExpiresAt = now.AddDays(10),
+            });
+        await db.SaveChangesAsync();
+    }
+
+    [Then("^應只剩 1 筆未過期的社群補填票證$")]
+    public async Task PurgeThen社群補填票證保留()
+    {
+        using var scope = testBase.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityApiDbContext>();
+        var remaining = await db.SocialSignupTickets
+            .Where(t => this._purgeSignupTicketIds.Contains(t.Id))
+            .Select(t => t.Id)
+            .ToListAsync();
+        Assert.Equal([this._validSignupTicketId!.Value], remaining);
     }
 
     private readonly List<Guid> _purgeCallbackTicketIds = [];

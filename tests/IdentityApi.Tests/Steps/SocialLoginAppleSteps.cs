@@ -586,6 +586,12 @@ public partial class SocialLoginSteps
         Assert.True(this.Idp.TokenRequestCount >= 1);
     }
 
+    [Then("^假提供者不應驗證過 ES256 client_secret JWT$")]
+    public void Then不應驗證ES256ClientSecret()
+    {
+        Assert.True(string.IsNullOrEmpty(this.Idp.LastClientSecretJwt));
+    }
+
     [Then("^導向的網址應為同站 Apple 完成端點，且不含 email 或 sub 等個資$")]
     public void Then導向同站完成端點且無個資()
     {

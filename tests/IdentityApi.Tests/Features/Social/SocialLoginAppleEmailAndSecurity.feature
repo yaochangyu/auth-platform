@@ -194,4 +194,5 @@ Feature: 社群登入：Apple Email 信任邊界、跨站綁定、2FA 與安全�
     Then 回應狀態碼應為 302
     And 導向的網址應為 "https://member.1111.com.tw/profile"
     And 回應應發行 Session Cookie
+    And 假提供者不應驗證過 ES256 client_secret JWT
     And 該會員應綁定 "google" 社群身分，提供者使用者代號為 "g-coexist-apple"

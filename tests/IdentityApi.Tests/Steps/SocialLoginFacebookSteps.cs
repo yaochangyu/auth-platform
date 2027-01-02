@@ -75,6 +75,13 @@ public partial class SocialLoginSteps
         this._currentEmail = email;
     }
 
+    [Given("^假 Facebook 提供者的使用者為 id \"([^\"]*)\"、email \"([^\"]*)\"、name \"([^\"]*)\"、且額外回傳 email_verified 為 true$")]
+    public void Given假Facebook使用者含EmailVerified(string id, string email, string name)
+    {
+        this.FacebookIdp.User = new FakeFacebookUser(id, email, name, EmailVerified: true);
+        this._currentEmail = email;
+    }
+
     [Given("^假 Facebook 提供者的使用者為 id \"([^\"]*)\"、沒有 email、name \"([^\"]*)\"$")]
     public void Given假Facebook使用者無Email(string id, string name)
     {
