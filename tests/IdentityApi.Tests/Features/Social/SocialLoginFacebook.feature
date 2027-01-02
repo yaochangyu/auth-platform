@@ -17,6 +17,7 @@ Feature: 社群登入：Facebook 純 OAuth 2.0 整合與安全邊界
     When 前端查詢社群登入提供者清單
     Then 回應狀態碼應為 200
     And 提供者清單應只包含 "facebook"
+    And Facebook 應以純 OAuth 2.0 註冊，Token 端點為 "https://graph.facebook.com/v22.0/oauth/access_token"，UserInfo 端點為 "https://graph.facebook.com/v22.0/me"
     When 瀏覽器開始以 "facebook" 社群登入，returnUrl 為 "https://member.1111.com.tw/profile"
     Then 回應狀態碼應為 302
     And 導向的網址應為 Facebook 預設授權端點 "https://www.facebook.com/v22.0/dialog/oauth"
@@ -30,6 +31,12 @@ Feature: 社群登入：Facebook 純 OAuth 2.0 整合與安全邊界
     When 瀏覽器開始以 "facebook" 社群登入，returnUrl 為 "https://member.1111.com.tw/profile"
     Then 回應狀態碼應為 302
     And 導向的網址應為 Facebook 預設授權端點 "https://www.facebook.com/v23.0/dialog/oauth"
+
+  Scenario: 自訂含路徑且無尾斜線的 Facebook Issuer 時，保留路徑前綴組裝端點
+    Given 初始化測試伺服器，並啟用社群登入提供者 "facebook"，GraphApiVersion 為 "v22.0"、Issuer 為 "https://fake-facebook.test/fb"
+    When 瀏覽器開始以 "facebook" 社群登入，returnUrl 為 "https://member.1111.com.tw/profile"
+    Then 回應狀態碼應為 302
+    And 導向的網址應為 Facebook 預設授權端點 "https://fake-facebook.test/fb/v22.0/dialog/oauth"
 
   Scenario: 自訂 GraphApiVersion 與無尾斜線 Issuer 時，能正常組裝端點並完成完整登入流程
     Given 初始化測試伺服器，並啟用社群登入提供者 "facebook"，GraphApiVersion 為 "v23.0"、Issuer 為 "https://fake-facebook.test"
@@ -162,6 +169,16 @@ Feature: 社群登入：Facebook 純 OAuth 2.0 整合與安全邊界
     And 資料庫不應有提供者使用者代號為 "fb-4001" 的社群身分
     And 該會員的資料與既有登入方式應完全沒有被改動
 
+  Scenario: Facebook /me 額外回傳 email_verified 為 true 時，仍視為未驗證且永不自動綁定
+    Given 初始化測試伺服器，並啟用社群登入提供者 "facebook"
+    And 已存在一名 Email 已驗證 的 Active 會員，Email 為 "fb-claim-verified@example.com"，密碼為 "P@ssw0rd2026!"
+    And 假 Facebook 提供者的使用者為 id "fb-4002"、email "fb-claim-verified@example.com"、name "宣稱已驗證臉書"、且額外回傳 email_verified 為 true
+    When 瀏覽器以 "facebook" 社群登入，returnUrl 為 "https://member.1111.com.tw/profile"，並在提供者端同意
+    Then 回應狀態碼應為 302
+    And 導向的網址應為 "https://member.1111.com.tw/login?social=link-required&provider=facebook"
+    And 回應不應發行 Session Cookie
+    And 資料庫不應有提供者使用者代號為 "fb-4002" 的社群身分
+
   # ---- 5. 補填 Email 流程（兩種成因與保留網域） ----
 
   Scenario: RequestEmail 開啟但使用者未提供 Email 時，導向補填 Email 流程並完成註冊
@@ -238,6 +255,16 @@ Feature: 社群登入：Facebook 純 OAuth 2.0 整合與安全邊界
       | MeInvalidAppSecretProof |
       | MeMissingId             |
       | MeBlankId               |
+
+  Scenario: Facebook /me 缺少 id 但回傳假 sub 欄位時，仍移除 sub 聲明並導回 failed
+    Given 初始化測試伺服器，並啟用社群登入提供者 "facebook"
+    And 假 Facebook 提供者的使用者為 id "fb-7003"、email "fb-forged-sub@example.com"、name "偽造sub"
+    And 假 Facebook 提供者的錯誤狀態為 "MeMissingIdWithForgedSub"
+    When 瀏覽器以 "facebook" 社群登入，returnUrl 為 "https://member.1111.com.tw/profile"，並在提供者端同意
+    Then 回應狀態碼應為 302
+    And 導向的網址應為 "https://member.1111.com.tw/login?social=error&code=failed"
+    And 回應不應發行 Session Cookie
+    And 資料庫不應有提供者使用者代號為 "forged-fb-sub" 的社群身分
 
   Scenario: 手動綁定 Facebook 時在提供者端取消授權，導回發起綁定頁 failed
     Given 初始化測試伺服器，並啟用社群登入提供者 "facebook"

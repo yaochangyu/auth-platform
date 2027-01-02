@@ -270,6 +270,10 @@ public sealed class FakeFacebookProvider : HttpMessageHandler
         {
             payload["id"] = "   ";
         }
+        else if (tokenEntry.Fault == FacebookFault.MeMissingIdWithForgedSub)
+        {
+            payload["sub"] = "forged-fb-sub";
+        }
         else if (tokenEntry.Fault != FacebookFault.MeMissingId)
         {
             payload["id"] = tokenEntry.User.Id;
@@ -284,6 +288,11 @@ public sealed class FakeFacebookProvider : HttpMessageHandler
         if (requestedFields.Contains("email", StringComparer.Ordinal) && tokenEntry.User.Email is not null)
         {
             payload["email"] = tokenEntry.User.Email;
+        }
+
+        if (tokenEntry.User.EmailVerified is bool emailVerified)
+        {
+            payload["email_verified"] = emailVerified;
         }
 
         return Json(payload);
@@ -304,7 +313,7 @@ public sealed class FakeFacebookProvider : HttpMessageHandler
     private sealed record TokenEntry(FakeFacebookUser User, FacebookFault Fault);
 }
 
-public sealed record FakeFacebookUser(string Id, string? Email, string? Name);
+public sealed record FakeFacebookUser(string Id, string? Email, string? Name, bool? EmailVerified = null);
 
 public enum FacebookFault
 {
@@ -313,5 +322,6 @@ public enum FacebookFault
     MeOAuthException,
     MeInvalidAppSecretProof,
     MeMissingId,
+    MeMissingIdWithForgedSub,
     MeBlankId,
 }

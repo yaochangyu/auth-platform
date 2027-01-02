@@ -187,3 +187,12 @@ Feature: 社群登入：Apple Email 信任邊界、跨站綁定、2FA 與安全�
     When 以 Session "甲" 呼叫 GET /api/v1/member/social-identities/apple/link
     Then 回應狀態碼應為 403
     And 錯誤類型應為 "https://auth.1111.com.tw/errors/employee-account-not-allowed"
+
+  Scenario: 同時啟用 Apple 與 Google 時，Google 登入換票不受 AppleClientSecretHandler 干擾
+    Given 假提供者的使用者為 sub "g-coexist-apple"、email "google-with-apple@example.com"、email 已驗證、name "Google 會員"
+    When 瀏覽器以 "google" 社群登入，returnUrl 為 "https://member.1111.com.tw/profile"，並在提供者端同意
+    Then 回應狀態碼應為 302
+    And 導向的網址應為 "https://member.1111.com.tw/profile"
+    And 回應應發行 Session Cookie
+    And 假提供者不應驗證過 ES256 client_secret JWT
+    And 該會員應綁定 "google" 社群身分，提供者使用者代號為 "g-coexist-apple"

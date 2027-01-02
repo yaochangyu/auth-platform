@@ -12,3 +12,10 @@ Feature: 社群登入：提供者預設端點的設定
     Then 回應狀態碼應為 200
     And 提供者清單應只包含 "microsoft"
     And Microsoft 應以內建整合註冊，租戶為 common，回呼端點為本站的 microsoft 回呼，並要求 openid、email、profile
+
+  Scenario: 以預設端點啟用 Microsoft 並指定自訂租戶時，採用指定的租戶
+    Given 初始化測試伺服器，並以提供者的預設端點啟用社群登入提供者 "microsoft"，且設定 "Social:Microsoft:Tenant" 為 "organizations"
+    When 前端查詢社群登入提供者清單
+    Then 回應狀態碼應為 200
+    And 提供者清單應只包含 "microsoft"
+    And Microsoft 應以內建整合註冊，租戶為 "organizations"，回呼端點為本站的 microsoft 回呼，並要求 openid、email、profile

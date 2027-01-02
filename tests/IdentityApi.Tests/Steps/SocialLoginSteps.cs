@@ -217,6 +217,24 @@ public partial class SocialLoginSteps(PostgreSqlTestBase testBase, ScenarioConte
         Assert.Superset(new HashSet<string> { "openid", "email", "profile" }, registration.Scopes);
     }
 
+    [Given("^初始化測試伺服器，並以提供者的預設端點啟用社群登入提供者 \"([^\"]*)\"，且設定 \"([^\"]*)\" 為 \"([^\"]*)\"$")]
+    public Task Given以預設端點啟用提供者且設定(string provider, string key, string value) =>
+        testBase.StartAsync(factory =>
+        {
+            factory.DefaultEndpointProviders.Add(provider);
+            factory.Settings[key] = value;
+        });
+
+    [Then("^Microsoft 應以內建整合註冊，租戶為 \"([^\"]*)\"，回呼端點為本站的 microsoft 回呼，並要求 openid、email、profile$")]
+    public void ThenMicrosoft自訂租戶註冊(string tenant)
+    {
+        var registration = testBase.Factory.Services.GetRequiredService<IOptionsMonitor<OpenIddictClientOptions>>().CurrentValue.Registrations
+            .Single(candidate => candidate.ProviderName == "Microsoft");
+        Assert.Contains(tenant, registration.Issuer!.ToString());
+        Assert.Equal("/api/v1/auth/external/microsoft/callback", registration.RedirectUri!.OriginalString);
+        Assert.Superset(new HashSet<string> { "openid", "email", "profile" }, registration.Scopes);
+    }
+
     [Then("^資料庫應有 Email 為 \"([^\"]*)\" 的會員，狀態為 \"([^\"]*)\"，Email 未驗證，顯示名稱為 \"([^\"]*)\"，且沒有設定密碼$")]
     public async Task Then會員已建立Email未驗證(string email, string status, string displayName)
     {
