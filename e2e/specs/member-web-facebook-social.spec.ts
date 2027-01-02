@@ -18,7 +18,7 @@ async function mockAuthenticatedDatabaseMember(page: import('@playwright/test').
       }),
     }),
   )
-  await page.route('**/api/v1/member/password-status', (route) =>
+  await page.route('**/api/v1/member/password/status', (route) =>
     route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -48,7 +48,9 @@ test('登入頁在後端啟用 facebook 時顯示符合 Meta 品牌規範的「�
 
   const fbButton = page.getByRole('button', { name: '使用 Facebook 登入' })
   await expect(fbButton).toBeVisible()
-  await expect(fbButton.locator('svg')).toBeVisible()
+  const fbSvgPaths = fbButton.locator('svg path')
+  await expect(fbSvgPaths).toHaveCount(1)
+  await expect(fbSvgPaths.first()).toHaveCSS('fill', 'rgb(255, 255, 255)')
 
   await expect(fbButton).toHaveCSS('background-color', 'rgb(24, 119, 242)')
   await expect(fbButton).toHaveCSS('color', 'rgb(255, 255, 255)')
